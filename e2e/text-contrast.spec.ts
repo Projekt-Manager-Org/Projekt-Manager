@@ -68,7 +68,9 @@ const STATE_FILLS = [...STATE_CONFIGS.map((s) => s.color), STATE_FALLBACK_COLOR]
  * fill above. Dark: white text contrasts more with it than black does,
  * so its relative luminance is below √(1.05 · 0.05) − 0.05 ≈ 0.179. A
  * translucent background counts as blended over the nearest opaque one
- * behind it in the tree, as axe approximates it.
+ * behind it in the tree, as axe approximates it. The browser's own
+ * controls and scrollbars are surfaces too: they follow the root's
+ * `color-scheme`, so it must be `dark`.
  */
 async function lightSurfaces(page: Page): Promise<string[]> {
   await page.addStyleTag({ content: NO_TRANSITIONS });
@@ -114,6 +116,8 @@ async function lightSurfaces(page: Page): Promise<string[]> {
       const opaque = (el: Element) => channels(getComputedStyle(el).backgroundColor)?.[3] === 1;
       // Without an opaque root or body, the browser's white canvas shows.
       if (!opaque(html) && !opaque(document.body)) offenders.add('page ground — transparent');
+      const scheme = getComputedStyle(html).colorScheme;
+      if (scheme !== 'dark') offenders.add(`browser controls — color-scheme: ${scheme}`);
       /** The nearest opaque background behind `el`; the white canvas if none. */
       const behind = (el: Element): number[] => {
         for (let p = el.parentElement; p; p = p.parentElement) {

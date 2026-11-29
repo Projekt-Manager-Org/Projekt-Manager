@@ -168,6 +168,9 @@
  * header/footer remain a grounded dark frame distinct from the body.
  */
 [data-theme='dark'] {
+  /* The browser's own controls and scrollbars follow `color-scheme` (AC-742). */
+  color-scheme: dark;
+
   /* Surface */
   --color-surface-base: var(--color-slate-900);
   --color-surface-raised: var(--color-slate-800);
