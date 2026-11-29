@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
+import type { BackupStatus } from '../src/domain/backupBadge';
 
 /**
  * Structural E2E for the backup-freshness badge surface (AC-612 [crit], AC-613 [vis]).
@@ -13,9 +14,12 @@ import { STORAGE_STATES } from './storage-states';
  *      callers with role `owner`. Other authenticated roles never see
  *      the badge on any route.
  *
- * Verified structurally (presence / absence of `[data-testid="backup-badge"]`),
- * never by pixel-diff. Structural assertions are the project convention
- * for `[vis]` ACs.
+ * Verified structurally (presence / absence of `[data-testid="backup-badge"]`).
+ * Structural assertions are the project convention for `[vis]` ACs.
+ *
+ * AC-785 [vis] — the states told apart by more than colour — compares the
+ * badge's colourless silhouettes in its four colour states with each other,
+ * within the run: no stored baseline.
  */
 
 type Role = 'owner' | 'office' | 'worker' | 'bookkeeper';
@@ -79,5 +83,66 @@ test.describe('AC-612: backup-freshness badge — owner non-landing surface', ()
 
     // Badge stays rendered on this surface for owner.
     await expect(page.getByTestId('backup-badge')).toHaveCount(1);
+  });
+});
+
+test.describe('backup-freshness badge — states', () => {
+  test.use({ storageState: STORAGE_STATES.owner });
+
+  // The badge in each of its colours (ui/index.md §8.1.2), from a stubbed
+  // backup status: a test.step per [vis] AC.
+  test('walks the backup badge ACs', async ({ page }) => {
+    const now = new Date().toISOString();
+    const healthy: BackupStatus = {
+      lastBackupAt: now,
+      lastBackupOk: true,
+      lastDrillAt: now,
+      lastDrillOk: true,
+      updatedAt: now,
+    };
+    // One badge-table row per colour; no status is the unreachable one.
+    const rows: { colour: string; label: string; status: BackupStatus | undefined }[] = [
+      { colour: 'green', label: 'Backup: aktuell', status: healthy },
+      { colour: 'grey', label: 'Status unbekannt', status: undefined },
+      {
+        colour: 'red',
+        label: 'Backup: noch nie ausgeführt',
+        status: { lastBackupOk: false, lastDrillOk: null, updatedAt: now },
+      },
+      {
+        colour: 'amber',
+        label: 'Backup: Statuskopie fehlgeschlagen',
+        status: { ...healthy, mirrorError: 'timeout' },
+      },
+    ];
+
+    let status: BackupStatus | undefined;
+    await page.route('**/api/auth/me', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { backupStatus?: BackupStatus };
+      await route.fulfill({ response, json: { ...body, backupStatus: status } });
+    });
+    const badge = page.getByTestId('backup-badge');
+
+    await test.step('AC-785 the icon tells the states apart by more than colour', async () => {
+      /** The badge as drawn in `row`'s state, every colour turned black. */
+      const silhouette = async (row: (typeof rows)[number]) => {
+        status = row.status;
+        await page.goto('/');
+        // The label, then the last run's time when there is one.
+        const label = row.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        await expect(badge, row.colour).toHaveAccessibleName(new RegExp(`^${label}( \\(.+\\))?$`));
+        await page.addStyleTag({
+          content: '[data-testid="backup-badge"] { filter: brightness(0); }',
+        });
+        await page.mouse.move(0, 0);
+        return (await badge.screenshot({ animations: 'disabled' })).toString('base64');
+      };
+      const shapes = new Map<string, string>();
+      for (const row of rows) shapes.set(row.colour, await silhouette(row));
+      expect(new Set(shapes.values()).size, [...shapes.keys()].join(', ')).toBe(rows.length);
+      // A state drawn twice matches itself: the difference is the icon's.
+      expect(await silhouette(rows[0]!)).toBe(shapes.get(rows[0]!.colour));
+    });
   });
 });

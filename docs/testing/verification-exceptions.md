@@ -94,7 +94,6 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-103 | retired | —                                                                                  |
 | AC-104 | retired | —                                                                                  |
 | AC-105 | retired | —                                                                                  |
-| AC-106 | gap     | needs an e2e covering the action disabled while the text is blank / in flight      |
 | AC-107 | retired | —                                                                                  |
 | AC-108 | retired | —                                                                                  |
 | AC-109 | retired | —                                                                                  |
@@ -336,12 +335,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-672 | gap     | needs an e2e driving the scenario                                                  |
 | AC-681 | gap     | needs an e2e driving the scenario                                                  |
 | AC-720 | gap     | needs an e2e: a live refresh keeps an open draft form and Storno confirmation      |
-| AC-732 | gap     | needs an e2e driving the scenario                                                  |
-| AC-742 | gap     | needs an e2e walking every screen in the dark theme                                |
-| AC-744 | gap     | needs an e2e driving the scenario                                                  |
 | AC-745 | gap     | needs an e2e driving the scenario                                                  |
 | AC-746 | gap     | needs an e2e driving the scenario                                                  |
-| AC-753 | gap     | needs an e2e driving the scenario                                                  |
 | AC-771 | infra   | deploy procedure — `scripts/deploy.sh`                                             |
 | AC-777 | gap     | needs an e2e driving the scenario                                                  |
-| AC-785 | gap     | needs an e2e driving the scenario                                                  |
