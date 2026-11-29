@@ -328,12 +328,6 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-405 | gap     | e2e covers a document over the cap, not a photo after re-encoding                  |
 | AC-445 | infra   | `scripts/binary-key/load-binary-key.sh` refuses a non-tmpfs target; runbook review |
 | AC-544 | retired | —                                                                                  |
-| AC-629 | gap     | needs an e2e driving the scenario                                                  |
-| AC-631 | gap     | needs an e2e driving the scenario                                                  |
-| AC-639 | gap     | needs an e2e driving the scenario                                                  |
-| AC-641 | gap     | needs an e2e driving the scenario                                                  |
-| AC-672 | gap     | needs an e2e driving the scenario                                                  |
-| AC-681 | gap     | needs an e2e driving the scenario                                                  |
 | AC-720 | gap     | needs an e2e: a live refresh keeps an open draft form and Storno confirmation      |
 | AC-745 | gap     | needs an e2e driving the scenario                                                  |
 | AC-746 | gap     | needs an e2e driving the scenario                                                  |

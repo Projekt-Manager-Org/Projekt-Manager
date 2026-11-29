@@ -1,6 +1,20 @@
-import { test, expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
 import { clickView, expectViewReachable } from './nav-helpers';
+import { STRINGS } from '../src/config/strings';
+import { AUDIT_ACTION_LABELS } from '../src/config/auditActionLabels';
+import { AUDIT_PAGE_SIZE } from '../src/config/auditPageSize';
+import { SEED_USERS } from '../src/test/seedAssumptions';
 
 /**
  * E2E — Activity feed / global Aktivität view.
@@ -15,6 +29,9 @@ import { clickView, expectViewReachable } from './nav-helpers';
  *     `src/server/__tests__/audit-log.test.ts`.
  *   - AC-75 — worker and bookkeeper lack `audit:read`: the nav tab and
  *     the deep link are denied.
+ *   - AC-629, AC-631, AC-639, AC-641, AC-672, AC-681 — one flow over the
+ *     Aktivität view, the project activity feed and the activity dock
+ *     (`walks the Activity ACs`).
  *
  * Auth: each describe uses the pre-authenticated storage state for its
  * target role (see e2e/auth.setup.ts). No per-test login — that path
@@ -443,5 +460,478 @@ test.describe('AC-625: destructive entries — owner sees them, others do not', 
       const purgeRows = page.locator('[data-testid^="activity-feed-row-"][data-action="purge"]');
       await expect(purgeRows).not.toHaveCount(0);
     });
+  });
+});
+
+// ---------------------------------------------------------------
+// AC-629, AC-631, AC-639, AC-641, AC-672, AC-681 — the Activity screen
+// ---------------------------------------------------------------
+//
+// One flow over the Aktivität view, the project activity feed and the
+// activity dock, a test.step per AC. The fixtures are created here and
+// carry a unique stamp, so each case exists whatever earlier specs did;
+// the API is the oracle for which audit entries were recorded.
+
+const PDF_FIXTURE = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'fixtures',
+  'sample.pdf',
+);
+
+/** AC-681: a recorded entry shows in an open feed within 2 seconds. */
+const LIVE_REFRESH_MS = 2_000;
+
+/** An audit entry as `GET /api/audit` returns it (data-model.md §5.10). */
+interface ApiAuditEntry {
+  id: string;
+  createdAt: string;
+  actorId: string | null;
+  entityType: string;
+  entityId: string;
+  entityLabel: string | null;
+  action: string;
+}
+
+async function okJson<T>(res: Promise<APIResponse>, what: string): Promise<T> {
+  const r = await res;
+  expect(r.ok(), `${what} returned ${r.status()}`).toBe(true);
+  return (await r.json()) as T;
+}
+
+async function auditEntries(api: APIRequestContext, query: string): Promise<ApiAuditEntry[]> {
+  const url = `/api/audit?${query}`;
+  return (await okJson<{ data: ApiAuditEntry[] }>(api.get(url), `GET ${url}`)).data;
+}
+
+const sortedIds = (entries: ApiAuditEntry[]) => entries.map((e) => e.id).sort();
+
+/** The ids of the entries a feed renders, sorted. */
+async function shownIds(feed: Locator): Promise<string[]> {
+  const prefix = 'activity-feed-row-';
+  const ids = await feed
+    .locator(`[data-testid^="${prefix}"]`)
+    .evaluateAll(
+      (els, p) => els.map((e) => e.getAttribute('data-testid')!.slice(p.length)),
+      prefix,
+    );
+  return ids.sort();
+}
+
+/** `YYYY-MM-DD` in the local time zone, which the browser shares with the runner. */
+function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Turns `Alles anzeigen` on. Unlike `showAllActivity`, it waits for no
+ * fetch: the caller's assertions wait for the rows, so a toggle that
+ * fetches nothing fails the step that checks it, not an earlier wait.
+ */
+async function turnOnShowAll(page: Page): Promise<void> {
+  const toggle = page.getByTestId('activity-recipient-toggle');
+  await toggle.check();
+  await expect(toggle).toBeChecked();
+}
+
+/**
+ * A part of an activity dock row, which reads `Aktor · Projekt ·
+ * Beschreibung` (ui/index.md §8.1.2): the row's first child holds the
+ * three parts and the two `·` separators between them.
+ */
+function dockRowPart(row: Locator, part: 'project' | 'description'): Locator {
+  return row
+    .locator(':scope > span')
+    .first()
+    .locator(':scope > span')
+    .nth(part === 'project' ? 2 : 4);
+}
+
+/** Expands the activity dock, collapsed on page load (AC-634). */
+async function expandDock(page: Page): Promise<Locator> {
+  const panel = page.getByTestId('activity-dock-panel');
+  await page.getByTestId('activity-dock-toggle').click();
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/**
+ * Resolves once the page has asked for its realtime event stream. Its
+ * response would come later: the Vite dev proxy holds the headers back
+ * until the first frame, a heartbeat up to 25 s away. The server
+ * subscribes the stream on the request, so the flow records an entry
+ * only after a feed fetch sent after the request has returned — ample
+ * time for that.
+ */
+function eventStreamRequested(page: Page): Promise<unknown> {
+  return page.waitForRequest((r) => new URL(r.url()).pathname === '/api/events');
+}
+
+test.describe('Activity screen', () => {
+  test.use({ storageState: STORAGE_STATES.owner });
+
+  /**
+   * The worker the flow creates, deleted after it — also after a failure —
+   * so later specs see the seeded workers only.
+   */
+  let workerId: string | undefined;
+
+  test.afterAll(async ({ browser }) => {
+    if (!workerId) return;
+    const owner = await browser.newContext({ storageState: STORAGE_STATES.owner });
+    try {
+      const res = await owner.request.delete(`/api/users/${workerId}`);
+      expect(res.ok(), `DELETE the flow's worker returned ${res.status()}`).toBe(true);
+    } finally {
+      await owner.close();
+    }
+  });
+
+  test('walks the Activity ACs', async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    const api = page.request;
+    const office = await browser.newContext({ storageState: STORAGE_STATES.office });
+    try {
+      const stamp = `Akt${Date.now() % 1_000_000_000}`;
+      const today = localDay(new Date());
+      const { users } = await okJson<{
+        users: { id: string; username: string; displayName: string }[];
+      }>(api.get('/api/users?limit=200'), 'GET /api/users');
+      const officeUser = users.find((u) => u.username === SEED_USERS.office.username);
+      expect(officeUser, 'the seeded office user').toBeDefined();
+
+      const customer = await okJson<{ id: string }>(
+        api.post('/api/customers', { data: { name: `Aktivitätskunde ${stamp}` } }),
+        'POST /api/customers',
+      );
+      // A worker whose name makes the assignment's description too long
+      // for a dock line (AC-639).
+      const workerName =
+        `Monteurin ${stamp} mit einem Anzeigenamen, der für eine Zeile im ` +
+        'Aktivitätsdock viel zu lang ist und deshalb abgeschnitten werden muss';
+      const worker = await okJson<{ id: string }>(
+        api.post('/api/users', {
+          data: {
+            username: `akt_${stamp.toLowerCase()}`,
+            displayName: workerName,
+            password: `E2e-${crypto.randomUUID()}`,
+            roles: ['worker'],
+          },
+        }),
+        'POST /api/users',
+      );
+      workerId = worker.id;
+
+      const createProject = (suffix: string, title: string) =>
+        okJson<{ id: string; number: string }>(
+          api.post('/api/projects', {
+            data: { number: `${stamp}-${suffix}`, title, customerId: customer.id },
+          }),
+          'POST /api/projects',
+        );
+      // A title too long for the dock's project slot, so the one-line
+      // check of AC-639 covers that slot too.
+      const project = await createProject(
+        'P',
+        'Aktivität Projekt Dachsanierung mit Gaubenausbau, Fassadendämmung und neuer Entwässerung',
+      );
+      const neighbour = await createProject('Q', 'Aktivität Nachbarprojekt');
+      const patchProject = (ctx: APIRequestContext, id: string, data: object) =>
+        okJson(ctx.patch(`/api/projects/${id}`, { data }), `PATCH /api/projects/${id}`);
+      await patchProject(api, project.id, { notes: `Notiz ${stamp}` });
+      await patchProject(office.request, project.id, { notes: `Büronotiz ${stamp}` });
+      await patchProject(api, project.id, { assignedWorkerIds: [worker.id] });
+      const createDraft = (ctx: APIRequestContext) =>
+        okJson<{ id: string }>(
+          ctx.post('/api/invoices', {
+            data: {
+              projectId: project.id,
+              lines: [
+                {
+                  description: 'Anstrich',
+                  quantity: 1,
+                  unit: 'pauschal',
+                  unitPrice: 100,
+                  taxRate: 19,
+                },
+              ],
+              taxMode: 'standard',
+              performanceDate: today,
+            },
+          }),
+          'POST /api/invoices',
+        );
+      const invoice = await createDraft(api);
+
+      const fileName = `Aufmaß ${stamp}.pdf`;
+      await page.goto(`/projects/${project.id}`);
+      await page
+        .getByTestId('project-detail-upload-cta')
+        .getByTestId('attachment-binary-input')
+        .setInputFiles({
+          name: fileName,
+          mimeType: 'application/pdf',
+          buffer: fs.readFileSync(PDF_FIXTURE),
+        });
+      let attachmentId: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            const { data } = await okJson<{ data: { id: string; fileName: string }[] }>(
+              api.get(`/api/projects/${project.id}/attachments`),
+              'GET attachments',
+            );
+            attachmentId = data.find((a) => a.fileName === fileName)?.id;
+            return attachmentId;
+          },
+          { message: 'the uploaded attachment is stored', timeout: 15_000 },
+        )
+        .toBeDefined();
+
+      // Every entry the fixtures recorded. `entityId` is the project for a
+      // worker assignment (data-model.md §5.10).
+      const universe = (
+        await Promise.all(
+          [customer.id, worker.id, project.id, neighbour.id, invoice.id, attachmentId!].map((id) =>
+            auditEntries(api, `entityId=${id}&limit=1000`),
+          ),
+        )
+      ).flat();
+      const projectLabel = (id: string) =>
+        universe.find(
+          (e) => e.entityType === 'project' && e.entityId === id && e.action === 'create',
+        )?.entityLabel;
+      const list = page.getByTestId('audit-list');
+
+      await test.step('AC-631 the project activity feed shows the entries of the project and of its worker assignments, attachments and invoices', async () => {
+        const belongs = (e: ApiAuditEntry) =>
+          ((e.entityType === 'project' || e.entityType === 'project_worker') &&
+            e.entityId === project.id) ||
+          (e.entityType === 'attachment' && e.entityId === attachmentId) ||
+          (e.entityType === 'invoice' && e.entityId === invoice.id);
+        const expected = universe.filter(belongs);
+        const types = (entries: ApiAuditEntry[]) =>
+          [...new Set(entries.map((e) => e.entityType))].sort();
+        expect(types(expected)).toEqual(['attachment', 'invoice', 'project', 'project_worker']);
+        // Entries of another project, a customer and a user stay out.
+        expect(types(universe.filter((e) => !belongs(e)))).toEqual(['customer', 'project', 'user']);
+
+        await page.goto('/kanban');
+        await page.getByTestId(`project-card-${project.id}`).click();
+        const panelFeed = page.getByTestId('project-activity-feed');
+        await expect.poll(() => shownIds(panelFeed)).toEqual(sortedIds(expected));
+
+        await page.goto(`/projects/${project.id}`);
+        const pageFeed = page.getByTestId('project-detail-activity-feed');
+        await expect.poll(() => shownIds(pageFeed)).toEqual(sortedIds(expected));
+      });
+
+      await test.step('AC-672 with Alles anzeigen on, the Aktivität view lists every entry disclosed to the user', async () => {
+        // The case set: fixture entries the default view leaves out.
+        const scoped = new Set(
+          (await auditEntries(api, 'recipientScope=true&limit=1000')).map((e) => e.id),
+        );
+        const hiddenByDefault = universe.filter((e) => !scoped.has(e.id));
+        expect(hiddenByDefault.length, 'entries the default view leaves out').toBeGreaterThan(0);
+
+        await page.goto('/audit');
+        const anyRow = list.locator('[data-testid^="activity-feed-row-"]');
+        await expect(
+          anyRow.or(list.getByTestId('activity-recipient-empty-state')).first(),
+        ).toBeVisible();
+        for (const e of hiddenByDefault) {
+          await expect(list.getByTestId(`activity-feed-row-${e.id}`)).toHaveCount(0);
+        }
+
+        await turnOnShowAll(page);
+        const disclosed = sortedIds(await auditEntries(api, `limit=${AUDIT_PAGE_SIZE}`));
+        for (const e of hiddenByDefault) expect(disclosed).toContain(e.id);
+        await expect.poll(() => shownIds(list)).toEqual(disclosed);
+      });
+
+      await test.step('AC-629 the Aktivität view shows only the entries matching all the filters set', async () => {
+        // Each filter narrows the previous set and leaves a case to show.
+        // The name filter ignores case (ui/management.md §8.13).
+        const query = stamp.toLowerCase();
+        const byName = universe.filter((e) => e.entityLabel?.toLowerCase().includes(query));
+        const byType = byName.filter((e) => e.entityType === 'project');
+        const byAction = byType.filter((e) => e.action === 'update');
+        const byActor = byAction.filter((e) => e.actorId === officeUser!.id);
+        const stages = [byName, byType, byAction, byActor];
+        for (const [i, stage] of stages.entries()) {
+          expect(stage.length, `filter stage ${i}`).toBeGreaterThan(0);
+          if (i > 0) expect(stage.length, `filter stage ${i}`).toBeLessThan(stages[i - 1].length);
+        }
+        // The date bounds are checked against the entries' day: today.
+        expect(byAction.map((e) => localDay(new Date(e.createdAt)))).toEqual(
+          byAction.map(() => today),
+        );
+        const dayOffset = (days: number) => localDay(new Date(Date.now() + days * 86_400_000));
+
+        // Each change below shows a set other than the one before it, so
+        // a stale list cannot pass for the filtered one.
+        const expectShown = async (entries: ApiAuditEntry[]) => {
+          if (entries.length === 0)
+            await expect(list.getByTestId('audit-empty-state')).toBeVisible();
+          await expect.poll(() => shownIds(list)).toEqual(sortedIds(entries));
+        };
+        const from = page.getByTestId('audit-filter-from');
+        const to = page.getByTestId('audit-filter-to');
+
+        await page.goto('/audit');
+        await turnOnShowAll(page);
+        await page.getByTestId('audit-filter-entity-label').fill(query);
+        await expectShown(byName);
+        await page
+          .getByTestId('audit-filter-entity-type')
+          .selectOption({ label: STRINGS.audit.entityProject });
+        await expectShown(byType);
+        await page
+          .getByTestId('audit-filter-action')
+          .selectOption({ label: AUDIT_ACTION_LABELS.update });
+        await expectShown(byAction);
+        // Each date bound alone: a day after the entries' day excludes
+        // them, their day itself is included.
+        await from.fill(dayOffset(1));
+        await expectShown([]);
+        await from.fill(today);
+        await expectShown(byAction);
+        await from.fill('');
+        await to.fill(dayOffset(-1));
+        await expectShown([]);
+        await to.fill(today);
+        await expectShown(byAction);
+        await page
+          .getByTestId('audit-filter-actor')
+          .selectOption({ label: officeUser!.displayName });
+        await expectShown(byActor);
+      });
+
+      await test.step("AC-641 the Aktivität view and the activity dock show each entry's project, or — for an entry without one", async () => {
+        const pLabel = projectLabel(project.id);
+        const qLabel = projectLabel(neighbour.id);
+        expect(pLabel).toContain(project.number);
+        expect(qLabel).toContain(neighbour.number);
+        const expectedProject = (e: ApiAuditEntry) => {
+          switch (e.entityType) {
+            case 'project':
+            case 'project_worker':
+              return projectLabel(e.entityId);
+            case 'attachment':
+            case 'invoice':
+              return pLabel;
+            default:
+              return '—';
+          }
+        };
+        expect([...new Set(universe.map(expectedProject))].sort()).toEqual(
+          [pLabel, qLabel, '—'].sort(),
+        );
+
+        await page.goto('/audit');
+        await turnOnShowAll(page);
+        for (const e of universe) {
+          await expect(
+            list.getByTestId(`activity-feed-row-${e.id}`).getByTestId('audit-row-project'),
+            `${e.entityType} ${e.action}`,
+          ).toHaveText(expectedProject(e)!);
+        }
+
+        await page.goto('/kanban');
+        const dock = await expandDock(page);
+        for (const e of universe) {
+          await expect(
+            dockRowPart(dock.getByTestId(`activity-feed-row-${e.id}`), 'project'),
+            `${e.entityType} ${e.action}`,
+          ).toHaveText(expectedProject(e)!);
+        }
+      });
+
+      await test.step('AC-639 the activity dock shows each entry on one line, a description that does not fit cut off with an ellipsis', async () => {
+        // Narrow enough that the worker's name does not fit the line, wide
+        // enough for the dock to show (above 768 px, AC-636).
+        const viewport = page.viewportSize()!;
+        await page.setViewportSize({ width: 1024, height: 800 });
+        await page.goto('/kanban');
+        const dock = await expandDock(page);
+        const assignment = universe.find((e) => e.entityType === 'project_worker');
+        const description = dockRowPart(
+          dock.getByTestId(`activity-feed-row-${assignment!.id}`),
+          'description',
+        );
+        await expect(description).toContainText(workerName);
+
+        // Every row, the long one among them, holds one line: its content
+        // box is less than two lines high.
+        const rows = dock.locator('[data-testid^="activity-feed-row-"]');
+        const measured = await rows.evaluateAll((els) =>
+          els.map((row) => {
+            const s = getComputedStyle(row);
+            const content =
+              row.getBoundingClientRect().height -
+              ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+                .map((p) => parseFloat(s[p as 'paddingTop']))
+                .reduce((a, b) => a + b, 0);
+            return {
+              id: row.getAttribute('data-testid'),
+              lines: content / parseFloat(s.lineHeight),
+            };
+          }),
+        );
+        expect(measured.length).toBeGreaterThanOrEqual(universe.length);
+        for (const row of measured) {
+          expect(row.lines, `${row.id} lines`).toBeGreaterThan(0);
+          expect(row.lines, `${row.id} lines`).toBeLessThan(2);
+        }
+
+        // The long description does not fit and is cut off with an ellipsis.
+        expect(
+          await description.evaluate((el) => ({
+            overflows: el.scrollWidth > el.clientWidth,
+            textOverflow: getComputedStyle(el).textOverflow,
+            clipped: getComputedStyle(el).overflowX !== 'visible',
+          })),
+        ).toEqual({ overflows: true, textOverflow: 'ellipsis', clipped: true });
+        await page.setViewportSize(viewport);
+      });
+
+      await test.step('AC-681 a recorded entry appears in the open Aktivität view and project activity feed within 2 s, without a refresh', async () => {
+        const appearsInTime = (row: Locator, recordedAt: number) =>
+          expect(row).toBeVisible({
+            timeout: Math.max(1, LIVE_REFRESH_MS - (Date.now() - recordedAt)),
+          });
+
+        // A row only the `Alles anzeigen` list holds shows that list's
+        // fetch, sent after the stream request, has returned.
+        const scoped = new Set(
+          (await auditEntries(api, 'recipientScope=true&limit=1000')).map((e) => e.id),
+        );
+        const fullListOnly = universe.find((e) => !scoped.has(e.id));
+        expect(fullListOnly, 'an entry the default view leaves out').toBeDefined();
+
+        let stream = eventStreamRequested(page);
+        await page.goto('/audit');
+        await stream;
+        await turnOnShowAll(page);
+        await expect(list.getByTestId(`activity-feed-row-${fullListOnly!.id}`)).toBeVisible();
+        await patchProject(office.request, neighbour.id, { notes: `Live ${stamp}` });
+        let recordedAt = Date.now();
+        const [update] = await auditEntries(api, `entityId=${neighbour.id}&action=update&limit=1`);
+        await appearsInTime(list.getByTestId(`activity-feed-row-${update.id}`), recordedAt);
+
+        stream = eventStreamRequested(page);
+        await page.goto('/kanban');
+        await stream;
+        await page.getByTestId(`project-card-${project.id}`).click();
+        const feed = page.getByTestId('project-activity-feed');
+        await expect(feed.locator('[data-testid^="activity-feed-row-"]').first()).toBeVisible();
+        const draft = await createDraft(office.request);
+        recordedAt = Date.now();
+        const [created] = await auditEntries(api, `entityId=${draft.id}`);
+        await appearsInTime(feed.getByTestId(`activity-feed-row-${created.id}`), recordedAt);
+      });
+    } finally {
+      await office.close();
+    }
   });
 });
