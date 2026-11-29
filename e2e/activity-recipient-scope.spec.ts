@@ -20,19 +20,16 @@ import { clickView } from './nav-helpers';
  *   - `Alles anzeigen` toggled on + RBAC feed empty → `"Keine Aktivität"`.
  *
  * Uses `chromium-mutating` because the spec seeds rules via the API to
- * drive the recipient-scoping observation.
+ * drive the recipient-scoping observation. The AC-662 test disables the
+ * rules that admit the owner by role while it runs, so entries earlier
+ * specs recorded cannot fill the owner's default view.
  */
 
 test.describe.configure({ mode: 'serial' });
 
 /**
- * Remove every pre-existing rule for a given eventClass. This is
- * required for fixture isolation: the DB seed installs a
- * `project.archived → roles: ['owner']` rule, and earlier specs may
- * archive projects that match it — producing audit rows the
- * recipient-scoped view renders for owner. Deleting the seed rule
- * before posting a bookkeeper-only rule makes the "caller is not a
- * recipient" premise structurally true regardless of prior mutations.
+ * Remove every pre-existing rule for a given eventClass, so the AC-662
+ * test can post its own bookkeeper-only rule for that class.
  */
 async function clearRulesForEvent(request: APIRequestContext, eventClass: string): Promise<void> {
   const listRes = await request.get('/api/notification-rules');
@@ -58,20 +55,34 @@ test.describe('AC-660: Aktivität defaults to recipient-scoped; Alles anzeigen s
   test.describe('owner', () => {
     test.use({ storageState: STORAGE_STATES.owner });
 
+    /** Rules admitting the owner that the AC-662 test disables. */
+    const disabledRuleIds: string[] = [];
+
     // Restore the seed rule for `project.archived → owner` that the
-    // 'distinctive empty-state' test clears for fixture isolation.
-    // Without this, specs that run after this file (e.g. activity-feed.spec.ts)
-    // find no owner-recipient rule and see 0 rows in the default view.
+    // 'distinctive empty-state' test clears for fixture isolation, and
+    // re-enable the owner rules it disables. Without this, specs that
+    // run after this file find no owner-recipient rule and see 0 rows in
+    // the default view.
     test.afterAll(async ({ browser }) => {
       const ctx = await browser.newContext({ storageState: STORAGE_STATES.owner });
       try {
-        await ctx.request.post('/api/notification-rules', {
+        // Soft, so one failed restore does not skip the others.
+        for (const id of disabledRuleIds) {
+          const res = await ctx.request.patch(`/api/notification-rules/${id}`, {
+            data: { enabled: true },
+          });
+          expect.soft(res.ok(), `re-enabling rule ${id} failed: ${res.status()}`).toBe(true);
+        }
+        const res = await ctx.request.post('/api/notification-rules', {
           data: {
             eventClass: 'project.archived',
             recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
             enabled: true,
           },
         });
+        expect
+          .soft(res.ok(), `restoring the owner archive rule failed: ${res.status()}`)
+          .toBe(true);
       } finally {
         await ctx.close();
       }
@@ -102,13 +113,29 @@ test.describe('AC-660: Aktivität defaults to recipient-scoped; Alles anzeigen s
     test('AC-662: distinctive empty-state when rules exist but caller is not a recipient', async ({
       page,
     }) => {
-      // Fixture isolation: remove every existing `project.archived` rule
-      // so the seed rule (owner) and any rules left by prior specs do not
-      // bleed rows into the recipient-scoped view for owner. Then POST a
-      // bookkeeper-only rule so the premise "rules exist but caller is not
-      // a recipient" is structurally true — independent of what earlier
-      // specs archived.
+      // Fixture isolation: the recipient-scoped view applies the rules as
+      // they are now to every entry earlier specs recorded, so no rule
+      // may admit the owner by role. Replace the `project.archived` rules
+      // with a bookkeeper-only one (rules exist, the caller is not a
+      // recipient), and disable every other enabled rule naming the owner
+      // role, e.g. the seeded `project.attachment_added`; `afterAll`
+      // re-enables exactly those. Rules naming the owner by user id or
+      // as an assigned worker are not isolated: the owner is never
+      // assignable (AC-515), and no spec names the owner by id.
       await clearRulesForEvent(page.request, 'project.archived');
+      const listRes = await page.request.get('/api/notification-rules');
+      expect(listRes.ok(), `GET /api/notification-rules failed: ${listRes.status()}`).toBe(true);
+      const { data: rules } = (await listRes.json()) as {
+        data: { id: string; enabled: boolean; recipientSpec: { roles: string[] } }[];
+      };
+      for (const rule of rules) {
+        if (!rule.enabled || !rule.recipientSpec.roles.includes('owner')) continue;
+        const res = await page.request.patch(`/api/notification-rules/${rule.id}`, {
+          data: { enabled: false },
+        });
+        expect(res.ok(), `disabling rule ${rule.id} failed: ${res.status()}`).toBe(true);
+        disabledRuleIds.push(rule.id);
+      }
 
       const fixtureRes = await page.request.post('/api/notification-rules', {
         data: {
