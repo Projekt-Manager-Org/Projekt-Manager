@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { clickView } from './nav-helpers';
+import { STORAGE_STATES } from './storage-states';
 import { STRINGS } from '../src/config/strings';
 
 /**
@@ -1118,5 +1119,117 @@ test.describe('Management flows', () => {
         stored.address!.city,
       );
     });
+  });
+
+  // ---------------------------------------------------------------
+  // The worker's Meine Projekte view: a test.step per [vis] AC, on
+  // projects created here and assigned to the seeded worker. The worker's
+  // own project list is the oracle for what the view lists.
+  // ---------------------------------------------------------------
+  test('walks the Meine Projekte ACs', async ({ page, browser }) => {
+    const stamp = Date.now() % 1_000_000_000;
+    /** The local calendar date `offset` days from today, as the API stores it. */
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    };
+    const today = day(0);
+
+    const context = await browser.newContext({ storageState: STORAGE_STATES.worker });
+    const worker = await context.newPage();
+    const customer = await apiPost<ApiCustomer>(page, '/api/customers', {
+      name: `Meine Projekte ${stamp}`,
+    });
+    const created: string[] = [];
+    try {
+      const me = await apiGet<{ user: { id: string } }>(worker, '/api/auth/me');
+      // Each group's cases, keyed by the group's initial and display order:
+      // Heute — the end today, a span across today, the start today;
+      // Demnächst — two starts after today; Weitere — a past span, a past
+      // start, no dates. The API lists newest first, which this creation
+      // order makes no group's display order: only sorting puts them in order.
+      const fixtures: [string, string | null, string | null][] = [
+        ['H2', day(-3), day(2)],
+        ['W2', day(-2), null],
+        ['D1', day(1), day(4)],
+        ['H1', day(-5), today],
+        ['W3', null, null],
+        ['D2', day(10), null],
+        ['H3', today, null],
+        ['W1', day(-20), day(-10)],
+      ];
+      for (const [key, plannedStart, plannedEnd] of fixtures) {
+        const p = await apiPost<{ id: string }>(page, '/api/projects', {
+          number: `MP${stamp}-${key}`,
+          title: `Meine Projekte ${key}`,
+          customerId: customer.id,
+          plannedStart,
+          plannedEnd,
+          assignedWorkerIds: [me.user.id],
+        });
+        created.push(p.id);
+      }
+
+      await test.step('AC-753 Meine Projekte groups the assigned projects under Heute, Demnächst and Weitere, each by planned start, undated last', async () => {
+        type Listed = { id: string; plannedStart: string | null; plannedEnd: string | null };
+        const listed = (await apiGet<{ data: Listed[] }>(worker, '/api/projects')).data;
+        const byId = new Map(listed.map((p) => [p.id, p]));
+        // The rule below compares the dates as the API lists them.
+        fixtures.forEach(([key, start, end], i) => {
+          const p = byId.get(created[i]!);
+          expect(p && [p.plannedStart, p.plannedEnd], key).toEqual([start, end]);
+        });
+
+        // The groups by the AC's rule; every group holds its fixtures.
+        const groupOf = ({ plannedStart: start, plannedEnd: end }: Listed) => {
+          if (start === today || end === today || (start && end && start < today && end > today)) {
+            return 'Heute';
+          }
+          return start && start > today ? 'Demnächst' : 'Weitere';
+        };
+        const expected = new Map<string, string[]>();
+        for (const p of listed)
+          expected.set(groupOf(p), [...(expected.get(groupOf(p)) ?? []), p.id]);
+        const fixtureGroup = { H: 'Heute', D: 'Demnächst', W: 'Weitere' } as const;
+        fixtures.forEach(([key], i) => {
+          expect(expected.get(fixtureGroup[key[0] as 'H' | 'D' | 'W']), key).toContain(created[i]);
+        });
+
+        // Each group in order, its rows' ids in order.
+        await worker.goto('/meine-projekte');
+        const view = worker.getByTestId('my-projects-view');
+        const read = () =>
+          view.locator('section').evaluateAll((sections) =>
+            sections.map((s) => ({
+              heading: s.querySelector('h2')?.textContent ?? '',
+              ids: Array.from(s.querySelectorAll('[data-testid^="my-project-row-"]')).map((r) =>
+                r.getAttribute('data-testid')!.slice('my-project-row-'.length),
+              ),
+            })),
+          );
+        await expect
+          .poll(async () => (await read()).map((s) => [s.heading.split(' ')[0], [...s.ids].sort()]))
+          .toEqual(
+            ['Heute', 'Demnächst', 'Weitere'].map((g) => [g, [...(expected.get(g) ?? [])].sort()]),
+          );
+        // Within a group, by planned start; the undated at the end.
+        for (const { heading, ids } of await read()) {
+          const starts = ids.map((id) => byId.get(id)!.plannedStart ?? '9999-12-31');
+          expect(starts, heading).toEqual([...starts].sort());
+        }
+      });
+    } finally {
+      await context.close();
+      // Archive the fixtures, then delete the customer, which purges them
+      // (AC-531). Soft: a failed cleanup must not mask the failing AC step.
+      for (const id of created) {
+        const res = await page.request.delete(`/api/projects/${id}`);
+        expect.soft(res.ok(), `archive ${id}: ${res.status()}`).toBe(true);
+      }
+      const res = await page.request.delete(`/api/customers/${customer.id}`);
+      expect.soft(res.ok(), `delete customer: ${res.status()}`).toBe(true);
+    }
   });
 });

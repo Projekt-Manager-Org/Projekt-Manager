@@ -9,6 +9,7 @@ import {
 import AxeBuilder from '@axe-core/playwright';
 import { STORAGE_STATES } from './storage-states';
 import { EXPECTED_RESTORE_PHRASE } from '../src/test/seedAssumptions';
+import { STATE_CONFIGS, STATE_FALLBACK_COLOR } from '../src/config/stateConfig';
 
 /**
  * AC-748: text meets WCAG AA contrast against its surface in both themes.
@@ -23,6 +24,8 @@ import { EXPECTED_RESTORE_PHRASE } from '../src/test/seedAssumptions';
  * responses or a stubbed browser API. No walk writes data: an API write
  * that no stub answers is blocked and fails the test. The seeded users
  * store `system`, so `colorScheme` picks the theme.
+ *
+ * AC-742: each dark walk first checks that its screen's surfaces are dark.
  */
 
 type Scheme = 'light' | 'dark';
@@ -36,6 +39,111 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
 async function expectTheme(page: Page, scheme: Scheme): Promise<void> {
   if (scheme === 'dark') await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   else await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'dark');
+}
+
+/** Transitions and animations would let a check read a color mid-change. */
+const NO_TRANSITIONS =
+  '*, *::before, *::after { transition: none !important; animation: none !important; }';
+
+/**
+ * Fills that stay bright in the dark theme, so are no surface: the accent
+ * and status fills and the disabled primary action's (tokens.css), and the
+ * workflow-state colors, theme-independent by design (stateConfig.ts).
+ */
+const FILL_TOKENS = [
+  '--color-accent',
+  '--color-accent-hover',
+  '--color-accent-on-inverse',
+  '--color-danger',
+  '--color-danger-strong',
+  '--color-warning',
+  '--color-success',
+  '--color-text-subtle',
+];
+const STATE_FILLS = [...STATE_CONFIGS.map((s) => s.color), STATE_FALLBACK_COLOR];
+
+/**
+ * AC-742: the page's surfaces that are not dark. A surface is the page
+ * ground and every opaque background a rendered element paints, but a
+ * fill above. Dark: white text contrasts more with it than black does,
+ * so its relative luminance is below √(1.05 · 0.05) − 0.05 ≈ 0.179. A
+ * translucent background counts as blended over the nearest opaque one
+ * behind it in the tree, as axe approximates it.
+ */
+async function lightSurfaces(page: Page): Promise<string[]> {
+  await page.addStyleTag({ content: NO_TRANSITIONS });
+  return page.evaluate(
+    ({ fillTokens, stateFills }) => {
+      const maxLuminance = Math.sqrt(1.05 * 0.05) - 0.05;
+      const probe = document.body.appendChild(document.createElement('div'));
+      const computed = (color: string): string => {
+        probe.style.backgroundColor = color;
+        return getComputedStyle(probe).backgroundColor;
+      };
+      const fills = new Set([
+        ...fillTokens.map((t) => computed(`var(${t})`)),
+        ...stateFills.map(computed),
+      ]);
+      probe.remove();
+
+      // `rgb(…)`, or `color(srgb …)` for a color-mix().
+      const channels = (color: string): number[] | null => {
+        const rgb = /^rgba?\(([^)]+)\)$/.exec(color);
+        const srgb = /^color\(srgb ([^)]+)\)$/.exec(color);
+        const parts = (rgb ?? srgb)?.[1]!
+          .split(/[\s,/]+/)
+          .filter(Boolean)
+          .map(Number);
+        if (!parts || parts.length < 3 || parts.some(Number.isNaN)) return null;
+        const [r, g, b, a = 1] = parts;
+        return rgb ? [r! / 255, g! / 255, b! / 255, a] : [r!, g!, b!, a];
+      };
+      const luminance = ([r, g, b]: number[]): number => {
+        const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * lin(r!) + 0.7152 * lin(g!) + 0.0722 * lin(b!);
+      };
+      const describe = (el: Element): string => {
+        const id = el.getAttribute('data-testid');
+        // `_panel_1m7ng_22` is `.panel`.
+        const cls = [...el.classList].map((c) => c.replace(/^_([\w-]+)_[0-9a-z]{1,5}_\d+$/, '$1'));
+        return `${el.localName}${id ? `[data-testid="${id}"]` : ''}${cls.map((c) => `.${c}`).join('')}`;
+      };
+
+      const offenders = new Set<string>();
+      const html = document.documentElement;
+      const opaque = (el: Element) => channels(getComputedStyle(el).backgroundColor)?.[3] === 1;
+      // Without an opaque root or body, the browser's white canvas shows.
+      if (!opaque(html) && !opaque(document.body)) offenders.add('page ground — transparent');
+      /** The nearest opaque background behind `el`; the white canvas if none. */
+      const behind = (el: Element): number[] => {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const c = channels(getComputedStyle(p).backgroundColor);
+          if (c && c[3] === 1) return c;
+        }
+        return [1, 1, 1, 1];
+      };
+      const elements = [html, document.body, ...Array.from(document.body.querySelectorAll('*'))];
+      for (const el of elements) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        const background = getComputedStyle(el).backgroundColor;
+        const c = channels(background);
+        if (!c) {
+          offenders.add(`${describe(el)} — unmeasured: ${background}`);
+          continue;
+        }
+        const [, , , a] = c;
+        if (a === 0 || fills.has(background)) continue;
+        // A translucent background as it shows over the one behind it.
+        const base = behind(el);
+        const shown = c.slice(0, 3).map((v, i) => v * a! + base[i]! * (1 - a!));
+        if (luminance(shown) >= maxLuminance) offenders.add(`${describe(el)} — ${background}`);
+      }
+      return [...offenders];
+    },
+    { fillTokens: FILL_TOKENS, stateFills: STATE_FILLS },
+  );
 }
 
 /** axe's contrast findings within `include`: failures and unmeasured text. */
@@ -197,10 +305,7 @@ async function enterState(page: Page, target: Locator, host: string): Promise<st
  * it. Returns the selector the walk checks within.
  */
 async function settle(page: Page, root: Locator | null): Promise<string> {
-  // Transitions and animations would let axe measure a color mid-change.
-  await page.addStyleTag({
-    content: '*, *::before, *::after { transition: none !important; animation: none !important; }',
-  });
+  await page.addStyleTag({ content: NO_TRANSITIONS });
   if (!root) return 'body';
   await isolate(root);
   return `[${ROOT_ATTR}]`;
@@ -1010,6 +1115,13 @@ for (const scheme of SCHEMES) {
 
         test(`AC-748: ${walk.name}`, async ({ page }) => {
           const root = await walk.open(page);
+          if (scheme === 'dark') {
+            await test.step('AC-742 the screen renders with dark surfaces', async () => {
+              await expectTheme(page, scheme);
+              const light = await lightSurfaces(page);
+              expect(light, light.join('\n')).toEqual([]);
+            });
+          }
           await expectAaContrast(page, scheme, root);
         });
       });
