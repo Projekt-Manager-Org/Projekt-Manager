@@ -4,8 +4,8 @@
  * All policy-level values that were previously scattered across route handlers
  * and service modules live here. Environment-dependent values are resolved
  * via getEnv() at call time — never from process.env at import time, because
- * that bypass let ALLOW_INSECURE_HTTP and NODE_ENV be read from the raw env
- * even after env.ts validated a different value (consolidation review C-3).
+ * that bypass let NODE_ENV be read from the raw env even after env.ts
+ * validated a different value (consolidation review C-3).
  */
 
 import { getEnv } from './env.js';
@@ -42,8 +42,7 @@ export const AUTH_CONFIG = {
 /**
  * Whether to set the `Secure` flag on session cookies.
  *
- * Production with real TLS → true. Explicit HTTP evaluation mode
- * (ALLOW_INSECURE_HTTP=true, see ADR-0013) → false. Development → false.
+ * Production (always behind TLS) → true. Development and test → false.
  *
  * Reads from the validated env (env.ts) — requires validateEnvRuntime()
  * to have been called first (start.ts does this before buildApp()). Tests
@@ -51,7 +50,7 @@ export const AUTH_CONFIG = {
  */
 export function getCookieSecure(): boolean {
   const env = getEnv();
-  return env.NODE_ENV === 'production' && env.ALLOW_INSECURE_HTTP !== 'true';
+  return env.NODE_ENV === 'production';
 }
 
 // --- Rate Limiting -----------------------------------------------------------

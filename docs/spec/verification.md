@@ -96,14 +96,10 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 
 ### 15.6 Deployment
 
-- **AC-30** `[infra]`: While the HTTP-only evaluation mode is off, the deployed system serves the application only over HTTPS ([ADR-0013](../adr/0013-http-only-evaluation-mode.md)).
+- **AC-30** `[infra]`: The deployed system serves the application only over HTTPS ([ADR-0008](../adr/0008-vpn-first-network-access.md)).
 - **AC-31** `[infra]`: The operator can deploy a CI-built image to the hosted environment over VPN ([ADR-0012](../adr/0012-manual-pull-based-deploy-over-wireguard.md)).
-- **AC-765** `[crit]`: If the HTTP-only evaluation mode is turned on in production, the system refuses to start ([ADR-0013](../adr/0013-http-only-evaluation-mode.md)).
-- **AC-766** `[crit]`: While a page is loaded over plain HTTP from a host other than `localhost` or `127.0.0.1`, the system shows a non-dismissible warning banner on it ([ADR-0013](../adr/0013-http-only-evaluation-mode.md)).
-- **AC-775** `[crit]`: While the HTTP-only evaluation mode is off, the deployed system marks the session cookie to be sent only over HTTPS ([ADR-0005](../adr/0005-session-management-httponly-cookies.md)).
-- **AC-776** `[crit]`: While the HTTP-only evaluation mode is off, the system tells the browser in every application response to reach the site, its subdomains included, only over HTTPS for the next 180 days.
-- **AC-777** `[vis]`: While the HTTP-only evaluation mode is on, the system lets a user sign in and use the application over plain HTTP ([ADR-0013](../adr/0013-http-only-evaluation-mode.md)).
-- **AC-778** `[vis]`: While a page is loaded over plain HTTP from a host other than `localhost` or `127.0.0.1`, the system starts its tab title with `UNSICHER – `.
+- **AC-775** `[crit]`: The deployed system marks the session cookie to be sent only over HTTPS ([ADR-0005](../adr/0005-session-management-httponly-cookies.md)).
+- **AC-776** `[crit]`: The system tells the browser in every application response to reach the site, its subdomains included, only over HTTPS for the next 180 days.
 - **AC-764** `[crit]`: If seeding is turned on while the system runs in production, the system changes no stored data: it neither wipes data nor loads the demo dataset ([ADR-0010](../adr/0010-first-run-admin-bootstrap.md)).
 - **AC-771** `[infra]`: If an image of the version being deployed is unavailable, the deploy aborts and the previously running version keeps running.
 - **AC-47** `[infra]`: The operator can redeploy an earlier commit while its image is retained ([ADR-0011 § Retention](../adr/0011-build-images-in-ci-distribute-via-ghcr.md)).

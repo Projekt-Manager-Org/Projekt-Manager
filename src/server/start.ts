@@ -17,7 +17,6 @@ import { bootstrapAdminIfEmpty } from './bootstrap.js';
 import {
   assertAppServerEnv,
   assertBackupInProduction,
-  assertProductionSafe,
   assertStoragePublicEndpointInProduction,
   assertTrustedProxyInProduction,
   validateEnvRuntime,
@@ -93,9 +92,6 @@ async function start(): Promise<void> {
   const isProduction = env.NODE_ENV === 'production';
 
   // --- Production safety checks ---
-  // assertProductionSafe() lives in env.ts so it can be unit-tested directly
-  // (see env.test.ts) — see ADR-0013 and consolidation review C-2/C-4.
-  assertProductionSafe(env);
   // STORAGE_* are optional at schema level (the backup-runner CLI shares
   // the same validator but doesn't use MinIO); the app server cannot run
   // without them, so enforce here.
@@ -131,13 +127,6 @@ async function start(): Promise<void> {
   emitFeatureManifest(featureEnv, {
     info: (ctx) => console.log(JSON.stringify(ctx)),
   });
-
-  if (env.ALLOW_INSECURE_HTTP === 'true') {
-    console.warn(
-      'WARNING: ALLOW_INSECURE_HTTP=true — cookie Secure flag is OFF. ' +
-        'Do not use with real users or real data. See docs/ops/http-only-evaluation.md.',
-    );
-  }
 
   const { db, pool } = createDatabase();
 

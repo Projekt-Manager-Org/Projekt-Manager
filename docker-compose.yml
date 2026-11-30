@@ -113,7 +113,6 @@ services:
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       BOOTSTRAP_ADMIN_DISPLAY_NAME: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:-}
-      ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
       # Reverse-proxy trust boundary for X-Forwarded-For. MUST stay in sync
       # with the `networks.default` subnet pinned at the bottom of this file
       # — that block exists so this literal has a fixed value to name. The
@@ -408,15 +407,14 @@ services:
       # `https://storage.${DOMAIN}` derivation in the app service, so
       # caddy is now the sole consumer. `:?` makes compose refuse to
       # parse without DOMAIN rather than substituting empty and handing
-      # Caddy a broken site address. The HTTP-only overlay
-      # (docker-compose.http.yml) overrides this entry with a literal
-      # empty string after the base file has parsed; `.env.example` ships
-      # `DOMAIN=localhost` so that path keeps working.
+      # Caddy a broken site address. `.env.example` ships
+      # `DOMAIN=localhost` so compose parses in local dev, where Caddy is
+      # off.
       DOMAIN: ${DOMAIN:?DOMAIN must be set}
       # `?` (no colon) — must be DECLARED but may be empty. Local dev
-      # and the HTTP-only overlay leave it empty because Caddy is
-      # profile-gated off there (docker-compose.dev.yml). Production
-      # supplies the value via `secrets.env.age`; `secrets.manifest.txt`
+      # leaves it empty because Caddy is profile-gated off there
+      # (docker-compose.dev.yml). Production supplies the value via
+      # `secrets.env.age`; `secrets.manifest.txt`
       # + deploy-time pre-flight catch the missing-key case there.
       # `:?` (abort on empty) would wrongly fire in local dev where
       # `.env` has `CLOUDFLARE_API_TOKEN=` intentionally.

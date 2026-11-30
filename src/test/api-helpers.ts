@@ -49,10 +49,9 @@ const migrationsFolder = path.resolve(__dirname, '../server/db/migrations');
 export async function startApp(
   opts: { beforeReady?: (app: FastifyInstance) => void } = {},
 ): Promise<FastifyInstance> {
-  // Validate the env once at startup — consolidation review C-3 removed
-  // the dual ALLOW_INSECURE_HTTP code paths, so getEnv() is now the single
-  // source of truth. Integration tests need validateEnvRuntime() called
-  // before buildApp() accesses getEnv().
+  // Validate the env once at startup — getEnv() is the single source of
+  // truth (consolidation review C-3). Integration tests need
+  // validateEnvRuntime() called before buildApp() accesses getEnv().
   validateEnvRuntime();
 
   const conn = createDatabase();

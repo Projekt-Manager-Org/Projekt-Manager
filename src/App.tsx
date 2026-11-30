@@ -9,7 +9,6 @@ import { subscribeInvoiceStoreToSse } from '@/state/invoiceSseSubscription';
 import { subscribeAttachmentStoreToSse } from '@/state/attachmentSseSubscription';
 import { viewFromPath } from '@/hooks/useRouterNav';
 import { ROUTES, routeByPath, landingPathForUser } from '@/config/routes';
-import { isInsecureConnection } from '@/config/insecureConnection';
 import { Header } from '@/ui/layout/Header';
 import { Footer } from '@/ui/layout/Footer';
 import { ActivityDock } from '@/ui/layout/ActivityDock';
@@ -132,28 +131,10 @@ export function App() {
   const clearMutationError = useProjectStore((s) => s.clearMutationError);
   const projects = useProjectStore((s) => s.projects);
 
-  const insecure = isInsecureConnection();
-
   const selectedProject = selectedProjectId
     ? (projects.find((p) => p.id === selectedProjectId) ?? null)
     : null;
   const sessionCheckFired = useRef(false);
-
-  useEffect(() => {
-    if (!insecure) return;
-    // Snapshot the current title and restore it on cleanup. Without the
-    // restore, React 19 StrictMode's double-mount in dev produces
-    // "UNSICHER – UNSICHER – Projekt-Manager" because the effect runs
-    // twice without reverting between runs (consolidation review
-    // round-2 C M-2). The cleanup also handles the case where `insecure`
-    // flips false at runtime (would never happen in practice, but
-    // writing it correctly costs nothing).
-    const previous = document.title;
-    document.title = 'UNSICHER \u2013 ' + previous;
-    return () => {
-      document.title = previous;
-    };
-  }, [insecure]);
 
   useEffect(() => {
     if (!authUser && !sessionCheckFired.current) {
@@ -225,12 +206,6 @@ export function App() {
     return (
       <div className={styles.app}>
         {hasRouter && <UrlStoreSync />}
-        {insecure && (
-          <div className={styles.insecureBanner} role="alert" data-testid="insecure-banner">
-            UNSICHERER MODUS &mdash; Keine Verschl&uuml;sselung, Zugangsdaten werden im Klartext
-            &uuml;bertragen
-          </div>
-        )}
         <Header />
         <main className={styles.main}>
           {mutationError && (
@@ -267,15 +242,5 @@ export function App() {
     return <div className={styles.loading}>{STRINGS.ui.loading}</div>;
   }
 
-  return (
-    <>
-      {insecure && (
-        <div className={styles.insecureBanner} role="alert" data-testid="insecure-banner">
-          UNSICHERER MODUS &mdash; Keine Verschl&uuml;sselung, Zugangsdaten werden im Klartext
-          &uuml;bertragen
-        </div>
-      )}
-      <LoginForm />
-    </>
-  );
+  return <LoginForm />;
 }

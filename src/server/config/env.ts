@@ -6,10 +6,12 @@
  *   - `validateEnvRuntime()` — boot path; reads `process.env`, re-parses
  *     on every call. Used by start.ts, backup-runner.ts, db/connection.ts,
  *     api-helpers.ts. Runs the schema + the dev-default credential guard.
- *     The other safety guards (`assertProductionSafe`,
- *     `assertAppServerEnv`, `assertStoragePublicEndpointInProduction`)
- *     stay external so each entry point keeps control of their order
- *     and the backup-runner does not get the app-server-only narrowing.
+ *     The other safety guards (`assertAppServerEnv`,
+ *     `assertTrustedProxyInProduction`,
+ *     `assertStoragePublicEndpointInProduction`,
+ *     `assertBackupInProduction`) stay external so each entry point
+ *     keeps control of their order and the backup-runner does not get
+ *     the app-server-only narrowing.
  *     The cache that previously memoised the first parse was removed
  *     because `getRateLimit()` and other call-time consumers must reflect
  *     env mutations performed during a process's lifetime (notably
@@ -86,16 +88,12 @@ export const envSchema = z.object({
   // `HOST`: tcsh exports that as the machine name, which beats .env.
   LISTEN_HOST: z.string().trim().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().positive().default(3000),
-  // Default to 'production' so the production-safety checks (see
-  // assertProductionSafe below) fire when NODE_ENV is unset. The previous
-  // default ('development') once let the binary start with
-  // ALLOW_INSECURE_HTTP=true when NODE_ENV was not explicitly set —
-  // closing that hole is the whole point of this default. Dev workflows
-  // must set NODE_ENV=development explicitly (docker-compose.dev.yml,
-  // .env.example). 'test' is accepted because vitest sets it by default;
-  // it is treated the same as 'development' by assertProductionSafe and
-  // getCookieSecure (neither considers it 'production'). See ADR-0013 and
-  // iteration 5 consolidation review C-2.
+  // Default to 'production' so an unset NODE_ENV fails safe: the
+  // production guards below fire, the session cookie is `Secure` and
+  // seeding is skipped. Dev workflows must set NODE_ENV=development
+  // explicitly (.env.example). 'test' is accepted
+  // because vitest sets it by default; nothing treats it as 'production'.
+  // See iteration 5 consolidation review C-2.
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   // STORAGE_* is the app server's MinIO surface (attachments). The backup
@@ -155,10 +153,6 @@ export const envSchema = z.object({
   // enforced by `checkBootstrapCredentialPair` (config/bootstrap-credentials.ts)
   // at two points: the boot path (src/server/bootstrap.ts, DB-empty insert)
   // and the deploy-preflight cross-field guard below.
-  // When true, disables the Secure flag on session cookies so login works
-  // over plain HTTP. Intended for evaluation deployments without a domain/TLS.
-  // See docs/ops/http-only-evaluation.md.
-  ALLOW_INSECURE_HTTP: z.enum(['true', 'false']).default('false'),
   // Reverse proxies whose `X-Forwarded-For` the app is willing to believe.
   // Comma-separated IPs / CIDR blocks; must match the pinned
   // `networks.default` subnet in docker-compose.yml, which is the only
@@ -493,8 +487,9 @@ export function assertNoDevCredentials(
  * schema + `assertNoDevCredentials` so a forgotten dev-default credential
  * trips at boot regardless of which binary started — start.ts and
  * backup-runner.ts share this one check. The other cross-field guards
- * (`assertProductionSafe`, `assertAppServerEnv`,
- * `assertStoragePublicEndpointInProduction`) stay external so the caller
+ * (`assertAppServerEnv`, `assertTrustedProxyInProduction`,
+ * `assertStoragePublicEndpointInProduction`, `assertBackupInProduction`)
+ * stay external so the caller
  * keeps control of their order and so the app-server-only narrowing
  * (`assertAppServerEnv`) doesn't reject the backup-runner path.
  */
@@ -524,7 +519,7 @@ export function getEnv(): Env {
 /**
  * Run the schema and (optionally) every cross-field guard, accumulating
  * issues into a single thrown error. The `runAllGuards` switch controls
- * whether the cross-field guards (assertProductionSafe and friends) run
+ * whether the cross-field guards (assertAppServerEnv and friends) run
  * in this pass: `validateEnvAggregated` passes `true` to surface every
  * offence at once; `validateEnvRuntime` passes `false` because start.ts
  * calls those guards itself with the typed `Env` afterwards (this
@@ -538,7 +533,7 @@ export function getEnv(): Env {
  * directly (not the parsed Env) so a schema failure on one field does
  * not silence the guard for an unrelated field. AC-231 wants every
  * offence reported in one pass — so a `PORT=0` Zod failure must NOT
- * mask `ALLOW_INSECURE_HTTP=true in production`.
+ * mask an unset `TRUSTED_PROXY_CIDRS` in production.
  */
 function parseAndAggregate(
   source: Record<string, string | undefined>,
@@ -585,10 +580,9 @@ function parseAndAggregate(
 //     same predicate's failure into the aggregated error message.
 //
 // Single source per predicate eliminates the silent drift mode flagged
-// in #143 follow-up A-3: a regression that softens `ALLOW_INSECURE_HTTP
-// === 'true'` to also accept `'1'` (or similar) used to need updating in
-// two places; the path that wasn't updated kept the old behaviour. Now
-// there is exactly one body to soften.
+// in #143 follow-up A-3: a regression that softens a predicate used to
+// need updating in two places; the path that wasn't updated kept the old
+// behaviour. Now there is exactly one body to soften.
 //
 // Two guards are aggregated-path-ONLY and have no `assert*` counterpart:
 // `checkBootstrapCredentials` and `checkVapidKeyShape` (#245). That
@@ -606,7 +600,6 @@ type GuardResult = { ok: true } | { ok: false; message: string };
  */
 type GuardSource = {
   NODE_ENV?: string | undefined;
-  ALLOW_INSECURE_HTTP?: string | undefined;
   TRUSTED_PROXY_CIDRS?: string | undefined;
   STORAGE_ENDPOINT?: string | undefined;
   STORAGE_PUBLIC_ENDPOINT?: string | undefined;
@@ -631,10 +624,6 @@ const TRUSTED_PROXY_MISSING_MSG =
   'one global bucket and the audit trail records the proxy, not the client. ' +
   'Set it to the pinned networks.default subnet in docker-compose.yml.';
 
-const ALLOW_INSECURE_HTTP_IN_PROD_MSG =
-  'Refusing to start: ALLOW_INSECURE_HTTP=true in production. ' +
-  'This disables cookie security. Remove ALLOW_INSECURE_HTTP or set NODE_ENV=development.';
-
 function appServerMissingMsg(missing: ReadonlyArray<string>): string {
   return (
     `App server requires these env vars: ${missing.join(', ')}. ` +
@@ -653,18 +642,6 @@ function storagePublicEndpointMsg(endpoint: string): string {
     'B2 endpoint as STORAGE_ENDPOINT directly. See ' +
     'docs/ops/object-storage-provisioning.md.'
   );
-}
-
-/**
- * Production-safety predicate: refuses ALLOW_INSECURE_HTTP=true under
- * NODE_ENV=production. ADR-0013 / AC-765 promise the server refuses to
- * start on this combination — this is that promise.
- */
-function checkProductionSafe(source: GuardSource): GuardResult {
-  if (source.NODE_ENV === 'production' && source.ALLOW_INSECURE_HTTP === 'true') {
-    return { ok: false, message: ALLOW_INSECURE_HTTP_IN_PROD_MSG };
-  }
-  return { ok: true };
 }
 
 /**
@@ -807,7 +784,6 @@ function checkVapidKeyShape(source: GuardSource): GuardResult {
 /** Iteration order for `parseAndAggregate`. Stable so the aggregated
  * error message lists offences in a deterministic order. */
 const CROSS_FIELD_GUARDS: ReadonlyArray<(source: GuardSource) => GuardResult> = [
-  checkProductionSafe,
   checkAppServerEnv,
   checkTrustedProxyInProduction,
   checkStoragePublicEndpointInProduction,
@@ -841,16 +817,6 @@ function hostnameLooksInternal(endpoint: string): boolean {
 // Typed-Env throw helpers — the public API for start.ts. Each delegates
 // to the corresponding shared predicate above, throwing on failure.
 // ---------------------------------------------------------------------
-
-/**
- * Assert startup safety invariants that depend on NODE_ENV. Called from
- * start.ts right after validateEnvRuntime(). Refuses to start in
- * production with ALLOW_INSECURE_HTTP=true (ADR-0013 / AC-765).
- */
-export function assertProductionSafe(env: Env): void {
-  const r = checkProductionSafe(env);
-  if (!r.ok) throw new Error(r.message);
-}
 
 /**
  * `Env` with the STORAGE_* fields narrowed to non-nullable strings —

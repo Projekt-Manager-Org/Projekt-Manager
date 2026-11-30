@@ -1,15 +1,9 @@
 /**
  * Environment safety tests — pure-function tests for the production
- * startup guards, plus a call-site pin on start.ts so the guard cannot
- * be silently detached from the actual startup path. Runs under the
+ * startup guards, plus call-site pins on start.ts so a guard cannot be
+ * silently detached from the actual startup path. Runs under the
  * integration project (by directory), but does NOT spin up the app or
  * touch the database.
- *
- * These tests lock the ADR-0013 / AC-765 promise that the server refuses
- * to start with ALLOW_INSECURE_HTTP=true in production. The check lives
- * in assertProductionSafe(); a regression that weakens it (removing the
- * throw, inverting the condition, dropping the NODE_ENV dependency) would
- * make one of these tests fail. See consolidation review C-2 and C-4.
  */
 
 import { readFileSync } from 'fs';
@@ -19,7 +13,6 @@ import { describe, it, expect } from 'vitest';
 import {
   assertAppServerEnv,
   assertBackupInProduction,
-  assertProductionSafe,
   assertStoragePublicEndpointInProduction,
   assertTrustedProxyInProduction,
   envSchema,
@@ -41,7 +34,7 @@ const PROD_BACKUP_VALUES = {
   AGE_RECIPIENT: PLACEHOLDER_BINARY_RECIPIENT,
 } as const;
 
-/** Minimal Env shape with only the fields assertProductionSafe reads. */
+/** Minimal Env shape with only the fields the startup guards read. */
 function makeEnv(overrides: Partial<Env>): Env {
   return {
     LISTEN_HOST: '127.0.0.1',
@@ -56,7 +49,6 @@ function makeEnv(overrides: Partial<Env>): Env {
     STORAGE_REGION: 'us-east-1',
     DOMAIN: 'localhost',
     SEED: 'false',
-    ALLOW_INSECURE_HTTP: 'false',
     // Left unset so a default makeEnv() (NODE_ENV=production) trips
     // checkTrustedProxyInProduction — the arm that guard's test needs.
     TRUSTED_PROXY_CIDRS: undefined,
@@ -95,49 +87,6 @@ function makeEnv(overrides: Partial<Env>): Env {
     ...overrides,
   };
 }
-
-describe('AC-765: assertProductionSafe', () => {
-  it('throws when NODE_ENV=production and ALLOW_INSECURE_HTTP=true', () => {
-    expect(() =>
-      assertProductionSafe(makeEnv({ NODE_ENV: 'production', ALLOW_INSECURE_HTTP: 'true' })),
-    ).toThrow(/ALLOW_INSECURE_HTTP=true in production/);
-  });
-
-  it('does not throw in production when ALLOW_INSECURE_HTTP=false', () => {
-    expect(() =>
-      assertProductionSafe(makeEnv({ NODE_ENV: 'production', ALLOW_INSECURE_HTTP: 'false' })),
-    ).not.toThrow();
-  });
-
-  it('does not throw in development even with ALLOW_INSECURE_HTTP=true', () => {
-    expect(() =>
-      assertProductionSafe(makeEnv({ NODE_ENV: 'development', ALLOW_INSECURE_HTTP: 'true' })),
-    ).not.toThrow();
-  });
-
-  it('does not throw in development with ALLOW_INSECURE_HTTP=false', () => {
-    expect(() =>
-      assertProductionSafe(makeEnv({ NODE_ENV: 'development', ALLOW_INSECURE_HTTP: 'false' })),
-    ).not.toThrow();
-  });
-
-  // NODE_ENV='test' must behave like development for the guard — vitest
-  // itself runs with NODE_ENV defaulting to 'test' on many setups, and the
-  // guard's condition is `=== 'production'`, not `!== 'development'`. A
-  // future refactor to `!== 'development'` would silently flip test runs
-  // into strict mode and break every integration suite. Pin the assumption.
-  it('does not throw when NODE_ENV=test and ALLOW_INSECURE_HTTP=true', () => {
-    expect(() =>
-      assertProductionSafe(makeEnv({ NODE_ENV: 'test', ALLOW_INSECURE_HTTP: 'true' })),
-    ).not.toThrow();
-  });
-
-  it('does not throw when NODE_ENV=test and ALLOW_INSECURE_HTTP=false', () => {
-    expect(() =>
-      assertProductionSafe(makeEnv({ NODE_ENV: 'test', ALLOW_INSECURE_HTTP: 'false' })),
-    ).not.toThrow();
-  });
-});
 
 /**
  * `assertAppServerEnv` — the app-server-only presence check for the MinIO
@@ -431,13 +380,12 @@ describe('envSchema SSE_HEARTBEAT_INTERVAL_MS handling', () => {
 });
 
 /**
- * Call-site pin — the pure-function tests above exercise the guard, but
+ * Call-site pins — the pure-function tests above exercise the guards, but
  * they do not exercise the *wiring* in start.ts. A regression that deletes
- * the `assertProductionSafe(env)` line from start.ts would still leave
- * every assertProductionSafe() unit test green, because the function
- * itself is unchanged. This suite reads start.ts as a source file and
- * asserts the import + call site are present, so the refuse-to-start
- * promise from ADR-0013 / AC-765 cannot silently detach from the binary.
+ * a guard's call from start.ts would still leave every unit test of that
+ * guard green, because the function itself is unchanged. This suite reads
+ * start.ts as a source file and asserts the call sites below are present,
+ * so those refuse-to-start promises cannot silently detach from the binary.
  *
  * Option (c) from the consolidation residuals task: a stronger pin would
  * dynamic-import start.ts after stubbing process.env, but start.ts
@@ -447,38 +395,19 @@ describe('envSchema SSE_HEARTBEAT_INTERVAL_MS handling', () => {
  * task forbids. Source-string pinning is the minimum-invasive way to make
  * this regression loud.
  */
-describe('start.ts call-site pin for assertProductionSafe', () => {
+describe('start.ts call-site pins for the startup guards', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const startTsPath = path.resolve(__dirname, '../start.ts');
   const startSource = readFileSync(startTsPath, 'utf8');
 
   /**
    * Strip // line comments and block comments before matching so a
-   * comment mentioning assertProductionSafe() does not satisfy the pin.
+   * comment mentioning a guard does not satisfy its pin.
    * This is a deliberate simple regex-strip, not a full TS parser — the
    * start.ts file is small and does not contain comment-like literals in
    * strings that would confuse it.
    */
   const stripped = startSource.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-
-  it('imports assertProductionSafe from ./config/env.js', () => {
-    // Match a named import of assertProductionSafe from the env module.
-    // Tolerates other named imports on the same line and either quote style.
-    // Source is formatted multi-line by prettier, so `.` alone skips newlines —
-    // use the `s` flag so `.` matches across lines inside the braces.
-    const importPattern =
-      /import\s*\{[^}]*\bassertProductionSafe\b[^}]*\}\s*from\s*['"]\.\/config\/env\.js['"]/s;
-    expect(stripped).toMatch(importPattern);
-  });
-
-  it('calls assertProductionSafe with a non-empty argument', () => {
-    // Match any `assertProductionSafe(...)` call with at least one char
-    // of argument content. Flexible on argument form (identifier,
-    // function call, expression) but strict that the guard is actually
-    // invoked, not merely imported or referenced.
-    const callPattern = /\bassertProductionSafe\s*\(\s*\S[^)]*\)/;
-    expect(stripped).toMatch(callPattern);
-  });
 
   it('calls assertStoragePublicEndpointInProduction with a non-empty argument', () => {
     // Parallel pin for the storage-endpoint guard. A regression that
@@ -601,7 +530,6 @@ describe('dev-default credentials guard in env.ts', () => {
       // exercise the dev-default credentials guard, not the binary-age
       // wiring; a placeholder keeps the unrelated guard from tripping.
       BINARY_AGE_RECIPIENT: PLACEHOLDER_BINARY_RECIPIENT,
-      ALLOW_INSECURE_HTTP: 'false',
       // Reverse-proxy trust boundary, required in production. Present so
       // this block's arms trip only the dev-default credential guard.
       TRUSTED_PROXY_CIDRS: '172.16.0.0/16',
@@ -635,13 +563,13 @@ describe('dev-default credentials guard in env.ts', () => {
 
   it('aggregates the dev-credentials offence with other validation issues', () => {
     // Arrange — a prod input with a dev-default password AND a separate
-    // safety-guard offence (ALLOW_INSECURE_HTTP=true). A non-aggregated
+    // safety-guard offence (no proxy trust boundary). A non-aggregated
     // validator would throw on whichever is checked first; the contract
     // requires both names in the same error.
 
     const input = prodInput({
       POSTGRES_PASSWORD: 'postgres',
-      ALLOW_INSECURE_HTTP: 'true',
+      TRUSTED_PROXY_CIDRS: '',
     });
 
     // Act + Assert.
@@ -653,11 +581,11 @@ describe('dev-default credentials guard in env.ts', () => {
     }
     expect(
       captured,
-      'expected validateEnv to throw on combined dev-default + insecure-HTTP',
+      'expected validateEnv to throw on combined dev-default + missing proxy trust',
     ).toBeTruthy();
     const message = captured instanceof Error ? captured.message : String(captured ?? '');
     expect(message).toContain('POSTGRES_PASSWORD');
-    expect(message).toContain('ALLOW_INSECURE_HTTP');
+    expect(message).toContain('TRUSTED_PROXY_CIDRS');
   });
 
   it('does NOT throw outside production when POSTGRES_PASSWORD is the dev default', () => {
@@ -681,9 +609,8 @@ describe('dev-default credentials guard in env.ts', () => {
 // regression that splits the implementations again (re-introducing the
 // drift mode flagged in #143) fails loud.
 //
-// Each test isolates one guard (other guards must not also trip) and
-// captures the throw helper's message, then asserts the aggregator's
-// message contains it verbatim. Containment (not equality) is required
+// Each test's throw helper isolates one guard and captures its message,
+// then asserts the aggregator's message contains it verbatim. Containment (not equality) is required
 // because the aggregator wraps with "Environment validation failed:\n
 // - <message>" — so the message body must appear inside the
 // aggregated error.
@@ -700,40 +627,10 @@ describe('guard predicates: throw helper and aggregator agree', () => {
     }
   }
 
-  it('checkProductionSafe: same message in throw and aggregated paths', () => {
-    // Input that ONLY trips production-safety. Storage is configured
-    // correctly so app-server / public-endpoint guards stay quiet.
-    const env = makeEnv({
-      NODE_ENV: 'production',
-      ALLOW_INSECURE_HTTP: 'true',
-      STORAGE_ENDPOINT: 'https://storage.example.com',
-      STORAGE_PUBLIC_ENDPOINT: 'https://storage.example.com',
-      STORAGE_ACCESS_KEY: 'ak',
-      STORAGE_SECRET_KEY: 'sk',
-    });
-    const throwMsg = captureMessage(() => assertProductionSafe(env));
-    expect(throwMsg, 'expected assertProductionSafe to throw').not.toBeNull();
-
-    const aggregatedMsg = captureMessage(() =>
-      validateEnvAggregated({
-        NODE_ENV: 'production',
-        DATABASE_URL: 'postgres://prod',
-        STORAGE_ENDPOINT: 'https://storage.example.com',
-        STORAGE_PUBLIC_ENDPOINT: 'https://storage.example.com',
-        STORAGE_ACCESS_KEY: 'ak',
-        STORAGE_SECRET_KEY: 'sk',
-        STORAGE_BUCKET: 'pm',
-        ALLOW_INSECURE_HTTP: 'true',
-        TRUSTED_PROXY_CIDRS: '172.16.0.0/16',
-      }),
-    );
-    expect(aggregatedMsg, 'expected validateEnvAggregated to throw').not.toBeNull();
-    expect(aggregatedMsg).toContain(throwMsg!);
-  });
-
   it('checkAppServerEnv: same message in throw and aggregated paths', () => {
-    // Input that ONLY trips app-server presence. NODE_ENV=test so the
-    // production-safety + container-host guards stay quiet. Every
+    // Input that ONLY trips app-server presence. NODE_ENV=test so every
+    // production-only guard (trusted proxy, backup, container host) stays
+    // quiet. Every
     // app-server-required var the guard inspects is undefined so the
     // message lists the full set in both paths.
     const env = makeEnv({
@@ -758,16 +655,15 @@ describe('guard predicates: throw helper and aggregator agree', () => {
   });
 
   it('checkStoragePublicEndpointInProduction: same message in throw and aggregated paths', () => {
-    // Input that ONLY trips the container-host guard. App-server vars
-    // are set; ALLOW_INSECURE_HTTP=false; STORAGE_ENDPOINT is a
-    // container-only host without a public override.
+    // The throw helper isolates the container-host guard (STORAGE_ENDPOINT
+    // is a container-only host without a public override); the aggregated
+    // message only has to contain its message.
     const env = makeEnv({
       NODE_ENV: 'production',
       STORAGE_ENDPOINT: 'http://storage:9000',
       STORAGE_PUBLIC_ENDPOINT: undefined,
       STORAGE_ACCESS_KEY: 'ak',
       STORAGE_SECRET_KEY: 'sk',
-      ALLOW_INSECURE_HTTP: 'false',
     });
     const throwMsg = captureMessage(() => assertStoragePublicEndpointInProduction(env));
     expect(throwMsg, 'expected assertStoragePublicEndpointInProduction to throw').not.toBeNull();
@@ -780,7 +676,6 @@ describe('guard predicates: throw helper and aggregator agree', () => {
         STORAGE_ACCESS_KEY: 'ak',
         STORAGE_SECRET_KEY: 'sk',
         STORAGE_BUCKET: 'pm',
-        ALLOW_INSECURE_HTTP: 'false',
         TRUSTED_PROXY_CIDRS: '172.16.0.0/16',
       }),
     );
@@ -789,16 +684,15 @@ describe('guard predicates: throw helper and aggregator agree', () => {
   });
 
   it('checkTrustedProxyInProduction: same message in throw and aggregated paths', () => {
-    // Input that ONLY trips the reverse-proxy guard: storage is fully
-    // configured and ALLOW_INSECURE_HTTP=false, so the other production
-    // guards stay quiet. makeEnv leaves TRUSTED_PROXY_CIDRS undefined.
+    // The throw helper isolates the reverse-proxy guard (makeEnv leaves
+    // TRUSTED_PROXY_CIDRS undefined); the aggregated message only has to
+    // contain its message.
     const env = makeEnv({
       NODE_ENV: 'production',
       STORAGE_ENDPOINT: 'https://storage.example.com',
       STORAGE_PUBLIC_ENDPOINT: 'https://storage.example.com',
       STORAGE_ACCESS_KEY: 'ak',
       STORAGE_SECRET_KEY: 'sk',
-      ALLOW_INSECURE_HTTP: 'false',
     });
     const throwMsg = captureMessage(() => assertTrustedProxyInProduction(env));
     expect(throwMsg, 'expected assertTrustedProxyInProduction to throw').not.toBeNull();
@@ -812,7 +706,6 @@ describe('guard predicates: throw helper and aggregator agree', () => {
         STORAGE_ACCESS_KEY: 'ak',
         STORAGE_SECRET_KEY: 'sk',
         STORAGE_BUCKET: 'pm',
-        ALLOW_INSECURE_HTTP: 'false',
       }),
     );
     expect(aggregatedMsg, 'expected validateEnvAggregated to throw').not.toBeNull();
@@ -847,7 +740,6 @@ function baseAggregatedInput(extra: Record<string, string>): Record<string, stri
     STORAGE_BUCKET: 'pm',
     STORAGE_REGION: 'us-east-1',
     BINARY_AGE_RECIPIENT: PLACEHOLDER_BINARY_RECIPIENT,
-    ALLOW_INSECURE_HTTP: 'false',
     // Required in production (checkTrustedProxyInProduction). Part of the
     // "fully valid prod input" baseline so each arm trips only its guard.
     TRUSTED_PROXY_CIDRS: '172.16.0.0/16',

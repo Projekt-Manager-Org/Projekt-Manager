@@ -157,7 +157,7 @@ describe('readRecordedBaselineHash + assertBaselineLedgerMatchesFile (integratio
 });
 
 /**
- * Call-site pin — mirrors the technique in env.test.ts (assertProductionSafe).
+ * Call-site pin — mirrors the technique in env.test.ts (startup guard pins).
  * The integration tests above prove the guard works when wired up; this
  * suite asserts the wiring in start.ts is actually in place. A regression
  * that drops the import or moves the call after `migrate()` would leave

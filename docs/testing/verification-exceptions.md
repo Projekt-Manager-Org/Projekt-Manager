@@ -331,5 +331,8 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-720 | gap     | needs an e2e: a live refresh keeps an open draft form and Storno confirmation      |
 | AC-745 | gap     | needs an e2e driving the scenario                                                  |
 | AC-746 | gap     | needs an e2e driving the scenario                                                  |
+| AC-765 | retired | —                                                                                  |
+| AC-766 | retired | —                                                                                  |
 | AC-771 | infra   | deploy procedure — `scripts/deploy.sh`                                             |
-| AC-777 | gap     | needs an e2e driving the scenario                                                  |
+| AC-777 | retired | —                                                                                  |
+| AC-778 | retired | —                                                                                  |

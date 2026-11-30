@@ -8,7 +8,7 @@
  * the SECOND after the operator fixes the first, is a worst-case failure
  * mode: each iteration costs a deploy cycle. The fix: surface every
  * offence in one error — schema violations, missing required fields, AND
- * the production-safety guards (ALLOW_INSECURE_HTTP=true in prod,
+ * the production-safety guards (no proxy trust boundary in prod,
  * dev-default credentials, container-only STORAGE_ENDPOINT without a
  * public override in prod) all in the same aggregated pass.
  *
@@ -18,7 +18,7 @@
  *     named.
  *   - Multiple missing required fields → one error, every key named.
  *   - Production-safety guards trip in the same aggregation pass:
- *       * ALLOW_INSECURE_HTTP=true with NODE_ENV=production
+ *       * TRUSTED_PROXY_CIDRS unset with NODE_ENV=production
  *       * POSTGRES_PASSWORD / MINIO_ROOT_* set to dev defaults
  *       * STORAGE_ENDPOINT is a container-only host without
  *         STORAGE_PUBLIC_ENDPOINT
@@ -103,8 +103,7 @@ describe('AC-231: validateEnv folds in the production-safety guards in the same 
       STORAGE_ACCESS_KEY: 'ak',
       STORAGE_SECRET_KEY: 'sk',
       STORAGE_BUCKET: 'pm',
-      // Safety guard: insecure HTTP in prod.
-      ALLOW_INSECURE_HTTP: 'true',
+      // Safety guard: TRUSTED_PROXY_CIDRS left unset in prod.
       // Safety guard: dev-default minio root password.
       MINIO_ROOT_PASSWORD: 'minioadmin',
     };
@@ -118,7 +117,7 @@ describe('AC-231: validateEnv folds in the production-safety guards in the same 
     expect(captured, 'expected validateEnv to throw on a multi-category invalid env').toBeTruthy();
     const message = captured instanceof Error ? captured.message : String(captured ?? '');
     expect(message).toContain('PORT');
-    expect(message).toContain('ALLOW_INSECURE_HTTP');
+    expect(message).toContain('TRUSTED_PROXY_CIDRS');
     expect(message).toContain('MINIO_ROOT_PASSWORD');
   });
 });
