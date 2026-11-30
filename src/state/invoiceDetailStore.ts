@@ -31,7 +31,7 @@ export interface InvoiceDetailState {
   byId: Record<string, Invoice>;
   /** Per-id list of Storno siblings (issued status, `cancellationOf === id`). */
   siblingsById: Record<string, Invoice[]>;
-  /** Per-id load status — `loading` between fetch start and resolution. */
+  /** Per-id load status — `loading` while a fetch runs with no invoice cached. */
   statusById: Record<string, InvoiceDetailKind>;
   /** Per-id error message — populated on `error` only. */
   errorById: Record<string, string | null>;
@@ -48,10 +48,18 @@ export const useInvoiceDetailStore = create<InvoiceDetailState>((set, get) => ({
   errorById: {},
 
   fetch: async (invoiceId) => {
-    set((s) => ({
-      statusById: { ...s.statusById, [invoiceId]: 'loading' },
-      errorById: { ...s.errorById, [invoiceId]: null },
-    }));
+    // The loading shell shows only while no invoice is cached for the id. A
+    // refresh keeps the loaded invoice on screen: the shell would unmount
+    // the page and drop what an open dialog holds, e.g. a typed Storno
+    // reason (AC-720).
+    set((s) =>
+      s.byId[invoiceId]
+        ? {}
+        : {
+            statusById: { ...s.statusById, [invoiceId]: 'loading' },
+            errorById: { ...s.errorById, [invoiceId]: null },
+          },
+    );
     const result = await invoicesApi.getById(invoiceId);
     if (!result.ok) {
       if (result.sessionExpired) {
@@ -99,6 +107,7 @@ export const useInvoiceDetailStore = create<InvoiceDetailState>((set, get) => ({
       byId: { ...s.byId, [invoiceId]: invoice },
       siblingsById: { ...s.siblingsById, [invoiceId]: siblings },
       statusById: { ...s.statusById, [invoiceId]: 'ok' },
+      errorById: { ...s.errorById, [invoiceId]: null },
     }));
   },
 
