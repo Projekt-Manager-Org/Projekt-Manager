@@ -925,6 +925,10 @@ export const STRINGS = {
     uploadProgressComplete: 'Fertigstellen…',
     uploadFileTooLarge: 'Datei zu groß.',
     uploadImageProcessingFailed: 'Bildbearbeitung fehlgeschlagen.',
+    /** The bytes never reached storage before completion (AC-225). */
+    uploadIncomplete: 'Datei wurde nicht vollständig übertragen. Bitte erneut versuchen.',
+    /** Storage refused the transfer (AC-225). */
+    uploadTransferFailed: 'Übertragung fehlgeschlagen. Bitte erneut versuchen.',
     uploadSuccessToast: (fileName: string) => `Hochgeladen: ${fileName}`,
     uploadFailureToast: (fileName: string, reason: string) =>
       `Upload fehlgeschlagen: ${fileName} — ${reason}`,
