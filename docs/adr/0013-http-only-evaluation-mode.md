@@ -1,8 +1,14 @@
 # ADR-0013: HTTP-only evaluation mode for full-stack integration testing
 
-- **Status:** Accepted
+- **Status:** Deprecated by #1151 (2026-11-30)
 - **Date:** 2026-04-10
 - **Confidence:** High
+
+## Deprecation
+
+The mode never rehearsed production. It ran the app in development mode, which serves no UI (`GET /` answered 404), behind a hand copy of the Caddyfile on stock Caddy. CI boots the real image with the real compose on every PR; the staging VPS runs the full stack with real TLS.
+
+The mode and everything built for it are gone. Every deployment applies HTTPS, HSTS and `Secure` cookies ([ADR-0008](0008-vpn-first-network-access.md), [ADR-0005](0005-session-management-httponly-cookies.md)). The original record is preserved below.
 
 ## Context
 
@@ -77,4 +83,3 @@ Add an opt-in HTTP-only evaluation mode that runs the full production stack (app
 - [#47 — Enforce HTTPS everywhere](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/47) — established the HTTPS-everywhere principle; this ADR introduces a guarded exception for evaluation
 - [ADR-0008: VPN-first network access](0008-vpn-first-network-access.md) — production TLS and VPN posture, unchanged
 - [ADR-0005: Session management — HttpOnly cookies](0005-session-management-httponly-cookies.md) — `Secure` flag behavior relaxed only under `ALLOW_INSECURE_HTTP`
-- [docs/ops/http-only-evaluation.md](../ops/http-only-evaluation.md) — operational guide for the HTTP-only mode
