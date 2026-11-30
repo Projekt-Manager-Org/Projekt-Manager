@@ -23,6 +23,7 @@ import type {
 } from '@/api/client';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import type { ProcessedUpload } from '@/domain/imagePipeline';
+import { STRINGS } from '@/config/strings';
 import { useAuthStore } from '@/state/authStore';
 
 type ListResult = ApiResult<{ data: Attachment[] }>;
@@ -472,6 +473,40 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
   });
 });
 
+describe('attachmentStore — a failed storage transfer names its cause (AC-225)', () => {
+  const descriptor = (url: string) => ({ url, headers: {}, expiresAt: '2026-04-23T10:05:00Z' });
+
+  async function uploadWithPut(put: () => Promise<Response>): Promise<string | null> {
+    initMock.mockResolvedValueOnce(
+      ok({
+        attachment: makeAttachment({ id: 'att-put', projectId: 'proj-1' }),
+        originalUpload: descriptor('https://storage/orig'),
+      }),
+    );
+    vi.spyOn(globalThis, 'fetch').mockImplementation(put);
+    const file = new File([new Uint8Array([1, 2, 3])], 'plan.pdf', { type: 'application/pdf' });
+    await useAttachmentStore
+      .getState()
+      .uploadFile('proj-1', file, { label: 'sonstiges', hasThumbnail: false });
+    const [pending] = Object.values(useAttachmentStore.getState().pendingUploads);
+    return pending?.status === 'failed' ? pending.errorMessage : null;
+  }
+
+  it('a refused PUT reads as a failed transfer', async () => {
+    expect(await uploadWithPut(async () => new Response(null, { status: 503 }))).toBe(
+      STRINGS.attachments.uploadTransferFailed,
+    );
+  });
+
+  it('a PUT that never reaches storage reads as a network error', async () => {
+    expect(
+      await uploadWithPut(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    ).toBe(STRINGS.errors.networkError);
+  });
+});
+
 describe('attachmentStore — retry and download URL plumbing', () => {
   it('retryUpload re-runs init for the retained client id (no caching of failure, AC-225)', async () => {
     // Drive a real upload through the store so the internal file map is
@@ -776,12 +811,9 @@ describe('attachmentStore — image processing failures and stale-row sweep', ()
     expect(initMock).not.toHaveBeenCalled();
   });
 
-  it('a successful upload sweeps prior failed rows for the same project', async () => {
-    // Bug: a failed upload leaves a `status: 'failed'` row in the
-    // pending map that renders the inline "Datei zu groß" banner
-    // indefinitely. When the user successfully uploads a different
-    // file, the stale banner stays pinned. Fix: on success, drop any
-    // failed rows for the same project.
+  it('a successful upload leaves the other failed rows in place (AC-225)', async () => {
+    // Each failed file keeps its row until the user retries or dismisses
+    // it; a success on another file must not hide that it never landed.
     useAttachmentStore.setState({
       pendingUploads: {
         'stale-1': {
@@ -827,62 +859,8 @@ describe('attachmentStore — image processing failures and stale-row sweep', ()
       hasThumbnail: false,
     });
 
-    // Success removes its own row AND the stale failed row.
-    expect(useAttachmentStore.getState().pendingUploads).toEqual({});
-
-    fetchSpy.mockRestore();
-  });
-
-  it('a successful upload does NOT sweep failed rows in unrelated projects', async () => {
-    // Scoping: a success on project A must not erase a failure on
-    // project B — those are independent user flows.
-    useAttachmentStore.setState({
-      pendingUploads: {
-        'other-proj-failed': {
-          clientId: 'other-proj-failed',
-          projectId: 'proj-other',
-          fileName: 'broken.jpg',
-          mimeType: 'image/jpeg',
-          sizeBytes: 10,
-          label: 'foto',
-          status: 'failed',
-          attachmentId: null,
-          errorMessage: 'Netzwerkfehler.',
-        },
-      },
-    });
-
-    initMock.mockResolvedValueOnce(
-      ok({
-        attachment: makeAttachment({ id: 'att-new', projectId: 'proj-1' }),
-        originalUpload: {
-          url: 'https://storage/orig',
-          headers: {
-            'Content-Type': 'image/jpeg',
-            'Content-Length': '3',
-            'Content-MD5': '1B2M2Y8AsgTpgAmY7PhCfg==',
-          },
-          expiresAt: '2026-04-23T10:05:00Z',
-        },
-      }),
-    );
-    completeMock.mockResolvedValueOnce(ok(makeAttachment({ id: 'att-new', projectId: 'proj-1' })));
-    listMock.mockResolvedValueOnce(ok({ data: [] }));
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(null, { status: 204 }));
-
-    const file = new File([new Uint8Array([1, 2, 3])], 'good.jpg', { type: 'image/jpeg' });
-    await useAttachmentStore.getState().uploadFile('proj-1', file, {
-      label: 'foto',
-      hasThumbnail: false,
-    });
-
-    // The other-project failure is untouched.
-    const rows = Object.values(useAttachmentStore.getState().pendingUploads);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].projectId).toBe('proj-other');
-    expect(rows[0].status).toBe('failed');
+    // Success removes its own row only.
+    expect(Object.keys(useAttachmentStore.getState().pendingUploads)).toEqual(['stale-1']);
 
     fetchSpy.mockRestore();
   });

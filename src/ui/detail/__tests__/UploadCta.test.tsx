@@ -1,20 +1,20 @@
 /**
- * UploadCta — upload failure banner + "Erneut versuchen" retry.
+ * UploadCta — failed uploads + "Erneut versuchen" retry.
  *
  * Covers AC-225: on any upload failure (network error, storage 4xx/5xx,
- * complete returning a conflict) the row renders a red German error
- * banner plus a `Erneut versuchen` action that restarts the flow from
- * init. No silent retry.
+ * complete returning a conflict) the upload stays in the list as its own
+ * row: the file name, a German error, a `Erneut versuchen` action that
+ * restarts the flow from init, and dismiss. No silent retry.
  *
  * The flow is:
  *   1. user picks a file → init call is made
- *   2. init fails → banner renders with the server-supplied German
+ *   2. init fails → the file's row shows the server-supplied German
  *      message (or the canonical fallback), plus Erneut versuchen
  *   3. user clicks Erneut versuchen → init is called again
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult, AttachmentInitResponse } from '@/api/client';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
@@ -102,13 +102,41 @@ afterEach(() => {
   useAttachmentStore.getState().cancelUploadsForProject('p-42');
 });
 
-async function pickFile(): Promise<void> {
+async function pickFile(name = 'photo.jpg'): Promise<void> {
   const input = screen.getByTestId('attachment-photo-input') as HTMLInputElement;
-  const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
+  const file = new File([new Uint8Array([1, 2, 3])], name, { type: 'image/jpeg' });
   await userEvent.upload(input, file);
 }
 
-describe('UploadCta — failure banner (AC-225)', () => {
+/** An init that succeeds, with presigned PUTs for the original and thumbnail. */
+function initOk() {
+  const put = (url: string, contentType: string) => ({
+    url,
+    headers: {
+      'Content-Type': contentType,
+      'Content-Length': '3',
+      'Content-MD5': '1B2M2Y8AsgTpgAmY7PhCfg==',
+    },
+    expiresAt: '2026-04-20T10:05:00Z',
+  });
+  return {
+    ok: true as const,
+    data: {
+      attachment: makeAttachment(),
+      originalUpload: put('https://storage/put', 'image/jpeg'),
+      thumbnailUpload: put('https://storage/put-thumb', 'image/webp'),
+    },
+  };
+}
+
+const failedRow = (name: string) =>
+  screen.findAllByTestId('upload-failed-row').then((rows) => {
+    const row = rows.find((r) => r.textContent?.includes(name));
+    if (!row) throw new Error(`no failed row for ${name}`);
+    return row;
+  });
+
+describe('UploadCta — failed upload row (AC-225)', () => {
   it('renders the German error message and a Erneut versuchen action on init failure', async () => {
     initMock.mockResolvedValue({
       ok: false,
@@ -120,9 +148,9 @@ describe('UploadCta — failure banner (AC-225)', () => {
     render(<UploadCta projectId="p-42" />);
     await pickFile();
 
-    const banner = await screen.findByTestId('upload-error-banner');
-    expect(banner.textContent).toContain('Upload fehlgeschlagen');
-    expect(screen.getByTestId('upload-retry')).toBeInTheDocument();
+    const row = await failedRow('photo.jpg');
+    expect(row.textContent).toContain('Upload fehlgeschlagen');
+    expect(within(row).getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument();
   });
 
   it('falls back to the canonical German error on network rejection', async () => {
@@ -131,8 +159,77 @@ describe('UploadCta — failure banner (AC-225)', () => {
     render(<UploadCta projectId="p-42" />);
     await pickFile();
 
-    const banner = await screen.findByTestId('upload-error-banner');
-    expect(banner.textContent).toContain('Änderung fehlgeschlagen');
+    expect((await failedRow('photo.jpg')).textContent).toContain('Änderung fehlgeschlagen');
+  });
+});
+
+describe('UploadCta — each failed upload keeps its own row (AC-225)', () => {
+  it('names every failed file; retry and dismiss act on their own row only', async () => {
+    initMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Upload fehlgeschlagen.' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+
+    render(<UploadCta projectId="p-42" />);
+    await pickFile('erstes.jpg');
+    await pickFile('zweites.jpg');
+
+    const first = await failedRow('erstes.jpg');
+    const second = await failedRow('zweites.jpg');
+    expect(first).not.toBe(second);
+    expect(second.textContent).toContain('Upload fehlgeschlagen');
+    await waitFor(() => expect(initMock).toHaveBeenCalledTimes(2));
+
+    await userEvent.click(within(second).getByRole('button', { name: 'Erneut versuchen' }));
+    await waitFor(() => expect(initMock).toHaveBeenCalledTimes(3));
+    expect(initMock.mock.calls[2]![1].fileName).toBe('zweites.jpg');
+
+    await userEvent.click(
+      within(await failedRow('erstes.jpg')).getByRole('button', { name: 'Verwerfen' }),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByTestId('upload-failed-row').map((r) => r.textContent)).toEqual([
+        expect.stringContaining('zweites.jpg'),
+      ]),
+    );
+  });
+
+  it('a retry that succeeds leaves the other failed row in place', async () => {
+    const initFailed = {
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Upload fehlgeschlagen.' },
+      category: 'server_error',
+      sessionExpired: false,
+    } as const;
+    initMock
+      .mockResolvedValueOnce(initFailed)
+      .mockResolvedValueOnce(initFailed)
+      .mockResolvedValueOnce(initOk());
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    completeMock.mockResolvedValue({ ok: true, data: makeAttachment() });
+
+    try {
+      render(<UploadCta projectId="p-42" />);
+      await pickFile('erstes.jpg');
+      await pickFile('zweites.jpg');
+      await failedRow('erstes.jpg');
+
+      await userEvent.click(
+        within(await failedRow('zweites.jpg')).getByRole('button', { name: 'Erneut versuchen' }),
+      );
+      await waitFor(() => expect(completeMock).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(screen.getAllByTestId('upload-failed-row').map((r) => r.textContent)).toEqual([
+          expect.stringContaining('erstes.jpg'),
+        ]),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 
@@ -152,14 +249,16 @@ describe('UploadCta — Erneut versuchen restarts init (AC-225)', () => {
       expect(initMock).toHaveBeenCalledTimes(1);
     });
 
-    await userEvent.click(await screen.findByTestId('upload-retry'));
+    await userEvent.click(
+      within(await failedRow('photo.jpg')).getByRole('button', { name: 'Erneut versuchen' }),
+    );
 
     await waitFor(() => {
       expect(initMock).toHaveBeenCalledTimes(2);
     });
   });
 
-  it('retry succeeds when init recovers — banner is cleared', async () => {
+  it('retry succeeds when init recovers — the failed row is cleared', async () => {
     // First attempt fails, second attempt succeeds end-to-end, so every
     // network step of the happy path is stubbed.
     initMock
@@ -169,46 +268,23 @@ describe('UploadCta — Erneut versuchen restarts init (AC-225)', () => {
         category: 'server_error',
         sessionExpired: false,
       })
-      .mockResolvedValueOnce({
-        ok: true,
-        data: {
-          attachment: makeAttachment(),
-          originalUpload: {
-            url: 'https://storage/put',
-            headers: {
-              'Content-Type': 'image/jpeg',
-              'Content-Length': '3',
-              'Content-MD5': '1B2M2Y8AsgTpgAmY7PhCfg==',
-            },
-            expiresAt: '2026-04-20T10:05:00Z',
-          },
-          thumbnailUpload: {
-            url: 'https://storage/put-thumb',
-            headers: {
-              'Content-Type': 'image/webp',
-              'Content-Length': '3',
-              'Content-MD5': '1B2M2Y8AsgTpgAmY7PhCfg==',
-            },
-            expiresAt: '2026-04-20T10:05:00Z',
-          },
-        },
-      });
+      .mockResolvedValueOnce(initOk());
     // Presigned PUTs — return a 200 so `putPresigned` reads `ok`.
     const fetchStub = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
     const originalFetch = globalThis.fetch;
     globalThis.fetch = fetchStub as unknown as typeof globalThis.fetch;
     // Complete call — succeeds, which triggers `removePending` and drops
-    // the banner for good.
+    // the failed row for good.
     completeMock.mockResolvedValue({ ok: true, data: makeAttachment() });
 
     try {
       render(<UploadCta projectId="p-42" />);
       await pickFile();
-      await screen.findByTestId('upload-error-banner');
+      const row = await failedRow('photo.jpg');
 
-      await userEvent.click(screen.getByTestId('upload-retry'));
+      await userEvent.click(within(row).getByRole('button', { name: 'Erneut versuchen' }));
 
-      // `retryUpload` clears the banner as the retry starts, so its absence
+      // `retryUpload` clears the failure as the retry starts, so its absence
       // alone proves nothing: wait until the upload completed and its
       // pending row is gone.
       await waitFor(() => {
@@ -216,7 +292,7 @@ describe('UploadCta — Erneut versuchen restarts init (AC-225)', () => {
         expect(useAttachmentStore.getState().pendingUploads).toEqual({});
       });
       expect(initMock).toHaveBeenCalledTimes(2);
-      expect(screen.queryByTestId('upload-error-banner')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('upload-failed-row')).not.toBeInTheDocument();
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -235,7 +311,7 @@ describe('UploadCta — no silent retry (AC-225)', () => {
     render(<UploadCta projectId="p-42" />);
     await pickFile();
 
-    await screen.findByTestId('upload-error-banner');
+    await failedRow('photo.jpg');
 
     // Give the microtask + effect queue time to run. A regression that
     // silently re-tries would raise the call count above 1 here.

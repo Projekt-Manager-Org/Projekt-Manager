@@ -184,7 +184,6 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-222 | retired | —                                                                                  |
 | AC-223 | retired | —                                                                                  |
 | AC-224 | retired | —                                                                                  |
-| AC-225 | gap     | needs an e2e driving the scenario                                                  |
 | AC-226 | retired | —                                                                                  |
 | AC-227 | retired | —                                                                                  |
 | AC-228 | retired | —                                                                                  |

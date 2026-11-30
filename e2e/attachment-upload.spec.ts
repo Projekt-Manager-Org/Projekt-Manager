@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -591,6 +591,8 @@ test.describe('Attachment and storage flows (owner on a fresh project)', () => {
     const rowNamed = (fileName: string) => binaryRows.filter({ hasText: fileName });
     const pdf = fs.readFileSync(PDF_FIXTURE);
     const pdfFile = (name: string, buffer = pdf) => ({ name, mimeType: 'application/pdf', buffer });
+    const failedRows = uploadCta.getByTestId('upload-failed-row');
+    const failedRowNamed = (fileName: string) => failedRows.filter({ hasText: fileName });
 
     await test.step('AC-446 document label control offers the labels except foto', async () => {
       // A closed choice: a select, not a text field.
@@ -681,13 +683,72 @@ test.describe('Attachment and storage flows (owner on a fresh project)', () => {
       const initsBefore = inits.length;
       const tooLarge = Buffer.concat([pdf, Buffer.alloc(PER_FILE_CAP_BYTES)]);
       await binaryInput.setInputFiles(pdfFile('zu-gross.pdf', tooLarge));
-      const banner = uploadCta.getByTestId('upload-error-banner');
-      await expect(banner).toContainText('Datei zu groß');
-      await expect(banner.getByRole('button', { name: 'Erneut versuchen' })).toHaveCount(0);
+      const row = failedRowNamed('zu-gross.pdf');
+      await expect(row).toContainText('Datei zu groß');
+      await expect(row.getByRole('button', { name: 'Erneut versuchen' })).toHaveCount(0);
       expect(inits.length, 'no upload started').toBe(initsBefore);
       expect(await listAttachments()).toEqual(before);
-      await banner.getByRole('button', { name: 'Verwerfen' }).click();
-      await expect(banner).toHaveCount(0);
+      await row.getByRole('button', { name: 'Verwerfen' }).click();
+      await expect(failedRows).toHaveCount(0);
+    });
+
+    await test.step('AC-225 a transient failure offers a manual restart', async () => {
+      const isStorage = (url: URL) => !url.pathname.startsWith('/api/');
+      const failPut = (status: number) => (route: Route) =>
+        route.request().method() === 'PUT' ? route.fulfill({ status }) : route.fallback();
+      // One case per transient cause; each fails its first attempt.
+      const causes = [
+        {
+          name: 'netz.pdf',
+          url: '**/api/projects/*/attachments/init',
+          fail: (route: Route) => route.abort('failed'),
+          message: 'Netzwerkfehler',
+        },
+        {
+          name: 'speicher.pdf',
+          url: isStorage,
+          fail: failPut(503),
+          message: 'Übertragung fehlgeschlagen',
+        },
+        // A real conflict at completion: the object never reaches storage.
+        {
+          name: 'konflikt.pdf',
+          url: isStorage,
+          fail: failPut(200),
+          message: 'nicht vollständig übertragen',
+        },
+      ];
+      for (const cause of causes) {
+        const initsBefore = inits.length;
+        await page.route(cause.url, cause.fail);
+        await binaryInput.setInputFiles(pdfFile(cause.name));
+        // Beside the file: the failure stays in the list under its name.
+        const row = failedRowNamed(cause.name);
+        await expect(row, cause.name).toBeVisible({ timeout: 15_000 });
+        // German and fitting the cause, not a raw transport or HTTP error.
+        await expect(row, cause.name).toContainText(cause.message);
+        await expect(row, cause.name).not.toContainText(/fetch|error|conflict|failed/i);
+        expect(inits.length - initsBefore, `${cause.name}: no automatic retry`).toBe(1);
+        await page.unroute(cause.url, cause.fail);
+
+        await row.getByRole('button', { name: 'Erneut versuchen' }).click();
+        await expect(rowNamed(cause.name), cause.name).toHaveCount(1, { timeout: 15_000 });
+        // Restarted from the beginning: a fresh init.
+        expect(inits.length - initsBefore, `${cause.name}: one manual restart`).toBe(2);
+        await expect(failedRows).toHaveCount(0);
+      }
+
+      // Two failures at once: one row each, and dismiss removes only its own.
+      await page.route(isStorage, failPut(503));
+      await binaryInput.setInputFiles(pdfFile('erstes.pdf'));
+      await binaryInput.setInputFiles(pdfFile('zweites.pdf'));
+      await expect(failedRows).toHaveCount(2, { timeout: 15_000 });
+      await page.unroute(isStorage);
+      await failedRowNamed('erstes.pdf').getByRole('button', { name: 'Verwerfen' }).click();
+      await expect(failedRows).toHaveCount(1);
+      await expect(failedRowNamed('zweites.pdf')).toBeVisible();
+      await failedRowNamed('zweites.pdf').getByRole('button', { name: 'Verwerfen' }).click();
+      await expect(failedRows).toHaveCount(0);
     });
 
     await test.step('AC-435 a ZIP selection over a cap is blocked, naming both caps', async () => {

@@ -6,13 +6,13 @@
  *   - `byProject[projectId]` caches the `status = 'ready'` list the
  *     gallery and binary list render from.
  *   - `pendingUploads[clientId]` tracks in-flight or failed uploads so
- *     the UI can show the failure banner + retry.
+ *     the UI can show each failure beside its file, with retry.
  *   - `error` carries the last mutation error as a German string.
  *
  * Upload orchestration (`uploadFile` + `retryUpload`) runs the full
  * happy-path: pipeline → MD5 → init → PUT original → PUT thumbnail →
  * complete → refetch. Any failure marks the pending row `failed` with
- * a German message — the UI reads that state to render the banner.
+ * a German message — the UI reads that state to render the file's row.
  * Retries are always deliberate user actions (AC-225: no silent
  * retry).
  */
@@ -110,7 +110,7 @@ interface AttachmentState {
    * lifecycle that first invoked `uploadFile`. A page reload drops the
    * side-map entirely (File handles cannot be persisted), so a retry
    * attempted after reload has no bytes to POST and short-circuits to the
-   * canonical `mutationFailed` banner. This matches the spec's "page
+   * canonical `mutationFailed` message. This matches the spec's "page
    * reload cancels an in-flight upload cleanly" wording — there is no
    * file-picker re-prompt; the user re-adds the file from scratch.
    *
@@ -240,6 +240,11 @@ async function putPresigned(
       err instanceof DOMException ? err.name === 'AbortError' : signal?.aborted === true;
     return { ok: false, status: 0, aborted };
   }
+}
+
+/** Status 0: the PUT never got an answer from storage. */
+function putFailureMessage(status: number): string {
+  return status === 0 ? STRINGS.errors.networkError : STRINGS.attachments.uploadTransferFailed;
 }
 
 export const useAttachmentStore = create<AttachmentState>((set, get) => {
@@ -482,7 +487,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       );
       if (originalResp.aborted || wasAborted()) return;
       if (!originalResp.ok) {
-        markFailed(clientId, STRINGS.errors.mutationFailed, {
+        markFailed(clientId, putFailureMessage(originalResp.status), {
           stage: 'original-upload-put',
           details: { status: originalResp.status, url: initData.originalUpload.url },
         });
@@ -494,7 +499,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         const thumbResp = await putPresigned(initData.thumbnailUpload, thumbCiphertextBlob, signal);
         if (thumbResp.aborted || wasAborted()) return;
         if (!thumbResp.ok) {
-          markFailed(clientId, STRINGS.errors.mutationFailed, {
+          markFailed(clientId, putFailureMessage(thumbResp.status), {
             stage: 'thumbnail-upload-put',
             details: { status: thumbResp.status, url: initData.thumbnailUpload.url },
           });
@@ -526,8 +531,8 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
 
       // Step 9 — success. Fire a success toast with the file name (the
       // pending row is about to be dropped, so grab it before removal),
-      // remove the pending entry, sweep any stale failed rows for this
-      // project, and refresh the list.
+      // remove the pending entry, and refresh the list. Other failed
+      // rows stay until the user retries or dismisses them (AC-225).
       const succeeded = get().pendingUploads[clientId];
       if (succeeded) {
         useToastStore
@@ -535,24 +540,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           .show('success', STRINGS.attachments.uploadSuccessToast(succeeded.fileName));
       }
       removePending(clientId);
-      // A successful upload means the user has moved on; any failed
-      // rows left from earlier attempts for the same project render a
-      // banner the user will never act on. Drop them here so the UI
-      // doesn't pin stale "Datei zu groß" / network-error surfaces
-      // indefinitely. Scoped to the same project so a failure on
-      // project A is not erased by a success on project B.
-      set((s) => {
-        const next: Record<string, PendingUpload> = {};
-        for (const [id, entry] of Object.entries(s.pendingUploads)) {
-          if (entry.projectId === projectId && entry.status === 'failed') {
-            FILES_BY_CLIENT_ID.delete(id);
-            ABORTERS_BY_CLIENT_ID.delete(id);
-            continue;
-          }
-          next[id] = entry;
-        }
-        return { pendingUploads: next };
-      });
       await get().fetchForProject(projectId);
       // Post-mutation: counters moved (pending → ready). Defence in
       // depth alongside the SSE roundtrip — if the channel is
@@ -561,12 +548,12 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       void useStorageUsageStore.getState().refresh();
     } catch (err) {
       // Ignore aborts — the caller intentionally tore the run down; no
-      // user-visible failure banner. Everything else marks failed.
+      // user-visible failure. Everything else marks failed.
       const aborted = err instanceof DOMException ? err.name === 'AbortError' : signal.aborted;
       if (aborted) return;
       // Tagged error from the pipeline — surface the specific cause so
       // "compression crashed" is diagnosable from "compressed output too
-      // big", rather than collapsing both into the size-cap banner. The
+      // big", rather than collapsing both into the size-cap message. The
       // pipeline already logged a detailed structured warning before
       // throwing, so re-logging here would only echo it.
       if (err instanceof Error && err.message === 'IMAGE_PROCESSING_FAILED') {
@@ -747,8 +734,8 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     retryUpload: async (clientId) => {
       const pending = get().pendingUploads[clientId];
       if (!pending) return;
-      // Clear the failed state synchronously so the UI's banner
-      // disappears during the retry (AC-225 — retry restarts the
+      // Clear the failed state synchronously so the file's row shows
+      // progress again during the retry (AC-225 — retry restarts the
       // upload from the beginning).
       updatePending(clientId, { status: 'initializing', errorMessage: null });
       await runUpload(clientId, pending.projectId);

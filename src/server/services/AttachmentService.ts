@@ -659,7 +659,7 @@ export class AttachmentService {
       versionId = head.versionId ?? null;
     } catch (err) {
       if (err instanceof StorageObjectNotFoundError) {
-        throw conflict(STRINGS.errors.invalidInput);
+        throw conflict(STRINGS.attachments.uploadIncomplete);
       }
       throw err;
     }
@@ -688,7 +688,7 @@ export class AttachmentService {
         thumbVersionId = thumbHead.versionId ?? null;
       } catch (err) {
         if (err instanceof StorageObjectNotFoundError) {
-          throw conflict(STRINGS.errors.invalidInput);
+          throw conflict(STRINGS.attachments.uploadIncomplete);
         }
         throw err;
       }

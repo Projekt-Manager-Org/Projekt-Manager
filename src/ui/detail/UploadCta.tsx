@@ -43,14 +43,14 @@ export function UploadCta({ projectId }: UploadCtaProps) {
   const [binaryLabel, setBinaryLabel] = useState<AttachmentLabel>('sonstiges');
   const [dragActive, setDragActive] = useState(false);
   const dragDepth = useRef(0);
-  const [ackedClientIds, setAckedClientIds] = useState<Set<string>>(new Set());
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const myPending = useMemo(() => {
     return Object.values(pendingUploads).filter((p) => p.projectId === projectId);
   }, [pendingUploads, projectId]);
 
-  const failed = myPending.find((p) => p.status === 'failed' && !ackedClientIds.has(p.clientId));
+  const inFlight = myPending.filter((p) => p.status !== 'failed');
+  const failed = myPending.filter((p) => p.status === 'failed');
 
   const isAllowedMime = (mime: string): boolean =>
     (ATTACHMENT_MIME_WHITELIST as readonly string[]).includes(mime);
@@ -121,28 +121,6 @@ export function UploadCta({ projectId }: UploadCtaProps) {
     if (photos.length > 0) dispatchPhotos(photos);
     if (binaries.length > 0) binaries.forEach(dispatchBinary);
   };
-
-  const handleRetry = () => {
-    if (!failed) return;
-    setAckedClientIds((prev) => {
-      if (!prev.has(failed.clientId)) return prev;
-      const next = new Set(prev);
-      next.delete(failed.clientId);
-      return next;
-    });
-    void retryUpload(failed.clientId);
-  };
-
-  const handleDismiss = () => {
-    if (failed) dismissUpload(failed.clientId);
-  };
-
-  const bannerMessage = failed?.errorMessage ?? null;
-  // Retry is only actionable for transient errors. A size-cap failure
-  // will fail again for the same file, so we drop the retry button
-  // and leave only the dismiss affordance — the user has to pick a
-  // smaller file, there is nothing to retry.
-  const retryActionable = bannerMessage !== STRINGS.attachments.uploadFileTooLarge;
 
   return (
     <section
@@ -222,14 +200,46 @@ export function UploadCta({ projectId }: UploadCtaProps) {
         data-testid="upload-progress-region"
         className={styles.progressRegion}
       >
-        {myPending
-          .filter((p) => p.status !== 'failed')
-          .map((p) => (
-            <div key={p.clientId} className={styles.progressRow}>
-              {progressLabel(p.status)} — {p.fileName}
-            </div>
-          ))}
+        {inFlight.map((p) => (
+          <div key={p.clientId} className={styles.progressRow}>
+            {progressLabel(p.status)} — {p.fileName}
+          </div>
+        ))}
       </div>
+
+      {/* A failed upload keeps its own row until retried or dismissed
+          (AC-225), so each error stays beside the file it belongs to. */}
+      {failed.map((p) => (
+        <div
+          key={p.clientId}
+          className={`${styles.errorBanner} ${styles.failedUploadRow}`}
+          data-testid="upload-failed-row"
+          role="alert"
+        >
+          <span>
+            {p.fileName} — {p.errorMessage ?? STRINGS.errors.mutationFailed}
+          </span>
+          {/* A size-cap failure fails again for the same file: there is
+              nothing to retry, only a smaller file to pick. */}
+          {p.errorMessage !== STRINGS.attachments.uploadFileTooLarge && (
+            <button
+              type="button"
+              className={styles.retryButton}
+              onClick={() => void retryUpload(p.clientId)}
+            >
+              {STRINGS.attachments.uploadRetry}
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.dismissButton}
+            onClick={() => dismissUpload(p.clientId)}
+            aria-label={STRINGS.attachments.uploadDismiss}
+          >
+            ×
+          </button>
+        </div>
+      ))}
 
       {validationError && (
         <div className={styles.errorBanner} data-testid="upload-validation-banner" role="alert">
@@ -238,30 +248,6 @@ export function UploadCta({ projectId }: UploadCtaProps) {
             type="button"
             className={styles.dismissButton}
             onClick={() => setValidationError(null)}
-            aria-label={STRINGS.attachments.uploadDismiss}
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {bannerMessage && (
-        <div className={styles.errorBanner} data-testid="upload-error-banner" role="alert">
-          <span>{bannerMessage}</span>
-          {retryActionable && (
-            <button
-              type="button"
-              className={styles.retryButton}
-              data-testid="upload-retry"
-              onClick={handleRetry}
-            >
-              {STRINGS.attachments.uploadRetry}
-            </button>
-          )}
-          <button
-            type="button"
-            className={styles.dismissButton}
-            onClick={handleDismiss}
             aria-label={STRINGS.attachments.uploadDismiss}
           >
             ×

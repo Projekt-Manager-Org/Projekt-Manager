@@ -436,7 +436,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       // 1 MiB is comfortably above any deployment-tuned value.
       // Mirrors the per-file cap arm above — the rejection source is
       // the cap validator, surfaced as the same German message
-      // (uploadFileTooLarge) so the UI banner can render the
+      // (uploadFileTooLarge) so the UI can render the
       // size-cap copy without parsing the message.
       const before = await countAttachmentRows();
       const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
@@ -701,6 +701,8 @@ describe('Attachment routes — integration (issue #108)', () => {
       );
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('CONFLICT');
+      // AC-225: a transient failure a restart fixes, named as such.
+      expect(res.json().message).toBe(STRINGS.attachments.uploadIncomplete);
 
       // Row stays pending; the reaper is the only remover of a stuck row.
       const status = await fetchAttachmentStatus(attId);
