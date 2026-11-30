@@ -13,10 +13,11 @@
   },
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
-    "dev:e2e": "node e2e/ensure-db.mjs && concurrently -k -n server,client -c blue,green \"npm:dev:e2e:server\" \"npm:dev:client\"",
+    "dev:e2e": "node e2e/ensure-db.mjs && concurrently -k -n server,client -c blue,green \"npm:dev:e2e:server\" \"npm:dev:e2e:client\"",
     "dev:client": "vite",
     "dev:server": "tsx watch --env-file-if-exists=.env src/server/start.ts",
-    "dev:e2e:server": "tsx watch src/server/start.ts",
+    "dev:e2e:server": "tsx watch --import ./e2e/branding/preload.ts src/server/start.ts",
+    "dev:e2e:client": "vite --config vite.e2e.config.ts",
     "build": "tsc --noEmit && vite build && npm run build:server",
     "build:server": "esbuild src/server/start.ts src/server/backup-runner.ts src/server/deploy-preflight-cli.ts --bundle --platform=node --outdir=dist/server --format=esm --packages=external",
     "preview": "vite preview",
