@@ -100,7 +100,6 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-110 | retired | —                                                                                  |
 | AC-111 | retired | —                                                                                  |
 | AC-113 | retired | —                                                                                  |
-| AC-114 | gap     | needs an e2e that swaps the accent and walks primary, link, focus, selection       |
 | AC-115 | retired | —                                                                                  |
 | AC-117 | retired | —                                                                                  |
 | AC-119 | retired | —                                                                                  |
@@ -329,8 +328,6 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-445 | infra   | `scripts/binary-key/load-binary-key.sh` refuses a non-tmpfs target; runbook review |
 | AC-544 | retired | —                                                                                  |
 | AC-720 | gap     | needs an e2e: a live refresh keeps an open draft form and Storno confirmation      |
-| AC-745 | gap     | needs an e2e driving the scenario                                                  |
-| AC-746 | gap     | needs an e2e driving the scenario                                                  |
 | AC-765 | retired | —                                                                                  |
 | AC-766 | retired | —                                                                                  |
 | AC-771 | infra   | deploy procedure — `scripts/deploy.sh`                                             |
