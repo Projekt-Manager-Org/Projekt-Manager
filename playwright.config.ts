@@ -2,7 +2,6 @@ import { defineConfig, devices } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TEST_BRANDING_ENV } from './e2e/branding/testBranding';
 
 // This project is ESM (`"type": "module"` in package.json), so
 // `__dirname` is not defined — derive it from `import.meta.url`
@@ -376,9 +375,11 @@ export default defineConfig({
       BINARY_AGE_IDENTITY_PATH: E2E_BINARY_IDENTITY_PATH,
       BINARY_AGE_RETIRED_RECIPIENTS: '',
       TAKEOUT_STAGING_DIR: E2E_TAKEOUT_STAGING_DIR,
-      // A configured test logo (`e2e/branding/testBranding.ts`); demo
-      // recordings show the install as shipped.
-      [TEST_BRANDING_ENV]: process.env.PLAYWRIGHT_RUN_DEMO ? '0' : '1',
+      // A configured test logo; demo recordings show the install as
+      // shipped. `TEST_BRANDING_ENV` in `e2e/branding/testBranding.ts`,
+      // spelled out: the root tsconfig checks this file, and the image
+      // build's context has no `e2e/`.
+      PM_E2E_TEST_BRANDING: process.env.PLAYWRIGHT_RUN_DEMO ? '0' : '1',
     },
   },
 });
