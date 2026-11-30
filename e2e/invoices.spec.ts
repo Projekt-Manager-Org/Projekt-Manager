@@ -570,7 +570,7 @@ function recordInvoiceSaves(page: Page): string[] {
 }
 
 test.describe('Invoice list and draft form', () => {
-  test('walks the invoice list and form ACs', async ({ page }) => {
+  test('walks the invoice list and form ACs', async ({ page, request }) => {
     const api = page.request;
     const stamp = Date.now();
     const recipientName = `E2E Rechnungsliste ${stamp}`;
@@ -612,9 +612,9 @@ test.describe('Invoice list and draft form', () => {
       }
       return project.id;
     };
-    const createDraft = (projectId: string) =>
+    const createDraft = (projectId: string, client: APIRequestContext = api) =>
       okJson<ApiInvoice>(
-        api.post('/api/invoices', {
+        client.post('/api/invoices', {
           data: {
             projectId,
             lines: [
@@ -849,6 +849,55 @@ test.describe('Invoice list and draft form', () => {
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
         expect(cancels).toEqual([]);
+      });
+
+      await test.step('AC-720 a live refresh keeps an open draft form and Storno confirmation', async () => {
+        // `request` is a second client: its change reaches the page only by live refresh.
+        await page.goto(`/projects/${activeId}`);
+        const blockRows = invoiceRows(page.getByTestId('invoice-list'));
+        const dialog = page.getByRole('dialog');
+        const refreshBlock = async () => {
+          const before = await blockRows.count();
+          await createDraft(activeId, request);
+          await expect(blockRows).toHaveCount(before + 1);
+        };
+
+        await page.getByRole('button', { name: 'Neue Rechnung' }).click();
+        const description = page.getByTestId('invoice-line-description-input');
+        const price = page.getByTestId('invoice-line-unit-price-input');
+        await description.fill('Live-Refresh Position');
+        await price.fill('250');
+        await refreshBlock();
+        await expect(page.getByTestId('invoice-form')).toBeVisible();
+        await expect(description).toHaveValue('Live-Refresh Position');
+        await expect(price).toHaveValue('250');
+        await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+        await expect(dialog).toBeHidden();
+
+        const reason = 'Falscher Empfänger';
+        const expectConfirmationKept = async () => {
+          await expect(dialog).toBeVisible();
+          await expect(dialog.getByRole('textbox')).toHaveValue(reason);
+          await page.keyboard.press('Escape');
+          await expect(dialog).toBeHidden();
+        };
+        await page
+          .getByTestId(`${ROW_PREFIX}${issued.id}`)
+          .getByRole('button', { name: 'Stornieren' })
+          .click();
+        await dialog.getByRole('textbox').fill(reason);
+        await refreshBlock();
+        await expectConfirmationKept();
+
+        await page.goto(`/rechnungen/${issued.id}`);
+        await page.getByRole('button', { name: 'Stornieren' }).click();
+        await dialog.getByRole('textbox').fill(reason);
+        const refreshed = page.waitForResponse(
+          (r) => r.request().method() === 'GET' && r.url().endsWith(`/api/invoices/${issued.id}`),
+        );
+        await createDraft(activeId, request);
+        await refreshed;
+        await expectConfirmationKept();
       });
 
       const saves = recordInvoiceSaves(page);

@@ -14,9 +14,8 @@
  *     asked for.
  *   - `useInvoiceDetailStore` — per-id viewer cache (AC-719,
  *     AC-720). Every id the user has already loaded gets refetched;
- *     an open `Stornorechnung` confirmation dialog is NOT closed by
- *     this refresh — the dialog component owns its own open state and
- *     is unaffected by store data updates.
+ *     the store keeps a cached invoice on screen meanwhile, so an open
+ *     `Stornorechnung` confirmation keeps its input.
  *
  * Auth lifetime is the correct boundary; the auth-gated `useEffect`
  * in `App.tsx` is the only correct entry point (same reasoning as

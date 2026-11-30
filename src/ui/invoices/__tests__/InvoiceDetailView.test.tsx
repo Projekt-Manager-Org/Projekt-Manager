@@ -13,6 +13,7 @@
  *     `invoice:write` holders unless the project is archived (AC-514);
  *     cancelled / storno rows do not.
  *   - A draft id redirects to `/projects/:projectId`.
+ *   - A live refresh keeps an open Storno confirmation with its reason (AC-720).
  *
  * Network surface is mocked at the API-client boundary; the
  * detail-store + per-project-cancel store run against the mocked
@@ -21,7 +22,8 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useTimezone } from '@/test/timezone';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult } from '@/api/client';
 import type { Invoice } from '@/domain/invoice';
@@ -333,5 +335,26 @@ describe('InvoiceDetailView — dates', () => {
     const view = await screen.findByTestId('invoice-detail-view');
     expect(view).toHaveTextContent('10.04.2026');
     expect(view).toHaveTextContent('31.03.2026');
+  });
+});
+
+describe('InvoiceDetailView — live refresh (AC-720)', () => {
+  it('keeps an open Storno confirmation and its reason while a refresh is in flight and after', async () => {
+    setAuthUser(['owner']);
+    getByIdMock.mockResolvedValue({ ok: true, data: makeInvoice() });
+    renderAt('/rechnungen/inv-1');
+    await userEvent.click(await screen.findByTestId('invoice-detail-cancel-button'));
+    await userEvent.type(screen.getByRole('textbox'), 'Falscher Empfänger');
+
+    let answer: (result: InvoiceResult) => void = () => undefined;
+    getByIdMock.mockReturnValueOnce(new Promise<InvoiceResult>((resolve) => (answer = resolve)));
+    act(() => useInvoiceDetailStore.getState().refreshAll());
+
+    expect(screen.getByTestId('invoice-cancel-dialog')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('Falscher Empfänger');
+
+    await act(async () => answer({ ok: true, data: makeInvoice({ version: 2 }) }));
+    expect(screen.getByTestId('invoice-cancel-dialog')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('Falscher Empfänger');
   });
 });

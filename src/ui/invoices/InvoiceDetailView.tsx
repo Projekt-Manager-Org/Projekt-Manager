@@ -23,10 +23,9 @@
  * without `invoice:read` (AC-576).
  *
  * SSE: re-renders on `invoice_changed` via `subscribeInvoiceStoreToSse`
- * + `useInvoiceDetailStore.refreshAll`. An open `Stornorechnung`
- * confirmation dialog is NOT closed by background refreshes — the
- * dialog's open state lives in this component's local `useState`,
- * which the store refresh never touches.
+ * + `useInvoiceDetailStore.refreshAll`. A refresh keeps the cached
+ * invoice on screen (no loading shell), so the page and an open
+ * `Stornorechnung` confirmation stay mounted with their input (AC-720).
  */
 
 import { useEffect, useMemo, useState } from 'react';
