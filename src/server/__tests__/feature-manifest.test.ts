@@ -82,7 +82,6 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     STORAGE_REGION: 'us-east-1',
     DOMAIN: 'localhost',
     SEED: 'false',
-    ALLOW_INSECURE_HTTP: 'false',
     BOOTSTRAP_ADMIN_USERNAME: undefined,
     BOOTSTRAP_ADMIN_PASSWORD: undefined,
     BOOTSTRAP_ADMIN_DISPLAY_NAME: undefined,

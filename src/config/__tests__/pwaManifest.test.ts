@@ -12,7 +12,7 @@
  *
  * Not covered here: the dev middleware, and that the served document's
  * `<link rel="manifest">` resolves. Those need a running server and are
- * asserted in `e2e/insecure-banner.spec.ts`.
+ * asserted in `e2e/app-shell.spec.ts`.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';

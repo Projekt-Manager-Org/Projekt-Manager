@@ -23,7 +23,6 @@ Who does what in operations — the operating company's duties, the operator rol
 | [backup/](backup/overview.md)                                  | Layer 2 backup — setup, DR restore, drills, troubleshooting                                            |
 | [binary-key/](binary-key/overview.md)                          | Layer 3 binary `age` identity — setup, paste-after-reboot, drills, recovery, rotation, troubleshooting |
 | [local-dev.md](local-dev.md)                                   | Local development environment                                                                          |
-| [http-only-evaluation.md](http-only-evaluation.md)             | Domain-less HTTP testing on a bare VPS                                                                 |
 | [dep-management.md](dep-management.md)                         | Coverage matrix, guards, CVE handling, quarterly lifecycle review                                      |
 
 ## Operations record

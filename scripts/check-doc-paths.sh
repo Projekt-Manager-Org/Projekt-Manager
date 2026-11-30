@@ -205,6 +205,14 @@ ALLOWLIST=(
   "docs/adr/0012-manual-pull-based-deploy-over-wireguard.md|.github/workflows/deploy.yml"
   "docs/adr/0012-manual-pull-based-deploy-over-wireguard.md|deploy.yml"
 
+  # (2) ADR-0013 is deprecated: its body records the mode as decided, files
+  # included. ADR-0027's 2026-10-29 amendment records how Renovate tracked the
+  # mode's Caddy image while it existed.
+  "docs/adr/0013-http-only-evaluation-mode.md|docker-compose.http.yml"
+  "docs/adr/0013-http-only-evaluation-mode.md|docs/ops/http-only-evaluation.md"
+  "docs/adr/0013-http-only-evaluation-mode.md|http-only-evaluation.md"
+  "docs/adr/0027-continuous-dependency-updates-with-supply-chain-scanning.md|docker-compose.http.yml"
+
   # (2) ADR-0020 § the dcron → croner rewrite: both paths are named in
   # the past tense as part of the superseded container design
   # ("The container's PID 1 was dcron…", "formerly … probe-r2.mjs").

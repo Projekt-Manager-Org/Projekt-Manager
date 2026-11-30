@@ -204,7 +204,6 @@ Maps spec `[C]` markers (values that vary per deployment) to files. For how oper
 | Workflow states (labels, colors, order, aging thresholds, collapse tiers)           | `src/config/stateConfig.ts`            |
 | German UI and error strings                                                         | `src/config/strings.ts`                |
 | Date and locale display settings                                                    | `src/config/localeConfig.ts`           |
-| Insecure-connection detection                                                       | `src/config/insecureConnection.ts`     |
 | Password policy (min length, max bytes, blocklist)                                  | `src/server/config/password-policy.ts` |
 | Session duration, rate limits                                                       | `src/server/config/index.ts`           |
 | Role set and per-role permission matrix                                             | `src/config/permissions.ts`            |
@@ -383,7 +382,7 @@ flowchart LR
 
 In `docker-compose.yml`, only `caddy` publishes a port, on the WireGuard address; `app` is reachable only through it. Every deployed environment runs the whole topology — a stack without the proxy or object storage is not a deployment.
 
-Overlays: `docker-compose.dev.yml` (DB + storage for `npm run dev`), `docker-compose.http.yml` (HTTP-only evaluation, ADR-0013).
+Overlays: `docker-compose.dev.yml` (DB + storage for `npm run dev`), `docker-compose.minio.yml` (MinIO for dev and CI).
 
 ### CI/CD Pipeline
 

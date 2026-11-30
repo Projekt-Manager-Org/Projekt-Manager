@@ -23,19 +23,6 @@
   overflow: hidden;
 }
 
-.insecureBanner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 20px;
-  background: var(--color-danger);
-  color: var(--color-text-on-accent);
-  font-weight: 700;
-  font-size: 0.875rem;
-  letter-spacing: 0.025em;
-  flex-shrink: 0;
-}
-
 .mutationError {
   display: flex;
   align-items: center;

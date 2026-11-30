@@ -192,11 +192,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(cookie);
 
   // Security headers — CSP allows only same-origin resources,
-  // HSTS enforces HTTPS (when TLS is active), X-Frame-Options blocks framing.
-  // Reads from validated env (see env.ts) — not process.env — so ADR-0013
-  // and the assertProductionSafe() guard in start.ts share a single source
-  // of truth for ALLOW_INSECURE_HTTP. See consolidation review C-3.
-  const insecureHttp = env.ALLOW_INSECURE_HTTP === 'true';
+  // HSTS enforces HTTPS, X-Frame-Options blocks framing.
   // The browser talks to object storage on a DIFFERENT origin — presigned
   // POST for uploads (`connect-src`) and presigned GET for thumbnails /
   // lightbox originals (`img-src`). Derive the storage origin from the
@@ -263,30 +259,21 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
         // while letting our own PDF blobs render.
         objectSrc: ["'self'", 'blob:'],
         frameAncestors: ["'none'"],
-        // Helmet defaults to adding upgrade-insecure-requests, which tells
-        // browsers to rewrite every HTTP subresource URL to HTTPS. Over
-        // plain HTTP this silently breaks all asset loads (JS, CSS, images).
-        ...(insecureHttp ? { upgradeInsecureRequests: null } : {}),
       },
     },
-    // Disable HSTS in HTTP-only evaluation mode — the header is meaningless
-    // over plain HTTP and creates browser state conflicts when the same
-    // browser later visits the HTTPS version (or vice versa).
-    hsts: insecureHttp
-      ? false
-      : {
-          // 180 days — helmet's default. The previous value (2 years with
-          // `preload: true`) was chosen with the browser HSTS preload list in
-          // mind, but preload is a one-way commitment: removal from the list
-          // takes months and requires a manual application. The project is
-          // not yet ready for that commitment (LLM-generated code, not yet
-          // independently audited — see ADR-0008). 180 days is long enough
-          // that returning visitors always see HTTPS, short enough that a
-          // future rollback is tractable. See #56 for the decision.
-          maxAge: 15552000,
-          includeSubDomains: true,
-          preload: false,
-        },
+    hsts: {
+      // 180 days — helmet's default. The previous value (2 years with
+      // `preload: true`) was chosen with the browser HSTS preload list in
+      // mind, but preload is a one-way commitment: removal from the list
+      // takes months and requires a manual application. The project is
+      // not yet ready for that commitment (LLM-generated code, not yet
+      // independently audited — see ADR-0008). 180 days is long enough
+      // that returning visitors always see HTTPS, short enough that a
+      // future rollback is tractable. See #56 for the decision.
+      maxAge: 15552000,
+      includeSubDomains: true,
+      preload: false,
+    },
     frameguard: { action: 'deny' },
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   });

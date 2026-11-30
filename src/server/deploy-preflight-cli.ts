@@ -83,7 +83,7 @@ import { fromObjectMetadata } from './storage/objectMetadata.js';
 
 async function main(): Promise<void> {
   // Snapshot process.env into a record so the aggregated path runs
-  // every cross-field guard — ALLOW_INSECURE_HTTP-in-prod, dev-default
+  // every cross-field guard — missing proxy trust in prod, dev-default
   // credentials, container-only STORAGE_ENDPOINT — alongside the schema
   // check. validateEnvRuntime (the boot path) skips those guards
   // because start.ts runs them sequentially against the typed Env; the

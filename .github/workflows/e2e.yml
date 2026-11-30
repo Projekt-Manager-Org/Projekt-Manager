@@ -104,7 +104,7 @@ jobs:
       # MinIO accepts any region; us-east-1 is the SDK default.
       STORAGE_REGION: us-east-1
       # NODE_ENV=test matches what vitest uses; the env schema accepts it
-      # and the safety checks in assertProductionSafe() do NOT fire.
+      # and the production-only guards do NOT fire.
       NODE_ENV: test
       # Force a clean seed on every run so each invocation starts from
       # the same snapshot regardless of lingering state from a previous run.
