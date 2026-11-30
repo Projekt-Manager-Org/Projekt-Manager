@@ -127,6 +127,26 @@ async function waitForNewId(
   return newId!;
 }
 
+/**
+ * Clicks and waits for the server's answer. Hide and restore are
+ * optimistic: the UI moves the row before the server commits, so the next
+ * step can outrun the write — a restore sent while its hide is in flight
+ * answers 409, and the list refetched then still shows the row (#1155).
+ */
+async function clickAndAwait(
+  page: Page,
+  target: Locator,
+  method: 'DELETE' | 'POST',
+  pathSuffix: string,
+): Promise<void> {
+  const response = page.waitForResponse(
+    (r) => r.request().method() === method && new URL(r.url()).pathname.endsWith(pathSuffix),
+  );
+  await target.click();
+  const answered = await response;
+  expect(answered.ok(), `${method} …${pathSuffix} answered ${answered.status()}`).toBe(true);
+}
+
 test.describe('Papierkorb — hide → trash → restore round-trip', () => {
   test('owner hides a photo, finds it in Papierkorb, restores it back to the gallery', async ({
     page,
@@ -177,7 +197,12 @@ test.describe('Papierkorb — hide → trash → restore round-trip', () => {
     const confirm = page.getByTestId('confirm-dialog');
     await expect(confirm).toBeVisible();
     await expect(confirm).toContainText(STRINGS.attachments.tabPapierkorb);
-    await page.getByTestId('confirm-ok').click();
+    await clickAndAwait(
+      page,
+      page.getByTestId('confirm-ok'),
+      'DELETE',
+      `/attachments/${attachmentId}`,
+    );
     await expect(ourThumbButton).toHaveCount(0);
 
     // Switch to the Papierkorb tab. The hidden row appears with a
@@ -193,17 +218,18 @@ test.describe('Papierkorb — hide → trash → restore round-trip', () => {
 
     // Restore — single-click, no confirm dialog. Targeted by the same
     // id, so the assertion below pins the round-trip to one row, not a
-    // bulk effect.
-    await trashRow.getByTestId(`papierkorb-restore-${attachmentId}`).click();
+    // bulk effect. Its success covers the photo arm's distinguishing
+    // feature: both the original and the thumb are copied back.
+    await clickAndAwait(
+      page,
+      trashRow.getByTestId(`papierkorb-restore-${attachmentId}`),
+      'POST',
+      `/attachments/${attachmentId}/restore`,
+    );
     await expect(trashRow).toHaveCount(0);
 
     // Back on the Anhänge tab the SAME attachment row is in the gallery
-    // again (server-side `copyFromVersion` produced fresh VersionIds in
-    // the DB, but `attachment.id` is preserved). The photo arm's
-    // distinguishing feature — restoring BOTH the original AND the
-    // thumb version — is implicit in the thumbnail rendering: the
-    // gallery img tag fetches the thumb variant, so a thumbnail
-    // appearing for our id proves both copyFromVersion calls succeeded.
+    // again: `attachment.id` survives the restore.
     await anhaengeTab.click();
     await expect(gallery.getByTestId(`photo-thumb-${attachmentId}`)).toBeVisible({
       timeout: 15_000,
@@ -264,7 +290,12 @@ test.describe('Papierkorb — hide → trash → restore round-trip', () => {
     const confirm = page.getByTestId('confirm-dialog');
     await expect(confirm).toBeVisible();
     await expect(confirm).toContainText(STRINGS.attachments.tabPapierkorb);
-    await page.getByTestId('confirm-ok').click();
+    await clickAndAwait(
+      page,
+      page.getByTestId('confirm-ok'),
+      'DELETE',
+      `/attachments/${attachmentId}`,
+    );
     await expect(ourRow).toHaveCount(0);
 
     // Switch to Papierkorb. Pinned by attachmentId — independent of
@@ -280,15 +311,17 @@ test.describe('Papierkorb — hide → trash → restore round-trip', () => {
     await expect(trashRow).toContainText('sample.pdf');
     await expect(trashRow).toContainText(HIDDEN_AT_KEYWORD);
 
-    await trashRow.getByTestId(`papierkorb-restore-${attachmentId}`).click();
+    // Its success covers the binary shape: one version to copy, no thumb.
+    await clickAndAwait(
+      page,
+      trashRow.getByTestId(`papierkorb-restore-${attachmentId}`),
+      'POST',
+      `/attachments/${attachmentId}/restore`,
+    );
     await expect(trashRow).toHaveCount(0);
 
     // Back on the Anhänge tab, the binary row is in the list again with
-    // the same id. For binaries this proves `copyFromVersion` produced
-    // a fresh original-version-id and the row's `thumb_version_id`
-    // stayed null (the binary list renders without a thumb fetch — its
-    // appearance after restore is the visible signal that the binary
-    // path's null-thumb branch worked).
+    // the same id.
     await anhaengeTab.click();
     await expect(binaryList.getByTestId(`attachment-binary-row-${attachmentId}`)).toBeVisible({
       timeout: 15_000,
