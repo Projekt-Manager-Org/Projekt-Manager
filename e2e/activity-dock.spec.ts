@@ -404,7 +404,7 @@ test.describe('AC-628: activity dock "Ältere anzeigen" pages older entries', ()
     // append-vs-replace semantics of the pager itself are pinned for the
     // shared feed by AC-628 (e2e/activity-feed.spec.ts); here we assert
     // only that the dock surfaces the pager and it grows the count, to
-    // avoid duplicating that machinery (T-REDU).
+    // avoid duplicating that machinery (T-SSOT).
     await expect.poll(async () => rows.count(), { timeout: 5_000 }).toBeGreaterThan(before);
   });
 });

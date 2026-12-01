@@ -5,7 +5,7 @@
  *
  * Every `it(...)` block carries an explicit `// AT-XX` marker. Each block
  * exercises exactly one acceptance criterion — per the workflow's one-AC-
- * per-test convention and `review/conventions-tests.md` (T-REDU, T-ACBS).
+ * per-test convention and `review/conventions-tests.md` (T-SSOT, T-ACBS).
  *
  * Failing-state expectations (step 3 of the workflow — tests land ahead
  * of implementation):
@@ -196,7 +196,7 @@ describe('Mutation + audit row atomicity (AC-623, AC-624, AC-630)', () => {
       expect(row.actor_reason).toBeNull();
       // Payload carries `before`/`after` — create has an empty `before`
       // and a populated `after`. Exact field contents are not pinned by
-      // the AC (avoid T-BLOA); what matters is the shape.
+      // the AC (T-ACBS); what matters is the shape.
       expect(row.payload).toMatchObject({ after: expect.any(Object) });
       // entity_label snapshot — captured at write time from the
       // service-returned project row. Must include the title the

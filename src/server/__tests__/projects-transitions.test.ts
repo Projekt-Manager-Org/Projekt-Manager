@@ -37,7 +37,7 @@ describe('Project Operations — Transitions', () => {
   // Forward-edge spot-checks (single-edge advance + updatedBy) are
   // subsumed by the full-chain test below (every forward edge) and by
   // the backward-direction updatedBy arm — both pin the same mutate()
-  // stamping path. Removed under T-REDU.
+  // stamping path. Removed under T-SSOT.
 
   // ---------------------------------------------------------------
   // B F-1: Mutation responses must include assignedWorkers.

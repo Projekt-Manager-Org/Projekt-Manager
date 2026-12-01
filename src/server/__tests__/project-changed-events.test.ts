@@ -945,7 +945,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // emits no event. The injection pattern matches the
   // `attachments-storage-usage-events.test.ts`
   // arm (a Proxy db whose `transaction()` rejects). Pinning one path
-  // is sufficient under T-REDU — the post-commit hook is shared
+  // is sufficient under T-SSOT — the post-commit hook is shared
   // across every emitter.
   describe('a transaction that aborts emits no project_changed event', () => {
     it('createProject that throws inside its transaction emits no event', async () => {

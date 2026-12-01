@@ -6,7 +6,7 @@
  * collapsing it to 500 SERVER_ERROR. Existing branches (schema-validation
  * 422, 5xx fallback) are exercised here as regression guards. The
  * rate-limit 429 branch is already covered end-to-end in
- * `rate-limit.test.ts` and is not duplicated here (T-REDU).
+ * `rate-limit.test.ts` and is not duplicated here (T-SSOT).
  *
  * The test builds a routeless app via `buildApp({ db: undefined })` so the
  * global error / not-found handlers are installed without the production

@@ -17,7 +17,7 @@ import { STORAGE_STATES } from './storage-states';
  *   - `activity-dock` — outer container; present ONLY for `audit:read`
  *     holders on desktop. This file asserts presence/absence per role.
  *
- * Scope boundaries (avoid T-REDU):
+ * Scope boundaries (T-SSOT):
  *   - AC-576 (src/server/.. audit-log) owns the read-endpoint gate; the
  *     403 cross-check below is a single light browser-level sanity that
  *     audit CONTENT is gated for a non-holder, not a re-derivation of the
