@@ -4,13 +4,13 @@
 
 Rules for tests (non-negotiable):
 
-- **T-TAUT** — Tautology: test tests nothing.
-- **T-ACBS** — Miss: test does not really test what it claims to test, including the AC it cites.
+- **T-TAUT** — The test fails for a plausible implementation that violates its requirement, and its pass condition follows from the requirement alone.
+- **T-NEED** — Each test cites its reason for existing (an AC, a defect's issue, an ARCHITECTURE.md rule).
+- **T-ACBS** — Each test covers exactly and only its T-NEED.
+- **T-SSOT** — No other test covers the assertion.
 
 Guidelines for tests (judgement is required):
 
-- **T-REDU** — Redundancy: test duplicates another test's coverage.
-- **T-BLOA** — Bloat: test tests some minute, non-critical details of the implementation, which are not covered by the AC it belongs to. See "reasonable assumptions" in the Kickoff and "minute details" in the spec.
-- **T-COMM** — Miss: comments are stale, wrong or useless.
+- **T-COMM** — Comments are correct and can't be removed or reduced without losing important information.
 
 Note: All tests in the project are written by AI agents and may contain errors, inaccuracies and/or omissions.
