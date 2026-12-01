@@ -6,9 +6,7 @@
  *     (api.md §14.3), so worker / bookkeeper see 403; owner / office
  *     see 200.
  *
- * A pure read; no `audit_log` row, no `Cache-Control`
- * header (the maintained-aggregate pattern keeps reads constant-time
- * already, and a stale cache serves no purpose).
+ * A pure read; no `audit_log` row.
  */
 
 import type { FastifyInstance } from 'fastify';

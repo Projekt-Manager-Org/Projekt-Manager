@@ -2,8 +2,8 @@
  * Tests for static-asset serving: the Cache-Control tier helper and the
  * `@fastify/static` registration that applies it.
  *
- * Without explicit policy, @fastify/static (via send) emits
- * `cache-control: public, max-age=0` — forcing revalidation on every load.
+ * Without explicit policy, a static file inherits the global `no-store`
+ * (`no-store-default.ts`) — forcing a re-download on every load.
  * The helper assigns three tiers based on path; the tests pin that behavior
  * so a future refactor of static-serving cannot silently regress it.
  *

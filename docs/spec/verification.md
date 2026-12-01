@@ -674,3 +674,4 @@ Cross-cutting security properties. Elsewhere: authentication ([AC-574](#154-auth
 - **AC-782** `[crit]`: The system serves no response or file that carries a secret of an external service — an API key, a storage credential or a private key ([ADR-0016](../adr/0016-llm-email-extraction-via-server-proxied-openrouter.md)).
 - **AC-783** `[crit]`: If a request fails, the system responds without a stack trace, SQL text, database identifier or error detail, or server file path.
 - **AC-787** `[crit]`: If a request value contains SQL, the system treats it as plain text and executes none of it.
+- **AC-789** `[crit]`: The system tells the browser and every cache on the way not to store any response that carries protected data.
