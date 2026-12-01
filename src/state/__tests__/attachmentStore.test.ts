@@ -23,7 +23,7 @@ import type {
 } from '@/api/client';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import type { ProcessedUpload } from '@/domain/imagePipeline';
-import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
+import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { STRINGS } from '@/config/strings';
 import { useAuthStore } from '@/state/authStore';
 
@@ -813,7 +813,7 @@ describe('attachmentStore — image processing failures and stale-row sweep', ()
   });
 
   it('AC-405: blocks a photo over the per-file cap after re-encoding before init', async () => {
-    const original = new Blob([new Uint8Array(ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1)]);
+    const original = new Blob([new Uint8Array(ATTACHMENT_CONFIG.perFileCapBytes + 1)]);
     runImagePipelineMock.mockResolvedValueOnce({
       original,
       thumbnail: null,

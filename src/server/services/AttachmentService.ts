@@ -113,7 +113,6 @@ import {
 } from '../errors.js';
 import { STRINGS } from '../../config/strings.js';
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
-import { getEnv } from '../config/env.js';
 import { KeyEnvelopeService, KeyEnvelopeUnwrapError } from './KeyEnvelopeService.js';
 
 const FILE_NAME_MAX = 255;
@@ -223,38 +222,6 @@ export interface AttachmentServiceDeps {
    * `BINARY_AGE_IDENTITY_PATH` env.
    */
   binaryAgeIdentityPath: string;
-}
-
-interface ResolvedCaps {
-  perFileCapBytes: number;
-  perThumbCapBytes: number;
-  bulkDownloadMaxFiles: number;
-  bulkDownloadMaxBytes: number;
-  workerSelfDeleteGraceMinutes: number;
-}
-
-function resolveCaps(): ResolvedCaps {
-  // `validateEnvRuntime` has already run by the time a route handler reaches
-  // the service; reading through `getEnv` keeps the config override
-  // path consistent with the other `[C]` surfaces (auditRetention etc.).
-  let env: ReturnType<typeof getEnv> | null;
-  try {
-    env = getEnv();
-  } catch {
-    // Tests that construct a service outside of startApp() fall through
-    // to the build-time defaults. Production paths always call
-    // `validateEnvRuntime()` before the first request.
-    env = null;
-  }
-  return {
-    perFileCapBytes: env?.ATTACHMENT_PER_FILE_CAP_BYTES ?? ATTACHMENT_CONFIG.perFileCapBytes,
-    perThumbCapBytes: env?.ATTACHMENT_THUMB_CAP_BYTES ?? ATTACHMENT_CONFIG.perThumbCapBytes,
-    bulkDownloadMaxFiles: env?.ATTACHMENT_BULK_MAX_FILES ?? ATTACHMENT_CONFIG.bulkDownloadMaxFiles,
-    bulkDownloadMaxBytes: env?.ATTACHMENT_BULK_MAX_BYTES ?? ATTACHMENT_CONFIG.bulkDownloadMaxBytes,
-    workerSelfDeleteGraceMinutes:
-      env?.ATTACHMENT_WORKER_SELF_DELETE_GRACE_MINUTES ??
-      ATTACHMENT_CONFIG.workerSelfDeleteGraceMinutes,
-  };
 }
 
 function isOwnerOrOffice(user: AuthUser): boolean {
@@ -416,7 +383,6 @@ export class AttachmentService {
 
     // Input validation — each branch produces `422 VALIDATION_ERROR` and
     // persists no row (AC-398).
-    const caps = resolveCaps();
     if (typeof input.fileName !== 'string' || input.fileName.length === 0) {
       throw validationError(STRINGS.validation.requiredString('fileName'));
     }
@@ -441,7 +407,7 @@ export class AttachmentService {
     if (
       !Number.isInteger(input.sizeBytes) ||
       input.sizeBytes <= 0 ||
-      input.sizeBytes > caps.perFileCapBytes
+      input.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes
     ) {
       throw validationError(STRINGS.attachments.uploadFileTooLarge);
     }
@@ -479,7 +445,7 @@ export class AttachmentService {
       // perFileCapBytes guard above; an oversized thumbnail
       // ciphertext rejects with the same shape (uploadFileTooLarge),
       // and persists no row.
-      if (input.ciphertextThumbSizeBytes > caps.perThumbCapBytes) {
+      if (input.ciphertextThumbSizeBytes > ATTACHMENT_CONFIG.perThumbCapBytes) {
         throw validationError(STRINGS.attachments.uploadFileTooLarge);
       }
       if (!isMd5Base64(input.ciphertextThumbContentMd5)) {
@@ -626,7 +592,6 @@ export class AttachmentService {
       throw conflict(STRINGS.errors.invalidInput);
     }
 
-    const caps = resolveCaps();
     // HEAD the original first. Capture VersionId for the restore path
     // (ADR-0022) — the bucket is versioned, every PUT produces a fresh
     // version-id, and the version that is current immediately post-
@@ -646,7 +611,7 @@ export class AttachmentService {
       // conflict even if the declared ciphertext size matched (e.g.
       // cap dropped since init). Reads the row's plaintext sizeBytes,
       // which is what the per-file cap gates.
-      if (row.sizeBytes > caps.perFileCapBytes) {
+      if (row.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes) {
         throw conflict(STRINGS.errors.invalidInput);
       }
       // Sentinel content-type — under e2e the storage object is
@@ -838,9 +803,8 @@ export class AttachmentService {
       if (row.createdBy !== caller.id) {
         throw notPermitted();
       }
-      const caps = resolveCaps();
       const ageMinutes = (Date.now() - row.createdAt.getTime()) / 60_000;
-      if (ageMinutes > caps.workerSelfDeleteGraceMinutes) {
+      if (ageMinutes > ATTACHMENT_CONFIG.workerSelfDeleteGraceMinutes) {
         throw notPermitted();
       }
     }
@@ -1267,14 +1231,13 @@ export class AttachmentService {
       throw validationError(STRINGS.errors.invalidInput);
     }
 
-    const caps = resolveCaps();
     // Count cap fires FIRST — failing fast on count keeps a flood of
     // fake ids from triggering a DB round-trip.
-    if (attachmentIds.length > caps.bulkDownloadMaxFiles) {
+    if (attachmentIds.length > ATTACHMENT_CONFIG.bulkDownloadMaxFiles) {
       throw bulkLimitExceeded({
         limits: {
-          maxFiles: caps.bulkDownloadMaxFiles,
-          maxBytes: caps.bulkDownloadMaxBytes,
+          maxFiles: ATTACHMENT_CONFIG.bulkDownloadMaxFiles,
+          maxBytes: ATTACHMENT_CONFIG.bulkDownloadMaxBytes,
         },
       });
     }
@@ -1298,11 +1261,11 @@ export class AttachmentService {
     // Plaintext-bytes cap. The user-visible quantity is plaintext —
     // that's what the operator ultimately decrypts and downloads.
     const totalBytes = rows.reduce((sum, r) => sum + r.sizeBytes, 0);
-    if (totalBytes > caps.bulkDownloadMaxBytes) {
+    if (totalBytes > ATTACHMENT_CONFIG.bulkDownloadMaxBytes) {
       throw bulkLimitExceeded({
         limits: {
-          maxFiles: caps.bulkDownloadMaxFiles,
-          maxBytes: caps.bulkDownloadMaxBytes,
+          maxFiles: ATTACHMENT_CONFIG.bulkDownloadMaxFiles,
+          maxBytes: ATTACHMENT_CONFIG.bulkDownloadMaxBytes,
         },
       });
     }

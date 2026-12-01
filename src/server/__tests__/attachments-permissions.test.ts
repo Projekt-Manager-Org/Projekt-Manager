@@ -22,7 +22,7 @@
  * (one concern per test).
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import {
@@ -249,14 +249,20 @@ describe('Attachment permission matrix (api.md §14.3 + AC-411)', () => {
     // "author is locked out", by backdating the row just past (expect
     // 403) and just before (expect 204) the configured grace.
     //
-    // `ATTACHMENT_CONFIG.workerSelfDeleteGraceMinutes` is the
-    // build-time default; the in-process test app uses no env override,
-    // so it matches the server-side value the service reads.
+    // `ATTACHMENT_CONFIG.workerSelfDeleteGraceMinutes` is the window
+    // the service enforces.
     // -----------------------------------------------------------------
     describe('AC-411 grace-window boundary', () => {
       const graceMinutes = ATTACHMENT_CONFIG.workerSelfDeleteGraceMinutes;
 
+      afterEach(() => {
+        vi.unstubAllEnvs();
+      });
+
       it('worker self-delete JUST OUTSIDE the grace window → 403 NOT_PERMITTED', async () => {
+        // The client hides the delete button per `ATTACHMENT_CONFIG`; a
+        // raised former env override must not widen the server's window.
+        vi.stubEnv('ATTACHMENT_WORKER_SELF_DELETE_GRACE_MINUTES', String(graceMinutes * 2));
         const id = await seedReadyAttachment(projectId, workerUserId);
         const { db, pool } = createDatabase();
         try {

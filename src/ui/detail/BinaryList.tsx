@@ -21,7 +21,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { STRINGS } from '@/config/strings';
-import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { ATTACHMENT_LABELS, canDeleteAttachment } from '@/domain/attachments';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
@@ -257,7 +256,7 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
     const ids = Array.from(effectiveSelected);
     const selectedRows = binaries.filter((b) => ids.includes(b.id));
     const totalBytes = selectedRows.reduce((acc, r) => acc + r.sizeBytes, 0);
-    const { bulkDownloadMaxFiles, bulkDownloadMaxBytes } = ATTACHMENT_PIPELINE;
+    const { bulkDownloadMaxFiles, bulkDownloadMaxBytes } = ATTACHMENT_CONFIG;
     if (ids.length > bulkDownloadMaxFiles || totalBytes > bulkDownloadMaxBytes) {
       setCapError(
         STRINGS.attachments.bulkLimitExceeded(

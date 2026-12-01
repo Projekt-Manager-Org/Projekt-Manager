@@ -42,6 +42,7 @@
 
 import { shrinkFile } from '@uploadcare/image-shrink';
 import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
+import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { classifyKind } from './attachments';
 
 export interface ProcessedUpload {
@@ -60,11 +61,11 @@ export interface ProcessedUpload {
  * obvious garbage before any pipeline work starts. Sized to admit any
  * plausible phone JPEG (worst credible: ~25 MB at 200 MP) while
  * rejecting RAW DNGs, video files, and multi-hundred-MB mispicks. The
- * post-pipeline check against `perFileSizeCapBytes` is still
+ * post-pipeline check against `ATTACHMENT_CONFIG.perFileCapBytes` is still
  * authoritative; this gate just short-circuits inputs that could never
  * compress enough to be viable.
  *
- * Decoupled from `perFileSizeCapBytes` — see the rationale on
+ * Decoupled from `ATTACHMENT_CONFIG.perFileCapBytes` — see the rationale on
  * `rawInputCapBytes` in `attachmentPipeline.ts`.
  */
 export function exceedsRawCap(file: File): boolean {
@@ -324,7 +325,7 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
  *   1. The original is downscaled to `imageMaxDimension` and re-encoded
  *      via `@uploadcare/image-shrink`. EXIF is byte-spliced from the
  *      source so GPS / orientation survive. The output is iterated
- *      until it fits under `perFileSizeCapBytes`; if none does, the last
+ *      until it fits under `ATTACHMENT_CONFIG.perFileCapBytes`; if none does, the last
  *      attempt is returned and the store's cap check blocks it.
  *   2. If `hasThumbnail` is true, a WebP thumbnail is generated at
  *      `thumbnailMaxDimension`.
@@ -369,7 +370,7 @@ export async function runImagePipeline(
       file,
       ATTACHMENT_PIPELINE.imageMaxDimension,
       ATTACHMENT_PIPELINE.imageQuality,
-      ATTACHMENT_PIPELINE.perFileSizeCapBytes,
+      ATTACHMENT_CONFIG.perFileCapBytes,
       file.name,
     );
   } catch (err) {

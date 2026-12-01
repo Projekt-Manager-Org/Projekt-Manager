@@ -138,17 +138,11 @@ services:
       # blank to use that default. Interval default 1440 min (daily).
       AUDIT_RETENTION_WINDOW_DAYS: ${AUDIT_RETENTION_WINDOW_DAYS:-}
       AUDIT_RETENTION_INTERVAL_MINUTES: ${AUDIT_RETENTION_INTERVAL_MINUTES:-1440}
-      # Attachments (data-model.md §5.13, architecture.md §12.2). All
-      # caps / TTLs are [C] — defaults live in
-      # src/config/attachmentConfig.ts. Leave blank to use the defaults.
-      ATTACHMENT_PER_FILE_CAP_BYTES: ${ATTACHMENT_PER_FILE_CAP_BYTES:-}
-      ATTACHMENT_THUMB_CAP_BYTES: ${ATTACHMENT_THUMB_CAP_BYTES:-}
-      ATTACHMENT_BULK_MAX_FILES: ${ATTACHMENT_BULK_MAX_FILES:-}
-      ATTACHMENT_BULK_MAX_BYTES: ${ATTACHMENT_BULK_MAX_BYTES:-}
+      # Attachment reapers (architecture.md §12.2). Defaults live in
+      # src/config/attachmentConfig.ts. Leave blank to use them.
       ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES: ${ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES:-}
       ATTACHMENT_ORPHAN_REAPER_INTERVAL_MINUTES: ${ATTACHMENT_ORPHAN_REAPER_INTERVAL_MINUTES:-}
       ATTACHMENT_HIDDEN_REAPER_INTERVAL_MINUTES: ${ATTACHMENT_HIDDEN_REAPER_INTERVAL_MINUTES:-}
-      ATTACHMENT_WORKER_SELF_DELETE_GRACE_MINUTES: ${ATTACHMENT_WORKER_SELF_DELETE_GRACE_MINUTES:-}
       # Storage capacity declaration (#122, architecture.md §12.2).
       # Drives the threshold monitor's storage warning. `app` only — the
       # monitor runs in this process because the notification publisher

@@ -49,15 +49,15 @@ The `[C]` values. A deployment changes one through the env var or the place its 
 - Realtime heartbeat — used by [AC-275](verification.md#1528-realtime-events) and [AC-27](verification.md#154-authentication). Default 25 s, from 1 s to 600 s. Env var: `SSE_HEARTBEAT_INTERVAL_MS`.
 - Audit page size — entries per page of the activity feed and the Aktivität view ([AC-628](verification.md#1523-audit-log)).
 - Rate limits — attempts per client address per minute ([AC-772](verification.md#154-authentication)): sign-in 5 in production, env var `LOGIN_RATE_LIMIT_MAX`; password change 5, source constant.
-- Attachment size caps — of an uploaded original, default 1 MB, and of a photo's thumbnail, default 200 KB ([data-model.md §5.13](data-model.md#513-attachment)). Env vars: `ATTACHMENT_PER_FILE_CAP_BYTES`, `ATTACHMENT_THUMB_CAP_BYTES`.
-- Bulk-download caps — files and summed size per request, default 20 files and 20 MB ([AC-415](verification.md#1526-attachments)). Env vars: `ATTACHMENT_BULK_MAX_FILES`, `ATTACHMENT_BULK_MAX_BYTES`.
+- Attachment size caps — of an uploaded original, default 1 MB, and of a photo's thumbnail, default 200 KB ([data-model.md §5.13](data-model.md#513-attachment)).
+- Bulk-download caps — files and summed size per request, default 20 files and 20 MB ([AC-415](verification.md#1526-attachments)).
 - Takeout staging TTL — default 24 hours ([AC-589](verification.md#1514-data-exchange), [AC-599](verification.md#1514-data-exchange)). Env var: `TAKEOUT_STAGING_TTL_MINUTES`.
 - Takeout staging directory — where export and import jobs keep their plaintext archive; disk-backed in production ([AC-773](verification.md#1527-configuration-and-feature-manifest)). Env var: `TAKEOUT_STAGING_DIR`.
 - Mobile-warning breakpoint — [AC-606](verification.md#1514-data-exchange). Default 480 CSS px.
 - Orphan-reaper TTL — default 15 minutes ([AC-408](verification.md#1526-attachments)). Env var: `ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES`.
 - Storage capacity declaration — the stored volume the bucket is provisioned for, in GB of 1024³ bytes ([AC-667](verification.md#1533-threshold-monitor), [AC-669](verification.md#1533-threshold-monitor)). No default. Env var: `STORAGE_QUOTA_GB`.
 - Threshold-monitor policy — warn band, default 80% of the declared capacity; clear line, default 2 points below it; sweep interval, default 15 minutes; re-notify window, default 24 hours ([§15.33](verification.md#1533-threshold-monitor)).
-- Worker self-delete grace — default 15 minutes ([AC-411](verification.md#1526-attachments)). Env var: `ATTACHMENT_WORKER_SELF_DELETE_GRACE_MINUTES`.
+- Worker self-delete grace — default 15 minutes ([AC-411](verification.md#1526-attachments)).
 - Attachment label names — the German name of each label ([data-model.md §5.13](data-model.md#513-attachment)): `angebot` → `Angebot`, `auftragsbestaetigung` → `Auftragsbestätigung`, `rechnung` → `Rechnung`, `aufmass` → `Aufmaß`, `foto` → `Foto`, `sonstiges` → `Sonstiges`.
 - Photo encoding parameters — longest edge and quality of the image and of its thumbnail ([AC-404](verification.md#1526-attachments)).
 - Compliance retention `R` and Papierkorb window `L`, in days — set on the bucket by the operator, not by the system; the system refuses to start unless `R ≤ L` ([AC-236](verification.md#1526-attachments), [ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md)). The Papierkorb keeps a hidden attachment for `L` ([AC-426](verification.md#1526-attachments)).
