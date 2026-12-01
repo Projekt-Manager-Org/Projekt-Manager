@@ -95,8 +95,7 @@ The e2e drives the scenario and asserts what is deterministic:
 | Measured appearance    | Contrast, a shared colour token, no overflow — only where the AC states it | axe, computed style, element metrics   |
 | Aesthetics             | —                                                                          | Human, Playwright UI mode in PR review |
 
-- Aesthetics is an accepted residual risk, not a gap.
-- No stored baselines (screenshots, DOM snapshots): they record the implementation, not the AC.
+- Aesthetics is an accepted residual risk, not a gap: what only a human perceives reliably is checked by a human, and a minor visual flaw weighs less than reliability and security. Screenshot comparison stays out: it proved unreliable ([2026-04-14](#2026-04-14--screenshot-baselines-dropped)).
 - Component tests may cite a `[vis]` AC and stay as the PR-time regression catch; they are not coverage. E2E stays off the PR gate.
 - One e2e flow per screen walks its ACs, each a `test.step('AC-<n> …')`, so the report names the AC that broke.
 
