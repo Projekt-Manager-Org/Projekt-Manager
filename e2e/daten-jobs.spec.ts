@@ -18,6 +18,7 @@ import {
   SEED_USERS,
 } from '../src/test/seedAssumptions.js';
 import { STRINGS } from '../src/config/strings.js';
+import { expectByteText, KIB } from './byte-format';
 import { STORAGE_STATES } from './storage-states';
 import { clickView } from './nav-helpers';
 import { reseedAllStorageStates } from './auth-helpers';
@@ -556,30 +557,6 @@ function jobRow(kind: JobRow['kind'], status: JobRow['status'], p: Partial<JobRo
   };
 }
 
-const KIB = 1024;
-const BYTE_TIERS = [
-  { unit: 'B', size: 1, decimals: 0 },
-  { unit: 'KB', size: KIB, decimals: 0 },
-  { unit: 'MB', size: KIB ** 2, decimals: 2 },
-  { unit: 'GB', size: KIB ** 3, decimals: 2 },
-] as const;
-
-/**
- * The byte format of AC-451 on a live count: powers of 1024, B and KB whole,
- * MB and GB with two decimals after a comma. The rounding mode is left open,
- * so the shown value may be off by less than one displayed step.
- */
-function expectByteCount(text: string, bytes: number): void {
-  const tier = [...BYTE_TIERS].reverse().find((t) => bytes >= t.size) ?? BYTE_TIERS[0];
-  const pattern = tier.decimals === 0 ? /^(\d+) (\w+)$/ : /^(\d+,\d{2}) (\w+)$/;
-  const match = text.trim().match(pattern);
-  const what = `"${text}" for ${bytes} bytes`;
-  expect(match, what).not.toBeNull();
-  expect(match![2], what).toBe(tier.unit);
-  const shown = Number(match![1].replace(',', '.')) * tier.size;
-  expect(Math.abs(shown - bytes), what).toBeLessThan(tier.size / 10 ** tier.decimals);
-}
-
 /**
  * The archive the upload steps import: a valid zip of exactly 10 MiB with no
  * `data.json`, so its restore fails validation and changes nothing (AC-593).
@@ -806,8 +783,8 @@ test('walks the Daten view ACs', async ({ page, browser }) => {
   const expectByteCounts = async (readout: Locator, done: number, total: number) => {
     await expect(async () => {
       const [shownDone, shownTotal] = (await readout.innerText()).split(' / ');
-      expectByteCount(shownDone!, done);
-      expectByteCount(shownTotal!, total);
+      expectByteText(shownDone!, done);
+      expectByteText(shownTotal!, total);
     }).toPass({ timeout: 5_000 });
   };
   /** A real export started through the API: the server's job-changed frame. */
@@ -941,7 +918,7 @@ test('walks the Daten view ACs', async ({ page, browser }) => {
   const expectUploadBytes = async (bytesDone: number) => {
     await expect(async () => {
       const [done, total] = (await uploadBytes.innerText()).split(' / ');
-      expectByteCount(done!, bytesDone);
+      expectByteText(done!, bytesDone);
       expect(total).toBe(archiveTotal);
     }).toPass({ timeout: 5_000 });
   };
