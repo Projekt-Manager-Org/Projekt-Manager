@@ -74,7 +74,9 @@ const __dirname = path.dirname(__filename);
 const JPG_FIXTURE = path.resolve(__dirname, 'fixtures', 'sample.jpg');
 const PDF_FIXTURE = path.resolve(__dirname, 'fixtures', 'sample.pdf');
 
-test.describe.configure({ mode: 'serial' });
+// Export and import waits allow 60 s each. The test budget sits above any
+// single wait, so a hung job fails on the wait that names it.
+test.describe.configure({ mode: 'serial', timeout: 120_000 });
 test.use({ storageState: STORAGE_STATES.owner });
 
 /**
@@ -742,10 +744,6 @@ test('AC-585: an unreadable attachment fails the export in the UI — no downloa
 });
 
 test('walks the Daten view ACs', async ({ page, browser }) => {
-  // Four real exports, two real imports, a 10 MiB upload and a reseed:
-  // ~10 s locally, too close to the default 30 s on a slower runner.
-  test.setTimeout(60_000);
-
   const latestJob = async (kind: JobRow['kind']): Promise<JobRow | null> => {
     // `page.request` bypasses `page.route`: this is the server's row.
     const res = await page.request.get(`/api/${kind}-jobs`);
