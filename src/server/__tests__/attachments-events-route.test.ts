@@ -3,19 +3,19 @@
  *
  * Pins:
  *
+ *   - AC-789: an authenticated GET carries `Cache-Control: no-store`.
  *   - AC-574: an unauthenticated GET returns 401 UNAUTHENTICATED /
  *     SESSION_EXPIRED with no stream.
  *   - AC-275: a held stream ends within one heartbeat after its session
  *     ends.
  *
  * Regression guards for the route's mechanics: an authenticated GET
- * returns 200 with `Content-Type: text/event-stream`, no `Cache-Control`
- * directive, and a stream that does not close on its own; a subscribed
- * connection observes broadcasts as `event: <name>` frames; an idle
- * connection observes a `:` keepalive comment line within the heartbeat
- * window. The heartbeat defaults to 25 s (ADR-0025); the test sets
- * `SSE_HEARTBEAT_INTERVAL_MS` (read by `routes/events.ts`) to 1 s rather
- * than waiting >25 s of wall-clock time.
+ * returns 200 with `Content-Type: text/event-stream` and a stream that
+ * does not close on its own; a subscribed connection observes broadcasts
+ * as `event: <name>` frames; an idle connection observes a `:` keepalive
+ * comment line within the heartbeat window. The heartbeat defaults to
+ * 25 s (ADR-0025); the test sets `SSE_HEARTBEAT_INTERVAL_MS` (read by
+ * `routes/events.ts`) to 1 s rather than waiting >25 s of wall-clock time.
  *
  * Streaming response handling under `inject()`: Fastify's `inject()` is
  * built on `light-my-request`, which exposes `payloadAsStream: true` to
@@ -194,7 +194,7 @@ describe('GET /api/events — SSE route', () => {
   // Content-type + cache directive on the authenticated branch.
   // -------------------------------------------------------------------
   describe('response-stream shape on the authenticated branch', () => {
-    it('returns 200 with Content-Type: text/event-stream and no Cache-Control directive', async () => {
+    it('returns 200 with Content-Type: text/event-stream and Cache-Control: no-store (AC-789)', async () => {
       const { statusCode, headers, stream } = await injectStream(
         app,
         '/api/events',
@@ -204,11 +204,9 @@ describe('GET /api/events — SSE route', () => {
       try {
         expect(statusCode).toBe(200);
         expect(String(headers['content-type'] ?? '')).toContain('text/event-stream');
-        // No Cache-Control directive: text/event-stream is non-cacheable
-        // per the WHATWG SSE protocol. A regression
-        // that mounted the global static-cache hook on /api/events would
-        // surface as a `Cache-Control` header on the response.
-        expect(headers['cache-control']).toBeUndefined();
+        // The route writes its own headers (`reply.hijack()`), so the
+        // global no-store default does not reach it.
+        expect(headers['cache-control']).toBe('no-store');
       } finally {
         closeStream(stream);
       }

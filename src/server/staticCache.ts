@@ -16,8 +16,9 @@
  * behavior; browsers cap SW max-age at 24h regardless, but no-cache makes
  * deploys propagate as soon as the next page navigation revalidates.
  *
- * Without this, @fastify/static defaults to `cache-control: public, max-age=0`,
- * which forces every page load and PWA install to revalidate every asset.
+ * Without this, every static file inherits the global `no-store`
+ * (`no-store-default.ts`, AC-789), and every page load and PWA install
+ * re-downloads every asset.
  */
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';

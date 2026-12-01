@@ -45,11 +45,10 @@ export function eventsRoutes(db: Database) {
     requireSession(app, db);
 
     app.get('/api/events', async (request, reply) => {
-      // Stream headers — explicitly NOT setting Cache-Control. The
-      // protocol is non-cacheable per WHATWG SSE; Fastify's default
-      // cache-control behaviour is silent on this route because we
-      // bypass `reply.send()`.
+      // Stream headers. `hijack()` bypasses Fastify's header map, so the
+      // global `no-store` default (AC-789) is set here by hand.
       reply.raw.setHeader('Content-Type', 'text/event-stream');
+      reply.raw.setHeader('Cache-Control', 'no-store');
       reply.raw.setHeader('Connection', 'keep-alive');
       reply.raw.flushHeaders();
       // Hand the response off to the route — Fastify must not try to

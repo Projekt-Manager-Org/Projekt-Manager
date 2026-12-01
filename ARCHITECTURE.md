@@ -152,6 +152,7 @@ The EN 16931 core (ADR-0026).
 - `server/password.ts` — `bcryptjs` wrapper; the 72-byte ceiling is in `src/server/config/password-policy.ts`
 - `server/staticRoot.ts` — the one definition of `dist/` and `public/` on disk
 - `server/staticCache.ts` — static file serving and its Cache-Control tiers
+- `server/no-store-default.ts` — default `Cache-Control: no-store`; a route may set its own (AC-789)
 - `server/deploy-preflight-cli.ts` — deploy-time config and storage checks (AC-230, AC-231)
 - `server/periodicSweeper.ts` — shared factory behind the reaper and retention schedulers
 - `server/session-reaper.ts` — session reaper (predates the factory)
@@ -296,6 +297,7 @@ Every route keeps the security baseline ([spec §15.34](docs/spec/verification.m
 5. **Rate limit**: only where the spec defines one ([AC-772](docs/spec/verification.md#154-authentication)).
 6. **Caller-owned records**: derive the owner from the session ([AC-654](docs/spec/verification.md#1524-notifications)); an owner field in the body is an undefined field ([AC-516](docs/spec/verification.md#1517-data-integrity)).
 7. **Passwords**: never logged or stored in plaintext ([AC-779](docs/spec/verification.md#1534-security-baseline), [AC-780](docs/spec/verification.md#1534-security-baseline)).
+8. **Caching**: every response inherits `no-store` ([AC-789](docs/spec/verification.md#1534-security-baseline)); a route that hijacks the reply sets it on `reply.raw`; only a route serving no protected data sets its own policy.
 
 ### Adding a new view (e.g., Worker view)
 

@@ -40,6 +40,7 @@ import { getEnv } from './config/env.js';
 import type { VapidKeyMaterial } from './config/vapid.js';
 import { installErrorHandler } from './error-handler.js';
 import { installUndefinedBodyGuard } from './undefined-body-guard.js';
+import { installNoStoreDefault } from './no-store-default.js';
 
 /**
  * Header of the generated OpenAPI document — the version it
@@ -186,6 +187,9 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
 
   // AC-516 for routes without a body schema (see the module).
   installUndefinedBodyGuard(app);
+
+  // AC-789 (see the module).
+  installNoStoreDefault(app);
 
   // Cookie parsing — registered before all other plugins so
   // request.cookies is available in every route and hook.

@@ -3,7 +3,8 @@
  * no submitted password reaches the operational log (AC-780), session
  * tokens are long random strings carrying no user data (AC-781),
  * every sign-in outcome is logged with username and client address
- * (AC-784), and so are password changes and resets (AC-786).
+ * (AC-784), and so are password changes and resets (AC-786). Responses
+ * carrying protected data tell every cache not to store them (AC-789).
  *
  * Builds its own app, like `rate-limit.test.ts`, with the production
  * logger config writing into an in-memory sink: the assertions read what
@@ -280,5 +281,27 @@ describe('AC-786: password changes and resets are logged', () => {
     expect(logged()).toContainEqual(
       expect.objectContaining({ msg: 'password_change', userId, level: atInfo }),
     );
+  });
+});
+
+// A sample of JSON reads from separate route plugins; the default is global.
+// The SSE stream, which bypasses `reply.send()`, is pinned in
+// `attachments-events-route.test.ts`.
+describe('AC-789: responses carrying protected data are not stored', () => {
+  it.each(['/api/auth/me', '/api/projects', '/api/customers'])(
+    'GET %s tells every cache not to store it',
+    async (url) => {
+      const cookie = `session=${tokenOf(await signIn(SEED_DEFAULT_PASSWORD))}`;
+      const res = await app.inject({ method: 'GET', url, headers: { cookie } });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+    },
+  );
+
+  it('covers a percent-encoded path, which the router decodes to the same route', async () => {
+    const cookie = `session=${tokenOf(await signIn(SEED_DEFAULT_PASSWORD))}`;
+    const res = await app.inject({ method: 'GET', url: '/%61pi/projects', headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 });
