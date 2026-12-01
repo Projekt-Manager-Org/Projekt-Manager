@@ -108,10 +108,9 @@ function passthrough(file: File): ProcessedUpload {
  * whatever the canvas encoder produces. High-detail phone JPEGs at the
  * default `(2560, 0.82)` typically land around 0.5–1.5 MB — sometimes
  * over the 1 MB cap. Iterate by knocking down quality first (less
- * destructive), then dimension. Stop at six attempts: if a photo can't
- * be coerced under the cap by then, the source is pathological (huge
- * uncompressible texture, or a near-RAW DNG that slipped through the
- * MIME gate) and we'd rather throw than ship megabytes of detail loss.
+ * destructive), then dimension. Stop at six attempts: a photo still over
+ * the cap by then (huge uncompressible texture, a near-RAW DNG that
+ * slipped through the MIME gate) is too large, not worth more detail loss.
  *
  * Note on `size` semantics — `@uploadcare/image-shrink`'s `size` is the
  * target *pixel area* (W×H), not a longest-edge dimension. The library
@@ -212,7 +211,7 @@ async function shrinkUntilUnderCap(
     return file;
   }
 
-  let last: Blob | null = null;
+  let last: Blob = file;
   for (let attemptIdx = 0; attemptIdx < SHRINK_ATTEMPTS.length; attemptIdx++) {
     const { scale, qualityFactor } = SHRINK_ATTEMPTS[attemptIdx];
     const targetEdge = Math.round(baseEdge * scale);
@@ -273,18 +272,9 @@ async function shrinkUntilUnderCap(
     if (out.size <= cap) return out;
     last = out;
   }
-  // Surface the tagged error so the store maps it to the
-  // "Bildbearbeitung fehlgeschlagen" banner rather than a misleading
-  // "Datei zu groß" from the post-pipeline cap check.
-  console.warn('[imagePipeline] all attempts above cap', {
-    fileName,
-    fileSize: file.size,
-    cap,
-    finalAttemptSize: last?.size ?? null,
-    dimensions: { width, height },
-    attempts: SHRINK_ATTEMPTS.length,
-  });
-  throw new Error('IMAGE_PROCESSING_FAILED');
+  // No attempt fits: the store's post-pipeline cap check blocks the last
+  // one with "Datei zu groß", without retry (AC-405).
+  return last;
 }
 
 /**
@@ -334,7 +324,8 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
  *   1. The original is downscaled to `imageMaxDimension` and re-encoded
  *      via `@uploadcare/image-shrink`. EXIF is byte-spliced from the
  *      source so GPS / orientation survive. The output is iterated
- *      until it fits under `perFileSizeCapBytes`.
+ *      until it fits under `perFileSizeCapBytes`; if none does, the last
+ *      attempt is returned and the store's cap check blocks it.
  *   2. If `hasThumbnail` is true, a WebP thumbnail is generated at
  *      `thumbnailMaxDimension`.
  *

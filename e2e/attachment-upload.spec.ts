@@ -1,8 +1,10 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
+import sharp from 'sharp';
 import { expectByteText, KIB } from './byte-format';
 import { STORAGE_STATES } from './storage-states';
 
@@ -506,6 +508,24 @@ const PER_FILE_CAP_BYTES = 1024 * 1024;
 const BULK_MAX_FILES = 20;
 const BULK_MAX_MB = 20;
 
+/**
+ * A PNG photo over the per-file cap as picked: 1600² pixels, partly
+ * transparent, stored uncompressed (~10 MB, under the 30 MB raw-input cap).
+ * The pipeline re-encodes a non-JPEG source with transparency to PNG, which
+ * is lossless: noise stays ~4 MB at the smallest shrink step, a flat colour
+ * drops to a few KB. Without transparency it re-encodes to JPEG, which
+ * cannot stay over the cap (~0.7 MB for noise at the smallest step).
+ */
+function transparentPng(content: 'noise' | 'flat'): Promise<Buffer> {
+  const side = 1600;
+  const pixels =
+    content === 'noise' ? crypto.randomBytes(side * side * 4) : Buffer.alloc(side * side * 4, 0x80);
+  for (let alpha = 3; alpha < pixels.length; alpha += 4) pixels[alpha] = 200;
+  return sharp(pixels, { raw: { width: side, height: side, channels: 4 } })
+    .png({ compressionLevel: 0 })
+    .toBuffer();
+}
+
 interface ApiAttachment {
   id: string;
   fileName: string;
@@ -651,20 +671,36 @@ test.describe('Attachment and storage flows (owner on a fresh project)', () => {
       expect(await listAttachments()).toEqual(before);
     });
 
-    // The document half of the per-file cap AC (§15.26 Upload). Its ID joins
-    // this step once an e2e also asserts a photo measured after re-encoding:
-    // a cited AC counts as covered (scripts/check-traceability.sh).
-    await test.step('a document over the per-file cap is blocked, without retry', async () => {
+    await test.step('AC-405 a file over the per-file cap, a photo after re-encoding, is blocked without retry', async () => {
+      const pngFile = (name: string, buffer: Buffer) => ({ name, mimeType: 'image/png', buffer });
       const before = await listAttachments();
       const initsBefore = inits.length;
-      const tooLarge = Buffer.concat([pdf, Buffer.alloc(PER_FILE_CAP_BYTES)]);
-      await binaryInput.setInputFiles(pdfFile('zu-gross.pdf', tooLarge));
-      const row = failedRowNamed('zu-gross.pdf');
-      await expect(row).toContainText('Datei zu groß');
-      await expect(row.getByRole('button', { name: 'Erneut versuchen' })).toHaveCount(0);
+      for (const [input, file] of [
+        [
+          binaryInput,
+          pdfFile('zu-gross.pdf', Buffer.concat([pdf, Buffer.alloc(PER_FILE_CAP_BYTES)])),
+        ],
+        [photoInput, pngFile('zu-gross.png', await transparentPng('noise'))],
+      ] as const) {
+        const row = failedRowNamed(file.name);
+        await input.setInputFiles(file);
+        // The photo runs the whole shrink ladder first.
+        await expect(row).toContainText('Datei zu groß', { timeout: 15_000 });
+        await expect(row.getByRole('button', { name: 'Erneut versuchen' })).toHaveCount(0);
+        await row.getByRole('button', { name: 'Verwerfen' }).click();
+        await expect(failedRows).toHaveCount(0);
+      }
       expect(inits.length, 'no upload started').toBe(initsBefore);
       expect(await listAttachments()).toEqual(before);
-      await row.getByRole('button', { name: 'Verwerfen' }).click();
+
+      // The cap applies after re-encoding: a photo over it as picked and
+      // under it re-encoded uploads.
+      await photoInput.setInputFiles(pngFile('passt.png', await transparentPng('flat')));
+      await expect
+        .poll(async () => (await listAttachments()).some((a) => a.fileName === 'passt.png'), {
+          timeout: 15_000,
+        })
+        .toBe(true);
       await expect(failedRows).toHaveCount(0);
     });
 

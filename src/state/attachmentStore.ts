@@ -368,10 +368,9 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         FILES_BY_CLIENT_ID.set(clientId, { ...slot, processed });
       }
 
-      // Step 2 — per-file size cap. Enforced server-side at init by
-      // the same cap (the route/service rejects with 422) and at the
-      // signed `Content-Length` header on the PUT itself; mismatch
-      // here is a client bug, not a security gap (AC-405).
+      // Step 2 — per-file size cap on the processed size: a photo is
+      // measured after re-encoding (AC-405). The server enforces the same
+      // cap at init (422) and through the signed `Content-Length` on the PUT.
       if (processed.sizeBytes > ATTACHMENT_PIPELINE.perFileSizeCapBytes) {
         markFailed(clientId, STRINGS.attachments.uploadFileTooLarge, {
           stage: 'post-pipeline-size-cap',

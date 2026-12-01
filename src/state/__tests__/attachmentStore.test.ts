@@ -23,6 +23,7 @@ import type {
 } from '@/api/client';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import type { ProcessedUpload } from '@/domain/imagePipeline';
+import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
 import { STRINGS } from '@/config/strings';
 import { useAuthStore } from '@/state/authStore';
 
@@ -808,6 +809,28 @@ describe('attachmentStore — image processing failures and stale-row sweep', ()
     expect(rows[0].errorMessage).toBe('Bildbearbeitung fehlgeschlagen.');
     // init must never have fired — the pipeline threw before the server
     // round-trip, so no phantom attachment rows are created.
+    expect(initMock).not.toHaveBeenCalled();
+  });
+
+  it('AC-405: blocks a photo over the per-file cap after re-encoding before init', async () => {
+    const original = new Blob([new Uint8Array(ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1)]);
+    runImagePipelineMock.mockResolvedValueOnce({
+      original,
+      thumbnail: null,
+      mimeType: 'image/jpeg',
+      sizeBytes: original.size,
+    });
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
+    await useAttachmentStore.getState().uploadFile('proj-1', file, {
+      label: 'foto',
+      hasThumbnail: true,
+    });
+
+    const rows = Object.values(useAttachmentStore.getState().pendingUploads);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe('failed');
+    expect(rows[0].errorMessage).toBe(STRINGS.attachments.uploadFileTooLarge);
     expect(initMock).not.toHaveBeenCalled();
   });
 

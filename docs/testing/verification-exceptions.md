@@ -323,7 +323,6 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-390 | retired | —                                                                                  |
 | AC-391 | retired | —                                                                                  |
 | AC-392 | retired | —                                                                                  |
-| AC-405 | gap     | e2e covers a document over the cap, not a photo after re-encoding                  |
 | AC-445 | infra   | `scripts/binary-key/load-binary-key.sh` refuses a non-tmpfs target; runbook review |
 | AC-544 | retired | —                                                                                  |
 | AC-765 | retired | —                                                                                  |
