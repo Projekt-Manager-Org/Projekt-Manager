@@ -500,9 +500,8 @@ const ATTACHMENT_LABEL_NAMES = {
 } as const;
 
 /**
- * Default `[C]` caps of architecture.md §12.2. The client takes them from
- * source constants (src/config/attachmentPipeline.ts, attachmentDefaults.ts),
- * not an endpoint, and the e2e server sets no override.
+ * Default `[C]` caps of architecture.md §12.2 — source constants in
+ * src/config/attachmentConfig.ts, shared by client and server.
  */
 const PER_FILE_CAP_BYTES = 1024 * 1024;
 const BULK_MAX_FILES = 20;

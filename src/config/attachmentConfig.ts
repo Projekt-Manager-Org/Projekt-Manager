@@ -1,22 +1,15 @@
 /**
- * Attachment policy constants — per-file cap, bulk-download caps,
- * orphan-reaper TTL, worker self-delete grace.
+ * Attachment policy constants — size caps, bulk-download caps,
+ * orphan-reaper TTL, worker self-delete grace, reaper cadence.
  *
- * All four values are customer-configurable **[C]** per architecture.md
- * §12.2 and pinned by verification.md AC-398, AC-408, AC-411, AC-415. Defaults are
- * the shipping values documented in the spec; deployments override via
- * the env layer (`src/server/config/env.ts`) and the server resolves at
- * call time.
+ * Customer-configurable **[C]** per architecture.md §12.2, pinned by
+ * verification.md AC-398, AC-408, AC-411, AC-415.
  *
- * Layering: mirrors `backupThresholds.ts` / `auditRetention.ts` — the
- * config layer owns defaults, the server's env loader owns the override,
- * and the service layer receives the resolved value as an explicit arg.
+ * The caps and the self-delete grace are read by client and server, so
+ * they are source constants (ARCHITECTURE.md § Configuration boundary).
+ * The server-only reaper values may be overridden in
+ * `src/server/config/env.ts`.
  */
-
-import {
-  BULK_DOWNLOAD_MAX_BYTES_DEFAULT,
-  BULK_DOWNLOAD_MAX_FILES_DEFAULT,
-} from './attachmentDefaults';
 
 export interface AttachmentConfig {
   /** Maximum sizeBytes of a single attachment original. [C] */
@@ -60,8 +53,8 @@ export interface AttachmentConfig {
 export const ATTACHMENT_CONFIG: AttachmentConfig = {
   perFileCapBytes: 1 * 1024 * 1024,
   perThumbCapBytes: 200 * 1024,
-  bulkDownloadMaxFiles: BULK_DOWNLOAD_MAX_FILES_DEFAULT,
-  bulkDownloadMaxBytes: BULK_DOWNLOAD_MAX_BYTES_DEFAULT,
+  bulkDownloadMaxFiles: 20,
+  bulkDownloadMaxBytes: 20 * 1024 * 1024,
   orphanReaperTtlMinutes: 15,
   workerSelfDeleteGraceMinutes: 15,
   hiddenReaperIntervalMinutes: 60,

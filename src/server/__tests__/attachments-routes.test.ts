@@ -34,7 +34,7 @@
  * than JPEG/PDF magic — see `ciphertextBuffer()` below.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -49,6 +49,7 @@ import type { AuthUser } from '../middleware/auth.js';
 import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
 import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
 import { STRINGS } from '../../config/strings.js';
+import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import { getEnv } from '../config/env.js';
 import type { Attachment } from '../../domain/types.js';
 import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
@@ -195,6 +196,13 @@ describe('Attachment routes — integration (issue #108)', () => {
 
   afterAll(async () => {
     await stopApp();
+  });
+
+  // The cap tests stub a cap's former env override above the cap: the
+  // client enforces `ATTACHMENT_CONFIG`, so the server must hold it too
+  // (ARCHITECTURE.md § Configuration boundary).
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   // -------------------------------------------------------------------
@@ -430,18 +438,17 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(await countAttachmentRows()).toBe(before);
     });
 
-    it('rejects ciphertextThumbSizeBytes exceeding the per-thumb cap with 422 VALIDATION_ERROR (no row)', async () => {
-      // AC-398: per-thumb cap. Default cap is 200 KiB
-      // (architecture.md §12.2 / ATTACHMENT_CONFIG.perThumbCapBytes).
-      // 1 MiB is comfortably above any deployment-tuned value.
-      // Mirrors the per-file cap arm above — the rejection source is
+    it('rejects ciphertextThumbSizeBytes one byte over the per-thumb cap with 422 VALIDATION_ERROR (no row)', async () => {
+      // AC-398: per-thumb cap. Mirrors the per-file cap arm below — the rejection source is
       // the cap validator, surfaced as the same German message
       // (uploadFileTooLarge) so the UI can render the
       // size-cap copy without parsing the message.
+      const cap = ATTACHMENT_CONFIG.perThumbCapBytes;
+      vi.stubEnv('ATTACHMENT_THUMB_CAP_BYTES', String(cap * 2));
       const before = await countAttachmentRows();
       const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
         ...photoInit(),
-        ciphertextThumbSizeBytes: 1 * 1024 * 1024,
+        ciphertextThumbSizeBytes: cap + 1,
       });
       expect(res.statusCode).toBe(422);
       expect(res.json().code).toBe('VALIDATION_ERROR');
@@ -546,25 +553,23 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(await countAttachmentRows()).toBe(before);
     });
 
-    it('rejects sizeBytes > configured cap with 422 VALIDATION_ERROR', async () => {
-      // Default per-file cap is 1 MB (architecture.md §12.2). 10 MB is
-      // safely above regardless of a deployment-specific tune. The test
-      // pins the spec behavior, not a specific deployment constant —
-      // when the cap is raised, increase this too.
-      //
+    // AC-398
+    it('rejects sizeBytes one byte over the per-file cap with 422 VALIDATION_ERROR', async () => {
       // Use the shared fixture so `contentMd5` is present and AJV's
       // missing-required-field gate doesn't short-circuit the test before
       // it reaches the size validator. The assertion on the rendered
       // German string pins the *size-cap* validator as the rejection
       // source — a future regression that drops the cap check would
       // either flip the status code or change the message.
+      const cap = ATTACHMENT_CONFIG.perFileCapBytes;
+      vi.stubEnv('ATTACHMENT_PER_FILE_CAP_BYTES', String(cap * 2));
       const res = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/init`,
         binaryInitBody({
           fileName: 'huge.pdf',
           mimeType: 'application/pdf',
-          sizeBytes: 10 * 1024 * 1024,
+          sizeBytes: cap + 1,
           label: 'sonstiges',
         }),
       );
@@ -1001,11 +1006,13 @@ describe('Attachment routes — integration (issue #108)', () => {
   // -------------------------------------------------------------------
   describe('bulk-fetch per-file payload + caps', () => {
     // AC-415
-    it('rejects a batch of 21 ids with 422 BULK_LIMIT_EXCEEDED (limits field present)', async () => {
+    it('rejects a batch one id over the file cap with 422 BULK_LIMIT_EXCEEDED (limits field present)', async () => {
       // The server must validate the COUNT before resolving ids, so
-      // 21 arbitrary uuids is sufficient — the count check fires
+      // arbitrary uuids are sufficient — the count check fires
       // first per the spec ("exceeding either cap is rejected").
-      const fakeIds = Array.from({ length: 21 }, () => crypto.randomUUID());
+      const cap = ATTACHMENT_CONFIG.bulkDownloadMaxFiles;
+      vi.stubEnv('ATTACHMENT_BULK_MAX_FILES', String(cap * 2));
+      const fakeIds = Array.from({ length: cap + 1 }, () => crypto.randomUUID());
       const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/bulk-fetch`, {
         attachmentIds: fakeIds,
       });
@@ -1025,6 +1032,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       // The cap is on PLAINTEXT bytes (not ciphertext) because the
       // user-visible quantity is plaintext — that's what they
       // ultimately decrypt and download.
+      vi.stubEnv('ATTACHMENT_BULK_MAX_BYTES', String(ATTACHMENT_CONFIG.bulkDownloadMaxBytes * 2));
       const ids = await seedReadyAttachments(projectId, [
         { sizeBytes: 8 * 1024 * 1024 },
         { sizeBytes: 8 * 1024 * 1024 },

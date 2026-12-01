@@ -22,6 +22,7 @@ import { create } from 'zustand';
 import { attachmentApi, type PresignedUpload } from '@/api/client';
 import { STRINGS } from '@/config/strings';
 import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
+import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import { computeMd5Base64 } from '@/domain/attachmentChecksum';
 import {
@@ -333,7 +334,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     const label = pending.label;
 
     // Fast-fail obviously-oversized inputs before any decode / re-encode
-    // work. The post-pipeline check against `perFileSizeCapBytes` below
+    // work. The post-pipeline check against `ATTACHMENT_CONFIG.perFileCapBytes` below
     // still guards the hard cap — photos under the liberal raw cap may
     // still compress to above the per-file limit.
     if (exceedsRawCap(file)) {
@@ -371,12 +372,12 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // Step 2 — per-file size cap on the processed size: a photo is
       // measured after re-encoding (AC-405). The server enforces the same
       // cap at init (422) and through the signed `Content-Length` on the PUT.
-      if (processed.sizeBytes > ATTACHMENT_PIPELINE.perFileSizeCapBytes) {
+      if (processed.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes) {
         markFailed(clientId, STRINGS.attachments.uploadFileTooLarge, {
           stage: 'post-pipeline-size-cap',
           details: {
             sizeBytes: processed.sizeBytes,
-            cap: ATTACHMENT_PIPELINE.perFileSizeCapBytes,
+            cap: ATTACHMENT_CONFIG.perFileCapBytes,
           },
         });
         return;

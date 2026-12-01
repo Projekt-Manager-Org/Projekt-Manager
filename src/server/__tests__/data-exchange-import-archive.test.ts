@@ -533,7 +533,7 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
     // data-model.md §5.13: the per-file cap bounds an upload. An archive
     // exported under a higher cap must restore whole, not lose the file.
     it('restores an attachment larger than the per-file cap', async () => {
-      const cap = getEnv().ATTACHMENT_PER_FILE_CAP_BYTES ?? ATTACHMENT_CONFIG.perFileCapBytes;
+      const cap = ATTACHMENT_CONFIG.perFileCapBytes;
       const plaintext = crypto.randomBytes(cap + 1);
       const seeded = await seedReadyAttachment({ plaintext, fileName: 'aufmass.pdf' });
 

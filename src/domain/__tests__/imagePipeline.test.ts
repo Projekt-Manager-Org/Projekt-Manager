@@ -30,6 +30,7 @@ import { shrinkFile } from '@uploadcare/image-shrink';
 
 import { runImagePipeline, exceedsRawCap } from '../imagePipeline';
 import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
+import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -193,7 +194,7 @@ describe('runImagePipeline — photo branch', () => {
     // first pass at q=0.82. The pipeline knocks down quality first
     // (less destructive than dimension reduction), then dimension. Six
     // attempts is the bound; here the second attempt fits.
-    const oversized = new Blob([new Uint8Array(ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1)], {
+    const oversized = new Blob([new Uint8Array(ATTACHMENT_CONFIG.perFileCapBytes + 1)], {
       type: 'image/jpeg',
     });
     const fits = new Blob([new Uint8Array(512)], { type: 'image/jpeg' });
@@ -257,11 +258,7 @@ describe('runImagePipeline — photo branch', () => {
     (wrapped as Error & { cause: unknown }).cause = cause;
     vi.mocked(shrinkFile).mockRejectedValueOnce(wrapped);
 
-    const oversized = syntheticFile(
-      'big.jpg',
-      'image/jpeg',
-      ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1,
-    );
+    const oversized = syntheticFile('big.jpg', 'image/jpeg', ATTACHMENT_CONFIG.perFileCapBytes + 1);
     await expect(runImagePipeline(oversized, { hasThumbnail: false })).rejects.toThrow(
       'IMAGE_PROCESSING_FAILED',
     );
@@ -282,11 +279,7 @@ describe('runImagePipeline — photo branch', () => {
     const compressed = new Blob([new Uint8Array(512)], { type: 'image/jpeg' });
     vi.mocked(shrinkFile).mockResolvedValue(compressed);
 
-    const file = syntheticFile(
-      'phone.jpg',
-      'image/jpeg',
-      ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1,
-    );
+    const file = syntheticFile('phone.jpg', 'image/jpeg', ATTACHMENT_CONFIG.perFileCapBytes + 1);
     await runImagePipeline(file, { hasThumbnail: false });
 
     expect(shrinkFile).toHaveBeenCalledTimes(1);
@@ -327,11 +320,7 @@ describe('runImagePipeline — photo branch', () => {
     (wrapped as Error & { cause: unknown }).cause = cause;
     vi.mocked(shrinkFile).mockRejectedValueOnce(wrapped);
 
-    const oversized = syntheticFile(
-      'big.jpg',
-      'image/jpeg',
-      ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1,
-    );
+    const oversized = syntheticFile('big.jpg', 'image/jpeg', ATTACHMENT_CONFIG.perFileCapBytes + 1);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       await expect(runImagePipeline(oversized, { hasThumbnail: false })).rejects.toThrow(
@@ -341,8 +330,8 @@ describe('runImagePipeline — photo branch', () => {
         expect.stringContaining('shrink declined'),
         expect.objectContaining({
           fileName: 'big.jpg',
-          fileSize: ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1,
-          cap: ATTACHMENT_PIPELINE.perFileSizeCapBytes,
+          fileSize: ATTACHMENT_CONFIG.perFileCapBytes + 1,
+          cap: ATTACHMENT_CONFIG.perFileCapBytes,
           dimensions: expect.objectContaining({ width: 4032, height: 3024 }),
         }),
       );
@@ -355,7 +344,7 @@ describe('runImagePipeline — photo branch', () => {
     // Every attempt over the cap → exhaust the table → hand the last one
     // on. The store's post-pipeline check blocks it with "Datei zu groß",
     // without retry: a retry would run the same ladder.
-    const oversized = new Blob([new Uint8Array(ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1)], {
+    const oversized = new Blob([new Uint8Array(ATTACHMENT_CONFIG.perFileCapBytes + 1)], {
       type: 'image/jpeg',
     });
     vi.mocked(shrinkFile).mockResolvedValue(oversized);
