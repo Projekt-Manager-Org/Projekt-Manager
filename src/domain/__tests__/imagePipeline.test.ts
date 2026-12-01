@@ -246,12 +246,10 @@ describe('runImagePipeline — photo branch', () => {
   });
 
   it('throws IMAGE_PROCESSING_FAILED when the library refuses but source exceeds the cap', async () => {
-    // "Not required" + source > cap is a corner where the library has
-    // no resize-free re-encode path. Falling back to the source would
-    // ship oversized bytes; the post-pipeline cap check would then
-    // mis-report it as "Datei zu groß". Surface the tagged error so
-    // the store maps it to "Bildbearbeitung fehlgeschlagen" — the
-    // accurate diagnosis (canvas pipeline can't compress further).
+    // "Not required" despite the ceiling clamp means the clamp no longer
+    // matches the library (version drift): nothing was re-encoded, so
+    // the source's size says nothing about the photo after re-encoding.
+    // A processing failure: the store shows "Bildbearbeitung fehlgeschlagen".
     const cause = new Error('Not required');
     const wrapped = new Error('Failed to shrink image. Message: "Not required".');
     // `Error.cause` is ES2022; lib target is ES2020 here too. Attach it
@@ -353,20 +351,19 @@ describe('runImagePipeline — photo branch', () => {
     }
   });
 
-  it('throws IMAGE_PROCESSING_FAILED when no attempt fits under the cap', async () => {
-    // Every attempt over the cap → exhaust the table → throw the tagged
-    // error. The store maps it to "Bildbearbeitung fehlgeschlagen". A
-    // silent passthrough would trip the post-pipeline size check and
-    // mis-report as "Datei zu groß" — a misleading diagnosis.
+  it('AC-405: returns the last attempt when no attempt fits under the cap', async () => {
+    // Every attempt over the cap → exhaust the table → hand the last one
+    // on. The store's post-pipeline check blocks it with "Datei zu groß",
+    // without retry: a retry would run the same ladder.
     const oversized = new Blob([new Uint8Array(ATTACHMENT_PIPELINE.perFileSizeCapBytes + 1)], {
       type: 'image/jpeg',
     });
     vi.mocked(shrinkFile).mockResolvedValue(oversized);
 
     const file = syntheticFile('photo.jpg', 'image/jpeg', 4096);
-    await expect(runImagePipeline(file, { hasThumbnail: false })).rejects.toThrow(
-      'IMAGE_PROCESSING_FAILED',
-    );
+    const result = await runImagePipeline(file, { hasThumbnail: false });
+    expect(result.original).toBe(oversized);
+    expect(result.sizeBytes).toBe(oversized.size);
     // Six attempts is the iteration bound — bumping this means the
     // table grew and tests should be revisited deliberately.
     expect(shrinkFile).toHaveBeenCalledTimes(6);
