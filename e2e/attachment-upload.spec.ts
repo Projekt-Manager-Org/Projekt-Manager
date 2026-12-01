@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
+import { expectByteText, KIB } from './byte-format';
 import { STORAGE_STATES } from './storage-states';
 
 /**
@@ -504,31 +505,6 @@ const ATTACHMENT_LABEL_NAMES = {
 const PER_FILE_CAP_BYTES = 1024 * 1024;
 const BULK_MAX_FILES = 20;
 const BULK_MAX_MB = 20;
-
-const KIB = 1024;
-const BYTE_TIERS = [
-  { unit: 'B', size: 1, decimals: 0 },
-  { unit: 'KB', size: KIB, decimals: 0 },
-  { unit: 'MB', size: KIB ** 2, decimals: 2 },
-  { unit: 'GB', size: KIB ** 3, decimals: 2 },
-] as const;
-
-/**
- * The byte format of verification.md §15.29 on a live total: powers of
- * 1024, B and KB whole, MB and GB with two decimals after a comma. The
- * rounding mode is left open, so the shown value may be off by less than
- * one displayed step.
- */
-function expectByteText(text: string, bytes: number): void {
-  const tier = [...BYTE_TIERS].reverse().find((t) => bytes >= t.size) ?? BYTE_TIERS[0];
-  const pattern = tier.decimals === 0 ? /^(\d+) (\w+)$/ : /^(\d+,\d{2}) (\w+)$/;
-  const match = text.trim().match(pattern);
-  const what = `"${text}" for ${bytes} bytes`;
-  expect(match, what).not.toBeNull();
-  expect(match![2], what).toBe(tier.unit);
-  const shown = Number(match![1].replace(',', '.')) * tier.size;
-  expect(Math.abs(shown - bytes), what).toBeLessThan(tier.size / 10 ** tier.decimals);
-}
 
 interface ApiAttachment {
   id: string;

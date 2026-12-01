@@ -18,6 +18,7 @@ import {
   SEED_USERS,
 } from '../src/test/seedAssumptions.js';
 import { STRINGS } from '../src/config/strings.js';
+import { expectByteText, KIB } from './byte-format';
 import { STORAGE_STATES } from './storage-states';
 import { clickView } from './nav-helpers';
 import { reseedAllStorageStates } from './auth-helpers';
@@ -73,7 +74,9 @@ const __dirname = path.dirname(__filename);
 const JPG_FIXTURE = path.resolve(__dirname, 'fixtures', 'sample.jpg');
 const PDF_FIXTURE = path.resolve(__dirname, 'fixtures', 'sample.pdf');
 
-test.describe.configure({ mode: 'serial' });
+// Export and import waits allow 60 s each. The test budget sits above any
+// single wait, so a hung job fails on the wait that names it.
+test.describe.configure({ mode: 'serial', timeout: 120_000 });
 test.use({ storageState: STORAGE_STATES.owner });
 
 /**
@@ -556,30 +559,6 @@ function jobRow(kind: JobRow['kind'], status: JobRow['status'], p: Partial<JobRo
   };
 }
 
-const KIB = 1024;
-const BYTE_TIERS = [
-  { unit: 'B', size: 1, decimals: 0 },
-  { unit: 'KB', size: KIB, decimals: 0 },
-  { unit: 'MB', size: KIB ** 2, decimals: 2 },
-  { unit: 'GB', size: KIB ** 3, decimals: 2 },
-] as const;
-
-/**
- * The byte format of AC-451 on a live count: powers of 1024, B and KB whole,
- * MB and GB with two decimals after a comma. The rounding mode is left open,
- * so the shown value may be off by less than one displayed step.
- */
-function expectByteCount(text: string, bytes: number): void {
-  const tier = [...BYTE_TIERS].reverse().find((t) => bytes >= t.size) ?? BYTE_TIERS[0];
-  const pattern = tier.decimals === 0 ? /^(\d+) (\w+)$/ : /^(\d+,\d{2}) (\w+)$/;
-  const match = text.trim().match(pattern);
-  const what = `"${text}" for ${bytes} bytes`;
-  expect(match, what).not.toBeNull();
-  expect(match![2], what).toBe(tier.unit);
-  const shown = Number(match![1].replace(',', '.')) * tier.size;
-  expect(Math.abs(shown - bytes), what).toBeLessThan(tier.size / 10 ** tier.decimals);
-}
-
 /**
  * The archive the upload steps import: a valid zip of exactly 10 MiB with no
  * `data.json`, so its restore fails validation and changes nothing (AC-593).
@@ -765,10 +744,6 @@ test('AC-585: an unreadable attachment fails the export in the UI — no downloa
 });
 
 test('walks the Daten view ACs', async ({ page, browser }) => {
-  // Four real exports, two real imports, a 10 MiB upload and a reseed:
-  // ~10 s locally, too close to the default 30 s on a slower runner.
-  test.setTimeout(60_000);
-
   const latestJob = async (kind: JobRow['kind']): Promise<JobRow | null> => {
     // `page.request` bypasses `page.route`: this is the server's row.
     const res = await page.request.get(`/api/${kind}-jobs`);
@@ -806,8 +781,8 @@ test('walks the Daten view ACs', async ({ page, browser }) => {
   const expectByteCounts = async (readout: Locator, done: number, total: number) => {
     await expect(async () => {
       const [shownDone, shownTotal] = (await readout.innerText()).split(' / ');
-      expectByteCount(shownDone!, done);
-      expectByteCount(shownTotal!, total);
+      expectByteText(shownDone!, done);
+      expectByteText(shownTotal!, total);
     }).toPass({ timeout: 5_000 });
   };
   /** A real export started through the API: the server's job-changed frame. */
@@ -941,7 +916,7 @@ test('walks the Daten view ACs', async ({ page, browser }) => {
   const expectUploadBytes = async (bytesDone: number) => {
     await expect(async () => {
       const [done, total] = (await uploadBytes.innerText()).split(' / ');
-      expectByteCount(done!, bytesDone);
+      expectByteText(done!, bytesDone);
       expect(total).toBe(archiveTotal);
     }).toPass({ timeout: 5_000 });
   };
