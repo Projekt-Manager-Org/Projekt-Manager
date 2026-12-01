@@ -2,19 +2,10 @@
 #
 # Spec-change declaration gate (#486 F).
 #
-# The spec changes only for a requirements defect or approved scope
-# (CONTRIBUTING.md § Workflow, step 1). A PR touching `docs/spec/**` must
-# say which, in its body:
-#
-#   Spec change: wrong | silent | scope — <one-line reason>
-#
-#   wrong   the spec states the requirement incorrectly
-#   silent  the spec says nothing about an observable behavior
-#   scope   approved scope (name the issue)
-#
-# An implementation defect has no label: its fix is a regression test, not
-# spec text. The gate checks that the contract change is declared, not
-# that it is true — that is the spec reviewer's job.
+# Enforces the declaration CONTRIBUTING.md § Workflow step 1 asks for: a PR
+# touching `docs/spec/**` names its label and reason in its body. The labels
+# are defined once, in the error message below. The gate checks that the
+# change is declared, not that it is true — that is the spec reviewer's job.
 #
 # Inputs: changed paths on stdin, one per line; the PR body in $PR_BODY.
 # Exit 0 = no spec change or valid declaration, 1 = declaration missing,
@@ -55,11 +46,11 @@ Add one line to the PR body:
 
   Spec change: wrong | silent | scope — <one-line reason>
 
-  wrong   the spec states the requirement incorrectly
-  silent  the spec says nothing about an observable behavior
-  scope   approved scope (name the issue)
+  wrong   the spec states a requirement incorrectly
+  silent  the spec lacks a statement S-NDET requires (review/conventions-spec.md)
+  scope   scope approved in the plan (name the issue)
 
 An implementation defect needs no spec change — fix it with a failing
-regression test (CONTRIBUTING.md § Workflow, step 1).
+regression test (CONTRIBUTING.md § Workflow).
 EOF
 exit 1
