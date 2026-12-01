@@ -711,7 +711,7 @@ describe('storage_usage_changed emission per call site (AC-450)', () => {
   // completeUpload via a Proxy db whose `transaction()` rejects;
   // mutate()-based paths (hide / restore) and the reapers ride on the
   // same hook so the same ordering rule applies (emission is
-  // post-commit). Pinning one path is sufficient under T-REDU.
+  // post-commit). Pinning one path is sufficient under T-SSOT.
   // -------------------------------------------------------------------
   describe('a transaction that aborts emits no storage_usage_changed event', () => {
     it('completeUpload that throws inside the markReady transaction emits no event', async () => {

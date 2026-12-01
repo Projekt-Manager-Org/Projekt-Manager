@@ -118,7 +118,7 @@ describe('AC-708: issued invoice rows are write-once at the persistence layer', 
   // issued→cancelled flip. Representative UPDATE rejections pin the
   // invariant — one snapshot field, one status reverse-flip, and the
   // audit metadata outside the flip.
-  // Pinning every snapshot column individually is T-BLOA; the
+  // Pinning every snapshot column individually breaks T-ACBS; the
   // mechanism (impl-defined per ADR-0026) treats them uniformly.
   it('rejects a direct UPDATE on lines (representative snapshot-field arm)', async () => {
     let pgError: PgErrorShape | null = null;

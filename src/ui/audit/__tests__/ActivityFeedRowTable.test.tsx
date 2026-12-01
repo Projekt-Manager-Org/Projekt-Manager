@@ -7,7 +7,7 @@
  * pins the row's column-vs-data wiring without dragging in the
  * filter-bar, store, or SSE subscription. Each `it(…)` covers exactly
  * one column-level claim from AC-641 — per the project's one-AC-per-
- * test convention (review/conventions-tests.md, T-REDU / T-ACBS).
+ * test convention (review/conventions-tests.md, T-SSOT / T-ACBS).
  */
 
 import { describe, it, expect } from 'vitest';

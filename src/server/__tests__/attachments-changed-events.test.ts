@@ -26,7 +26,7 @@
  * subscriber-failure isolation are NOT re-pinned here: `attachment_changed`
  * rides the exact same `broadcast()` / bus hook as `storage_usage_changed`,
  * co-emitted one line apart, so those properties are already proven by
- * `attachments-storage-usage-events.test.ts` (T-REDU — pinning one path
+ * `attachments-storage-usage-events.test.ts` (T-SSOT — pinning one path
  * on a shared mechanism is sufficient).
  *
  * Harness mirrors `attachments-storage-usage-events.test.ts`: subscribe a
