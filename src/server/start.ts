@@ -167,10 +167,7 @@ async function start(): Promise<void> {
     { warn: (m) => console.warn(m), error: (m) => console.error(m) },
   );
 
-  // Verify all project status values in the DB are known to the current
-  // configuration. If a state was removed or renamed without migrating
-  // existing projects, those projects become invisible and untransitionable.
-  // Refuse to start rather than silently hiding data.
+  // AC-96: refuse while any project holds a state the configuration dropped.
   await validateWorkflowStates(db);
 
   // Clean up expired sessions on startup

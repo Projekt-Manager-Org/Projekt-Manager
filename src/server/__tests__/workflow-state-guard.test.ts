@@ -64,7 +64,7 @@ async function guardOutcome(rows: { status: string; deleted: boolean }[]): Promi
 }
 
 describe('AC-96: start refuses projects in a state the configuration does not know', () => {
-  it('passes when every project is in a workflow state', async () => {
+  it('passes when every project, archived included, is in a workflow state', async () => {
     const outcome = await guardOutcome([
       { status: STATE_KEYS[0], deleted: false },
       { status: STATE_KEYS[0], deleted: true },
@@ -74,6 +74,12 @@ describe('AC-96: start refuses projects in a state the configuration does not kn
 
   it('refuses an active project in a removed state, naming the state', async () => {
     const outcome = await guardOutcome([{ status: RETIRED_STATE, deleted: false }]);
+    expect(outcome).toBeInstanceOf(Error);
+    expect((outcome as Error).message).toContain(RETIRED_STATE);
+  });
+
+  it('refuses an archived project in a removed state', async () => {
+    const outcome = await guardOutcome([{ status: RETIRED_STATE, deleted: true }]);
     expect(outcome).toBeInstanceOf(Error);
     expect((outcome as Error).message).toContain(RETIRED_STATE);
   });
