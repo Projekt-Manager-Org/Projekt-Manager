@@ -834,6 +834,37 @@ describe('attachmentStore — image processing failures and stale-row sweep', ()
     expect(initMock).not.toHaveBeenCalled();
   });
 
+  it('AC-404: re-encodes a photo whatever its picked size (#1175)', async () => {
+    const original = new Blob([new Uint8Array(512)], { type: 'image/jpeg' });
+    runImagePipelineMock.mockResolvedValueOnce({
+      original,
+      thumbnail: null,
+      mimeType: 'image/jpeg',
+      sizeBytes: original.size,
+    });
+    initMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'stop' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+
+    // `size` stubbed: a real 1 GB buffer would exhaust the test heap.
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(file, 'size', { value: 1024 ** 3 });
+    await useAttachmentStore.getState().uploadFile('proj-1', file, {
+      label: 'foto',
+      hasThumbnail: false,
+    });
+
+    expect(runImagePipelineMock).toHaveBeenCalledWith(file, { hasThumbnail: false });
+    expect(initMock).toHaveBeenCalledWith(
+      'proj-1',
+      expect.objectContaining({ sizeBytes: original.size }),
+      expect.anything(),
+    );
+  });
+
   it('a successful upload leaves the other failed rows in place (AC-225)', async () => {
     // Each failed file keeps its row until the user retries or dismisses
     // it; a success on another file must not hide that it never landed.

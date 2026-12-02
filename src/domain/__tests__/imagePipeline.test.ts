@@ -28,7 +28,7 @@ vi.mock('@uploadcare/image-shrink', () => ({
 // Re-import the stub so we can drive it from the tests.
 import { shrinkFile } from '@uploadcare/image-shrink';
 
-import { runImagePipeline, exceedsRawCap } from '../imagePipeline';
+import { runImagePipeline } from '../imagePipeline';
 import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 
@@ -88,27 +88,6 @@ function uninstallCanvasDom(): void {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
-
-describe('exceedsRawCap', () => {
-  it('returns false for files at or below the raw-input cap', () => {
-    // Sized to admit any plausible phone JPEG. The cap is decoupled
-    // from the server's per-file output cap — they're different
-    // concepts and shouldn't move together.
-    const justUnder = new File([new Uint8Array(ATTACHMENT_PIPELINE.rawInputCapBytes)], 'x.jpg', {
-      type: 'image/jpeg',
-    });
-    expect(exceedsRawCap(justUnder)).toBe(false);
-  });
-
-  it('returns true when raw bytes exceed the raw-input cap', () => {
-    const oversized = new File(
-      [new Uint8Array(ATTACHMENT_PIPELINE.rawInputCapBytes + 1)],
-      'x.jpg',
-      { type: 'image/jpeg' },
-    );
-    expect(exceedsRawCap(oversized)).toBe(true);
-  });
-});
 
 describe('runImagePipeline — passthrough branches', () => {
   afterEach(() => {
