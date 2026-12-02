@@ -423,6 +423,18 @@ describe('start.ts call-site pins for the startup guards', () => {
     expect(stripped).toMatch(/\bassertBackupInProduction\s*\(\s*env\s*\)/);
   });
 
+  // ARCHITECTURE.md § Request Lifecycle, "Client IP": production refuses
+  // to start without TRUSTED_PROXY_CIDRS.
+  it('calls assertTrustedProxyInProduction with the validated env', () => {
+    expect(stripped).toMatch(/\bassertTrustedProxyInProduction\s*\(\s*env\s*\)/);
+  });
+
+  // #1154: the app server refuses to start without the storage
+  // credentials or BINARY_AGE_RECIPIENT.
+  it('calls assertAppServerEnv with the validated env', () => {
+    expect(stripped).toMatch(/\bassertAppServerEnv\s*\(\s*env\s*\)/);
+  });
+
   // Same technique as the guard above: the reaper module owns the sweep
   // logic (unit-tested in session-reaper.test.ts), but the wiring in
   // start.ts is what actually schedules it in the running binary. A
