@@ -182,7 +182,7 @@ Editing an install step, two constraints fail silently: keep the version in the 
 
 - **`E2E is red on main`** — [e2e-triage.md](../testing/e2e-triage.md).
 
-- **`Lifecycle reminders is red on main`** — the run's `::error::` lines name the cause: an exception file that does not parse, or an unreadable issue list, opens nothing; an issue that could not be opened is named. Fix it, then dispatch the workflow: a run opens whatever is missing.
+- **`Lifecycle reminders is red on main`** — the run's `::error::` lines name the cause: an exception file that does not parse or has an entry without a readable expiry (the script's key names drifted from the validators'), or an unreadable issue list, opens nothing; an issue that could not be opened is named. Fix it, then dispatch the workflow: a run opens whatever is missing.
 
 - **`Docker host advisories is red on main`** — the run's `::error::` lines name the cause. An upstream repo that could not be read (a 404: misspelled, deleted or private — fix the row; check its advisories by hand) or an issue that could not be opened or reopened (check the named advisory by hand) skips only that item. Any other cause reports nothing: a pinned package without a row in `docker/host-advisory-repos.txt` (add it), an unreadable pins or mapping file, an invalid `lookback_days`, or the reported-issue list unreadable (its line names the advisories it held back). Red for more than 7 days: once fixed, dispatch with `lookback_days` covering the gap.
 

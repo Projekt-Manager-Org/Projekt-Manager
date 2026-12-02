@@ -290,6 +290,18 @@ run_case 'unparseable file: red' 1
 expect_error 'unparseable file: named' '\.grype\.yaml'
 expect_writes 'unparseable file: no write' 0
 
+# The validators require every expiry, so an entry read without one
+# means this reader's key names drifted: red, or its file stops reminding.
+new_case
+cat > "$ROOT/.grype.yaml" <<'EOF'
+ignore:
+  - vulnerability: CVE-2027-0002
+    expiry: 2027-01-20
+EOF
+run_case 'entry without a readable date: red' 1
+expect_error 'entry without a readable date: named' '\.grype\.yaml.*CVE-2027-0002'
+expect_writes 'entry without a readable date: no write' 0
+
 new_case
 rm "$CASE/issues.json"
 run_case 'issue list unreadable: red' 1

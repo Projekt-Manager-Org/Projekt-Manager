@@ -23,13 +23,15 @@
 #   renewed entry has a new date, so a new title.
 #
 #   Entry shapes are not validated here: check-allowlist-schema.sh,
-#   check-exception-register.sh and check-release-age.mjs gate them, and
-#   an entry with no readable date is skipped.
+#   check-exception-register.sh and check-release-age.mjs gate them. They
+#   require every expiry, so an entry read without one means this reader's
+#   key names drifted from theirs.
 #
 # EXIT CODES
 #   0  done, opened or not
-#   1  TODAY is malformed, an exception file cannot be parsed (nothing is
-#      opened: a partial list would read as "the rest is not due"), the
+#   1  TODAY is malformed, an exception file cannot be parsed or has an
+#      entry without a readable expiry (nothing is opened: a partial list
+#      would read as "the rest is not due"), the
 #      issue list cannot be read, or an issue could not be opened (the
 #      others are still tried). Red, so notify.yml raises it; every cause
 #      has its ::error:: line.
@@ -125,7 +127,10 @@ for name, parse, read, section in SOURCES:
     by_date = defaultdict(list)
     for entry_id, expiry in read(doc if doc is not None else {}):
         d = as_date(expiry)
-        if d is not None and d <= due_by and entry_id not in by_date[d]:
+        if d is None:
+            # The validators require it: this reader's key names drifted.
+            errors.append(f"::error::{name}: no readable expiry on {entry_id}; nothing opened.")
+        elif d <= due_by and entry_id not in by_date[d]:
             by_date[d].append(entry_id)
     for d in sorted(by_date):
         out.append(json.dumps({"file": name, "date": d.isoformat(), "ids": by_date[d], "section": section}))
