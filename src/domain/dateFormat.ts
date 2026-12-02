@@ -1,5 +1,5 @@
 import { format, parseISO } from 'date-fns';
-import { formatInTimeZone } from 'date-fns-tz';
+import { tz } from '@date-fns/tz';
 import { LOCALE } from '@/config/localeConfig';
 import { STRINGS } from '@/config/strings';
 
@@ -8,7 +8,9 @@ import { STRINGS } from '@/config/strings';
 // process running on a UTC host (CI, default cloud VM) still renders
 // the audit log / badge tooltips in the timezone users expect, rather
 // than silently inheriting the host TZ.
-const DE_TIMEZONE = 'Europe/Berlin';
+// `tz` computes the wall clock in the zone itself; the host's DST gaps
+// cannot shift it (#1188).
+const inBerlin = tz('Europe/Berlin');
 
 /**
  * Format a `Date` as YYYY-MM-DD using its LOCAL components.
@@ -32,7 +34,7 @@ export function formatDateOnly(d: Date): string {
  * the date an invoice is issued on, whatever the host's timezone.
  */
 export function calendarDateDE(instant: Date): string {
-  return formatInTimeZone(instant, DE_TIMEZONE, 'yyyy-MM-dd');
+  return format(instant, 'yyyy-MM-dd', { in: inBerlin });
 }
 
 /**
@@ -40,9 +42,7 @@ export function calendarDateDE(instant: Date): string {
  * Calendar dates take `formatCalendarDateDE`.
  */
 export function formatDateDE(isoDate: string): string {
-  return formatInTimeZone(parseISO(isoDate), DE_TIMEZONE, 'dd.MM.yyyy', {
-    locale: LOCALE.dateFns,
-  });
+  return format(parseISO(isoDate), 'dd.MM.yyyy', { in: inBerlin, locale: LOCALE.dateFns });
 }
 
 /**
@@ -51,9 +51,7 @@ export function formatDateDE(isoDate: string): string {
  * ui/management.md §8.13).
  */
 export function formatDateTimeDE(isoDate: string): string {
-  return formatInTimeZone(parseISO(isoDate), DE_TIMEZONE, 'dd.MM.yyyy HH:mm', {
-    locale: LOCALE.dateFns,
-  });
+  return format(parseISO(isoDate), 'dd.MM.yyyy HH:mm', { in: inBerlin, locale: LOCALE.dateFns });
 }
 
 /**
@@ -66,7 +64,8 @@ export function formatDateTimeDE(isoDate: string): string {
  * "Saturday last week" at a glance without subtracting dates.
  */
 export function formatBackupTimestampDE(isoDate: string): string {
-  return formatInTimeZone(parseISO(isoDate), DE_TIMEZONE, 'HH:mm EEE dd.MM.yyyy', {
+  return format(parseISO(isoDate), 'HH:mm EEE dd.MM.yyyy', {
+    in: inBerlin,
     locale: LOCALE.dateFns,
   });
 }
