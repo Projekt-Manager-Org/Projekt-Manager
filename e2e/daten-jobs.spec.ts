@@ -135,7 +135,9 @@ interface SeededAttachment {
  * seeded ciphertext is decryptable by the SAME contract the production code
  * reads (ADR-0024 §Encryption). Node's WebCrypto (Node 22+) is the producer.
  */
-async function encryptForUpload(plaintext: Buffer): Promise<{ dek: Buffer; ciphertext: Buffer }> {
+async function encryptForUpload(
+  plaintext: Buffer<ArrayBuffer>,
+): Promise<{ dek: Buffer; ciphertext: Buffer }> {
   const dek = crypto.randomBytes(32);
   const nonce = crypto.randomBytes(12);
   const cryptoKey = await crypto.subtle.importKey('raw', dek, { name: 'AES-GCM' }, false, [
