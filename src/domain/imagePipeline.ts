@@ -57,22 +57,6 @@ export interface ProcessedUpload {
 }
 
 /**
- * Liberal raw-source size cap used by the caller (store) to reject
- * obvious garbage before any pipeline work starts. Sized to admit any
- * plausible phone JPEG (worst credible: ~25 MB at 200 MP) while
- * rejecting RAW DNGs, video files, and multi-hundred-MB mispicks. The
- * post-pipeline check against `ATTACHMENT_CONFIG.perFileCapBytes` is still
- * authoritative; this gate just short-circuits inputs that could never
- * compress enough to be viable.
- *
- * Decoupled from `ATTACHMENT_CONFIG.perFileCapBytes` — see the rationale on
- * `rawInputCapBytes` in `attachmentPipeline.ts`.
- */
-export function exceedsRawCap(file: File): boolean {
-  return file.size > ATTACHMENT_PIPELINE.rawInputCapBytes;
-}
-
-/**
  * Heuristic: is the current runtime a browser capable of the canvas /
  * image-decoding operations the pipeline relies on?
  * `document.createElement('canvas').getContext('2d')` is the cheapest

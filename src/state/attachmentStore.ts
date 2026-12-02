@@ -21,7 +21,6 @@ import { downloadZip } from 'client-zip';
 import { create } from 'zustand';
 import { attachmentApi, type PresignedUpload } from '@/api/client';
 import { STRINGS } from '@/config/strings';
-import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import { computeMd5Base64 } from '@/domain/attachmentChecksum';
@@ -32,7 +31,7 @@ import {
   encryptBlob,
   generateDek,
 } from '@/domain/clientEncryption';
-import { runImagePipeline, exceedsRawCap, type ProcessedUpload } from '@/domain/imagePipeline';
+import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
 import { createDistinctNamer } from '@/domain/filename';
 import { handleSessionExpired } from './sessionExpired';
 import { useStorageUsageStore } from './storageUsageStore';
@@ -332,18 +331,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
 
     const { file, hasThumbnail } = slot;
     const label = pending.label;
-
-    // Fast-fail obviously-oversized inputs before any decode / re-encode
-    // work. The post-pipeline check against `ATTACHMENT_CONFIG.perFileCapBytes` below
-    // still guards the hard cap — photos under the liberal raw cap may
-    // still compress to above the per-file limit.
-    if (exceedsRawCap(file)) {
-      markFailed(clientId, STRINGS.attachments.uploadFileTooLarge, {
-        stage: 'pre-pipeline-raw-cap',
-        details: { fileSize: file.size, rawCap: ATTACHMENT_PIPELINE.rawInputCapBytes },
-      });
-      return;
-    }
 
     // Abort any prior controller for this clientId (a retry that starts
     // while a previous attempt's transport is still unwinding) then

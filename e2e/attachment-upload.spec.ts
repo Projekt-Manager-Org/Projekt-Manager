@@ -509,7 +509,7 @@ const BULK_MAX_MB = 20;
 
 /**
  * A PNG photo over the per-file cap as picked: 1600² pixels, partly
- * transparent, stored uncompressed (~10 MB, under the 30 MB raw-input cap).
+ * transparent, stored uncompressed (~10 MB).
  * The pipeline re-encodes a non-JPEG source with transparency to PNG, which
  * is lossless: noise stays ~4 MB at the smallest shrink step, a flat colour
  * drops to a few KB. Without transparency it re-encodes to JPEG, which
