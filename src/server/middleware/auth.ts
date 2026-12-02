@@ -13,6 +13,10 @@
  */
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+// `request.cookies` is declared by this package's augmentation of
+// FastifyRequest; without the import it type-checks only where app.ts
+// (which registers the plugin) is in the same program.
+import type {} from '@fastify/cookie';
 import { AuthService } from '../services/AuthService.js';
 import { unauthenticated, sessionExpired, notPermitted } from '../errors.js';
 import { hasPermission, type Permission, type Role } from '../../config/permissions.js';
