@@ -611,8 +611,8 @@ jobs:
 
       # Static check: .nvmrc, package.json devEngines and every `FROM node:`
       # stage name one Node version, so dev, CI and the images the VPS runs
-      # cannot drift apart (#700).
-      - name: Node pin drift check (.nvmrc ↔ devEngines ↔ Dockerfiles)
+      # cannot drift apart (#700); @types/node stays on its major (#1193).
+      - name: Node pin drift check (.nvmrc ↔ devEngines ↔ Dockerfiles ↔ @types/node)
         run: bash scripts/check-node-pin.sh
 
       # Static check: every `runs-on:` names the hosts' Ubuntu release, the

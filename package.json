@@ -100,6 +100,7 @@
     "@testing-library/user-event": "14.6.13",
     "@types/archiver": "8.0.0",
     "@types/big.js": "7.0.0",
+    "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

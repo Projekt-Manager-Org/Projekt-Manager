@@ -5,9 +5,9 @@
 # Each case stages copies of the REAL pin files (.nvmrc, package.json, both
 # Dockerfiles) in a temp dir, points the check at it via $PIN_ROOT, and
 # asserts the exit code: 1 for drift, 2 for a pin the check cannot find.
-# One drift case per pin location, so a location the check stops reading
-# turns a case red; plus the grouped bump, which must pass, or every
-# Renovate Node PR would fail lint.
+# One drift case per pin location, @types/node's major included, so a
+# location the check stops reading turns a case red; plus the grouped bump,
+# which must pass, or every Renovate Node PR would fail lint.
 #
 # Exits 0 when every case matches its expected code; 1 otherwise.
 #
@@ -68,6 +68,16 @@ assert_case() {
 PIN="$(tr -d '[:space:]' <"$REPO_ROOT/.nvmrc")"
 OTHER="99.0.0"
 
+# Rewrites package.json's @types/node pin; an empty value removes it.
+set_types_node() {
+  node -e '
+    const [f, v] = process.argv.slice(1), pj = require(f);
+    if (v) pj.devDependencies["@types/node"] = v;
+    else delete pj.devDependencies["@types/node"];
+    require("fs").writeFileSync(f, JSON.stringify(pj, null, 2));
+  ' "$1/package.json" "$2"
+}
+
 echo "Case: the real pin files agree"
 assert_case 0 "real files" "$(stage)"
 
@@ -113,11 +123,24 @@ d="$(stage)"
 sed -i "s|FROM node:|FROM docker.io/library/node:|" "$d/Dockerfile"
 assert_case 2 "no node FROM in Dockerfile" "$d"
 
+echo "Case: @types/node on another major than the runtime"
+# Types of a newer Node let an API the runtime lacks pass tsc (#1193).
+d="$(stage)"
+set_types_node "$d" "$OTHER"
+assert_case 1 "@types/node major drift" "$d"
+
+echo "Case: @types/node not a direct devDependency"
+d="$(stage)"
+set_types_node "$d" ""
+assert_case 2 "@types/node missing" "$d"
+
+# A major bump: Renovate's grouped Node PR carries @types/node along.
 echo "Case: all pins bumped together (Renovate's grouped Node PR)"
 d="$(stage)"
 echo "$OTHER" >"$d/.nvmrc"
 sed -i "s/\"version\": \"$PIN\"/\"version\": \"$OTHER\"/" "$d/package.json"
 sed -i "s/node:$PIN-/node:$OTHER-/" "$d/Dockerfile" "$d/Dockerfile.backup"
+set_types_node "$d" "$OTHER"
 assert_case 0 "grouped bump" "$d"
 
 echo
