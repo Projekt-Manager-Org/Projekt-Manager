@@ -26,6 +26,16 @@ exceptions:
     review_by: 2027-01-29
 
   - covers:
+      - npm-override:archiver>readdir-glob
+    owner: '@vlzware'
+    reason: >-
+      archiver 8.0.0 requires readdir-glob ^3, which requires minimatch ^10
+      (10.2.6: GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4; no fixed 10.x).
+      readdir-glob 4.0.0 is 3.0.0's code with minimatch ^11 and Node >=20.
+    drop_when: archiver allows readdir-glob ^4, or minimatch 10.x gets both fixes (neither on 2026-12-02).
+    review_by: 2027-03-02
+
+  - covers:
       - renovate-disabled:ghcr.io/projekt-manager-org/minio
       - renovate-disabled:ghcr.io/projekt-manager-org/mc
     owner: '@vlzware'

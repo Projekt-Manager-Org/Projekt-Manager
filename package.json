@@ -47,6 +47,9 @@
   "overrides": {
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.25.0"
+    },
+    "archiver": {
+      "readdir-glob": "^4.0.0"
     }
   },
   "lint-staged": {
