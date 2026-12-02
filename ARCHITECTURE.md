@@ -147,6 +147,7 @@ The EN 16931 core (ADR-0026).
 - `server/app.ts` — app assembly (`buildApp()`)
 - `server/start.ts` — entry point
 - `server/bootstrap.ts` — first-run admin bootstrap
+- `server/workflow-state-guard.ts` — boot refusal while a project, archived included, holds an unknown state (AC-96)
 - `server/health.ts` — health probe
 - `server/seed.ts` — seed orchestrator, delegates to `src/server/seed/`
 - `server/password.ts` — `bcryptjs` wrapper; the 72-byte ceiling is in `src/server/config/password-policy.ts`
@@ -332,7 +333,7 @@ Most of the Kanban, calendar, and aging rendering is genuinely config-driven. Tw
 2. **Boundary states**: `src/domain/transitions.ts` hardcodes `'anfrage'` (first) and `'erledigt'` (terminal). Update them only if the new state takes the first or last position.
 3. **Database constraints**: `src/server/db/schema.ts` has (a) a `status` column default of `'anfrage'` and (b) a `projects_valid_status` CHECK constraint that hard-codes all nine state literals. Adding, renaming or removing a state means regenerating the baseline (see the entity recipe), or the DB rejects the new state.
 4. **Hardcoded test fixtures**: a couple of tests pin the full state list — grep for the state keys and update as needed.
-5. Re-seed the database if existing data must be migrated to a new state (`SEED=force npm run dev`).
+5. Re-seed the database if existing data must be migrated to a new state (`SEED=force npm run dev`). A removed or renamed state still held by any project, archived included, makes start refuse (`src/server/workflow-state-guard.ts`).
 
 This is not a zero-code-change operation.
 
