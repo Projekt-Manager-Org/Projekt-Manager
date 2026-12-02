@@ -401,6 +401,21 @@ describe('runImagePipeline — photo branch', () => {
     expect(result.sizeBytes).toBe(321);
   });
 
+  // #1167: the library re-encodes to JPEG, or to PNG for a non-JPEG
+  // source with transparency — not necessarily the input's format.
+  it.each([
+    { source: 'image/png', output: 'image/jpeg' },
+    { source: 'image/webp', output: 'image/jpeg' },
+    { source: 'image/webp', output: 'image/png' },
+  ])('reports the re-encoded format: $source re-encoded to $output', async ({ source, output }) => {
+    vi.mocked(shrinkFile).mockResolvedValue(new Blob([new Uint8Array(512)], { type: output }));
+
+    const file = syntheticFile('photo', source, 4096);
+    const result = await runImagePipeline(file, { hasThumbnail: false });
+
+    expect(result.mimeType).toBe(output);
+  });
+
   it('throws IMAGE_PROCESSING_FAILED when the shrinker rejects (decode/OOM)', async () => {
     // A shrink failure used to silently pass the raw file through,
     // which then tripped the post-pipeline size cap and surfaced as
