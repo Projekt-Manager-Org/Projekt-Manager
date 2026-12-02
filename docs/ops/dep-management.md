@@ -366,31 +366,29 @@ Each flag lands in one of three states:
 
 New flags are evaluated during the weekly wrangler pass; the verdict lands in the matching table below and (only for **Suppressed**) the `matchPackageNames` entry lands in the Renovate config in the same commit.
 
-**Suppressed (last walked 2026-05-19, after first Renovate scan):**
+**Suppressed (last walked 2026-12-02):**
 
-| Package                       | Last release | Last commit | Verdict        | Rationale                                                                              |
-| ----------------------------- | ------------ | ----------- | -------------- | -------------------------------------------------------------------------------------- |
-| `@fastify/cookie`             | 2025-01-05   | 2026-05-12  | maintenance    | Fastify family; refactor commit one week ago; 297 stars                                |
-| `@fastify/rate-limit`         | 2025-05-18   | 2026-04-29  | maintenance    | Fastify family; active commits 3 weeks ago; 593 stars                                  |
-| `@testing-library/user-event` | 2025-01-21   | 2025-08-25  | mature, stable | 2.3k stars; 119 open issues actively triaged; user-event API has been stable for years |
-| `client-zip`                  | 2025-03-14   | 2025-03-14  | done           | Single-purpose lib (client-side zip streaming); 7 open issues; nothing to add          |
+| Package                       | Last release | Last human commit   | Verdict           | Rationale                                                                                           |
+| ----------------------------- | ------------ | ------------------- | ----------------- | --------------------------------------------------------------------------------------------------- |
+| `@fastify/cookie`             | 2026-10-27   | 2026-10-27          | maintenance       | Fastify family; releases resumed                                                                    |
+| `@fastify/rate-limit`         | 2026-11-20   | 2026-11-30          | maintenance       | Fastify family; releases resumed                                                                    |
+| `@testing-library/user-event` | 2026-12-02   | 2026-12-02          | mature, stable    | 92 open issues, triaged; API stable for years                                                       |
+| `client-zip`                  | 2026-09-14   | 2026-12-02          | done              | Single-purpose (client-side zip streaming); the author still commits                                |
+| big.js                        | 2025-04-21   | 2025-04-22          | mature, stable    | Decimal arithmetic, feature-complete; 7 open issues; the author still commits to his sibling libs   |
+| `saxon-js`, `xslt3`           | 2024-10-17   | n/a (closed source) | vendor-maintained | Saxonica is active; v3 ships as `saxonjs-he` (beta since 2024-12). Tests only (EN 16931 Schematron) |
 
 **Monitoring (flag continues; re-evaluate quarterly):**
 
-| Package    | Last human commit | Concern     | Why not suppress                                                                                                                                                                                                                                                                                                                                                              |
-| ---------- | ----------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `husky`    | 2026-03-19        | dev-tooling | Non-strategic per § strategic-deps note (dev-convenience tooling explicitly excluded). The flag is recurring noise, acted on only if husky materially changes (archive flag, security issue) — suppressing felt like an opinion the project shouldn't pretend to have.                                                                                                        |
-| `web-push` | 2024-01-16        | bus-factor  | Wraps fixed RFCs 8291/8292 so feature work is genuinely scarce — BUT every commit since the 3.6.7 release (2024-01-16) is `dependabot[bot]`. No human commit in 16 months. On the Auth-crypto strategic row; a CVE response would depend on a solo maintainer (Marco Castelluccio). The flag is retained deliberately as a quarterly re-evaluation prompt, not as live noise. |
+| Package       | Last human commit | Concern     | Why not suppress                                                                                                                                                                                                                                                       |
+| ------------- | ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `husky`       | 2026-03-19        | dev-tooling | Non-strategic per § strategic-deps note (dev-convenience tooling explicitly excluded). The flag is recurring noise, acted on only if husky materially changes (archive flag, security issue) — suppressing felt like an opinion the project shouldn't pretend to have. |
+| `eruda`       | 2025-08-01        | dev-tooling | Not strategic: an opt-in debug console, loaded only after `?debug=1`. 77 open issues.                                                                                                                                                                                  |
+| `bcryptjs`    | 2025-11-02        | bus-factor  | On the Auth-crypto strategic row; solo maintainer, and a decoding fix ([dcodeIO/bcrypt.js#170](https://github.com/dcodeIO/bcrypt.js/pull/170)) unreviewed since 2026-04. Swap options in [ADR-0006](../adr/0006-password-policy-nist-blocklist.md).                    |
+| `date-fns-tz` | 2024-12-31        | abandoned   | Last release 2024-09-30; 68 open issues. Swap → `@date-fns/tz` in [#1188](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/1188), which moves this row to Resolved.                                                                                       |
 
 **Resolved (kept for audit trail; remove after one quarterly cycle without regression):**
 
-| Package                     | Verdict                           | Resolution                                         |
-| --------------------------- | --------------------------------- | -------------------------------------------------- |
-| `spark-md5`                 | abandoned                         | Swapped → `@noble/hashes/legacy.js` `md5`          |
-| `ludeeus/action-shellcheck` | replaced — not formally abandoned | Swapped → direct `shellcheck` binary on the runner |
-
-- `spark-md5` is the genuine first-scan case: last code commit 2021-08-25 (4.5 years), 14 unaddressed open issues, no maintainer activity.
-- `ludeeus/action-shellcheck` is NOT abandoned by the project's own evidence threshold — the repo isn't archived, has 12 open PRs and 18 open issues, and the README documents real value-adds (the `version` input pins a specific Shellcheck release; `additional_files` and `ignore_paths` widen file detection; `-s ksh|dash|...` tests shell flavors). What forced the swap was Renovate's inability to determine the action's digest (last release 2023-01-29) combined with our usage exercising none of those value-adds. **Trade-off accepted:** the runner-provided shellcheck can drift between runner image refreshes (within the hosts' Ubuntu release since #856); deterministic version-pinning is no longer enforced at this gate. Drift exposure is bounded — shellcheck rules evolve predictably between releases and a new false-positive would surface as a CI failure, not as silent miss.
+_None._
 
 ## Quarterly lifecycle review
 

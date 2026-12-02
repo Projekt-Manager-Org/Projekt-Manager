@@ -90,7 +90,10 @@
         "@fastify/cookie",
         "@fastify/rate-limit",
         "@testing-library/user-event",
-        "client-zip"
+        "big.js",
+        "client-zip",
+        "saxon-js",
+        "xslt3"
       ],
       "abandonmentThreshold": "3 years"
     },

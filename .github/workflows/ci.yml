@@ -502,8 +502,10 @@ jobs:
       # .github/actions/ (composite-action procedures live in real script
       # files precisely so this gate reaches them). Calls the runner's
       # pre-installed shellcheck binary directly — the
-      # ludeeus/action-shellcheck wrapper was abandoned upstream
-      # (2023-01-29) and added nothing over `find | shellcheck`.
+      # ludeeus/action-shellcheck wrapper (no release since 2023-01-29, so
+      # Renovate could not pin its digest) added nothing over
+      # `find | shellcheck`. Trade-off: unpinned, the binary drifts with
+      # runner image refreshes; a new rule surfaces as a red run.
       # Mirrored in .husky/pre-push.
       - name: Shellcheck
         run: |
