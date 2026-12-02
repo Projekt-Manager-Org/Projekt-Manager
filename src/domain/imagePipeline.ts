@@ -10,8 +10,9 @@
  *   - `thumbnail` — a short-edge WebP the gallery renders. Always
  *     produced for photo kinds; `null` for binaries and for requests
  *     with `hasThumbnail = false`.
- *   - `mimeType` — the final MIME of the original (unchanged from input
- *     for JPEG/PNG/WebP; kind is pinned by `classifyKind`).
+ *   - `mimeType` — the final MIME of the original: what it was re-encoded
+ *     to (JPEG, or PNG for a non-JPEG source with transparency), else the
+ *     input's.
  *   - `sizeBytes` — the final byte size of the original (matches the
  *     `Content-Length` value the init route signs into the presigned
  *     PUT URL).
@@ -362,8 +363,6 @@ export async function runImagePipeline(
 
   // --- Photo branch ---------------------------------------------------------
 
-  const mimeType = file.type;
-
   let original: Blob;
   try {
     original = await shrinkUntilUnderCap(
@@ -412,7 +411,9 @@ export async function runImagePipeline(
   return {
     original,
     thumbnail,
-    mimeType,
+    // The re-encoded format, not the input's (#1167); a passed-through
+    // source is the `File` itself, so this is `file.type` then.
+    mimeType: original.type,
     sizeBytes: original.size,
   };
 }
