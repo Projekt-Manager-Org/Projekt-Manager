@@ -17,6 +17,7 @@ on:
       - Renovate health
       - Deploy pending
       - Docker host advisories
+      - Lifecycle reminders
     types: [completed]
 
 permissions:

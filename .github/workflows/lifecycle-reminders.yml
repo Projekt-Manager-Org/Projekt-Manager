@@ -1,0 +1,41 @@
+# Weekly dependency lifecycle reminders (#1185).
+#
+# Opens an issue, assigned to the maintainer, for the quarter's lifecycle
+# review and for exceptions expiring within two weeks; logic in
+# scripts/ci/lifecycle-reminders.sh. The issue is the reminder; the
+# checklist: docs/ops/dep-management.md § Quarterly lifecycle review.
+#
+# A red run reaches a human through notify.yml (scheduled runs have no PR
+# and no triggering human); scripts/check-notify-coverage.sh fails the PR
+# that drops or renames this workflow out of that list.
+
+name: Lifecycle reminders
+
+on:
+  schedule:
+    # Mondays: a skipped run costs a week, not a quarter, since the next
+    # run opens whatever is still missing.
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# Two runs racing the "already reported" read open a duplicate issue —
+# loud, not lost.
+
+jobs:
+  remind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Open lifecycle reminders
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Hardcoded for the same reason as notify.yml's MAINTAINER
+          # (assigning the org 422s).
+          MAINTAINER: vlzware
+        run: bash scripts/ci/lifecycle-reminders.sh

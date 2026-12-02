@@ -57,6 +57,8 @@ Repeat it when adding a source: compare the dashboard's list with `git grep -nE 
 | `ci-red` issue             | A run on `main` is red: push or nightly       | [§ CVE handling](#cve-handling); it closes on the next green run, except Deploy pending and E2E |
 | Deploy pending issue       | A merged fix is not running yet               | [§ Deploy urgency](#deploy-urgency)                                                             |
 | Docker host advisory issue | An upstream advisory on a pinned host package | [server-setup.md](server-setup.md#triaging-a-docker-host-advisory)                              |
+| `Review due` issue         | An exception expires within two weeks         | Re-check its drop condition, then drop it or renew it with a fresh justification                |
+| `Lifecycle review` issue   | A new quarter                                 | [§ Quarterly lifecycle review](#quarterly-lifecycle-review)                                     |
 | Dependabot email           | Critical or high advisory on an npm dep       | Direct dep: expect Renovate's PR; else [§ CVE handling](#cve-handling)                          |
 | `deploy.sh` refuses        | The target commit's push run is not green     | [manual-deploy.md § CI check](manual-deploy.md#ci-check)                                        |
 
@@ -104,6 +106,7 @@ Evidence read 2026-11-07: the red `lint` runs whose logs survive (12 of the 23 s
 | `check:baseline`                                                                                     | Migration baseline matches its generator                                     | Data integrity; generated from our migrations                                                                                                              |
 | `scripts/check-spec-change.sh`, `spec-change.yml`                                                    | [CONTRIBUTING.md § Workflow](../../CONTRIBUTING.md#workflow) step 1          | Required check                                                                                                                                             |
 | `scripts/ci/docker-host-advisories.sh`, its workflow                                                 | Docker host packages                                                         | No feed covers them ([ADR-0009](../adr/0009-pin-docker-versions-across-environments.md))                                                                   |
+| `scripts/ci/lifecycle-reminders.sh`, its workflow                                                    | The quarterly review; exceptions about to expire                             | Nothing else schedules them: GitHub has no recurring issues. Added 2026-12-02, too young to judge                                                          |
 | `scripts/ops/deploy-ci-gate.sh`                                                                      | Deploy only what was scanned                                                 | Exercised on the real path: green, refused, override                                                                                                       |
 | `.github/actions/build-scan-smoke`, `docker` job                                                     | Image boots; Tier 1 backup round-trip                                        | Runs the real compose config against the real bytes                                                                                                        |
 | `check-shard`, `check`                                                                               | Unit, component and API integration tests                                    | The project's own test suite                                                                                                                               |
@@ -130,7 +133,7 @@ Evidence read 2026-11-07: the red `lint` runs whose logs survive (12 of the 23 s
 3. **Auto-merged PRs** (patch/minor/digest + green CI — grouped clusters and lockfile maintenance included) need no action; spot-check for surprises.
 4. **Majors** wait under Pending Approval on the dashboard: read the upstream migration guide, tick to create the PR, run `npm test` + `npm run test:e2e` locally on the bump branch, merge.
 5. **Open Docker host advisory issues**: is the fix in Docker's apt repo yet? If so, bump per [server-setup.md § Triaging a Docker host advisory](server-setup.md#triaging-a-docker-host-advisory).
-6. **Exception register** ([§ Exception register](#exception-register)): act on rows whose `review_by` falls before the next pass; the nightly security scan turns red the day after.
+6. **Open `Review due` issues** ([§ What reaches you](#what-reaches-you)): an entry that lapses turns CI red the day after.
 7. Red CI: triage the failure, patch or revert. `.github/workflows/notify.yml` raises the signal — a red PR assigns itself to the maintainer and clears the assignment once green, so **assigned to you = red right now**, not "was red at some point"; a red `main` (post-merge `push` or the nightly scan) opens a `ci-red` issue instead, closed automatically on the next green run (Deploy pending and E2E: by hand). The issue and each later red run's comment list the failed jobs and steps with their error annotations, so compare them to see what is new; GitHub keeps 10 annotations per step, flagged when possibly capped. A timeout on `main` counts as red, though GitHub shows it as `cancelled`; so does cancelling a started run there by hand. The wrangler pass is the backstop, not the discovery mechanism — its remaining jobs are the cases that alert nobody: a run that never queued, a `startup_failure` (`workflow_run` does not fire, measured on #349; it cannot merge, as the required checks never report), and a PR run that timed out (it concludes `cancelled`, like a superseded run; a Renovate PR surfaces after 7 days via `Renovate health`). `Cache cleanup` is unmonitored on purpose: a failure costs disk only. Do not rely on GitHub's Actions email here: it reaches only the run's triggering actor, which on a bot-merged PR is the bot, on the post-merge push too.
 
 **Pinned CLI binaries** (OSV-Scanner, actionlint, ripgrep, age) bump version _and_ SHA256 in one PR — never hand-edit a checksum. A red PR from one is usually correct and load-bearing, e.g. a new actionlint check firing on an existing workflow. Fix the finding, don't pin back. A new OSV-Scanner build that reports a fresh advisory does not red its own PR (both scans use it, so the finding is on the base too); the nightly does.
@@ -178,6 +181,8 @@ Editing an install step, two constraints fail silently: keep the version in the 
 - **`Deploy pending is red on main`** — a pushed commit could not be resolved to a PR after retries (#716; the `Last answer:` line shows what the lookup saw), or an API call failed. One push can carry several merge-queue PRs: check every PR the run's `::error::` lines name (or, if the commit list failed, every PR of that push) for `deploy-asap` by hand, then close the issue: a later green run does not close it.
 
 - **`E2E is red on main`** — [e2e-triage.md](../testing/e2e-triage.md).
+
+- **`Lifecycle reminders is red on main`** — the run's `::error::` lines name the cause: an exception file that does not parse or has an entry without a readable expiry (the script's key names drifted from the validators'), or an unreadable issue list, opens nothing; an issue that could not be opened is named. Fix it, then dispatch the workflow: a run opens whatever is missing.
 
 - **`Docker host advisories is red on main`** — the run's `::error::` lines name the cause. An upstream repo that could not be read (a 404: misspelled, deleted or private — fix the row; check its advisories by hand) or an issue that could not be opened or reopened (check the named advisory by hand) skips only that item. Any other cause reports nothing: a pinned package without a row in `docker/host-advisory-repos.txt` (add it), an unreadable pins or mapping file, an invalid `lookback_days`, or the reported-issue list unreadable (its line names the advisories it held back). Red for more than 7 days: once fixed, dispatch with `lookback_days` covering the gap.
 
@@ -389,7 +394,7 @@ New flags are evaluated during the weekly wrangler pass; the verdict lands in th
 
 ## Quarterly lifecycle review
 
-**Last performed:** _not yet_ — first review due **2026-08-17** (Monday; 2026-08-15 falls on a Saturday, aligned with the weekly wrangler cadence).
+Triggered by a `Lifecycle review YYYY-Qn` issue, opened in the quarter's first week by the `Lifecycle reminders` workflow. Close it when done: the closed issues are the record.
 
 For each strategic dep below, check (≤5 min each):
 
@@ -398,12 +403,7 @@ For each strategic dep below, check (≤5 min each):
 - **Renovate dashboard** — stuck/abandoned PRs on the dep.
 - **Support window** — is the line we run, or hold in Pending Approval, still supported? ([endoflife.date](https://endoflife.date) for runtimes and images.)
 
-After the per-dep walk, do the **allowlist sweep** — same review, distinct surface:
-
-- Open `osv-scanner.toml`, `.trivyignore.yaml` and `.grype.yaml`. For every active entry: is the original justification still true? Has the upstream landed a fix that makes the suppression obsolete? Is the owner still the right person? Drop entries that no longer hold.
-- The script's ≤90d expiry window means stale entries auto-expire and turn the nightlies red — the sweep is the in-band check that catches entries that were merely renewed without re-justification.
-
-Then the **abandonment-verdict sweep** — same review, distinct surface:
+After the per-dep walk, do the **abandonment-verdict sweep** — same review, distinct surface:
 
 - Walk the [§ Abandonment-flag verdicts](#abandonment-flag-verdicts) **Suppressed** table. For each entry, re-check upstream activity. If the false-positive verdict still holds, leave it. If the upstream actually did go quiet since the last walk, drop the package from `.github/renovate.json` `packageRules` so Renovate flags it again on the next scan — then decide swap-or-monitor per the same procedure that produced the original verdict.
 - Walk the **Monitoring** table. Each row represents an intentional non-suppression (bus-factor or dev-tooling noise). Re-check whether the original concern still holds at the same severity; if a Monitoring entry materially worsens (archive flag, license change, security incident, maintainer-departure signal), promote it to **Resolved** by swapping the dep in the same quarterly cycle.
@@ -449,8 +449,6 @@ Renovate's `dockerfile` manager tracks base-image tags, not the individual packa
 | `docker/caddy/Dockerfile` | _(none — `scratch` runtime: static binary + CA bundle)_                                 | n/a                                                                                                                                                  |
 
 Per package, the same ≤5-min check as npm strategic deps: archived flag, last release date, CVE filing cadence (for niche projects, "no CVEs ever" can mean "no one filing them" more than "no vulnerabilities"). When introducing a new `apk add` line, add the package here in the same PR — same discipline as the per-ADR lifecycle-health entry.
-
-After the review, update the "Last performed" date above.
 
 ## Adopting a new dep
 
