@@ -24,11 +24,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import {
   evaluateBinaryIdentity,
   assertBinaryIdentityLoaded,
@@ -528,5 +529,23 @@ describe('binary-identity boot probe — bounded wait for absent file', () => {
       expect(captured.some((m) => /waiting up to \d+s/.test(m))).toBe(true);
       expect(captured.some((m) => /still waiting/.test(m))).toBe(true);
     });
+  });
+});
+
+// Source-string pin, the pattern of assert-staging-durable.test.ts: start.ts
+// self-invokes on import, so the boot wiring is checked as text. Without
+// the call the probe above never runs and the system starts anyway.
+describe('AC-438: start.ts runs the keyring probe before serving', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const stripped = readFileSync(path.resolve(here, '../start.ts'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
+
+  it('awaits assertBinaryIdentityLoaded before listen()', () => {
+    const probe = stripped.search(/\bawait\s+assertBinaryIdentityLoaded\s*\(/);
+    const listen = stripped.search(/\.listen\s*\(/);
+    expect(probe, 'await assertBinaryIdentityLoaded( not found').toBeGreaterThanOrEqual(0);
+    expect(listen, 'listen() call not found in start.ts').toBeGreaterThanOrEqual(0);
+    expect(probe).toBeLessThan(listen);
   });
 });
