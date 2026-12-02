@@ -594,6 +594,12 @@ jobs:
       - name: Type check (scripts)
         run: npx tsc -p scripts/tsconfig.json --noEmit
 
+      # Same gap for `e2e/`: Playwright strips types without checking
+      # them, and E2E runs only nightly, so a type error in a spec failed
+      # nothing (#1135).
+      - name: Type check (e2e)
+        run: npx tsc -p e2e/tsconfig.json --noEmit
+
       # Static check: every var declared in src/server/config/env.ts must
       # be forwarded to the app container via docker-compose.yml's
       # services.app.environment. Regression guard for the #57 failure
