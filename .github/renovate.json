@@ -5,9 +5,15 @@
     "DO NOT restate minimumReleaseAge on a packageRule that matches lockFileMaintenance or pin. That preset deliberately sets it to null for those update types because Renovate cannot age them; a rule here sorts AFTER the preset and would override the carve-out. With minimumReleaseAgeBehaviour=timestamp-required (default since Renovate 42) a missing timestamp counts as not-yet-passed, so the branch is never created — silently stopping the daily lockFileMaintenance run that is this repo's only transitive-dep refresh path (ADR-0027 § 2026-08-06 amendment).",
     "The npm-side cooldown for those paths lives in .npmrc (min-release-age=3). Never add minimumReleaseAge where no release timestamp exists: under timestamp-required the update is held forever, listed as Pending Status Checks, which the nightly health check treats as benign.",
     "Current by default (ADR-0027 § 2026-10-29, control 1): no global schedule, non-majors auto-merge on green CI, majors wait for approval on the Dependency Dashboard. prHourlyLimit=0, because a burst held back by the hourly limit is listed as Rate-Limited, which the nightly health check (scripts/ci/renovate-health.mjs) reports as red; prConcurrentLimit stays at Renovate's default, so Rate-Limited means 10 open PRs: a real backlog.",
+    "group:nodeJsWithTypes: @types/node rides in the Node runtime's branch, so a Node major is one approval and one green PR; scripts/check-node-pin.sh fails a split (#1193).",
     "rebaseWhen=conflicted: `main` merges through the merge queue, which tests every PR against main's head (docs/ops/dep-management.md § First-run setup, step 6), so rebasing a PR that is only behind re-runs CI and buys nothing. Explicit: `auto` resolves to the same under a merge queue, but this does not depend on Renovate detecting one at runtime."
   ],
-  "extends": ["config:best-practices", ":dependencyDashboard", ":semanticCommits"],
+  "extends": [
+    "config:best-practices",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    "group:nodeJsWithTypes"
+  ],
   "mode": "full",
   "timezone": "Europe/Berlin",
   "prHourlyLimit": 0,
