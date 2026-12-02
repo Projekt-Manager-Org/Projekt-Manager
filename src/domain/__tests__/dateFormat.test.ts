@@ -5,6 +5,7 @@ import {
   formatDateOnly,
   formatCalendarDateDE,
   formatDateRange,
+  formatDateDE,
   formatDateTimeDE,
 } from '../dateFormat';
 
@@ -44,6 +45,42 @@ describe('formatDateTimeDE', () => {
   it('formats UTC instants in Europe/Berlin wall clock (winter, UTC+1)', () => {
     // 2026-01-15T12:30Z → 13:30 CET.
     expect(formatDateTimeDE('2026-01-15T12:30:00Z')).toBe('15.01.2026 13:30');
+  });
+});
+
+// #1188: Berlin's DST rules apply whatever the host's. A host whose DST
+// dates differ from Berlin's (US: second Sunday of March) shows both: a
+// fixed offset fails the Berlin transitions, and a Berlin wall clock that
+// falls in the host's own gap must not shift with it.
+describe('formatDateTimeDE across DST transitions', () => {
+  useTimezone('America/New_York');
+
+  it('skips the hour Berlin springs forward over', () => {
+    // 2026-03-29: 02:00 CET → 03:00 CEST at 01:00Z.
+    expect(formatDateTimeDE('2026-03-29T00:59:00Z')).toBe('29.03.2026 01:59');
+    expect(formatDateTimeDE('2026-03-29T01:00:00Z')).toBe('29.03.2026 03:00');
+  });
+
+  it('repeats the hour Berlin falls back over', () => {
+    // 2026-10-25: 03:00 CEST → 02:00 CET at 01:00Z.
+    expect(formatDateTimeDE('2026-10-25T00:30:00Z')).toBe('25.10.2026 02:30');
+    expect(formatDateTimeDE('2026-10-25T01:30:00Z')).toBe('25.10.2026 02:30');
+  });
+
+  it("keeps a Berlin wall clock that falls in the host's own DST gap", () => {
+    // 2026-03-08T01:30Z is 02:30 CET; New York skips 02:00–03:00 that night.
+    expect(formatDateTimeDE('2026-03-08T01:30:00Z')).toBe('08.03.2026 02:30');
+  });
+});
+
+// #1188: the swapped call site keeps Berlin's calendar day. A host west of
+// Berlin catches formatting in host time, which a Berlin host cannot.
+describe('formatDateDE', () => {
+  useTimezone('America/New_York');
+
+  it('dates an instant past midnight in Berlin with the Berlin day', () => {
+    // 2026-07-14T22:30Z is 00:30 CEST on 15 July; the UTC date is a day behind.
+    expect(formatDateDE('2026-07-14T22:30:00Z')).toBe('15.07.2026');
   });
 });
 

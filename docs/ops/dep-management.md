@@ -379,16 +379,17 @@ New flags are evaluated during the weekly wrangler pass; the verdict lands in th
 
 **Monitoring (flag continues; re-evaluate quarterly):**
 
-| Package       | Last human commit | Concern     | Why not suppress                                                                                                                                                                                                                                                       |
-| ------------- | ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `husky`       | 2026-03-19        | dev-tooling | Non-strategic per § strategic-deps note (dev-convenience tooling explicitly excluded). The flag is recurring noise, acted on only if husky materially changes (archive flag, security issue) — suppressing felt like an opinion the project shouldn't pretend to have. |
-| `eruda`       | 2025-08-01        | dev-tooling | Not strategic: an opt-in debug console, loaded only after `?debug=1`. 77 open issues.                                                                                                                                                                                  |
-| `bcryptjs`    | 2025-11-02        | bus-factor  | On the Auth-crypto strategic row; solo maintainer, and a decoding fix ([dcodeIO/bcrypt.js#170](https://github.com/dcodeIO/bcrypt.js/pull/170)) unreviewed since 2026-04. Swap options in [ADR-0006](../adr/0006-password-policy-nist-blocklist.md).                    |
-| `date-fns-tz` | 2024-12-31        | abandoned   | Last release 2024-09-30; 68 open issues. Swap → `@date-fns/tz` in [#1188](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/1188), which moves this row to Resolved.                                                                                       |
+| Package    | Last human commit | Concern     | Why not suppress                                                                                                                                                                                                                                                       |
+| ---------- | ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `husky`    | 2026-03-19        | dev-tooling | Non-strategic per § strategic-deps note (dev-convenience tooling explicitly excluded). The flag is recurring noise, acted on only if husky materially changes (archive flag, security issue) — suppressing felt like an opinion the project shouldn't pretend to have. |
+| `eruda`    | 2025-08-01        | dev-tooling | Not strategic: an opt-in debug console, loaded only after `?debug=1`. 77 open issues.                                                                                                                                                                                  |
+| `bcryptjs` | 2025-11-02        | bus-factor  | On the Auth-crypto strategic row; solo maintainer, and a decoding fix ([dcodeIO/bcrypt.js#170](https://github.com/dcodeIO/bcrypt.js/pull/170)) unreviewed since 2026-04. Swap options in [ADR-0006](../adr/0006-password-policy-nist-blocklist.md).                    |
 
 **Resolved (kept for audit trail; remove after one quarterly cycle without regression):**
 
-_None._
+| Package       | Verdict                                                                    | Resolution                                                                                             |
+| ------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `date-fns-tz` | abandoned: last release 2024-09-30, last commit 2024-12-31, 68 open issues | Swapped → `@date-fns/tz` ([#1188](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/1188)) |
 
 ## Quarterly lifecycle review
 
