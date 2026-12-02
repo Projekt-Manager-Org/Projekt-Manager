@@ -707,7 +707,9 @@ export async function findArchivedProjectsByCustomerId(
 }
 
 /** The distinct `status` values of the active (non-archived) projects. */
-export async function findActiveProjectStatuses(db: Database): Promise<{ status: string }[]> {
+export async function findActiveProjectStatuses(
+  db: TransactionalDatabase,
+): Promise<{ status: string }[]> {
   const result = await db.execute<{ status: string }>(
     sql`SELECT DISTINCT status FROM projects WHERE deleted = false`,
   );

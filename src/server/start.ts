@@ -27,10 +27,10 @@ import { formatErrorChain } from './format-error-chain.js';
 import { assertBaselineLedgerMatchesFile } from './db/baseline-guard.js';
 import { createDatabase } from './db/connection.js';
 import { seed } from './seed.js';
+import { validateWorkflowStates } from './workflow-state-guard.js';
 import { runStartupSeed } from './startupSeed.js';
 import { pruneBucketOrphans, createBucketObjectLister } from './storage/pruneBucketOrphans.js';
 import { startBucketOrphanPruneScheduler } from './bucket-orphan-prune-scheduler.js';
-import { findActiveProjectStatuses } from './repositories/project-read.js';
 import { deleteExpiredSessions } from './repositories/session.js';
 import { startSessionReaper } from './session-reaper.js';
 import { startAuditRetentionScheduler } from './audit-retention-scheduler.js';
@@ -44,7 +44,6 @@ import { AUDIT_RETENTION } from '../config/auditRetention.js';
 import { ATTACHMENT_CONFIG } from '../config/attachmentConfig.js';
 import { STORAGE_CONFIG } from './config/index.js';
 import { BYTES_PER_GB, THRESHOLD_MONITOR } from '../config/thresholdMonitor.js';
-import { STATE_KEYS } from '../config/stateConfig.js';
 import { assertBinaryIdentityLoaded } from './storage/binaryIdentity.js';
 import { createStorageClientFromEnv, storageConfigFromEnv } from './storage/fromEnv.js';
 import { assertStorageBucketSafe } from './storage/safety.js';
@@ -61,25 +60,6 @@ const TAKEOUT_STAGING_REAPER_INTERVAL_MINUTES = 60;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MINUTES_PER_DAY = 24 * 60;
 const migrationsFolder = path.resolve(__dirname, 'db/migrations');
-
-/**
- * Verify that every `status` value in the projects table is present in
- * the configured workflow states. Refuses to start if orphaned statuses
- * exist — prevents silent data loss when states are removed or renamed
- * without a data migration.
- */
-async function validateWorkflowStates(db: ReturnType<typeof createDatabase>['db']): Promise<void> {
-  const validSet = new Set<string>(STATE_KEYS);
-  const rows = await findActiveProjectStatuses(db);
-  const orphaned = rows.filter((r) => !validSet.has(r.status)).map((r) => r.status);
-  if (orphaned.length > 0) {
-    throw new Error(
-      `Refusing to start: ${orphaned.length} project(s) have status values not in the current ` +
-        `workflow configuration: ${orphaned.join(', ')}. Run a data migration to reassign these ` +
-        `projects before changing the workflow states.`,
-    );
-  }
-}
 
 async function start(): Promise<void> {
   // --- Validate environment (fail fast before any I/O) ---
