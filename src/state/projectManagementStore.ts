@@ -1,5 +1,5 @@
 /**
- * Project management view state — list with search, create, update.
+ * Project management view state — list with search, create, archive, purge, restore.
  *
  * Separate from the Kanban projectStore so management search/filtering
  * does not interfere with the Kanban board's full project list.
@@ -103,10 +103,6 @@ interface ProjectManagementState {
      */
     siteAddress?: Address | null;
   }) => Promise<CreateProjectOutcome>;
-  updateDates: (
-    id: string,
-    dates: { plannedStart?: string | null; plannedEnd?: string | null },
-  ) => Promise<Project | null>;
   deleteProject: (id: string) => Promise<boolean>;
   /**
    * Hard-delete an archived project (AC-502, AC-503, AC-576). Returns:
@@ -251,26 +247,6 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
     await get().fetchProjects();
     useProjectStore.getState().fetchProjects();
     return { status: 'ok' };
-  },
-
-  updateDates: async (id, dates) => {
-    set({ error: null });
-    const result = await projectApi.updateDates(id, dates);
-
-    if (!result.ok) {
-      if (result.sessionExpired) {
-        handleSessionExpired();
-        return null;
-      }
-      set({ error: result.error.message });
-      return null;
-    }
-
-    set((s) => ({
-      projects: s.projects.map((p) => (p.id === id ? result.data : p)),
-    }));
-    useProjectStore.getState().fetchProjects();
-    return result.data;
   },
 
   deleteProject: async (id) => {
