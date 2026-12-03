@@ -22,6 +22,7 @@ export function ProjectCreateForm({ onClose }: Props) {
   const customers = useProjectManagementStore((s) => s.customers);
   const createProject = useProjectManagementStore((s) => s.createProject);
   const error = useProjectManagementStore((s) => s.error);
+  const clearError = useProjectManagementStore((s) => s.clearError);
 
   const [number, setNumber] = useState('');
   const [title, setTitle] = useState('');
@@ -74,8 +75,10 @@ export function ProjectCreateForm({ onClose }: Props) {
 
   const close = useCallback(() => {
     if (submitting) return;
+    // Cancelling dismisses a failed attempt; the list must not show it.
+    clearError();
     onClose();
-  }, [submitting, onClose]);
+  }, [submitting, clearError, onClose]);
 
   useEscapeKey(close);
 

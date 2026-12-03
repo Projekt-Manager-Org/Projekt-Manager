@@ -72,6 +72,7 @@ function seedDirtyState(): void {
     customers: [{ id: 'c-1' } as never],
     workers: [{ userId: 'u-1', displayName: 'Anna' }],
     loading: true,
+    loadError: 'stale',
     error: 'stale',
     showArchived: true,
     assignedWorkerIds: ['u-1'],
@@ -129,6 +130,7 @@ describe('clearDownstreamState — interactive logout', () => {
     expect(mgmt.projects).toEqual([]);
     expect(mgmt.customers).toEqual([]);
     expect(mgmt.workers).toEqual([]);
+    expect(mgmt.loadError).toBeNull();
     expect(mgmt.error).toBeNull();
     expect(mgmt.showArchived).toBe(false);
     expect(mgmt.assignedWorkerIds).toEqual([]);

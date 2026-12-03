@@ -1,5 +1,5 @@
 /**
- * Project management view state — list with search, create, update.
+ * Project management view state — list with search, create, archive, purge, restore.
  *
  * Separate from the Kanban projectStore so management search/filtering
  * does not interfere with the Kanban board's full project list.
@@ -46,6 +46,13 @@ interface ProjectManagementState {
    */
   workers: Worker[];
   loading: boolean;
+  /** Failure of the last list fetch; the next fetch clears it. */
+  loadError: string | null;
+  /**
+   * Failure of the last action (create, archive, purge, restore).
+   * A list refetch leaves it alone — `project_changed` refetches at any
+   * time, and would wipe the message before it is read (AC-762).
+   */
   error: string | null;
   /**
    * Whether the list should include archived (soft-deleted) projects.
@@ -96,10 +103,6 @@ interface ProjectManagementState {
      */
     siteAddress?: Address | null;
   }) => Promise<CreateProjectOutcome>;
-  updateDates: (
-    id: string,
-    dates: { plannedStart?: string | null; plannedEnd?: string | null },
-  ) => Promise<Project | null>;
   deleteProject: (id: string) => Promise<boolean>;
   /**
    * Hard-delete an archived project (AC-502, AC-503, AC-576). Returns:
@@ -118,6 +121,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
   customers: [],
   workers: [],
   loading: false,
+  loadError: null,
   error: null,
   showArchived: false,
   assignedWorkerIds: [],
@@ -128,7 +132,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
 
   fetchProjects: async () => {
     const seq = ++projectFetchSeq;
-    set({ loading: true, error: null });
+    set({ loading: true, loadError: null });
     const { showArchived, assignedWorkerIds, includeUnassigned, search, sortBy, sortDir } = get();
     // Build the param bag from current state — omit undefined fields so
     // the server sees only what we actually meant to send.
@@ -161,7 +165,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
         handleSessionExpired();
         return;
       }
-      set({ loading: false, error: result.error.message });
+      set({ loading: false, loadError: result.error.message });
       return;
     }
 
@@ -229,10 +233,9 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
         return { status: 'error' };
       }
       if (result.error.code === 'IDEMPOTENCY_CONFLICT') {
-        // Refresh the list *before* committing the error message —
-        // `fetchProjects` clears `error` while loading.
         await get().fetchProjects();
         useProjectStore.getState().fetchProjects();
+        // Set after the refetch, or the still-open form shows it too.
         set({ error: result.error.message });
         return { status: 'conflict' };
       }
@@ -244,26 +247,6 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
     await get().fetchProjects();
     useProjectStore.getState().fetchProjects();
     return { status: 'ok' };
-  },
-
-  updateDates: async (id, dates) => {
-    set({ error: null });
-    const result = await projectApi.updateDates(id, dates);
-
-    if (!result.ok) {
-      if (result.sessionExpired) {
-        handleSessionExpired();
-        return null;
-      }
-      set({ error: result.error.message });
-      return null;
-    }
-
-    set((s) => ({
-      projects: s.projects.map((p) => (p.id === id ? result.data : p)),
-    }));
-    useProjectStore.getState().fetchProjects();
-    return result.data;
   },
 
   deleteProject: async (id) => {
