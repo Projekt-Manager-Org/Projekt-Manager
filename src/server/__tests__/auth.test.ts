@@ -486,10 +486,9 @@ describe('Authentication & Session Management', () => {
   // ---------------------------------------------------------------
   // Logout: Session invalidation
   // AC-551 [crit]
-  // AC-25 [crit]
   // ---------------------------------------------------------------
   describe('Logout: Session invalidation', () => {
-    it('invalidates the session so the token no longer works', async () => {
+    it('AC-25: signing out invalidates the session so the token no longer works', async () => {
       // 1. Login — get a fresh token
       const logoutToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
 

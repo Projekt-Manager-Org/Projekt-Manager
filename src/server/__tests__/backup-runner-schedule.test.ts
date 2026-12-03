@@ -1,7 +1,6 @@
 /**
  * Unit tests for the croner schedule wiring in `backup-runner.ts`
- * (#199 — replaces dcron + `scripts/backup/crontab`). AC-616 [crit]:
- * backups and drills start at their scheduled times.
+ * (#199 — replaces dcron + `scripts/backup/crontab`).
  *
  * Covers what a typo in the cron expression or a swapped handler
  * dispatch would silently break:
@@ -34,7 +33,7 @@ describe('backup-runner schedule constants', () => {
   });
 });
 
-describe('buildScheduleJobs', () => {
+describe('AC-616: buildScheduleJobs starts each backup and drill at its scheduled time', () => {
   function makeHandlers() {
     return {
       backupHandler: vi.fn<() => Promise<number>>().mockResolvedValue(0),

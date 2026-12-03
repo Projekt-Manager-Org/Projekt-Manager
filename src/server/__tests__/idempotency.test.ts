@@ -164,7 +164,7 @@ describe('Idempotent create with client-supplied id', () => {
       expect(res.json().id).toBe(id);
     });
 
-    it('replays an identical body under the same id and does not duplicate the row', async () => {
+    it('AC-477: replays an identical body under the same id and does not duplicate the row', async () => {
       const id = randomUUID();
       const number = nextProjectNumber('REPLAY');
       const body = {
