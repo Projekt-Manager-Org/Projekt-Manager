@@ -24,10 +24,9 @@
  *      blob succeeds with 2xx, ditto for the thumbnail ciphertext,
  *      and `complete()` flips the row to `ready` after HEAD verifies
  *      the sentinel content-type + ciphertext sizes.
- *   2. The negative path — a body whose MD5 differs from the signed
- *      `Content-MD5` is rejected with `BadDigest`. MinIO enforces
- *      Content-MD5 verification empirically; same shape as AWS S3 /
- *      B2.
+ *   2. The negative path — a PUT whose body digest, size or key differs
+ *      from the signed descriptor is rejected by storage. The metadata
+ *      arm lives in `storage-object-metadata.test.ts`.
  *
  * Storage env: `startApp()` calls `validateEnvRuntime()` which loads the
  * STORAGE_* vars (see api-helpers.ts). MinIO must be running locally
@@ -43,6 +42,9 @@ import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
 import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
 import { freshDekMaterial, md5Base64, presignedPut } from '../../test/fixtures/presignedPut.js';
+import { getEnv } from '../config/env.js';
+import { StorageObjectNotFoundError } from '../storage/client.js';
+import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 
 const year = new Date().getFullYear();
 
@@ -58,6 +60,10 @@ const year = new Date().getFullYear();
  */
 function ciphertextBuffer(length: number): Buffer {
   return crypto.randomBytes(length);
+}
+
+function storage() {
+  return createStorageClientFromEnv(getEnv());
 }
 
 async function seededProjectId(ownerToken: string): Promise<string> {
@@ -161,45 +167,84 @@ describe('Attachment presigned PUT — real upload against MinIO', () => {
   });
 
   // ---------------------------------------------------------------
-  // Negative — the signed Content-MD5 binds the URL to specific bytes.
-  // PUT a body whose MD5 differs and the storage provider rejects with
-  // `BadDigest`. This is the load-bearing guarantee that backs the
-  // entire "URL is reusable only for those bytes" claim (AC-399).
-  //
-  // Verified against MinIO RELEASE.2025-09-07: returns
-  //   <Code>BadDigest</Code><Message>The Content-Md5 you specified
-  //   did not match what we received.</Message>
-  // with HTTP status 400. AWS S3 / B2 share the same shape.
+  // Negative — the signature binds the URL to the issued key and to the
+  // declared size and digest. Any deviation is refused by storage itself,
+  // and nothing lands under either key.
   // ---------------------------------------------------------------
-  it('rejects a ciphertext body whose MD5 does not match the signed Content-MD5', async () => {
-    const advertisedCiphertext = ciphertextBuffer(160);
-    const advertisedCiphertextMd5 = md5Base64(advertisedCiphertext);
-    const tamperedCiphertext = Buffer.from(advertisedCiphertext);
-    tamperedCiphertext[100] ^= 0xff; // flip a single byte to invalidate the digest
-    expect(md5Base64(tamperedCiphertext)).not.toBe(advertisedCiphertextMd5);
+  describe('AC-399: object storage rejects a PUT that differs from the issued descriptor', () => {
+    /** init a single-blob upload for `ciphertext`; returns the response body. */
+    async function initFor(ciphertext: Buffer) {
+      const initRes = await authPost(
+        ownerToken,
+        `/api/projects/${projectId}/attachments/init`,
+        photoInitBody({
+          sizeBytes: ciphertext.length - GCM_OVERHEAD_BYTES,
+          ciphertextSizeBytes: ciphertext.length,
+          ciphertextContentMd5: md5Base64(ciphertext),
+          dekMaterial: freshDekMaterial(),
+          // No thumbnail — keeps the test focused on a single PUT.
+          hasThumbnail: false,
+        }),
+      );
+      expect(initRes.statusCode).toBe(201);
+      return initRes.json();
+    }
 
-    const initRes = await authPost(
-      ownerToken,
-      `/api/projects/${projectId}/attachments/init`,
-      photoInitBody({
-        sizeBytes: advertisedCiphertext.length - GCM_OVERHEAD_BYTES,
-        ciphertextSizeBytes: advertisedCiphertext.length,
-        ciphertextContentMd5: advertisedCiphertextMd5,
-        dekMaterial: freshDekMaterial(),
-        // No thumbnail — keeps the test focused on a single PUT.
-        hasThumbnail: false,
-      }),
-    );
-    expect(initRes.statusCode).toBe(201);
-    const body = initRes.json();
+    // Verified against MinIO RELEASE.2025-09-07: returns
+    //   <Code>BadDigest</Code><Message>The Content-Md5 you specified
+    //   did not match what we received.</Message>
+    // with HTTP status 400. AWS S3 / B2 share the same shape.
+    it('rejects a ciphertext body whose MD5 does not match the signed Content-MD5', async () => {
+      const advertisedCiphertext = ciphertextBuffer(160);
+      const tamperedCiphertext = Buffer.from(advertisedCiphertext);
+      tamperedCiphertext[100] ^= 0xff; // flip a single byte to invalidate the digest
+      expect(md5Base64(tamperedCiphertext)).not.toBe(md5Base64(advertisedCiphertext));
+      const body = await initFor(advertisedCiphertext);
 
-    // PUT the *tampered* bytes against the URL signed for the original
-    // MD5. Storage MUST reject — the Content-MD5 header (echoed from the
-    // signed descriptor) advertises one digest, the body computes
-    // another.
-    const putRes = await presignedPut(body.originalUpload, tamperedCiphertext);
-    expect(putRes.status).toBeGreaterThanOrEqual(400);
-    const text = await putRes.text();
-    expect(text.toLowerCase()).toContain('baddigest');
+      // PUT the *tampered* bytes against the URL signed for the original
+      // MD5. Storage MUST reject — the Content-MD5 header (echoed from the
+      // signed descriptor) advertises one digest, the body computes
+      // another.
+      const putRes = await presignedPut(body.originalUpload, tamperedCiphertext);
+      expect(putRes.status).toBeGreaterThanOrEqual(400);
+      const text = await putRes.text();
+      expect(text.toLowerCase()).toContain('baddigest');
+    });
+
+    it('rejects a body whose size differs from the declared size', async () => {
+      const declared = ciphertextBuffer(160);
+      const body = await initFor(declared);
+
+      const putRes = await presignedPut(
+        body.originalUpload,
+        Buffer.concat([declared, Buffer.from([0])]),
+      );
+      expect(putRes.status).toBeGreaterThanOrEqual(400);
+      await putRes.arrayBuffer();
+      await expect(storage().headObject(body.attachment.originalKey)).rejects.toBeInstanceOf(
+        StorageObjectNotFoundError,
+      );
+    });
+
+    it('rejects a PUT to a key other than the issued one', async () => {
+      const ciphertext = ciphertextBuffer(160);
+      const body = await initFor(ciphertext);
+      const issuedKey: string = body.attachment.originalKey;
+      const forgedKey = issuedKey.replace(/[^/]+\.orig$/, `${crypto.randomUUID()}.orig`);
+      expect(forgedKey).not.toBe(issuedKey);
+
+      const url = new URL(body.originalUpload.url);
+      expect(url.pathname.endsWith(issuedKey)).toBe(true);
+      url.pathname = url.pathname.slice(0, -issuedKey.length) + forgedKey;
+      const putRes = await presignedPut(
+        { ...body.originalUpload, url: url.toString() },
+        ciphertext,
+      );
+      expect(putRes.status).toBeGreaterThanOrEqual(400);
+      await putRes.arrayBuffer();
+      await expect(storage().headObject(forgedKey)).rejects.toBeInstanceOf(
+        StorageObjectNotFoundError,
+      );
+    });
   });
 });

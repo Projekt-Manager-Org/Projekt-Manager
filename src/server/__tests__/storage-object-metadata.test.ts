@@ -170,8 +170,8 @@ describe('AC-439: every written object carries its own wrapped envelope', () => 
     });
   });
 
-  // AC-399. The other blob is PUT validly, so `complete` returning 409
-  // can only mean storage refused the tampered PUT.
+  // The other blob is PUT validly, so `complete` returning 409 can only
+  // mean storage refused the tampered PUT.
   const tampers = [
     ['omits the metadata', withoutMetadata],
     ['alters the wrapped envelope', withAltered(META_WRAPPED_DEK, 'Zm9yZ2Vk')],
@@ -181,7 +181,7 @@ describe('AC-439: every written object carries its own wrapped envelope', () => 
   it.each(
     blobs.flatMap((blob) => tampers.map(([label, tamper]) => [blob, label, tamper] as const)),
   )(
-    '%s: a presigned PUT that %s is rejected; the row stays pending',
+    'AC-399: %s: a presigned PUT that %s is rejected; the row stays pending',
     async (blob, _label, tamper) => {
       const { body, original, thumb } = await initPhoto();
       const bytes = { originalUpload: original, thumbnailUpload: thumb };
@@ -229,8 +229,7 @@ describe('AC-439: every written object carries its own wrapped envelope', () => 
     });
   });
 
-  // AC-440
-  it('invoice issuance and cancellation: each PDF carries its envelope, version and number', async () => {
+  it('AC-440: invoice issuance and cancellation: each PDF carries its envelope, version and number', async () => {
     const pr = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
     const project = (pr.json() as { data: { id: string }[] }).data[0];
     if (!project) throw new Error('seed missing a project in rechnung_faellig');
