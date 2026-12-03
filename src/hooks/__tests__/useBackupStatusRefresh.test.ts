@@ -1,10 +1,10 @@
 /**
  * Behaviour tests for useBackupStatusRefresh — the piece that keeps
- * the owner badge fresh between full reloads (AC-615).
+ * the owner badge fresh between full reloads.
  *
  * Covers:
  *   - non-owner: no polling, no visibility handler (zero calls)
- *   - owner: 60s interval calls checkSession while visible
+ *   - owner: the badge's status follows /me at least once a minute while visible
  *   - owner: hidden tab suppresses the call, visible resumes it
  *   - owner: visibilitychange -> visible triggers an immediate refresh
  *   - cleanup on unmount clears the interval + listener
@@ -12,6 +12,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
+import type { BackupStatus } from '@/domain/backupBadge';
 
 vi.mock('@/api/client', () => ({
   authApi: { me: vi.fn().mockResolvedValue({ ok: false }) },
@@ -19,6 +20,8 @@ vi.mock('@/api/client', () => ({
 
 const { useBackupStatusRefresh } = await import('@/hooks/useBackupStatusRefresh');
 const { useAuthStore } = await import('@/state/authStore');
+const { authApi } = await import('@/api/client');
+const realCheckSession = useAuthStore.getState().checkSession;
 
 function setAuthUser(roles: string[] | null) {
   useAuthStore.setState({
@@ -71,14 +74,30 @@ describe('useBackupStatusRefresh', () => {
     expect(checkSession).not.toHaveBeenCalled();
   });
 
-  it('polls /me every 60s for owner while the tab is visible', () => {
+  it("AC-615: an owner's visible view takes the status record from /me at least once a minute", async () => {
     setAuthUser(['owner']);
+    const owner = useAuthStore.getState().authUser!;
+    const recorded = (lastBackupAt: string): BackupStatus => ({
+      lastBackupAt,
+      lastBackupOk: true,
+      lastDrillOk: null,
+      updatedAt: lastBackupAt,
+    });
+    useAuthStore.setState({
+      checkSession: realCheckSession,
+      backupStatus: recorded('2026-06-01T09:00:00Z'),
+    });
+    const me = vi.mocked(authApi.me);
     renderHook(() => useBackupStatusRefresh());
-    expect(checkSession).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(60_000);
-    expect(checkSession).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(60_000);
-    expect(checkSession).toHaveBeenCalledTimes(2);
+
+    for (const lastBackupAt of ['2026-06-01T12:00:00Z', '2026-06-01T15:00:00Z']) {
+      me.mockResolvedValue({
+        ok: true,
+        data: { user: owner, backupStatus: recorded(lastBackupAt) },
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(useAuthStore.getState().backupStatus).toEqual(recorded(lastBackupAt));
+    }
   });
 
   it('suppresses polling while the tab is hidden', () => {
