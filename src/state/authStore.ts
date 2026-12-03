@@ -148,6 +148,7 @@ function clearDownstreamState(): void {
     customers: [],
     workers: [],
     loading: false,
+    loadError: null,
     error: null,
     showArchived: false,
     assignedWorkerIds: [],

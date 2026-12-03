@@ -46,6 +46,13 @@ interface ProjectManagementState {
    */
   workers: Worker[];
   loading: boolean;
+  /** Failure of the last list fetch; the next fetch clears it. */
+  loadError: string | null;
+  /**
+   * Failure of the last action (create, archive, purge, restore).
+   * A list refetch leaves it alone — `project_changed` refetches at any
+   * time, and would wipe the message before it is read (AC-762).
+   */
   error: string | null;
   /**
    * Whether the list should include archived (soft-deleted) projects.
@@ -118,6 +125,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
   customers: [],
   workers: [],
   loading: false,
+  loadError: null,
   error: null,
   showArchived: false,
   assignedWorkerIds: [],
@@ -128,7 +136,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
 
   fetchProjects: async () => {
     const seq = ++projectFetchSeq;
-    set({ loading: true, error: null });
+    set({ loading: true, loadError: null });
     const { showArchived, assignedWorkerIds, includeUnassigned, search, sortBy, sortDir } = get();
     // Build the param bag from current state — omit undefined fields so
     // the server sees only what we actually meant to send.
@@ -161,7 +169,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
         handleSessionExpired();
         return;
       }
-      set({ loading: false, error: result.error.message });
+      set({ loading: false, loadError: result.error.message });
       return;
     }
 
@@ -229,10 +237,9 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
         return { status: 'error' };
       }
       if (result.error.code === 'IDEMPOTENCY_CONFLICT') {
-        // Refresh the list *before* committing the error message —
-        // `fetchProjects` clears `error` while loading.
         await get().fetchProjects();
         useProjectStore.getState().fetchProjects();
+        // Set after the refetch, or the still-open form shows it too.
         set({ error: result.error.message });
         return { status: 'conflict' };
       }

@@ -4,7 +4,8 @@
  * Covers:
  *   - customerStore.createCustomer returns `{ status: 'conflict' }` and
  *     triggers a list refresh when the API returns IDEMPOTENCY_CONFLICT.
- *   - projectManagementStore.createProject does the same.
+ *   - projectManagementStore.createProject does the same, and its message
+ *     survives a later list refetch (#1134).
  *
  * The API client is stubbed so no network is needed.
  */
@@ -142,6 +143,22 @@ describe('projectManagementStore.createProject on IDEMPOTENCY_CONFLICT', () => {
 
     expect(outcome).toEqual({ status: 'conflict' });
     expect(projectListMock).toHaveBeenCalled();
+    expect(useProjectManagementStore.getState().error).toBe(
+      'Diese Anfrage-ID wurde bereits mit abweichenden Daten verwendet.',
+    );
+  });
+
+  it('keeps the message through a later list refetch, e.g. on project_changed (#1134)', async () => {
+    projectCreateMock.mockResolvedValueOnce(conflictResult<Project>());
+    await useProjectManagementStore.getState().createProject({
+      id: 'fake-uuid',
+      number: 'P-1',
+      title: 't',
+      customerId: 'c-1',
+    });
+
+    await useProjectManagementStore.getState().fetchProjects();
+
     expect(useProjectManagementStore.getState().error).toBe(
       'Diese Anfrage-ID wurde bereits mit abweichenden Daten verwendet.',
     );

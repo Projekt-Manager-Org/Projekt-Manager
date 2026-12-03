@@ -27,6 +27,7 @@ export function ProjectManagement() {
   const projects = useProjectManagementStore((s) => s.projects);
   const loading = useProjectManagementStore((s) => s.loading);
   const error = useProjectManagementStore((s) => s.error);
+  const loadError = useProjectManagementStore((s) => s.loadError);
   const showArchived = useProjectManagementStore((s) => s.showArchived);
   const assignedWorkerIds = useProjectManagementStore((s) => s.assignedWorkerIds);
   const includeUnassigned = useProjectManagementStore((s) => s.includeUnassigned);
@@ -47,9 +48,11 @@ export function ProjectManagement() {
   const [formOpen, setFormOpen] = useState(false);
 
   useEffect(() => {
+    // An action error left from another view has no context on the list.
+    clearError();
     fetchProjects();
     fetchCustomers();
-  }, [fetchProjects, fetchCustomers]);
+  }, [clearError, fetchProjects, fetchCustomers]);
 
   // Debounced search — skip initial render (fetchProjects above handles it).
   const prevSearch = useRef(search);
@@ -171,6 +174,7 @@ export function ProjectManagement() {
         />
       </div>
 
+      {loadError && <div className={styles.error}>{loadError}</div>}
       {error && !formOpen && <div className={styles.error}>{error}</div>}
 
       <table className={styles.table} data-testid="project-table">

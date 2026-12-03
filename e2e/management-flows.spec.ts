@@ -934,9 +934,7 @@ test.describe('Management flows', () => {
     });
 
     await test.step('AC-762 a project create refused as an idempotency conflict closes the form and shows the list', async () => {
-      // A fresh, unsearched list. Clearing a search instead would refetch
-      // after a debounce, and a refetch starting after the refusal clears
-      // its message.
+      // A fresh, unsearched list, so the stored row shows in it.
       await page.reload();
       await expect(page.getByTestId('project-table')).toBeVisible();
       await expect(page.getByTestId('project-search')).toHaveValue('');
@@ -952,8 +950,7 @@ test.describe('Management flows', () => {
       const stored = await getProject(createId);
       expect(stored.title).toBe('Erste Fassung');
       await expect(title).toBeEnabled();
-      // The stored create's live refresh lands before the retry, as it does
-      // for a user; landing after the refusal, it would clear the message.
+      // The stored create is listed before the retry, as it is for a user.
       const row = page.getByRole('row', { name: new RegExp(number) });
       await expect(row).toContainText(stored.title);
 

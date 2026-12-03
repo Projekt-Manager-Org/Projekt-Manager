@@ -12,17 +12,20 @@
  *   - `Endgültig löschen` asks for confirmation naming the project and
  *     warning that its data is lost for good; only a confirmed dialog
  *     purges (AC-505).
+ *   - A failed list load shows its message until a refetch succeeds; an action
+ *     error goes on cancel and on mount, not on a refetch (#1134).
  *
  * API client is stubbed; real stores run.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ReactElement } from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { ApiResult } from '@/api/client';
 import type { Customer, Project } from '@/domain/types';
+import { STRINGS } from '@/config/strings';
 
 type ProjectListResult = ApiResult<{ data: Project[]; total: number }>;
 type CustomerListResult = ApiResult<{ customers: Customer[]; total: number }>;
@@ -119,6 +122,7 @@ beforeEach(() => {
     projects: [],
     customers: [],
     loading: false,
+    loadError: null,
     error: null,
     showArchived: false,
     assignedWorkerIds: [],
@@ -423,6 +427,44 @@ describe('ProjectManagement — idempotency conflict (AC-762)', () => {
     });
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(await screen.findByText('Bestand')).toBeInTheDocument();
+  });
+});
+
+describe('ProjectManagement — list load failure (#1134)', () => {
+  it('shows a failed list load until a refetch succeeds', async () => {
+    projectListMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Liste nicht geladen' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+    renderWithRouter(<ProjectManagement />);
+    expect(await screen.findByText('Liste nicht geladen')).toBeInTheDocument();
+
+    await act(() => useProjectManagementStore.getState().fetchProjects());
+
+    expect(screen.queryByText('Liste nicht geladen')).not.toBeInTheDocument();
+  });
+});
+
+describe('ProjectManagement — action error dismissal (#1134)', () => {
+  it('drops an action error left from another view when the list mounts', async () => {
+    useProjectManagementStore.setState({ error: 'Archivieren fehlgeschlagen' });
+    renderWithRouter(<ProjectManagement />);
+
+    await screen.findByTestId('project-table');
+    expect(screen.queryByText('Archivieren fehlgeschlagen')).not.toBeInTheDocument();
+  });
+
+  it('drops a failed create when the user cancels the form', async () => {
+    renderWithRouter(<ProjectManagement />);
+    await userEvent.click(screen.getByTestId('project-create-button'));
+    act(() => useProjectManagementStore.setState({ error: 'Nummer ungültig' }));
+
+    await userEvent.click(screen.getByRole('button', { name: STRINGS.ui.cancel }));
+
+    expect(screen.queryByTestId('project-submit')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nummer ungültig')).not.toBeInTheDocument();
   });
 });
 
