@@ -1,6 +1,5 @@
 /**
- * AC-441, AC-442, AC-443, AC-444 — the binary recovery tool (ADR-0024
- * § Self-describing objects).
+ * The binary recovery tool (ADR-0024 § Self-describing objects).
  *
  * The tool decrypts object versions written since a cutoff using only the
  * binary keyring and each object's own metadata — no database. It is the
@@ -190,8 +189,7 @@ describe('binary recovery tool', () => {
     for (const dir of outDirs) rmSync(dir, { recursive: true, force: true });
   });
 
-  // AC-441, AC-443, AC-444
-  it('recovers every version since the cutoff from metadata alone and lists failures', async () => {
+  it('AC-441, AC-443, AC-444: recovers every version since the cutoff from metadata alone and lists failures', async () => {
     const dir = outDir();
     const result = await recoverObjects({ storage, identityPath, since: cutoff, outDir: dir });
 
@@ -218,10 +216,10 @@ describe('binary recovery tool', () => {
     for (const key of [keys.invoice, keys.hidden]) {
       const entry = only(key);
       expect(entry).toMatchObject({ outcome: 'recovered' });
-      expect(entry.versionId).toMatch(/.+/);
       expect(Buffer.compare(plaintextOf(entry), plaintexts.get(key)!)).toBe(0);
     }
     for (const entry of result.entries) {
+      expect(entry.versionId, entry.key).toMatch(/.+/);
       expect(new Date(entry.lastModified).getTime(), entry.key).toBeGreaterThanOrEqual(
         cutoff.getTime(),
       );
@@ -266,8 +264,7 @@ describe('binary recovery tool', () => {
     expect(onDisk).toEqual(result.entries);
   });
 
-  // AC-442
-  it('with a key, reads only that key and still applies the cutoff', async () => {
+  it('AC-442: with a key, reads only that key and still applies the cutoff', async () => {
     const recent = await recoverObjects({
       storage,
       identityPath,
@@ -288,10 +285,19 @@ describe('binary recovery tool', () => {
       outDir: outDir(),
     });
     expect(old.entries).toEqual([]);
+
+    // The key matches exactly, not as a prefix of longer keys.
+    const prefixOnly = await recoverObjects({
+      storage,
+      identityPath,
+      since: cutoff,
+      key: `${ns}/orphan`,
+      outDir: outDir(),
+    });
+    expect(prefixOnly.entries).toEqual([]);
   });
 
-  // AC-441
-  it('with a keyring, recovers versions written under any of its keys', async () => {
+  it('AC-441: with a keyring, recovers versions written under any of its keys', async () => {
     const keyringPath = path.join(outDir(), 'keyring');
     writeFileSync(keyringPath, `${identity}\n${other.identity}\n`, { mode: 0o600 });
     for (const key of [keys.invoice, keys.wrongRecipient]) {
@@ -311,8 +317,7 @@ describe('binary recovery tool', () => {
     }
   });
 
-  // AC-444
-  it('CLI exits 0 when every version recovered and non-zero when any failed', async () => {
+  it('AC-441, AC-444: CLI runs without a database, exits 0 when every version recovered and non-zero when any failed', async () => {
     const run = async (key: string, since = cutoff.toISOString()) => {
       const dir = outDir();
       const args = ['tsx', cliPath, '--identity', identityPath, '--since', since];
