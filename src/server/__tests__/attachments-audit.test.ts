@@ -1,5 +1,5 @@
 /**
- * API integration tests — attachment audit contract (AC-427, AC-407, AC-240).
+ * API integration tests — attachment audit contract (AC-427, AC-240).
  *
  * Pins the single-write-path invariant (AC-623, ADR-0021) as it
  * applies to the attachment entity:
@@ -225,7 +225,7 @@ describe('Attachment audit contract (AC-427)', () => {
       TEST_OBJECT_METADATA,
     );
 
-    // Init alone writes NO audit row (AC-407).
+    // Init alone writes NO audit row.
     const afterInit = await countAuditRows();
     expect(await fetchLatestAuditRow(attachmentId, 'attachment:add')).toBeNull();
 
@@ -276,16 +276,12 @@ describe('Attachment audit contract (AC-427)', () => {
     expect(row!.ancestor_entity_label).toBe(`${number} ${title}`);
   });
 
-  // -------------------------------------------------------------------
-  // init → NO audit row; an abandoned upload leaves no `attachment:add`
-  // -------------------------------------------------------------------
-  it('init writes zero audit rows — an abandoned upload leaves no attachment:add row', async () => {
+  it('AC-407: init writes zero audit rows — an abandoned upload leaves no attachment:add row', async () => {
     const before = await countAuditRows();
 
     // Init ONLY — no backing bytes staged, no complete call. This is an
     // upload abandoned before finalize (the orphan reaper, AC-408,
-    // later removes the pending row + objects). It must produce no
-    // audit row (AC-407).
+    // later removes the pending row + objects).
     const initRes = await authPost(
       ownerToken,
       `/api/projects/${projectId}/attachments/init`,
