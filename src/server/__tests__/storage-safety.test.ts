@@ -1,8 +1,8 @@
 /**
- * Boot-time bucket-safety probe (AC-236) and capability self-test
- * (AC-237) — unit tests for the pure validator and
- * one integration test confirming the real MinIO surface satisfies the
- * canonical shape that init-storage.sh produces.
+ * Boot-time bucket-safety probe and capability self-test — unit tests for
+ * the pure validator and integration tests against the real MinIO surface:
+ * it satisfies the canonical shape that init-storage.sh produces, and the
+ * client reads the provider's answer to the capability probe fail-closed.
  *
  * The validator is the load-bearing logic; the IO method on the storage
  * client just shapes SDK output into the snapshot shape. Table-driven
@@ -11,7 +11,8 @@
  * vice versa) trips a specific case.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { S3Client } from '@aws-sdk/client-s3';
 import {
   evaluateBucketSafety,
   assertStorageBucketSafe,
@@ -72,7 +73,7 @@ describe('evaluateBucketSafety — happy path', () => {
   });
 });
 
-describe('evaluateBucketSafety — versioning failures', () => {
+describe('AC-236: evaluateBucketSafety — versioning failures', () => {
   it('fails when versioning is not Enabled', () => {
     const verdict = evaluateBucketSafety({ ...CANONICAL_CONFIG, versioningEnabled: false });
     expect(verdict.ok).toBe(false);
@@ -80,7 +81,7 @@ describe('evaluateBucketSafety — versioning failures', () => {
   });
 });
 
-describe('evaluateBucketSafety — object-lock failures', () => {
+describe('AC-236: evaluateBucketSafety — object-lock failures', () => {
   it('fails when Object Lock is not enabled', () => {
     const verdict = evaluateBucketSafety({
       ...CANONICAL_CONFIG,
@@ -111,7 +112,7 @@ describe('evaluateBucketSafety — object-lock failures', () => {
   });
 });
 
-describe('evaluateBucketSafety — lifecycle failures', () => {
+describe('AC-236: evaluateBucketSafety — lifecycle failures', () => {
   it('fails when no lifecycle rule is configured', () => {
     const verdict = evaluateBucketSafety({ ...CANONICAL_CONFIG, lifecycleRules: [] });
     expect(verdict.ok).toBe(false);
@@ -229,7 +230,7 @@ describe('evaluateBucketSafety — lifecycle failures', () => {
   });
 });
 
-describe('evaluateBucketSafety — R > L is a hard failure', () => {
+describe('AC-236: evaluateBucketSafety — R > L is a hard failure', () => {
   it('fails when R > L (lifecycle reap is blocked by Object Lock for R-L days)', () => {
     const verdict = evaluateBucketSafety({
       ...CANONICAL_CONFIG,
@@ -277,7 +278,6 @@ describe('evaluateBucketSafety — multiple offences aggregate', () => {
 // custom result.
 // ---------------------------------------------------------------------
 
-// AC-236: a failing bucket shape refuses boot.
 describe('assertStorageBucketSafe — orchestration', () => {
   function makeReader(
     config: BucketSafetyConfig,
@@ -289,7 +289,7 @@ describe('assertStorageBucketSafe — orchestration', () => {
     };
   }
 
-  it('throws on R > L (lifecycle reap is blocked by Object Lock for R-L days)', async () => {
+  it('AC-236: a failing bucket shape refuses to start (R > L)', async () => {
     await expect(
       assertStorageBucketSafe(
         makeReader({
@@ -318,7 +318,6 @@ describe('assertStorageBucketSafe — orchestration', () => {
   // only AccessDenied passes; everything else trips a boot failure.
   // -------------------------------------------------------------------
 
-  // AC-237
   describe('capability self-test', () => {
     it('passes when the probe returns access-denied (capability split intact)', async () => {
       // Healthy case — the credential cannot destroy versions, both
@@ -334,7 +333,7 @@ describe('assertStorageBucketSafe — orchestration', () => {
       ).resolves.toEqual({ papierkorbWindowDays: 7 });
     });
 
-    it('fails boot when the probe returns unexpected-success (credential CAN destroy versions)', async () => {
+    it('AC-237: fails boot when the probe returns unexpected-success (credential CAN destroy versions)', async () => {
       // Catastrophic case — the credential has destroy capability.
       // This is the dev/prod drift the probe was added to catch
       // (e.g., re-issuing the app key with `deleteFiles` by mistake,
@@ -345,7 +344,7 @@ describe('assertStorageBucketSafe — orchestration', () => {
       ).rejects.toThrow(/capability self-test FAILED.*CAN destroy versions/s);
     });
 
-    it('fails boot on any non-AccessDenied error (probe is fail-closed)', async () => {
+    it('AC-237: fails boot on any non-AccessDenied error (probe is fail-closed)', async () => {
       // Provider returned NoSuchVersion, NoSuchKey, InvalidArgument,
       // a network error — any of those mean the response leaks no
       // perms info. The probe refuses to serve under that ambiguity.
@@ -407,5 +406,33 @@ describe('assertStorageBucketSafe — integration with the dev MinIO bucket', ()
     // Each surfaces a distinct message via the aggregated error.
     const client = makeClient();
     await assertStorageBucketSafe(client);
+  });
+
+  // The probe is answered by the provider; only AccessDenied proves the
+  // credential cannot destroy versions.
+  describe('AC-237: the capability probe reads only AccessDenied as proof', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('reads a 2xx answer as unexpected-success', async () => {
+      vi.spyOn(S3Client.prototype, 'send').mockResolvedValueOnce({} as never);
+      await expect(makeClient().probeDeleteVersionCapability()).resolves.toEqual({
+        kind: 'unexpected-success',
+      });
+    });
+
+    it.each(['NoSuchVersion', 'TimeoutError'])(
+      'reads a %s error as unexpected-error',
+      async (name) => {
+        vi.spyOn(S3Client.prototype, 'send').mockRejectedValueOnce(
+          Object.assign(new Error('provider answer'), { name }),
+        );
+        await expect(makeClient().probeDeleteVersionCapability()).resolves.toMatchObject({
+          kind: 'unexpected-error',
+          errorName: name,
+        });
+      },
+    );
   });
 });
