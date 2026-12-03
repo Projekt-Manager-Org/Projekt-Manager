@@ -11,14 +11,21 @@
  *     `1,50 MB`).
  *   - Pure / locale-insensitive: no `Intl.NumberFormat`, no `Date.now()`.
  *     The comma is hard-coded, so output does not depend on the runner.
+ *   - A unit is chosen after rounding: a value that rounds to 1024 of a
+ *     unit is shown in the next one (`1,00 MB`, not `1024 KB`). GB is the
+ *     largest unit, so 1 TiB shows as `1024,00 GB`.
  */
+const UNIT = 1024;
+
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${twoDecimals(bytes / (1024 * 1024))} MB`;
-  return `${twoDecimals(bytes / (1024 * 1024 * 1024))} GB`;
+  if (bytes < UNIT) return `${bytes} B`;
+  const kb = Math.round(bytes / UNIT);
+  if (kb < UNIT) return `${kb} KB`;
+  const mb = (bytes / UNIT ** 2).toFixed(2);
+  if (Number(mb) < UNIT) return `${decimalComma(mb)} MB`;
+  return `${decimalComma((bytes / UNIT ** 3).toFixed(2))} GB`;
 }
 
-function twoDecimals(value: number): string {
-  return value.toFixed(2).replace('.', ',');
+function decimalComma(value: string): string {
+  return value.replace('.', ',');
 }
