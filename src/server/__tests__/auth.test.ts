@@ -89,18 +89,11 @@ describe('Authentication & Session Management', () => {
 
       expect(res.statusCode).toBe(200);
 
-      // Session token is in the HttpOnly cookie, not the response body
       const setCookie = res.headers['set-cookie'];
       const cookieStr = Array.isArray(setCookie) ? setCookie[0] : setCookie;
-      expect(cookieStr).toBeDefined();
       expect(cookieStr).toMatch(/session=[^;]+/);
-      // AC-552: unreadable by page scripts, withheld from cross-site requests.
-      expect(cookieStr).toContain('HttpOnly');
-      expect(cookieStr).toContain('SameSite=Strict');
 
       const body = res.json();
-      // Token must NOT appear in the response body
-      expect(body).not.toHaveProperty('token');
 
       // User profile fields
       expect(body.user).toBeDefined();
@@ -112,6 +105,29 @@ describe('Authentication & Session Management', () => {
 
       // email may be undefined but the field should exist if set
       expect(body.user).toHaveProperty('email');
+    });
+
+    it('AC-552: delivers the session token only in an HttpOnly, SameSite=Strict cookie', async () => {
+      const res = await getApp().inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { username: SEED_USERS.owner.username, password: SEED_DEFAULT_PASSWORD },
+      });
+      expect(res.statusCode).toBe(200);
+
+      const setCookie = res.headers['set-cookie'];
+      const cookieStr = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+      const token = /session=([^;]+)/.exec(cookieStr ?? '')?.[1];
+      expect(token).toBeDefined();
+      // Unreadable by page scripts; withheld from cross-site requests.
+      const attributes = cookieStr!.split(';').map((a) => a.trim());
+      expect(attributes).toContain('HttpOnly');
+      expect(attributes).toContain('SameSite=Strict');
+      // Nowhere a page script could read it.
+      expect(res.body).not.toContain(token);
+      for (const [name, value] of Object.entries(res.headers)) {
+        if (name !== 'set-cookie') expect(String(value), name).not.toContain(token);
+      }
     });
 
     it('never includes passwordHash in the response', async () => {
