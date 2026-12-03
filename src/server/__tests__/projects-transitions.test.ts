@@ -209,12 +209,11 @@ describe('Project Operations — Transitions', () => {
 
   // ---------------------------------------------------------------
   // Transition backward (success case)
-  // Backward counterpart of the forward chain below (AC-458).
   // Transition backward moves status back by
   // one step and sets status, statusChangedAt, updatedAt, updatedBy.
   // ---------------------------------------------------------------
   describe('Transition backward (success)', () => {
-    it('moves a project from in_arbeit back to geplant', async () => {
+    it('AC-458: stores geplant when a project moves back from in_arbeit', async () => {
       // Explicit setup: transition a `geplant` project forward to `in_arbeit`
       // before testing the backward path. This keeps the test independent of
       // prior test execution — the forward tests and this one share no state, so
@@ -251,6 +250,9 @@ describe('Project Operations — Transitions', () => {
       expect(updated.statusChangedAt).toMatch(ISO_DATE_REGEX);
       expect(updated.updatedAt).not.toBe(originalUpdatedAt);
       expect(updated.updatedAt).toMatch(ISO_DATE_REGEX);
+
+      const stored = await authGet(token, `/api/projects/${inArbeitProject.id}`);
+      expect(stored.json().status).toBe('geplant');
     });
 
     it('sets updatedBy to the authenticated user', async () => {
@@ -293,13 +295,11 @@ describe('Project Operations — Transitions', () => {
   //
   // Drives a single project from `anfrage` all the way to `erledigt`,
   // asserting each intermediate state. This covers every forward edge
-  // in the 9-state workflow (8 transitions) at the HTTP layer.
-  //
-  // AC-458: each confirmed transition stores the target state. The
+  // in the 9-state workflow (8 transitions) at the HTTP layer. The
   // chain does not rely on the seed having a project in every state.
   // ---------------------------------------------------------------
   describe('full workflow forward chain', () => {
-    it('transitions a project through every state from anfrage to erledigt', async () => {
+    it('AC-458: stores each target state from anfrage to erledigt', async () => {
       const listRes = await authGet(token, '/api/projects');
       const projectList = listRes.json().data;
       const start = projectList.find((p: Record<string, unknown>) => p.status === 'anfrage');
@@ -320,6 +320,9 @@ describe('Project Operations — Transitions', () => {
         const updated = res.json();
         expect(updated.status).toBe(expectedAfter);
         expect(updated.id).toBe(currentId);
+
+        const stored = await authGet(token, `/api/projects/${currentId}`);
+        expect(stored.json().status).toBe(expectedAfter);
       }
     });
   });
