@@ -101,6 +101,7 @@ export function ProjectDetailPage() {
   const deleteProject = useProjectManagementStore((s) => s.deleteProject);
   const purgeProject = useProjectManagementStore((s) => s.purgeProject);
   const restoreProject = useProjectManagementStore((s) => s.restoreProject);
+  const reportMutationError = useProjectStore((s) => s.reportMutationError);
   const requestConfirm = useConfirmStore((s) => s.request);
 
   const requestBulkZipBlob = useAttachmentStore((s) => s.requestBulkZipBlob);
@@ -215,6 +216,14 @@ export function ProjectDetailPage() {
   const customerCardClickable = canEditCustomer && customer !== null && !isArchived;
   const siteAddressCardClickable = canUpdate && !isArchived;
 
+  // Archive, purge and restore run through the project list's store, which
+  // keeps a failure in its own `error`. This page shows it in the banner
+  // (AC-755). A session-expired failure leaves no message: login takes over.
+  const reportActionFailure = () => {
+    const message = useProjectManagementStore.getState().error;
+    if (message) reportMutationError(message);
+  };
+
   const handleArchive = async () => {
     const confirmed = await requestConfirm(
       STRINGS.projects.archiveConfirm(`${project.number} — ${project.title}`),
@@ -222,6 +231,7 @@ export function ProjectDetailPage() {
     if (!confirmed) return;
     const ok = await deleteProject(project.id);
     if (ok) navigate('/projects');
+    else reportActionFailure();
   };
 
   const handlePurge = async () => {
@@ -231,6 +241,7 @@ export function ProjectDetailPage() {
     if (!confirmed) return;
     const ok = await purgeProject(project.id);
     if (ok) navigate('/projects');
+    else reportActionFailure();
   };
 
   const handleRestore = async () => {
@@ -241,7 +252,7 @@ export function ProjectDetailPage() {
     // Stay on the page on success — the store flips deleted → false on
     // the cached project, the read-only banner disappears, and editable
     // surfaces re-enable in place. No navigation needed.
-    await restoreProject(project.id);
+    if (!(await restoreProject(project.id))) reportActionFailure();
   };
 
   const handleDownloadAll = async () => {
