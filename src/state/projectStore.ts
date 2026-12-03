@@ -69,6 +69,8 @@ interface ProjectState {
       siteAddress?: Address | null;
     },
   ) => Promise<boolean>;
+  /** Shows a project change that failed outside this store in the banner. */
+  reportMutationError: (message: string) => void;
   clearMutationError: () => void;
 
   getProjectsByState: (state: WorkflowState) => Project[];
@@ -389,6 +391,10 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       // Sync the management store
       useProjectManagementStore.getState().fetchProjects();
       return true;
+    },
+
+    reportMutationError: (message) => {
+      set({ mutationError: message });
     },
 
     clearMutationError: () => {

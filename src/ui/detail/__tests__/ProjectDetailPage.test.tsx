@@ -10,6 +10,9 @@
  * `Endgültig löschen` asks for confirmation naming the project and
  * warning that its data is lost for good (AC-505).
  *
+ * A failed archive, restore or purge reaches the mutation error banner
+ * (AC-755, #1207).
+ *
  * Network surface is mocked at the API-client boundary; real stores
  * and router context run so the route param → URL read path is
  * exercised end-to-end within the component.
@@ -43,6 +46,7 @@ vi.mock('@/api/client', async (importActual) => {
       delete: vi.fn(),
       purge: (...args: unknown[]) =>
         projectPurgeMock(...(args as Parameters<typeof projectPurgeMock>)),
+      restore: vi.fn(),
       transitionForward: vi.fn(),
       transitionBackward: vi.fn(),
     },
@@ -178,6 +182,8 @@ beforeEach(() => {
   attachmentListMock.mockResolvedValue({ ok: true, data: { data: [] } });
   invoiceListMock.mockReset();
   invoiceListMock.mockResolvedValue({ ok: true, data: { data: [], total: 0 } });
+  vi.mocked(projectApi.delete).mockReset();
+  vi.mocked(projectApi.restore).mockReset();
   projectPurgeMock.mockReset();
   // Never settles: the test asserts the dispatch, not the store's follow-up.
   projectPurgeMock.mockReturnValue(new Promise(() => {}));
@@ -708,6 +714,49 @@ describe('ProjectDetailPage — archived project (AC-500)', () => {
     for (const field of fields) {
       expect(field).toHaveAttribute('readonly');
     }
+  });
+});
+
+describe('ProjectDetailPage — a failed archive, restore or purge shows the error (AC-755, #1207)', () => {
+  const FAILURE = 'Ein interner Fehler ist aufgetreten.';
+  const refused = {
+    ok: false as const,
+    error: { code: 'SERVER_ERROR', message: FAILURE },
+    category: 'server_error' as const,
+    sessionExpired: false,
+  };
+
+  it.each([
+    {
+      action: 'archive',
+      deleted: false,
+      refuse: () => vi.mocked(projectApi.delete).mockResolvedValue(refused),
+    },
+    {
+      action: 'restore',
+      deleted: true,
+      refuse: () => vi.mocked(projectApi.restore).mockResolvedValue(refused),
+    },
+    { action: 'purge', deleted: true, refuse: () => projectPurgeMock.mockResolvedValue(refused) },
+  ])('$action', async ({ action, deleted, refuse }) => {
+    const project = makeProject({ deleted });
+    projectGetMock.mockResolvedValue({ ok: true, data: project });
+    useProjectStore.setState({ projects: [project] });
+    refuse();
+    setAuthUser(['owner']);
+    render(
+      <MemoryRouter initialEntries={['/projects/p-42']}>
+        <Routes>
+          <Route path="/projects/:id" element={<ProjectDetailPage />} />
+        </Routes>
+        <ConfirmDialog />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(await screen.findByTestId(`project-detail-${action}`));
+    await userEvent.click(screen.getByTestId('confirm-ok'));
+
+    await waitFor(() => expect(useProjectStore.getState().mutationError).toBe(FAILURE));
   });
 });
 
