@@ -14,6 +14,7 @@
  *     cancelled / storno rows do not.
  *   - A draft id redirects to `/projects/:projectId`.
  *   - A live refresh keeps an open Storno confirmation with its reason (AC-720).
+ *   - A failed first load shows its error and the back-to-list link (#1158).
  *
  * Network surface is mocked at the API-client boundary; the
  * detail-store + per-project-cancel store run against the mocked
@@ -27,6 +28,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult } from '@/api/client';
 import type { Invoice } from '@/domain/invoice';
+import { STRINGS } from '@/config/strings';
 
 type InvoiceResult = ApiResult<Invoice>;
 
@@ -316,6 +318,28 @@ describe('InvoiceDetailView — not-found surface', () => {
     await waitFor(() => {
       expect(screen.getByTestId('invoice-detail-not-found')).toBeInTheDocument();
     });
+  });
+});
+
+describe('InvoiceDetailView — failed first load (#1158)', () => {
+  it('shows the error with the back-to-list link instead of the loading shell', async () => {
+    setAuthUser(['owner']);
+    getByIdMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'NETWORK_ERROR', message: STRINGS.errors.networkError },
+      category: 'network',
+      sessionExpired: false,
+    });
+    renderAt('/rechnungen/inv-1');
+
+    expect(await screen.findByTestId('invoice-detail-error')).toHaveTextContent(
+      STRINGS.errors.networkError,
+    );
+    expect(screen.getByRole('link', { name: STRINGS.invoices.detailBackToList })).toHaveAttribute(
+      'href',
+      '/rechnungen',
+    );
+    expect(screen.queryByTestId('invoice-detail-loading')).not.toBeInTheDocument();
   });
 });
 
