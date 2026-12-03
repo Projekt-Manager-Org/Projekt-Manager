@@ -90,6 +90,7 @@ export function InvoiceDetailView() {
   const siblingsRaw = useInvoiceDetailStore((s) => s.siblingsById[invoiceId]);
   const siblings = useMemo(() => siblingsRaw ?? [], [siblingsRaw]);
   const status = useInvoiceDetailStore((s) => s.statusById[invoiceId]);
+  const loadError = useInvoiceDetailStore((s) => s.errorById[invoiceId]);
   const fetchInvoice = useInvoiceDetailStore((s) => s.fetch);
   const cancelInvoice = useInvoiceStore((s) => s.cancel);
   const showToast = useToastStore((s) => s.show);
@@ -120,18 +121,19 @@ export function InvoiceDetailView() {
 
   if (!canRead) return <NotPermittedView />;
 
-  // Order the status branches so terminal states (not_found / not_permitted
-  // / error) are surfaced before the loading fallback. `invoice` is
-  // undefined for both `loading` and the terminal failure branches —
-  // checking the failure cases first keeps the user from being stuck on
-  // a spinner after a 404.
+  // Failure states render before the loading fallback, or the user is stuck
+  // on it. A failed refresh keeps the cached invoice on screen (AC-720), so
+  // `error` ends the page only on a first load.
   if (status === 'not_permitted') return <NotPermittedView />;
 
-  if (status === 'not_found') {
+  if (status === 'not_found' || (status === 'error' && !invoice)) {
     return (
       <div className={styles.container}>
-        <div className={styles.notFound} data-testid="invoice-detail-not-found">
-          {STRINGS.invoices.detailNotFound}
+        <div
+          className={styles.failure}
+          data-testid={status === 'not_found' ? 'invoice-detail-not-found' : 'invoice-detail-error'}
+        >
+          {status === 'not_found' ? STRINGS.invoices.detailNotFound : loadError}
         </div>
         <Link to="/rechnungen" className={styles.backLink}>
           {STRINGS.invoices.detailBackToList}
@@ -148,10 +150,8 @@ export function InvoiceDetailView() {
     );
   }
 
-  // Status 'error' surfaces inline so the user can retry via reload; the
-  // page still renders the back-to-list affordance to recover.
   // The redirect effect above handles drafts; if we get here with a
-  // draft (e.g. effect not yet run), render the loading shell rather
+  // draft (e.g. effect not yet run), render a redirect notice rather
   // than a half-populated viewer.
   if (invoice.status === 'draft') {
     return (

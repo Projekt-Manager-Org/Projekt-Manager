@@ -33,7 +33,7 @@ export interface InvoiceDetailState {
   siblingsById: Record<string, Invoice[]>;
   /** Per-id load status — `loading` while a fetch runs with no invoice cached. */
   statusById: Record<string, InvoiceDetailKind>;
-  /** Per-id error message — populated on `error` only. */
+  /** Per-id message of the last failed fetch; the viewer shows it on a failed first load. */
   errorById: Record<string, string | null>;
 
   fetch: (invoiceId: string) => Promise<void>;
