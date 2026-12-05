@@ -115,7 +115,7 @@ test.describe('Management flows', () => {
 
   // ---------------------------------------------------------------
   // Step 18: Create customer
-  // AC-518, AC-539
+  // AC-518
   // ---------------------------------------------------------------
   test('step 18: navigate to Customer view and create a customer', async ({ page }) => {
     // Navigate to the Customer Management view
@@ -131,11 +131,10 @@ test.describe('Management flows', () => {
     await page.getByTestId('customer-zip-input').fill('50667');
     await page.getByTestId('customer-city-input').fill('Köln');
 
-    // Submit
-    await page.getByTestId('customer-submit').click();
-
-    // Verify the customer appears in the table
-    await expect(page.getByText(testCustomerName)).toBeVisible();
+    await test.step('AC-539 the customer list shows the created customer', async () => {
+      await page.getByTestId('customer-submit').click();
+      await expect(page.getByTestId('customer-table').getByText(testCustomerName)).toBeVisible();
+    });
   });
 
   // ---------------------------------------------------------------

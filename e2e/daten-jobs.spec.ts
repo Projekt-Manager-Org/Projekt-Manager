@@ -1207,19 +1207,21 @@ test('AC-586 / AC-594 / AC-161 / AC-584 / AC-604: export → import → export �
     expect(Buffer.from(plaintext).equals(src.plaintext)).toBe(true);
   }
 
-  // Photo thumbnail render via the SW-intercepted synthetic-origin URL. The
-  // import JOB regenerates the thumbnail server-side (AC-596), so the gallery
-  // should mount an `<img>` whose `naturalWidth` decodes successfully — same
-  // load-bearing assertion shape as the retiring import spec / AC-416.
-  await page.goto(`/projects/${projectId}`);
-  await expect(page.getByTestId('project-detail-page')).toBeVisible();
-  const photoImg = page.locator(
-    `img[src*="/encrypted-storage/${projectId}/${sourcePhoto!.id}.thumbnail"]`,
-  );
-  await expect(photoImg).toBeVisible();
-  await expect
-    .poll(() => photoImg.evaluate((el: HTMLImageElement) => el.naturalWidth), {
-      timeout: 15_000,
-    })
-    .toBeGreaterThan(0);
+  // The source photo was uploaded without a thumbnail and the archive
+  // carries none, so a thumbnail that decodes after the import is one the
+  // import generated. Rendered through the SW-intercepted synthetic-origin
+  // URL (AC-416).
+  await test.step('AC-596 a restored photo shows a thumbnail generated anew', async () => {
+    await page.goto(`/projects/${projectId}`);
+    await expect(page.getByTestId('project-detail-page')).toBeVisible();
+    const photoImg = page.locator(
+      `img[src*="/encrypted-storage/${projectId}/${sourcePhoto!.id}.thumbnail"]`,
+    );
+    await expect(photoImg).toBeVisible();
+    await expect
+      .poll(() => photoImg.evaluate((el: HTMLImageElement) => el.naturalWidth), {
+        timeout: 15_000,
+      })
+      .toBeGreaterThan(0);
+  });
 });

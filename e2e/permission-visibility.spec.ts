@@ -277,10 +277,11 @@ test.describe('AC-121: permission-based UI visibility', () => {
         }
 
         // -- Daten (unified data-exchange) view ----------------------------
-        // AC-142 / AC-121: the Daten tab itself is gated on `data:export`. Roles
-        // without it must not see the nav toggle at all. Inside the view,
-        // the import sub-form is gated on `data:restore` (owner only).
-        await expectViewReachable(page, 'daten', c.canExportData);
+        // Inside the view, the import sub-form is gated on `data:restore`
+        // (owner only).
+        await test.step('AC-142 the Daten tab shows only with data:export', async () => {
+          await expectViewReachable(page, 'daten', c.canExportData);
+        });
         if (c.canExportData) {
           await clickView(page, 'daten');
           await page.getByTestId('daten-view').waitFor();

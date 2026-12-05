@@ -364,10 +364,10 @@ test.describe('Kanban board flows', () => {
       });
     });
 
-    test('clicking an expanded column header collapses it, and again expands it', async ({
+    test('AC-44: clicking an expanded column header collapses it, and again expands it', async ({
       page,
     }) => {
-      // AC-44. Regression: a column that is not auto-collapsed by the tier must
+      // Regression: a column that is not auto-collapsed by the tier must
       // still toggle on header click. At 1920px viewport, tier is 0 and
       // all columns render expanded — the toggle is the user's only way
       // to collapse them. The expanded column renders the full header with
@@ -385,8 +385,8 @@ test.describe('Kanban board flows', () => {
       await expect(page.getByTestId('column-header-anfrage')).toBeVisible();
     });
 
-    test('scrolls a board wider than the viewport to its last column', async ({ page }) => {
-      // AC-788. At 900px the tiers collapse columns; expanding every one
+    test('AC-788: scrolls a board wider than the viewport to its last column', async ({ page }) => {
+      // At 900px the tiers collapse columns; expanding every one
       // makes the board wider than the viewport. A horizontal wheel — not
       // scrollIntoView, which also moves an overflow-hidden board — proves
       // the user can reach the last column.
@@ -890,7 +890,7 @@ test.describe('Kanban board flows', () => {
       await expect(page.getByTestId(plannedEndDate.testId)).toBeVisible();
     });
 
-    test('filters to projects without dates via the calendar counter', async ({ page }) => {
+    test('AC-465: filters to projects without dates via the calendar counter', async ({ page }) => {
       // Grab a geplant card ID — geplant projects have dates in seed data, so
       // this specific card must NOT show up once the dateless filter is applied.
       const geplantColumn = page.getByTestId('kanban-column-geplant');
@@ -908,7 +908,7 @@ test.describe('Kanban board flows', () => {
       await expect(noDatesCounter).toContainText('Projekte ohne Termin');
       await noDatesCounter.click();
 
-      // AC-465: back on Kanban, filtered to projects without dates.
+      // Back on Kanban, filtered to projects without dates.
       // The geplant card has dates — it must NOT appear in the dateless filter.
       await expect(page.getByTestId('kanban-board')).toBeVisible();
       await expect(page.getByTestId(`project-card-${projectId}`)).not.toBeVisible();

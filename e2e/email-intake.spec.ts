@@ -87,10 +87,13 @@ test('AC-478: the review form checks the number it would save', async ({ page })
     .or(page.getByTestId('project-number-taken'));
   await expect(verdict).toBeVisible();
 
-  // Leaving the field checks the typed number.
   const numberInput = page.getByTestId('extract-project-number');
-  await numberInput.fill(takenNumber);
-  await expect(verdict).toHaveCount(0); // AC-479: an edit clears the old verdict
+  await test.step('AC-479 an edit clears the verdict on the replaced number', async () => {
+    await numberInput.fill(takenNumber);
+    await expect(verdict).toHaveCount(0);
+  });
+
+  // Leaving the field checks the typed number.
   await page.getByTestId('extract-project-title').focus();
   await expect(page.getByTestId('project-number-taken')).toContainText(takenNumber);
 });
