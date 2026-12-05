@@ -59,3 +59,45 @@ ignore:
     vulnerability: CVE-2026-121482
   - <<: *openssl-3-24-crypto
     vulnerability: CVE-2026-124709
+
+  # BusyBox 1.38.0-r9 in Alpine 3.25 (app, backup; the node base moved
+  # off 3.24 in #1218): CVE-2026-38753 (use-after-free in awk's sub(),
+  # via a crafted awk program), -38754 and -38755 (ash heap overflows,
+  # via crafted shell input). DoS only; NVD lists 1.38.0 alone, so 3.24's
+  # 1.37.0 was not affected. No Alpine branch, edge included, has a fix
+  # (checked 2026-12-05). Unreached here: no input of ours reaches sh or
+  # awk. Both images start node in exec form; our code spawns argv with
+  # no shell; the only shell command lines (sharp's libvips probe) and
+  # awk programs (the bash key loaders) are fixed literals. One entry
+  # per package the busybox origin installs.
+  # Drop when 3.25 ships the fix: `apk upgrade` takes it.
+  - &busybox-3-25
+    vulnerability: CVE-2026-38753
+    package:
+      name: busybox
+      type: apk
+    owner: '@vlzware'
+    reason: DoS needing an attacker-supplied awk program or shell input; sh and awk only ever run fixed literals here (see comment above); no Alpine 3.25 fix yet
+    expires: 2027-01-04
+  - <<: *busybox-3-25
+    vulnerability: CVE-2026-38754
+  - <<: *busybox-3-25
+    vulnerability: CVE-2026-38755
+  - &busybox-3-25-binsh
+    <<: *busybox-3-25
+    package:
+      name: busybox-binsh
+      type: apk
+  - <<: *busybox-3-25-binsh
+    vulnerability: CVE-2026-38754
+  - <<: *busybox-3-25-binsh
+    vulnerability: CVE-2026-38755
+  - &busybox-3-25-ssl-client
+    <<: *busybox-3-25
+    package:
+      name: ssl_client
+      type: apk
+  - <<: *busybox-3-25-ssl-client
+    vulnerability: CVE-2026-38754
+  - <<: *busybox-3-25-ssl-client
+    vulnerability: CVE-2026-38755
