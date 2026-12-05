@@ -25,7 +25,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
@@ -411,9 +411,15 @@ describe('binary-identity boot probe — bounded wait for absent file', () => {
       // Land the file 100ms in — well inside the 2s timeout.
       const writeAfterMs = 100;
       const writeTimer = setTimeout(() => {
+        // Write-then-rename, like load-binary-key.sh: a plain writeFile
+        // creates the file before filling it, and a poll in between
+        // reads it as malformed, which fails fast instead of waiting.
         // Fire-and-forget; if the write fails, the probe times out
         // and the test fails with a clear timeout error.
-        void writeFile(filePath, identity + '\n', { mode: 0o400 });
+        const tmpPath = `${filePath}.tmp`;
+        void writeFile(tmpPath, identity + '\n', { mode: 0o400 }).then(() =>
+          rename(tmpPath, filePath),
+        );
       }, writeAfterMs);
 
       try {
