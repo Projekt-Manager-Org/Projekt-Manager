@@ -480,12 +480,85 @@ test.describe('Attachment placeholder for unwrappable wrapped envelope', () => {
     await expect(pdfRow.getByTestId('attachment-download')).toBeDisabled();
 
     // 3. The row is excluded from `bulk-fetch` selection — the per-row
-    //    checkbox is disabled, mirroring the `"Datei fehlt"` exclusion
-    //    in the existing `missing` set (AC-436).
+    //    checkbox is disabled, as for a row whose file is missing
+    //    (AC-436).
     //    Asserts disabled-state on the checkbox; the row's id is
     //    embedded in the testid suffix, so a partial CSS attribute
     //    match avoids hardcoding the runtime-generated id.
     await expect(pdfRow.locator('[data-testid^="binary-select-"]')).toBeDisabled();
+  });
+});
+
+test.describe('Attachment placeholder for missing stored content', () => {
+  // Owner on a project of its own: the uploads stay out of the seeded
+  // project the other tests share.
+  test.use({ storageState: STORAGE_STATES.owner });
+
+  test('walks the missing stored content AC', async ({ page }) => {
+    const stamp = Date.now() % 1_000_000_000;
+    const customer = await page.request.post('/api/customers', {
+      data: { name: `Fehlt-Kunde ${stamp}` },
+    });
+    expect(customer.status(), await customer.text()).toBe(201);
+    const project = await page.request.post('/api/projects', {
+      data: { number: `DF-${stamp}`, title: 'Datei fehlt', customerId: (await customer.json()).id },
+    });
+    expect(project.status(), await project.text()).toBe(201);
+    const projectId = (await project.json()).id as string;
+    const listAttachments = async (): Promise<ApiAttachment[]> => {
+      const res = await page.request.get(`/api/projects/${projectId}/attachments`);
+      expect(res.ok(), `GET attachments returned ${res.status()}`).toBe(true);
+      return ((await res.json()) as { data: ApiAttachment[] }).data;
+    };
+
+    await page.goto(`/projects/${projectId}`);
+    await expect(page.getByTestId('project-detail-page')).toBeVisible();
+    // Attachments load through the Service Worker's decrypt path.
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    const uploadCta = page.getByTestId('project-detail-upload-cta');
+    await uploadCta.getByTestId('attachment-photo-input').setInputFiles(JPG_FIXTURE);
+    await uploadCta.getByTestId('attachment-binary-input').setInputFiles(PDF_FIXTURE);
+    await expect.poll(async () => (await listAttachments()).length, { timeout: 15_000 }).toBe(2);
+    const uploaded = await listAttachments();
+    const photo = uploaded.find((a) => a.kind === 'photo')!;
+    const pdf = uploaded.find((a) => a.kind === 'binary')!;
+
+    // Storage answers 404 for their objects (keys as AttachmentService
+    // writes them), as after a restore whose storage diverged. Answered in
+    // this browser context only: emptying the shared bucket would fail a
+    // concurrent full export. The Service Worker fetches, so the route sits
+    // on the context.
+    const missing = [`${photo.id}.orig`, `${photo.id}.thumb`, `${pdf.id}.orig`].map(
+      (name) => `/attachments/${projectId}/${name}`,
+    );
+    await page.context().route(
+      (url) => missing.some((key) => url.pathname.endsWith(key)),
+      (route) =>
+        route.fulfill({
+          status: 404,
+          contentType: 'application/xml',
+          body: '<Error><Code>NoSuchKey</Code></Error>',
+        }),
+    );
+    await page.reload();
+
+    await test.step('AC-436 a missing file shows "Datei fehlt"; download, ZIP selection and lightbox are off; the attachment stays', async () => {
+      // A photo: the placeholder replaces the thumbnail, which opens the lightbox.
+      const gallery = page.getByTestId('project-detail-photos');
+      await expect(gallery.getByTestId(`photo-missing-${photo.id}`)).toHaveText('Datei fehlt');
+      await expect(gallery.getByTestId(`photo-thumb-${photo.id}`)).toHaveCount(0);
+      await gallery.getByTestId(`photo-missing-${photo.id}`).click();
+      await expect(page.getByTestId('photo-lightbox')).toHaveCount(0);
+
+      // A document: found missing on its download.
+      const row = page.getByTestId(`attachment-binary-row-${pdf.id}`);
+      await row.getByTestId('attachment-download').click();
+      await expect(row).toContainText('Datei fehlt');
+      await expect(row.getByTestId('attachment-download')).toBeDisabled();
+      await expect(row.getByTestId(`binary-select-${pdf.id}`)).toBeDisabled();
+
+      expect((await listAttachments()).map((a) => a.id).sort()).toEqual([photo.id, pdf.id].sort());
+    });
   });
 });
 
