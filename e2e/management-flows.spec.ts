@@ -380,7 +380,7 @@ test.describe('Management flows', () => {
 
   // ---------------------------------------------------------------
   // Step 23: Deactivate user — verify can't log in
-  // AC-555, AC-563, AC-571
+  // AC-555
   // ---------------------------------------------------------------
   test('step 23: deactivate user and verify login is blocked', async ({ page, browser }) => {
     // Navigate to User Management
@@ -401,10 +401,31 @@ test.describe('Management flows', () => {
       page.getByTestId('confirm-ok').click(),
     ]);
 
-    // Verify a fresh fetch still lists the user, shown as deactivated
+    const listed = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/users' && r.request().method() === 'GET',
+    );
     await page.reload();
-    await expect(page.getByText('E2E Testarbeiter')).toBeVisible();
-    await expect(page.locator('tr.deactivated', { hasText: 'E2E Testarbeiter' })).toBeVisible();
+    const { total } = (await (await listed).json()) as { total: number };
+    const rows = page.getByTestId('user-table').locator('tbody tr');
+    const deactivatedRow = rows.filter({ hasText: testUsername });
+
+    await test.step('AC-563 the user list shows every user, the deactivated one included', async () => {
+      await expect(deactivatedRow).toHaveCount(1);
+      await expect(rows).toHaveCount(total);
+    });
+
+    // How distinct it looks is judged in UI mode; this pins that it differs.
+    await test.step('AC-571 a deactivated user reads Deaktiviert in another text colour than an active one', async () => {
+      await expect(deactivatedRow).toContainText(STRINGS.ui.inactive);
+      const activeRow = rows.filter({ hasText: 'inhaber' });
+      await expect(activeRow).toContainText(STRINGS.ui.active);
+      const colour = (row: typeof activeRow) =>
+        row
+          .locator('td')
+          .first()
+          .evaluate((td) => getComputedStyle(td).color);
+      expect(await colour(deactivatedRow)).not.toBe(await colour(activeRow));
+    });
 
     // Verify in a separate browser context that the deactivated user can't log in
     const freshContext = await browser.newContext({
