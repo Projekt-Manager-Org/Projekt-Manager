@@ -178,7 +178,7 @@ test.describe('AC-121: permission-based UI visibility', () => {
         await expectViewReachable(page, 'benachrichtigungen', c.canManageNotifications);
         await expect(page.getByTestId('extract-button')).toHaveCount(c.canExtract ? 1 : 0);
 
-        // -- Footer storage badge (AC-448) ---------------------------------
+        // -- Footer storage badge -------------------------------------------
         // `data:export` gate mirrors the server gate on /api/storage-usage;
         // worker and bookkeeper see brand text alone. Desktop viewport
         // (default 1920×1080 in this project) — phones hide the Footer
@@ -186,7 +186,18 @@ test.describe('AC-121: permission-based UI visibility', () => {
         // is unobservable without mobile emulation. The tooltip's plaintext
         // labels (Sichtbar / Im Papierkorb) are pinned at unit level by
         // `src/ui/layout/__tests__/Footer.test.tsx`.
-        await expect(page.getByTestId('storage-usage-badge')).toHaveCount(c.canExportData ? 1 : 0);
+        await test.step('AC-448 the footer shows "Daten:" and a total only with data:export', async () => {
+          const badge = page.getByTestId('storage-usage-badge');
+          await expect(badge).toHaveCount(c.canExportData ? 1 : 0);
+          if (c.canExportData) {
+            // That the figure is the visible total is asserted by the AC-451
+            // step in attachment-upload.spec.ts.
+            await expect(badge).toHaveText(
+              new RegExp(`^${STRINGS.layout.storageBadgeLabel} \\d+(,\\d{2})? (B|KB|MB|GB)$`),
+              { useInnerText: true },
+            );
+          }
+        });
 
         // -- Kanban view: transition controls on cards and detail panel ----
         // Only reachable when Kanban is in the role's nav matrix. Roles
