@@ -288,22 +288,53 @@ test.describe('Management flows', () => {
 
   // ---------------------------------------------------------------
   // Step 21: Search and edit project notes
-  // AC-493, AC-496, AC-480
+  // AC-480
   // ---------------------------------------------------------------
   test('step 21: search project in management view and edit notes', async ({ page }) => {
     // Navigate to Project Management view
     await page.getByTestId('view-toggle-projekte').click();
     await expect(page.getByTestId('project-table')).toBeVisible();
 
-    // Search for the project by number
-    await page.getByTestId('project-search').fill(testProjectNumber);
-    await expect(page.getByText(testProjectTitle)).toBeVisible();
+    const search = page.getByTestId('project-search');
+    const rows = page.getByTestId('project-table').locator('tbody tr');
+    await test.step('AC-493 the search shows only projects whose number, title or customer contains the text, in any case', async () => {
+      // Each text is from inside one field of the step-19 project, in the
+      // other letter case, so a prefix or whole-value match finds nothing.
+      for (const text of [
+        testProjectNumber.slice(1, -1).toLowerCase(),
+        testProjectTitle.slice(3, 16).toUpperCase(),
+        testCustomerName.slice(4, 13).toLowerCase(),
+      ]) {
+        // From an empty list, so the rows below are this search's.
+        await search.fill('E2E kein Treffer');
+        await expect(rows).toHaveCount(0);
+        await search.fill(text);
+        await expect(rows.filter({ hasText: testProjectTitle }), text).toHaveCount(1);
+        // Number, title and customer are the first three cells.
+        const matched = await rows.evaluateAll((trs) =>
+          trs.map((tr) =>
+            [...(tr as HTMLTableRowElement).cells]
+              .slice(0, 3)
+              .map((cell) => cell.textContent ?? '')
+              .join('\n'),
+          ),
+        );
+        for (const fields of matched) {
+          expect(fields.toLowerCase(), text).toContain(text.toLowerCase());
+        }
+      }
+    });
 
-    // Clicking the project navigates to the detail page — the primary
-    // edit surface. Notes live there as an editable textarea that
-    // saves on blur.
-    await page.getByText(testProjectTitle).click();
+    await test.step('AC-496 clicking a project row opens its Project Detail Page', async () => {
+      await rows.filter({ hasText: testProjectTitle }).click();
+      await expect(page).toHaveURL(/\/projects\/[^/]+$/);
+      const detail = page.getByTestId('project-detail-page');
+      await expect(detail.getByTestId('project-detail-header')).toContainText(testProjectNumber);
+      await expect(detail.getByTestId('project-title-edit')).toHaveValue(testProjectTitle);
+    });
 
+    // Notes live on the detail page as an editable textarea that saves
+    // on blur.
     const notes = page.getByTestId('project-notes-input');
     await notes.waitFor({ state: 'visible' });
     await notes.fill('Gerüst bestellt, Lieferung Montag');
