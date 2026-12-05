@@ -41,7 +41,12 @@ import { startApp, stopApp, login, authGet, authPost } from '../../test/api-help
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
 import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
-import { freshDekMaterial, md5Base64, presignedPut } from '../../test/fixtures/presignedPut.js';
+import {
+  freshDekMaterial,
+  md5Base64,
+  presignedPut,
+  type PresignedUpload,
+} from '../../test/fixtures/presignedPut.js';
 import { getEnv } from '../config/env.js';
 import { StorageObjectNotFoundError } from '../storage/client.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
@@ -168,8 +173,9 @@ describe('Attachment presigned PUT — real upload against MinIO', () => {
 
   // ---------------------------------------------------------------
   // Negative — the signature binds the URL to the issued key and to the
-  // declared size and digest. Any deviation is refused by storage itself,
-  // and nothing lands under either key.
+  // declared size and digest. Each arm sends a body that is internally
+  // consistent (its own Content-MD5), so only the signature can refuse
+  // it; nothing lands under either key.
   // ---------------------------------------------------------------
   describe('AC-399: object storage rejects a PUT that differs from the issued descriptor', () => {
     /** init a single-blob upload for `ciphertext`; returns the response body. */
@@ -190,37 +196,38 @@ describe('Attachment presigned PUT — real upload against MinIO', () => {
       return initRes.json();
     }
 
-    // Verified against MinIO RELEASE.2025-09-07: returns
-    //   <Code>BadDigest</Code><Message>The Content-Md5 you specified
-    //   did not match what we received.</Message>
-    // with HTTP status 400. AWS S3 / B2 share the same shape.
-    it('rejects a ciphertext body whose MD5 does not match the signed Content-MD5', async () => {
-      const advertisedCiphertext = ciphertextBuffer(160);
-      const tamperedCiphertext = Buffer.from(advertisedCiphertext);
-      tamperedCiphertext[100] ^= 0xff; // flip a single byte to invalidate the digest
-      expect(md5Base64(tamperedCiphertext)).not.toBe(md5Base64(advertisedCiphertext));
-      const body = await initFor(advertisedCiphertext);
+    /** PUT `body` under the descriptor, with a Content-MD5 that matches `body`. */
+    function putWithOwnDigest(descriptor: PresignedUpload, body: Buffer) {
+      return presignedPut(
+        { ...descriptor, headers: { ...descriptor.headers, 'Content-MD5': md5Base64(body) } },
+        body,
+      );
+    }
 
-      // PUT the *tampered* bytes against the URL signed for the original
-      // MD5. Storage MUST reject — the Content-MD5 header (echoed from the
-      // signed descriptor) advertises one digest, the body computes
-      // another.
-      const putRes = await presignedPut(body.originalUpload, tamperedCiphertext);
-      expect(putRes.status).toBeGreaterThanOrEqual(400);
-      const text = await putRes.text();
-      expect(text.toLowerCase()).toContain('baddigest');
+    /** Signature-layer refusal: the code is provider-agnostic, the status is not. */
+    async function expectSignatureRefusal(putRes: Response) {
+      expect(await putRes.text()).toMatch(/<Code>(AccessDenied|SignatureDoesNotMatch)<\/Code>/);
+    }
+
+    it('rejects a body whose digest differs from the declared one', async () => {
+      const declared = ciphertextBuffer(160);
+      const tampered = Buffer.from(declared);
+      tampered[100] ^= 0xff; // same size, different digest
+      const body = await initFor(declared);
+
+      await expectSignatureRefusal(await putWithOwnDigest(body.originalUpload, tampered));
+      await expect(storage().headObject(body.attachment.originalKey)).rejects.toBeInstanceOf(
+        StorageObjectNotFoundError,
+      );
     });
 
     it('rejects a body whose size differs from the declared size', async () => {
       const declared = ciphertextBuffer(160);
       const body = await initFor(declared);
 
-      const putRes = await presignedPut(
-        body.originalUpload,
-        Buffer.concat([declared, Buffer.from([0])]),
+      await expectSignatureRefusal(
+        await putWithOwnDigest(body.originalUpload, Buffer.concat([declared, Buffer.from([0])])),
       );
-      expect(putRes.status).toBeGreaterThanOrEqual(400);
-      await putRes.arrayBuffer();
       await expect(storage().headObject(body.attachment.originalKey)).rejects.toBeInstanceOf(
         StorageObjectNotFoundError,
       );
@@ -240,8 +247,7 @@ describe('Attachment presigned PUT — real upload against MinIO', () => {
         { ...body.originalUpload, url: url.toString() },
         ciphertext,
       );
-      expect(putRes.status).toBeGreaterThanOrEqual(400);
-      await putRes.arrayBuffer();
+      await expectSignatureRefusal(putRes);
       await expect(storage().headObject(forgedKey)).rejects.toBeInstanceOf(
         StorageObjectNotFoundError,
       );
