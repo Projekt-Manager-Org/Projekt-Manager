@@ -49,8 +49,8 @@ describe('useBackupStatusRefresh', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     setHidden(false);
-    // Replace checkSession with a spy so we can assert call counts without
-    // touching the real /me path (mocked above to reject anyway).
+    // A spy, so the cadence tests count calls without running the real
+    // checkSession (the AC-615 test restores it).
     checkSession = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     useAuthStore.setState({ checkSession });
   });
