@@ -504,39 +504,8 @@ describe('Authentication & Session Management', () => {
 
   // ---------------------------------------------------------------
   // Logout: Session invalidation
-  // AC-551 [crit]
   // ---------------------------------------------------------------
   describe('Logout: Session invalidation', () => {
-    it('AC-25: signing out invalidates the session so the token no longer works', async () => {
-      // 1. Login — get a fresh token
-      const logoutToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-
-      // 2. Verify the token works before logout
-      const beforeRes = await authGet(logoutToken, '/api/auth/me');
-      expect(beforeRes.statusCode).toBe(200);
-
-      // 3. Logout — invalidate the session
-      const logoutRes = await authPost(logoutToken, '/api/auth/logout');
-      expect(logoutRes.statusCode).toBe(200);
-
-      // 4. The same token must no longer work
-      const afterRes = await authGet(logoutToken, '/api/auth/me');
-      expect(afterRes.statusCode).toBe(401);
-
-      // The error code must be SESSION_EXPIRED, not UNAUTHENTICATED.
-      // Why it matters: this test passes the original token cookie back via
-      // authGet, so the auth middleware sees a cookie and looks up the session
-      // row. SESSION_EXPIRED is only returned when the row is MISSING from the
-      // database (src/server/middleware/auth.ts:42-46) — so asserting this
-      // code proves the logout actually deleted the session row, not just
-      // cleared the browser cookie. Without this check, a silent regression
-      // where logout only expired the cookie (leaving the row harvestable)
-      // would pass the 401 assertion above.
-      // See src/server/services/AuthService.ts:73 — the deleteSession call.
-      const body = afterRes.json();
-      expect(body.code).toBe('SESSION_EXPIRED');
-    });
-
     it('AC-26: the signed-out session reads no project data', async () => {
       // A history entry the browser reloads after sign-out refetches with
       // the old cookie. Client half: `src/ui/auth/__tests__/signedOut.test.tsx`.
@@ -555,7 +524,7 @@ describe('Authentication & Session Management', () => {
       }
     });
 
-    it("AC-551: leaves the user's other session signed in", async () => {
+    it("AC-25, AC-551: signing out ends that session and leaves the user's other session signed in", async () => {
       const closing = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
       const other = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
 
