@@ -22,9 +22,11 @@ import {
   authPatch,
   createExpiredSession,
   deactivateUser,
+  getDb,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { validateEnvRuntime } from '../config/env.js';
+import { updateBackupStatus } from '../repositories/backupStatus.js';
 
 /**
  * Read a single users row directly from the database via a one-shot
@@ -381,6 +383,23 @@ describe('Authentication & Session Management', () => {
       );
       expect(officeRes.statusCode).toBe(200);
       expect(officeRes.json()).not.toHaveProperty('backupStatus');
+    });
+
+    it("AC-615: hands an owner's refresh the stored status record", async () => {
+      const token = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
+      for (const lastBackupOk of [false, true]) {
+        const stored = await updateBackupStatus(getDb(), {
+          lastBackupAt: lastBackupOk ? '2026-06-01T10:00:00.000Z' : '2026-06-01T07:00:00.000Z',
+          lastBackupOk,
+          lastBackupError: lastBackupOk ? null : 'tier-1-mismatch on users',
+          lastDrillAt: '2026-06-01T07:02:00.000Z',
+          lastDrillOk: true,
+        });
+
+        const res = await authGet(token, '/api/auth/me');
+        expect(res.statusCode).toBe(200);
+        expect(res.json().backupStatus).toEqual(stored);
+      }
     });
   });
 
