@@ -529,6 +529,7 @@ test.describe('Kanban board flows', () => {
       // Both geplant projects have dates from seed data — only end date is changed.
       const geplantColumn = page.getByTestId('kanban-column-geplant');
       const geplantCard = geplantColumn.locator('[data-testid^="project-card-"]').first();
+      const cardTestId = (await geplantCard.getAttribute('data-testid'))!;
       await geplantCard.click();
       await expect(page.getByTestId('detail-panel')).toBeVisible();
 
@@ -553,8 +554,11 @@ test.describe('Kanban board flows', () => {
         ),
         endDateInput.blur(),
       ]);
-
       await expect(endDateInput).toHaveValue(plannedEndDate.iso);
+
+      await page.reload();
+      await page.getByTestId(cardTestId).click();
+      await expect(page.getByTestId('detail-date-end')).toHaveValue(plannedEndDate.iso);
     });
   });
 
@@ -925,72 +929,11 @@ test.describe('Kanban board flows', () => {
   });
 
   test.describe('Session and navigation', () => {
-    test('persists the user and mutations across a page refresh', async ({ page }) => {
-      // Set up: perform a state transition and a date edit so both kinds of
-      // mutation have something to verify post-reload.
-      const geplantColumn = page.getByTestId('kanban-column-geplant');
-      const geplantCard = geplantColumn.locator('[data-testid^="project-card-"]').first();
-      const cardTestId = await geplantCard.getAttribute('data-testid');
-      const projectId = cardTestId!.replace('project-card-', '');
-
-      // Forward transition: geplant → in_arbeit (via the card arrow —
-      // transitions moved off the detail panel).
-      await geplantCard.getByTestId(`forward-button-${projectId}`).click();
-      await expect(page.getByTestId('confirm-dialog')).toBeVisible();
-      await page.getByTestId('confirm-ok').click();
-      const movedCard = page
-        .getByTestId('kanban-column-in_arbeit')
-        .getByTestId(`project-card-${projectId}`);
-      await expect(movedCard).toBeVisible();
-
-      // Move back to geplant so we can edit its planned end date.
-      await movedCard.getByTestId(`backward-button-${projectId}`).click();
-      await expect(page.getByTestId('confirm-dialog')).toBeVisible();
-      await page.getByTestId('confirm-ok').click();
-      const restoredCard = page
-        .getByTestId('kanban-column-geplant')
-        .getByTestId(`project-card-${projectId}`);
-      await expect(restoredCard).toBeVisible();
-
-      // Open the detail panel for the date-edit step.
-      await restoredCard.click();
-      await expect(page.getByTestId('detail-panel')).toBeVisible();
-
-      // Edit the planned end date. Offset 12 — see `pickPlannedEndDate`
-      // for why each date-mutation test uses a unique offset. Commit
-      // on blur, not on change (see the other detail-date-end test).
-      const plannedEndDate = pickPlannedEndDate(12);
-      const endDateInput = page.getByTestId('detail-date-end');
-      await endDateInput.fill(plannedEndDate.iso);
-      await Promise.all([
-        page.waitForResponse(
-          (r) => /\/api\/projects\/[^/]+\/dates$/.test(r.url()) && r.request().method() === 'PATCH',
-        ),
-        endDateInput.blur(),
-      ]);
-      await page.getByTestId('detail-close').click();
-
-      // AC-458 / AC-7: the stored state and the date change survive a reload
+    test('AC-395: a reload keeps the user signed in', async ({ page }) => {
       await page.reload();
-
-      // AC-395: user is still authenticated — Kanban loads, not login screen
       await expect(page.getByTestId('kanban-board')).toBeVisible();
       await expect(page.getByTestId('login-form')).not.toBeVisible();
-
-      // Display name still in header
       await expect(page.getByTestId('user-indicator')).toContainText('Thomas Berger');
-
-      // Verify state transition persisted: project should still be in "Geplant" column
-      await expect(
-        page.getByTestId('kanban-column-geplant').getByTestId(`project-card-${projectId}`),
-      ).toBeVisible();
-
-      // The date change persisted — verify via detail panel. Use the same
-      // computed date as the edit so this assertion does not become stale as
-      // the calendar moves.
-      await page.getByTestId(`project-card-${projectId}`).click();
-      await expect(page.getByTestId('detail-panel')).toBeVisible();
-      await expect(page.getByTestId('detail-date-end')).toHaveValue(plannedEndDate.iso);
     });
 
     test('back button does not leak project data after logout', async ({ browser }) => {
