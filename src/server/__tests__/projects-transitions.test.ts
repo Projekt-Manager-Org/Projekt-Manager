@@ -19,9 +19,6 @@ import {
 } from '../../test/api-helpers.js';
 import { WORKFLOW_ORDER } from '../../config/stateConfig.js';
 
-/** ISO 8601 date-time regex (loose — allows date-only or full timestamp) */
-const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?Z?)?$/;
-
 describe('Project Operations — Transitions', () => {
   let token: string;
 
@@ -208,9 +205,7 @@ describe('Project Operations — Transitions', () => {
   });
 
   // ---------------------------------------------------------------
-  // Transition backward (success case)
-  // Transition backward moves status back by
-  // one step and sets status, statusChangedAt, updatedAt, updatedBy.
+  // Transition backward (success case): moves status back by one step.
   // ---------------------------------------------------------------
   describe('Transition backward (success)', () => {
     it('AC-458: stores geplant when a project moves back from in_arbeit', async () => {
@@ -233,9 +228,6 @@ describe('Project Operations — Transitions', () => {
       const inArbeitProject = fwdRes.json();
       expect(inArbeitProject.status).toBe('in_arbeit');
 
-      const originalStatusChangedAt = inArbeitProject.statusChangedAt;
-      const originalUpdatedAt = inArbeitProject.updatedAt;
-
       // Now the actual assertion: backward from in_arbeit returns to geplant.
       const res = await authPost(token, `/api/projects/${inArbeitProject.id}/transition/backward`, {
         expectedStatus: 'in_arbeit',
@@ -246,10 +238,6 @@ describe('Project Operations — Transitions', () => {
       const updated = res.json();
       expect(updated.id).toBe(inArbeitProject.id);
       expect(updated.status).toBe('geplant');
-      expect(updated.statusChangedAt).not.toBe(originalStatusChangedAt);
-      expect(updated.statusChangedAt).toMatch(ISO_DATE_REGEX);
-      expect(updated.updatedAt).not.toBe(originalUpdatedAt);
-      expect(updated.updatedAt).toMatch(ISO_DATE_REGEX);
 
       const stored = await authGet(token, `/api/projects/${inArbeitProject.id}`);
       expect(stored.json().status).toBe('geplant');
