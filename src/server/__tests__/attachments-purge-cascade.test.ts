@@ -1,37 +1,31 @@
 /**
- * API integration tests — project purge cascades attachments.
- *
- * Pins AC-428, AC-429 and AC-430, and for a customer delete AC-540 (its
- * archived projects' attachments go too) and AC-541 (a part-way failure
- * changes nothing):
- *
- *   - Purging a project (hard-delete) removes every `attachment` row via
- *     FK cascade AND deletes every backing object (`originalKey` and
- *     `thumbKey` where present) from object storage.
- *   - Archive (soft-delete via the same DELETE surface without `/purge`)
- *     leaves attachments untouched — only purge triggers the cascade.
- *   - A failed storage delete during purge does NOT abort the database
- *     cascade; the operational logger records the orphaned keys. The
- *     metadata-table cleanliness goal trumps a transient storage fault.
- *
- * Skeleton state: the purge route already exists (AC-502 passes), but
- * the attachment-cascade storage-delete arm is not wired. With the
- * skeleton, the DB cascade via the FK alone succeeds (the migration's
- * `ON DELETE CASCADE` does its job) — the asserts that FAIL today are
- * the "storage objects were deleted" arms and any audit-behavior
- * arms. That is the intended TDD red state.
+ * API integration tests — project purge cascades attachments; for a
+ * customer delete AC-540 (its archived projects' attachments go too) and
+ * AC-541 (a part-way failure changes nothing).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
-import { startApp, stopApp, login, authGet, authPost, authDelete } from '../../test/api-helpers.js';
+import {
+  startApp,
+  stopApp,
+  login,
+  authGet,
+  authPost,
+  authDelete,
+  getDb,
+} from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import type { StorageClient } from '../storage/client.js';
+import type { AttachmentStorageClient, StorageClient } from '../storage/client.js';
 import { getEnv } from '../config/env.js';
 import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { ProjectCrudService } from '../services/ProjectCrudService.js';
+import type { ServiceLogger } from '../services/Logger.js';
+
+const SILENT_LOGGER: ServiceLogger = { info: () => {}, error: () => {} };
 
 async function seedCustomerId(ownerToken: string): Promise<string> {
   const res = await authGet(ownerToken, '/api/customers');
@@ -128,6 +122,15 @@ async function attachmentRowExists(id: string): Promise<boolean> {
   }
 }
 
+async function attachmentRow(id: string): Promise<Record<string, unknown> | undefined> {
+  const { db, pool } = createDatabase();
+  try {
+    return (await db.execute(sql`SELECT * FROM attachments WHERE id = ${id}`)).rows[0];
+  } finally {
+    await pool.end();
+  }
+}
+
 async function objectAbsent(storage: StorageClient, key: string): Promise<boolean> {
   try {
     await storage.download(key);
@@ -140,7 +143,7 @@ async function objectAbsent(storage: StorageClient, key: string): Promise<boolea
 describe('Attachment purge cascade', () => {
   let ownerToken: string;
   let customerId: string;
-  let storage: StorageClient;
+  let storage: AttachmentStorageClient;
 
   beforeAll(async () => {
     await startApp();
@@ -242,10 +245,7 @@ describe('Attachment purge cascade', () => {
     }
   });
 
-  // -------------------------------------------------------------------
-  // Hard-delete (purge) cascades the attachments table + storage.
-  // -------------------------------------------------------------------
-  it('purge removes every attachment row AND deletes every backing object', async () => {
+  it('AC-428: purge removes every attachment row and hides every backing object', async () => {
     const projectId = await createProject(ownerToken, customerId);
     const photo = await seedReadyAttachment(projectId, storage, true);
     const binary = await seedReadyAttachment(projectId, storage, false);
@@ -258,72 +258,49 @@ describe('Attachment purge cascade', () => {
     expect(await attachmentRowExists(photo.id)).toBe(false);
     expect(await attachmentRowExists(binary.id)).toBe(false);
 
-    // Backing objects removed from storage — the load-bearing arm of
-    // AC-428. The FK cascade alone is not enough; the spec requires
-    // the storage-side cleanup to run alongside the DB delete.
+    // The FK cascade alone leaves the objects readable; the storage-side
+    // cleanup has to run alongside the DB delete.
     expect(await objectAbsent(storage, photo.originalKey)).toBe(true);
     expect(await objectAbsent(storage, photo.thumbKey!)).toBe(true);
     expect(await objectAbsent(storage, binary.originalKey)).toBe(true);
   });
 
-  // -------------------------------------------------------------------
-  // Soft-delete (archive) leaves attachments intact — the cascade fires
-  // only on hard-delete (AC-430).
-  // -------------------------------------------------------------------
-  it('archive leaves attachment rows and backing objects intact', async () => {
+  it('AC-430: archive leaves attachment rows and backing objects unchanged', async () => {
     const projectId = await createProject(ownerToken, customerId);
     const attachment = await seedReadyAttachment(projectId, storage, true);
+    const before = await attachmentRow(attachment.id);
 
     await archiveProject(ownerToken, projectId);
 
-    // Row still exists.
-    expect(await attachmentRowExists(attachment.id)).toBe(true);
-    // Backing objects still retrievable.
+    expect(await attachmentRow(attachment.id)).toEqual(before);
     expect(await objectAbsent(storage, attachment.originalKey)).toBe(false);
     expect(await objectAbsent(storage, attachment.thumbKey!)).toBe(false);
   });
 
-  // -------------------------------------------------------------------
-  // A failed storage delete does not abort the DB cascade (AC-429).
-  //
-  // We simulate the failure-at-storage side by seeding the row without
-  // its backing object (S3 DeleteObject on a missing key is idempotent,
-  // so even under the skeleton's happy path the row vanishes). The
-  // assertion load-bears on the DB side: a pre-existing-but-orphaned
-  // key must not block the purge from committing.
-  // -------------------------------------------------------------------
-  it('a missing backing object (simulated storage failure) does not abort the DB cascade', async () => {
+  // The route builds its own storage client, so the failure is injected at
+  // the service boundary.
+  it('AC-429: a failing object hide during purge still completes the purge', async () => {
     const projectId = await createProject(ownerToken, customerId);
-
-    // Insert the row directly, without an upload. The purge path will
-    // attempt to delete a key that was never there; the DB-side cascade
-    // must still run.
-    const { db, pool } = createDatabase();
-    const id = crypto.randomUUID();
-    try {
-      const wrappedDek = Buffer.alloc(192, 0x44).toString('base64');
-      await db.execute(sql`
-        INSERT INTO attachments
-          (id, project_id, status, kind, label, filename, mime_type, size_bytes,
-           ciphertext_size_bytes,
-           original_key, thumb_key, has_thumbnail,
-           wrapped_dek, wrapped_thumb_dek, wrapped_dek_version)
-        VALUES (${id}, ${projectId}, 'ready', 'binary', 'sonstiges',
-                'ghost.pdf', 'application/pdf', 1,
-                65,
-                ${`attachments/${projectId}/${id}.orig`}, NULL, FALSE,
-                ${wrappedDek}, NULL, 1)
-      `);
-    } finally {
-      await pool.end();
-    }
-
+    const photo = await seedReadyAttachment(projectId, storage, true);
     await archiveProject(ownerToken, projectId);
-    const purgeRes = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
-    expect(purgeRes.statusCode).toBe(204);
+    const ownerRow = await getDb().execute(
+      sql`SELECT id FROM users WHERE username = ${SEED_USERS.owner.username}`,
+    );
+    const hideAttempts: string[] = [];
+    const failingStorage: AttachmentStorageClient = {
+      ...storage,
+      hide: async (key: string) => {
+        hideAttempts.push(key);
+        throw new Error('injected hide failure');
+      },
+    };
+    const service = new ProjectCrudService(getDb(), { storage: failingStorage });
 
-    // DB cascade ran despite the storage-side no-op.
-    expect(await attachmentRowExists(id)).toBe(false);
+    await service.purgeProject(projectId, (ownerRow.rows[0] as { id: string }).id, SILENT_LOGGER);
+
+    expect(hideAttempts).toEqual([photo.originalKey, photo.thumbKey]);
+    expect((await authGet(ownerToken, `/api/projects/${projectId}`)).statusCode).toBe(404);
+    expect(await attachmentRowExists(photo.id)).toBe(false);
   });
 
   // -------------------------------------------------------------------

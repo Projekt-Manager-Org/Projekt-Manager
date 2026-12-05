@@ -12,25 +12,14 @@
  *     rejects that flag only for the non-project-scoped system classes
  *     `backup.failed` / `disk.threshold_reached`).
  *   - An upload abandoned before complete writes NO `attachment:add`
- *     row (AC-407), hence publishes NO event.
- *
- * Step-3 red state: at the time this test is written NONE of the
- * coupling exists yet —
- *   - `'project.attachment_added'` is absent from
- *     `NOTIFICATION_EVENT_CLASSES` (src/config/notificationEvents.ts), so
- *     rule create for that class fails AC-190 clause (a) → 422.
- *   - `eventClassForAudit` has no `attachment::attachment:add` entry, so
- *     even a completed upload produces no dispatch observation.
- *   - The `attachment:add` audit row is still written at INIT, not at
- *     complete, so the abandoned-upload arm sees a row that AC-407 says
- *     must not exist.
- * Each arm therefore fails — that is the intended TDD signal.
+ *     row, hence publishes NO event: no change took effect (AC-643).
  *
  * Observation surface: the publisher's `onEventDispatched(handler)` —
  * the same surface AC-192 / AC-195 use in `notification-publisher.test.ts`.
  * Observations are partitioned by the triggering `attachment:add` audit
  * id (resolved via SQL); array membership alone is not a safe shortcut
- * because sibling arms in this run also produce dispatch entries.
+ * because sibling arms in this run also produce dispatch entries. The
+ * abandoned-upload arm has no such row, so it filters by its rule id.
  *
  * NOT re-pinned here (would break T-SSOT):
  *   - Mute behaviour (AC-195) is covered generically by the AC-195 block in
@@ -165,8 +154,7 @@ describe('AC-643: project.attachment_added dispatch on completed upload', () => 
    * Resolve the `audit_log.id` of the latest `attachment:add` row for an
    * attachment. Used to partition publisher observations by the specific
    * event the test drove (per AC-643 / AC-192 the row is the dispatch
-   * trigger). Returns null when no such row exists (the abandoned-upload
-   * arm relies on this).
+   * trigger). Returns null when no such row exists.
    */
   async function resolveAttachmentAddAuditId(attachmentId: string): Promise<string | null> {
     const { db, pool } = createDatabase();
@@ -178,21 +166,6 @@ describe('AC-643: project.attachment_added dispatch on completed upload', () => 
         ORDER BY created_at DESC, id DESC LIMIT 1
       `);
       return (row.rows[0] as { id: string } | undefined)?.id ?? null;
-    } finally {
-      await pool.end();
-    }
-  }
-
-  /** Count `attachment:add` audit rows for an attachment. */
-  async function countAttachmentAddRows(attachmentId: string): Promise<number> {
-    const { db, pool } = createDatabase();
-    try {
-      const res = await db.execute(sql`
-        SELECT COUNT(*)::int AS c FROM audit_log
-        WHERE entity_type = 'attachment' AND entity_id = ${attachmentId}
-          AND action = 'attachment:add'
-      `);
-      return (res.rows[0] as { c: number }).c;
     } finally {
       await pool.end();
     }
@@ -245,12 +218,6 @@ describe('AC-643: project.attachment_added dispatch on completed upload', () => 
 
   // -------------------------------------------------------------------
   // Arm 1 — exactly one dispatch on complete; uploader is NOT auto-added.
-  //
-  // First failure point at step-3: the rule create returns 422 (event
-  // class `project.attachment_added` is outside NOTIFICATION_EVENT_CLASSES
-  // → AC-190 clause (a)), so `expect(ruleRes.statusCode).toBe(201)` fails.
-  // Were that to pass, the dispatch would still never fire — no
-  // `attachment::attachment:add` mapping in `eventClassForAudit`.
   // -------------------------------------------------------------------
   it('fires exactly one project.attachment_added dispatch on upload complete; the uploader is not auto-added as a recipient', async () => {
     const pub = await loadPublisher();
@@ -298,9 +265,8 @@ describe('AC-643: project.attachment_added dispatch on completed upload', () => 
   //
   // Pins membership in PROJECT_SCOPED_EVENT_CLASSES via the rule-create
   // validator (AC-190 clause (c) rejects the flag ONLY for the system
-  // classes). At step-3 the class is unknown → clause (a) fires first →
-  // 422, so the 201 expectation fails. Resolution mechanics are NOT
-  // re-tested here (AC-192 covers them generically — T-SSOT).
+  // classes). Resolution mechanics are NOT re-tested here (AC-192 covers
+  // them generically — T-SSOT).
   // -------------------------------------------------------------------
   it('project.attachment_added is project-scoped: a rule may set includeAssignedWorkers', async () => {
     const ruleRes = await authPost(ownerToken, '/api/notification-rules', {
@@ -360,37 +326,31 @@ describe('AC-643: project.attachment_added dispatch on completed upload', () => 
     }
   });
 
-  // -------------------------------------------------------------------
-  // Arm 3 — an upload abandoned before complete publishes no event.
-  //
-  // Under AC-427 the `attachment:add` row is written at
-  // complete, so an init-only (abandoned) upload writes NO such row and
-  // therefore drives NO dispatch. At step-3 the row is still written at
-  // INIT, so `countAttachmentAddRows` returns 1 → the count assertion
-  // fails (correctly pinning the AC-407 / AC-643 coupling).
-  // -------------------------------------------------------------------
-  it('an upload abandoned before complete publishes no event', async () => {
+  // Arm 3 — the change an `attachment_added` event names takes effect at
+  // complete, so an upload abandoned before it fires no event, even with
+  // a rule waiting for the class.
+  it('an upload abandoned before complete fires no project.attachment_added event', async () => {
     const pub = await loadPublisher();
+    const ruleRes = await authPost(ownerToken, '/api/notification-rules', {
+      eventClass: 'project.attachment_added',
+      recipientSpec: { roles: ['office'], includeAssignedWorkers: false, userIds: [] },
+      enabled: true,
+    });
+    expect(ruleRes.statusCode).toBe(201);
+    const ruleId = (ruleRes.json() as { id: string }).id;
+    const projectId = await createFixtureProject();
 
     const observations: DispatchObservation[] = [];
     const unsubscribe = pub.onEventDispatched((entry) => observations.push(entry));
 
     try {
-      const projectId = await createFixtureProject();
-      const attachmentId = await initOnly(projectId);
+      await initOnly(projectId);
 
       // Drain microtasks so any (erroneous) post-commit dispatch would
       // have landed an observation before we assert.
       await new Promise<void>((r) => setImmediate(r));
 
-      // No attachment:add row exists for an abandoned upload (AC-407).
-      expect(await countAttachmentAddRows(attachmentId)).toBe(0);
-
-      // And no dispatch observation references this attachment's
-      // attachment:add row (there is none to reference).
-      const auditEntryId = await resolveAttachmentAddAuditId(attachmentId);
-      expect(auditEntryId).toBeNull();
-      expect(observations.some((o) => o.auditEntryId === auditEntryId)).toBe(false);
+      expect(observations.filter((o) => o.ruleMatches.includes(ruleId))).toEqual([]);
     } finally {
       unsubscribe();
     }

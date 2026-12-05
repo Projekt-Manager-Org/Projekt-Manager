@@ -197,10 +197,7 @@ describe('Customer CRUD Operations', () => {
     });
   });
 
-  // ---------------------------------------------------------------
-  // AC-537, AC-538, AC-521: refused input changes nothing
-  // ---------------------------------------------------------------
-  describe('Refused input', () => {
+  describe('AC-537, AC-538, AC-521: refused input changes nothing', () => {
     const refused: Array<[string, Record<string, unknown>]> = [
       ['AC-537: a whitespace-only name', { name: '   ' }],
       ['AC-538: a name over 255 characters', { name: 'n'.repeat(256) }],

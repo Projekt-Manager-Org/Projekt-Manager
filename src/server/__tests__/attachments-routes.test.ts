@@ -4,21 +4,6 @@
  * Pins the HTTP surface of every endpoint on
  * `/api/projects/:id/attachments/...` and its error paths.
  *
- * AC coverage in this file:
- *   - init: AC-397 (row recorded), AC-398 (field-constraint rejects on
- *     MIME / label / size caps / fileName), AC-399 (key, size and MD5
- *     pinned into the presigned PUT), AC-400 (only the wrapped key is
- *     persisted).
- *   - complete: AC-402 (missing object / size mismatch → 409, row stays
- *     pending), AC-403 (double ack → 409), AC-412 (archived project).
- *   - bulk-fetch: AC-414 (cross-project / pending / hidden id rejects the
- *     whole batch), AC-415 (20-file / 20 MB plaintext caps).
- *   - download-url: AC-400 (unwrapped key never persisted), AC-413
- *     (hidden or pending row → 404).
- *   - Papierkorb: AC-419, AC-420, AC-421, AC-422, AC-425, AC-412.
- *   - list order and completeness: AC-409 (ready only, newest first),
- *     AC-421 (most recently hidden first).
- *
  * Wire-shape arms (response shapes, the content-type sentinel,
  * `BULK_LIMIT_EXCEEDED`, `DEK_UNWRAP_FAILED`, integrity 422s, 404 on a
  * reaped upload, dekMaterial / MD5 shape rejects, `wrappedDekVersion`)
@@ -42,7 +27,7 @@ import { startApp, stopApp, login, authGet, authPost, authDelete } from '../../t
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import type { AttachmentStorageClient } from '../storage/client.js';
+import { StorageObjectNotFoundError, type AttachmentStorageClient } from '../storage/client.js';
 import { AttachmentService } from '../services/AttachmentService.js';
 import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
 import type { AuthUser } from '../middleware/auth.js';
@@ -612,14 +597,40 @@ describe('Attachment routes — integration (issue #108)', () => {
         expect.objectContaining({ params: { additionalProperty: 'originalKey' } }),
       );
     });
+
+    it('AC-412: init on an archived project is rejected as not found and records no row', async () => {
+      // A fresh project: archiving the shared `projectId` would poison
+      // every other arm.
+      const customersRes = await authGet(ownerToken, '/api/customers');
+      const customers = customersRes.json().customers ?? customersRes.json().data;
+      const createRes = await authPost(ownerToken, '/api/projects', {
+        number: `${year}-INIT-ARCH`,
+        title: 'Init-on-archived rejected',
+        customerId: customers[0].id,
+      });
+      expect(createRes.statusCode).toBe(201);
+      const archProjectId = createRes.json().id;
+      const archiveRes = await authDelete(ownerToken, `/api/projects/${archProjectId}`);
+      expect(archiveRes.statusCode).toBe(200);
+      const before = await countAttachmentRows();
+
+      const res = await authPost(
+        ownerToken,
+        `/api/projects/${archProjectId}/attachments/init`,
+        photoInit(),
+      );
+      expect(res.statusCode).toBe(404);
+      expect(res.json().code).toBe('NOT_FOUND');
+      expect(await countAttachmentRows()).toBe(before);
+    });
   });
 
   // -------------------------------------------------------------------
-  // AC-402, AC-403 — complete() state machine — pending → ready with
-  //          HEAD verify against ciphertext metadata (ADR-0024). The
-  //          content-type sentinel arms are mechanism. The pre-e2e `startsWith('image/')` thumbnail
-  //          carve-out is gone: every blob is opaque ciphertext under
-  //          the sentinel `application/octet-stream` content-type.
+  // complete() state machine — pending → ready with HEAD verify against
+  // ciphertext metadata (ADR-0024). The content-type sentinel arms are
+  // mechanism. The pre-e2e `startsWith('image/')` thumbnail carve-out is
+  // gone: every blob is opaque ciphertext under the sentinel
+  // `application/octet-stream` content-type.
   // -------------------------------------------------------------------
   describe('complete state machine — pending → ready with HEAD verify against ciphertext metadata', () => {
     /**
@@ -690,7 +701,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(versions?.thumbVersionId).toMatch(/.+/);
     });
 
-    it('returns 409 CONFLICT and leaves the row pending when the original object is missing', async () => {
+    it('AC-402: returns 409 CONFLICT and leaves the row pending when the original object is missing', async () => {
       // Seed an init WITHOUT uploading bytes — the HEAD must miss.
       const initRes = await authPost(
         ownerToken,
@@ -714,10 +725,9 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(status).toBe('pending');
     });
 
-    it('returns 409 CONFLICT when the stored size differs from the declared ciphertextSizeBytes', async () => {
-      // AC-402: complete verifies the
-      // HEAD-reported size against the row's DECLARED `ciphertextSizeBytes`,
-      // NOT plaintext sizeBytes. A ciphertext-size-substitution upload
+    it('AC-402: returns 409 CONFLICT and leaves the row pending when the stored size differs from the declared ciphertextSizeBytes', async () => {
+      // complete verifies the HEAD-reported size against the row's
+      // DECLARED `ciphertextSizeBytes`, NOT plaintext sizeBytes. A ciphertext-size-substitution upload
       // — bytes under a key whose row claims 1KB but the actual stored
       // ciphertext is 2 MB — must land as 409.
       const initRes = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
@@ -752,6 +762,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       );
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('CONFLICT');
+      expect(await fetchAttachmentStatus(body.attachment.id)).toBe('pending');
     });
 
     it('returns 409 CONFLICT when the stored ciphertext size matches the row but the plaintext exceeds the global cap (defence in depth)', async () => {
@@ -886,20 +897,25 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('CONFLICT');
     });
 
-    // AC-403
-    it('returns 409 CONFLICT on double-ack (complete called twice on same id)', async () => {
+    it('AC-403: completing a completed upload again returns 409 CONFLICT and changes nothing', async () => {
       const attId = await seedPendingWithBackingBytes();
       const first = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/${attId}/complete`,
       );
       expect(first.statusCode).toBe(200);
+      const rowBefore = await fetchAttachmentRow(attId);
+      expect(rowBefore).toMatchObject({ status: 'ready' });
+      const auditBefore = await countAuditRows();
+
       const second = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/${attId}/complete`,
       );
       expect(second.statusCode).toBe(409);
       expect(second.json().code).toBe('CONFLICT');
+      expect(await fetchAttachmentRow(attId)).toEqual(rowBefore);
+      expect(await countAuditRows()).toBe(auditBefore);
     });
 
     it('returns 404 NOT_FOUND when complete is called on an id the reaper already removed', async () => {
@@ -931,8 +947,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('NOT_FOUND');
     });
 
-    // AC-412
-    it('returns 404 NOT_FOUND when the project is archived between init and complete', async () => {
+    it('AC-412: returns 404 NOT_FOUND when the project is archived between init and complete', async () => {
       // Race window: init lands on an active project, the project is
       // archived while the bytes upload, then complete tries to flip
       // pending → ready. AC-499 says mutations on archived rows must
@@ -1005,8 +1020,7 @@ describe('Attachment routes — integration (issue #108)', () => {
   // locally; the server never archives ciphertext.
   // -------------------------------------------------------------------
   describe('bulk-fetch per-file payload + caps', () => {
-    // AC-415
-    it('rejects a batch one id over the file cap with 422 BULK_LIMIT_EXCEEDED (limits field present)', async () => {
+    it('AC-415: rejects a batch one id over the file cap with 422 BULK_LIMIT_EXCEEDED (limits field present)', async () => {
       // The server must validate the COUNT before resolving ids, so
       // arbitrary uuids are sufficient — the count check fires
       // first per the spec ("exceeding either cap is rejected").
@@ -1025,8 +1039,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(typeof limits.maxBytes).toBe('number');
     });
 
-    // AC-415
-    it('rejects a batch whose summed plaintext sizeBytes exceeds 20 MB with BULK_LIMIT_EXCEEDED', async () => {
+    it('AC-415: rejects a batch whose summed plaintext sizeBytes exceeds 20 MB with BULK_LIMIT_EXCEEDED', async () => {
       // Seed three ready rows each 8 MB plaintext = 24 MB total,
       // under the 20-file cap but over the 20-MB plaintext bytes cap.
       // The cap is on PLAINTEXT bytes (not ciphertext) because the
@@ -1045,8 +1058,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('BULK_LIMIT_EXCEEDED');
     });
 
-    // AC-414
-    it('rejects with 422 VALIDATION_ERROR when any id belongs to a different project', async () => {
+    it('AC-414: rejects with 422 VALIDATION_ERROR when any id belongs to a different project', async () => {
       // One id from the primary project, one from an unrelated one.
       const otherProjectId = await (async () => {
         const r = await authGet(ownerToken, '/api/projects?limit=200');
@@ -1064,8 +1076,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('VALIDATION_ERROR');
     });
 
-    // AC-414
-    it('rejects with 422 VALIDATION_ERROR when any id references a pending row (whole batch rejected)', async () => {
+    it('AC-414: rejects with 422 VALIDATION_ERROR when any id references a pending row (whole batch rejected)', async () => {
       const initRes = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/init`,
@@ -1086,8 +1097,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('VALIDATION_ERROR');
     });
 
-    // AC-414
-    it('rejects with 422 VALIDATION_ERROR when any id references a hidden row', async () => {
+    it('AC-414: rejects with 422 VALIDATION_ERROR when any id references a hidden row', async () => {
       // Symmetric to the pending-in-batch arm — hidden rows carry
       // a delete marker on the current version, so a fetched
       // ciphertext would be a 404 from storage. Reject before the
@@ -1349,17 +1359,10 @@ describe('Attachment routes — integration (issue #108)', () => {
   // -------------------------------------------------------------------
   // Papierkorb — soft-hide round-trip (ADR-0022).
   //
-  // Covers AC-419 (delete is a soft-hide: status flips ready→hidden with
-  // hiddenAt stamped), AC-422 (restore flips hidden→ready and re-issues
-  // version-ids via copyFromVersion), AC-425 (allowed on archived
-  // projects), AC-412 (hide is not), and AC-421 (the trash listing
-  // surfaces hidden rows, gated on `attachment:trash`).
-  //
-  // Verifies the full hide→trash→restore cycle exercises the new wire:
-  // delete writes status='hidden' + hiddenAt; the trash listing surfaces
-  // it; restore returns it to ready with freshly-issued version-ids.
-  // Permission gate (`attachment:trash`) keeps workers off the trash
-  // surface entirely.
+  // Delete is a soft-hide: status='hidden' + hiddenAt, and a delete
+  // marker on each stored object. Restore copies the hidden version back
+  // as the current one (copyFromVersion). Permission gate
+  // (`attachment:trash`) keeps workers off the trash surface entirely.
   // -------------------------------------------------------------------
   describe('Papierkorb — soft-hide round-trip', () => {
     async function seedReadyAttachment(): Promise<string> {
@@ -1394,61 +1397,68 @@ describe('Attachment routes — integration (issue #108)', () => {
       return body.attachment.id;
     }
 
-    it('hide → trash → restore round-trip: status flips, version-ids re-issued', async () => {
+    it('AC-419: hiding moves the attachment to the Papierkorb and hides its stored objects', async () => {
       const attId = await seedReadyAttachment();
-      const beforeVersions = await fetchAttachmentVersions(attId);
-      expect(beforeVersions?.versionId).toMatch(/.+/);
+      const keys = await fetchAttachmentKeys(attId);
 
-      // Hide.
       const hideRes = await authDelete(
         ownerToken,
         `/api/projects/${projectId}/attachments/${attId}`,
       );
       expect(hideRes.statusCode).toBe(204);
 
-      const hiddenStatus = await fetchAttachmentStatus(attId);
-      expect(hiddenStatus).toBe('hidden');
-
-      // Trash listing contains the row, with hiddenAt populated.
       const trashRes = await authGet(ownerToken, `/api/projects/${projectId}/attachments/trash`);
       expect(trashRes.statusCode).toBe(200);
-      const trashBody = trashRes.json() as { data: Attachment[] };
-      const found = trashBody.data.find((it) => it.id === attId);
-      expect(found).toBeDefined();
-      expect(found!.status).toBe('hidden');
-      expect(found!.hiddenAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      const found = (trashRes.json() as { data: Attachment[] }).data.find((it) => it.id === attId);
+      expect(found).toMatchObject({ status: 'hidden', hiddenAt: expect.stringMatching(/^\d{4}-/) });
 
-      // Live list excludes it.
       const listRes = await authGet(ownerToken, `/api/projects/${projectId}/attachments`);
       expect(listRes.statusCode).toBe(200);
-      const listBody = listRes.json() as { data: Attachment[] };
-      expect(listBody.data.some((it) => it.id === attId)).toBe(false);
+      expect((listRes.json() as { data: Attachment[] }).data.some((it) => it.id === attId)).toBe(
+        false,
+      );
 
-      // Restore.
+      // The current version of each object is now a delete marker.
+      const s = storage();
+      for (const key of [keys!.originalKey, keys!.thumbKey!]) {
+        await expect(s.headObject(key), key).rejects.toBeInstanceOf(StorageObjectNotFoundError);
+      }
+    });
+
+    it('AC-422: restoring makes the attachment and its stored content available again, unchanged', async () => {
+      const attId = await seedReadyAttachment();
+      const keys = await fetchAttachmentKeys(attId);
+      const s = storage();
+      const objectKeys = [keys!.originalKey, keys!.thumbKey!];
+      const bytesBefore = await Promise.all(
+        objectKeys.map(async (k) => (await s.download(k)).data),
+      );
+
+      const hideRes = await authDelete(
+        ownerToken,
+        `/api/projects/${projectId}/attachments/${attId}`,
+      );
+      expect(hideRes.statusCode).toBe(204);
+
       const restoreRes = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/${attId}/restore`,
       );
-      expect({ statusCode: restoreRes.statusCode, body: restoreRes.json() }).toEqual({
-        statusCode: 200,
-        body: expect.objectContaining({ status: 'ready' }),
-      });
-      const restored = restoreRes.json() as Attachment;
-      expect(restored.status).toBe('ready');
-      expect(restored.hiddenAt).toBeNull();
+      expect(restoreRes.statusCode).toBe(200);
+      expect(restoreRes.json()).toMatchObject({ status: 'ready', hiddenAt: null });
 
-      // Fresh version-ids — copyFromVersion produced new current versions.
-      const afterVersions = await fetchAttachmentVersions(attId);
-      expect(afterVersions?.versionId).toMatch(/.+/);
-      // The new ones may equal the old ones only if the bucket is
-      // unversioned (test mis-config); on a versioned bucket every PUT
-      // produces a fresh id, including the server-side copy.
-      expect(afterVersions?.versionId).not.toBe(beforeVersions?.versionId);
-
-      // Trash listing no longer carries it.
-      const trashAfter = await authGet(ownerToken, `/api/projects/${projectId}/attachments/trash`);
-      expect((trashAfter.json() as { data: Attachment[] }).data.some((it) => it.id === attId)).toBe(
+      const listRes = await authGet(ownerToken, `/api/projects/${projectId}/attachments`);
+      expect((listRes.json() as { data: Attachment[] }).data.some((it) => it.id === attId)).toBe(
+        true,
+      );
+      const trashRes = await authGet(ownerToken, `/api/projects/${projectId}/attachments/trash`);
+      expect((trashRes.json() as { data: Attachment[] }).data.some((it) => it.id === attId)).toBe(
         false,
+      );
+
+      const bytesAfter = await Promise.all(objectKeys.map(async (k) => (await s.download(k)).data));
+      expect(bytesAfter.map((b) => Buffer.from(b).toString('base64'))).toEqual(
+        bytesBefore.map((b) => Buffer.from(b).toString('base64')),
       );
     });
 
@@ -1622,28 +1632,11 @@ describe('Attachment routes — integration (issue #108)', () => {
     // binaries in an archived project's trash would silently reap after
     // L days with no recovery path; archive is a reversible state,
     // destruction by lifecycle is not.
-    //
-    // Three arms:
-    //   1. Restore against an archived project succeeds.
-    //   2. Hide against an archived project still rejects (regression
-    //      guard for the archive read-only invariant).
-    //   3. The Papierkorb listing is callable on an archived project so
-    //      the user can SEE what's recoverable.
     // -----------------------------------------------------------------
-    it('restore on an archived project succeeds (hide is irreversible by lifecycle)', async () => {
-      // Seed: ready attachment → hide → archive the project. Restore
-      // must still succeed; without it, lifecycle would silently reap.
-      const attId = await seedReadyAttachment();
-      const hideRes = await authDelete(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/${attId}`,
-      );
-      expect(hideRes.statusCode).toBe(204);
-
-      // Archive on a fresh project so we don't poison the shared one.
-      // Move the (already-hidden) attachment over by re-uploading on a
-      // new project, then archiving — simpler to spin a fresh one with
-      // its own hidden row.
+    it('AC-425: restore on an archived project succeeds (hide is irreversible by lifecycle)', async () => {
+      // Seed: hidden attachment → archive the project. Restore must still
+      // succeed; without it, lifecycle would silently reap. A fresh
+      // project, so archiving does not poison the shared one.
       const customersRes = await authGet(ownerToken, '/api/customers');
       const customers = customersRes.json().customers ?? customersRes.json().data;
       const customerId = customers[0].id;
@@ -1715,14 +1708,9 @@ describe('Attachment routes — integration (issue #108)', () => {
       const restored = restoreRes.json() as Attachment;
       expect(restored.status).toBe('ready');
       expect(restored.hiddenAt).toBeNull();
-
-      // Cleanup: avoid leaving the archived project hanging — leave the
-      // shared `projectId` arm green. (The archived project itself can
-      // stay; subsequent tests don't care.)
-      void attId; // marker — unused in this arm
     });
 
-    it('hide on an archived project is rejected (read-only preview invariant)', async () => {
+    it('AC-412: hide on an archived project is rejected as not found', async () => {
       // Regression guard for the archive read-only contract. The
       // restore-on-archived fix must NOT have lifted the hide-side
       // gate.
@@ -1751,7 +1739,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(hideRes.json().code).toBe('NOT_FOUND');
     });
 
-    it('Papierkorb listing is callable on an archived project (user must see what is recoverable)', async () => {
+    it('AC-425: the Papierkorb listing is callable on an archived project', async () => {
       // The user must be able to inspect the archived project's trash
       // before deciding to restore. This pairs with the restore-on-
       // archived behaviour — listing without restore would be a
@@ -1900,9 +1888,8 @@ describe('Attachment routes — integration (issue #108)', () => {
   // This block bypasses the route layer and constructs `AttachmentService`
   // directly so a flaky storage proxy can inject the failure.
   // -------------------------------------------------------------------
-  // AC-420
   describe('Hide — storage-first atomicity', () => {
-    it('storage.hide failure leaves the row in ready, writes no audit row, and surfaces the error', async () => {
+    it('AC-420: storage.hide failure leaves the row in ready, writes no audit row, and surfaces the error', async () => {
       // Seed one ready row directly. The seeded row has no real
       // backing bytes, but the contract under test never reaches
       // storage successfully — the proxy throws on the first call.
@@ -2134,8 +2121,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(after.unwrappedDek).toBeUndefined();
     });
 
-    // AC-413
-    it('returns 404 NOT_FOUND for a hidden row (status not addressable through download-url)', async () => {
+    it('AC-413: returns 404 NOT_FOUND for a hidden row (status not addressable through download-url)', async () => {
       // Hidden rows have a delete marker on the bucket's current
       // version — issuing a presigned GET would resolve to 404 from
       // storage. Mirror that at the route level so the SW sees a
@@ -2182,8 +2168,7 @@ describe('Attachment routes — integration (issue #108)', () => {
     // HEAD-verify gate ran. 404 matches the reaper-removed branch
     // from the caller's point of view.
     // -----------------------------------------------------------------
-    // AC-413
-    it('returns 404 NOT_FOUND when variant=original and the row is pending', async () => {
+    it('AC-413: returns 404 NOT_FOUND when variant=original and the row is pending', async () => {
       const initRes = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/init`,
@@ -2199,8 +2184,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('NOT_FOUND');
     });
 
-    // AC-413
-    it('returns 404 NOT_FOUND when variant=thumbnail and the row is pending', async () => {
+    it('AC-413: returns 404 NOT_FOUND when variant=thumbnail and the row is pending', async () => {
       const initRes = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/init`,
@@ -2532,6 +2516,19 @@ async function fetchAttachmentStatus(id: string): Promise<string | null> {
     const res = await db.execute(sql`SELECT status FROM attachments WHERE id = ${id} LIMIT 1`);
     const row = res.rows[0] as { status: string } | undefined;
     return row?.status ?? null;
+  } finally {
+    await pool.end();
+  }
+}
+
+/** Every column of one attachment row, for before/after comparison. */
+async function fetchAttachmentRow(id: string): Promise<Record<string, unknown> | null> {
+  const { db, pool } = createDatabase();
+  try {
+    const res = await db.execute(
+      sql`SELECT to_jsonb(a) AS row FROM attachments a WHERE id = ${id}`,
+    );
+    return (res.rows[0] as { row: Record<string, unknown> } | undefined)?.row ?? null;
   } finally {
     await pool.end();
   }

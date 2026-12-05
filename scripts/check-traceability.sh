@@ -3,9 +3,8 @@
 # Traceability check — spec ACs ↔ tests ↔ exceptions (S-ACTR, S-TRAC).
 #
 # Tests are the test spec: an AC is covered when a test of its tier's
-# method cites its ID (ADR-0014) — any test for `[crit]` and `[infra]`, an
-# e2e spec for `[vis]`. There is no hand-kept matrix;
-# `grep -rn AC-397 src e2e` is the map.
+# method names its ID (ADR-0014) — any test for `[crit]` and `[infra]`, an
+# e2e spec for `[vis]`. There is no hand-kept matrix.
 #
 # Inputs:
 #   docs/spec/verification.md                AC definitions:
@@ -24,10 +23,12 @@
 #     now covered, `infra` for a non-[infra] AC, `retired` for a defined
 #     one, a duplicate row, an unknown status.
 #
-# Test file: `*.test.*`, `*.spec.*`, or under `scripts/__tests__/`; e2e
-# spec: `e2e/**/*.spec.*`, except the opt-in demo recordings. A code
-# comment citing an AC must resolve but is not coverage. A component test
-# may cite a `[vis]` AC — it is the PR-time regression catch, not
+# Coverage: an ID in a test, describe or step name in a JS/TS test file
+# (`*.test.*`, `*.spec.*`), as scripts/lib/test-name-citations.mjs parses
+# it; e2e spec: `e2e/**/*.spec.*`, except the opt-in demo recordings. Any
+# other citation — a comment, an assertion message, an `it.each` row, a
+# shell self-test — must resolve but is not coverage (#1210). A component
+# test may name a `[vis]` AC as the PR-time regression catch, not
 # coverage: E2E runs nightly, off the PR gate.
 #
 # Exit 0 = clean, 1 = findings. $TRACEABILITY_ROOT overrides the repo root
@@ -39,6 +40,7 @@
 set -euo pipefail
 export LC_ALL=C
 
+NAMES="$(cd "$(dirname "$0")" && pwd)/lib/test-name-citations.mjs"
 ROOT="${TRACEABILITY_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$ROOT"
 
@@ -101,10 +103,7 @@ for f in "${NOT_REFERENCES[@]}"; do exclude+=(-e "$f"); done
 
 while IFS=: read -r file id; do
   if [[ -n "${tier_of[$id]:-}" ]]; then
-    if [[ "$file" == *.test.* || "$file" == *.spec.* || "$file" == scripts/__tests__/* ]]; then
-      covered[$id]=1
-      [[ "$file" == e2e/*.spec.* && ! "$file" =~ $demo_re ]] && e2e_cited[$id]=1
-    fi
+    continue
   elif [[ "${status_of[$id]:-}" == retired ]]; then
     errors+=("$file: cites retired $id")
   else
@@ -121,6 +120,17 @@ done < <(git ls-files -z | grep -zvxF "${exclude[@]}" |
   xargs -0 grep -oHIP '\bAC-\d+\s*(\.\.|–|—|-)\s*(AC-)?\d+\b' 2>/dev/null | sort -u || true)
 
 # --- Coverage ------------------------------------------------------------
+# Captured, not streamed: a parser failure must fail the check, and a
+# process substitution's exit status is lost.
+mapfile -d '' test_files < <(git ls-files -z | grep -zE '\.(test|spec)\.[cm]?[jt]sx?$' || true)
+names=""
+((${#test_files[@]} > 0)) && names="$(node "$NAMES" "${test_files[@]}")"
+while IFS=: read -r file id; do
+  [[ -n "$id" && -n "${tier_of[$id]:-}" ]] || continue # none, unknown or retired: reported above
+  covered[$id]=1
+  [[ "$file" == e2e/*.spec.* && ! "$file" =~ $demo_re ]] && e2e_cited[$id]=1
+done <<<"$names"
+
 for id in "${!tier_of[@]}"; do
   status="${status_of[$id]:-}"
   if [[ "${tier_of[$id]}" == vis ]]; then

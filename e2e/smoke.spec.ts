@@ -34,16 +34,23 @@ test('app boots, seeded user can log in and log out', async ({ page }) => {
   await expect(page.getByTestId('kanban-board')).toBeVisible();
 
   // ── Step 3: Header shows user's display name ──
-  // AC-24: User indicator shows display name
   const userIndicator = page.getByTestId('user-indicator');
-  await expect(userIndicator).toBeVisible();
-  await expect(userIndicator).toContainText('Thomas Berger');
+  await test.step("AC-24 the header shows the signed-in user's display name", async () => {
+    await expect(userIndicator).toBeVisible();
+    await expect(userIndicator).toContainText('Thomas Berger');
+  });
 
   // ── Step 16: User clicks "Abmelden" — login screen appears ──
-  // AC-25: Clicking "Abmelden" logs out and shows login screen
-  await userIndicator.click();
-  await page.getByTestId('logout-button').click();
+  await test.step('AC-25 Abmelden signs the user out and shows the login screen', async () => {
+    const session = await page.context().cookies();
+    await userIndicator.click();
+    await page.getByTestId('logout-button').click();
 
-  await expect(page.getByTestId('login-form')).toBeVisible();
-  await expect(page.getByTestId('kanban-board')).not.toBeVisible();
+    await expect(page.getByTestId('login-form')).toBeVisible();
+    await expect(page.getByTestId('kanban-board')).not.toBeVisible();
+    // Signed out, not just shown the form: the old session cookie, sent
+    // again, no longer authenticates.
+    await page.context().addCookies(session);
+    expect((await page.request.get('/api/auth/me')).status()).toBe(401);
+  });
 });

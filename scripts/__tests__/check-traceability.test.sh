@@ -165,11 +165,49 @@ d="$(stage)"
 add_line "$d" "$SPEC" '- **AC-6** `[crit]`: Only code mentions this.'
 add_line "$d" src/project.ts "// AC-6"
 assert_case 1 "a code comment is not coverage" "$d" "AC-6: cited by no test"
+
+echo "Case: coverage is a citation in a test, describe or step name"
+# A mention elsewhere in a test file cannot show that a test verifies the
+# AC (#1210): the comment may sit above an unrelated test.
+not_covered() {
+  local label="$1" file="$2" content="$3" d
+  d="$(stage)"
+  add_line "$d" "$SPEC" '- **AC-6** `[crit]`: The system keeps a draft.'
+  add_line "$d" "$file" "$content"
+  assert_case 1 "$label" "$d" "AC-6: cited by no test"
+}
+covered() {
+  local label="$1" file="$2" content="$3" d
+  d="$(stage)"
+  add_line "$d" "$SPEC" '- **AC-6** `[crit]`: The system keeps a draft.'
+  add_line "$d" "$file" "$content"
+  assert_case 0 "$label" "$d"
+}
+T=src/__tests__/draft.test.ts
+not_covered "a comment line in a test file" "$T" $'// AC-6\nit(\'keeps a draft\', () => {});'
+not_covered "a trailing comment in a test" "$T" "it('keeps a draft', () => { expect(1).toBe(1); // AC-6
+});"
+not_covered "a file-header block comment" "$T" $'/**\n * Covers AC-6.\n */\nit(\'keeps a draft\', () => {});'
+not_covered "an assertion message" "$T" "it('keeps a draft', () => { expect(1, 'AC-6').toBe(1); });"
+not_covered "an it.each table row" "$T" "it.each([['AC-6: a draft', 1]])('keeps %s', () => {});"
+not_covered "a shell self-test" scripts/__tests__/draft.test.sh "# AC-6"
+# Named, but nothing runs or verifies it.
+not_covered "an it.todo name" "$T" "it.todo('AC-6: keeps a draft');"
+not_covered "a skipped describe name" "$T" "describe.skip('AC-6: drafts', () => {});"
+not_covered "a test.fixme name" e2e/draft.spec.ts "test.fixme('AC-6 keeps a draft', async () => {});"
+not_covered "a hook title" e2e/draft.spec.ts "test.beforeAll('AC-6 seed', async () => {});"
+covered "an it name" "$T" "it('AC-6: keeps a draft', () => {});"
+covered "a describe name" "$T" "describe('AC-6: drafts', () => { it('keeps one', () => {}); });"
+covered "a test.step name" e2e/draft.spec.ts "test('drafts', async () => { await test.step('AC-6 keeps a draft', async () => {}); });"
+covered "a chained describe name" e2e/draft.spec.ts "test.describe.serial('AC-6 drafts', () => {});"
+covered "a describe.each name" "$T" "describe.each([[1]])('AC-6: draft %s', () => {});"
+covered "a name on its own line" "$T" $'it(\n  \'AC-6: keeps a draft\',\n  () => {},\n);'
+covered "a template-literal name" "$T" 'it(`AC-6: keeps ${"a"} draft`, () => {});'
+covered "a name in a .tsx test" src/__tests__/Draft.test.tsx "it('AC-6: keeps a draft', () => { render(<Draft />); });"
 d="$(stage)"
-add_line "$d" "$SPEC" '- **AC-6** `[infra]`: A repo scan.'
-mkdir -p "$d/scripts/__tests__"
-add_line "$d" scripts/__tests__/scan.test.sh "# AC-6"
-assert_case 0 "a scripts/__tests__ self-test is coverage" "$d"
+add_line "$d" "$SPEC" '- **AC-6** `[vis]`: The card shows its state.'
+add_line "$d" e2e/card.spec.ts $'// AC-6\ntest(\'shows the state\', async () => {});'
+assert_case 1 "a comment in an e2e spec is not [vis] coverage" "$d" "AC-6: [vis] cited by no e2e spec"
 
 echo "Case: [vis] coverage is an e2e spec"
 d="$(stage)"
@@ -196,13 +234,19 @@ add_line "$d" "$SPEC" '- **AC-6** `[crit]`: Only an e2e covers this.'
 add_line "$d" e2e/kanban.spec.ts "test('AC-6: persists', () => {});"
 assert_case 0 "an e2e spec still covers a [crit] AC" "$d"
 
+d="$(stage)"
+printf "it('persists', () => {});\n" >"$d/src/__tests__/project.test.ts"
+printf "test('nine columns', () => {});\n" >"$d/e2e/kanban.spec.ts"
+add_line "$d" "$EXC" "| AC-1 | gap | needs a test |"
+add_line "$d" "$EXC" "| AC-2 | gap | needs an e2e |"
+assert_case 0 "no test name cites an AC" "$d"
+
 echo "Case: exceptions"
 d="$(stage)"
 git -C "$d" rm --quiet --force "$EXC"
 assert_case 1 "exceptions file missing" "$d" "verification-exceptions.md: missing"
 d="$(stage)"
-mkdir -p "$d/scripts/__tests__"
-add_line "$d" scripts/__tests__/image.test.sh "# AC-3"
+add_line "$d" src/__tests__/image.test.ts "it('AC-3: builds', () => {});"
 assert_case 1 "infra row for an AC a test now covers" "$d" "AC-3 is 'infra' but a test cites it"
 d="$(stage)"
 add_line "$d" e2e/kanban.spec.ts "test('AC-4: age', () => {});"

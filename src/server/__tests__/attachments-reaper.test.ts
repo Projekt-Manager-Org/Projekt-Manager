@@ -1,9 +1,5 @@
 /**
- * API integration tests — attachment orphan reaper.
- *
- * Pins AC-408 (deletion with stored objects) and AC-407 (no audit
- * row); the log-line and missing-object clauses are implementation
- * detail, kept as regression tests:
+ * API integration tests — attachment orphan reaper:
  *
  *   - Pending rows older than the configured TTL are removed.
  *   - For each removed row, both `originalKey` and `thumbKey` (when
@@ -20,6 +16,9 @@
  *     provider error) is logged with `error_hint` and the row is still
  *     removed — the metadata-table cleanliness goal trumps a missing
  *     object.
+ *
+ * The log-line and missing-object clauses are implementation detail,
+ * kept as regression tests.
  *
  * Test-module contract: the reaper is invoked directly (no scheduler
  * plumbing). The import path `../services/attachment-orphan-reaper.js`
@@ -335,27 +334,25 @@ describe('Attachment orphan reaper (AC-408)', () => {
     expect((context as { removed_count: number }).removed_count).toBe(0);
   });
 
-  // -------------------------------------------------------------------
-  // Audit invariant — reaper does NOT write an audit_log row.
-  // The audit-mutation check allowlists the reaper; AC-407: an upload that never
-  // completes leaves no audit entry.
-  // -------------------------------------------------------------------
-  it('does not produce an audit_log row for reaped rows', async () => {
+  // The audit-mutation check allowlists the reaper.
+  it('AC-407: does not produce an audit_log row for reaped rows', async () => {
     const now = new Date();
     const ttlMinutes = 15;
 
-    await seedPendingAt(
-      db,
-      seededProjectId,
-      new Date(now.getTime() - (ttlMinutes + 30) * MINUTE_MS),
-      true,
-    );
-    await seedPendingAt(
-      db,
-      seededProjectId,
-      new Date(now.getTime() - (ttlMinutes + 30) * MINUTE_MS),
-      false,
-    );
+    const reaped = [
+      await seedPendingAt(
+        db,
+        seededProjectId,
+        new Date(now.getTime() - (ttlMinutes + 30) * MINUTE_MS),
+        true,
+      ),
+      await seedPendingAt(
+        db,
+        seededProjectId,
+        new Date(now.getTime() - (ttlMinutes + 30) * MINUTE_MS),
+        false,
+      ),
+    ];
 
     const auditBefore = await countAuditRows(db);
 
@@ -367,6 +364,7 @@ describe('Attachment orphan reaper (AC-408)', () => {
       now,
     });
 
+    for (const { id } of reaped) expect(await fetchStatus(db, id)).toBeNull();
     const auditAfter = await countAuditRows(db);
     expect(auditAfter).toBe(auditBefore);
   });

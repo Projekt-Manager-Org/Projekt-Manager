@@ -229,49 +229,40 @@ describe('CustomerManagement — name autocomplete', () => {
   });
 });
 
-// AC-756: in-flight mutation lock covers the soft-confirm dialog — a
-// second submit opened while the confirm is awaiting user input must
-// not fire a second create when the confirm resolves.
-describe('CustomerManagement — soft-confirm double-click protection', () => {
-  it('fires only one create call when the user double-clicks during the confirm dialog', async () => {
-    // One existing customer whose name collides case-insensitively →
-    // submit triggers the soft-confirm modal.
+describe('AC-756: CustomerManagement — a create in flight sends no second request', () => {
+  it('ignores a repeated submit and its duplicate-name confirmation', async () => {
+    // An existing customer with the same name: each submit asks for confirmation.
     customerListMock.mockResolvedValue(
       ok({ customers: [{ id: 'c-1', name: 'Ada' } as Customer], total: 1 }),
     );
-    customerCreateMock.mockResolvedValue(ok({ id: 'srv-1', name: 'Ada' } as Customer));
+    let resolveCreate!: (r: CustomerCreateResult) => void;
+    customerCreateMock.mockImplementation(
+      () => new Promise<CustomerCreateResult>((r) => (resolveCreate = r)),
+    );
+    const confirm = () =>
+      act(async () => {
+        useConfirmStore.getState().resolve(true);
+      });
 
     render(<CustomerManagement />);
-
     await userEvent.click(screen.getByTestId('customer-create-button'));
     await userEvent.type(screen.getByTestId('customer-name-input'), 'Ada');
-
-    // Wait until the autocomplete fetch completes so the exact-match
-    // memo is populated and submit will open the confirm.
+    // The exact match is known only once the autocomplete fetch settles.
     await waitFor(() =>
       expect(customerListMock).toHaveBeenCalledWith(expect.objectContaining({ search: 'Ada' })),
     );
-
     const submit = screen.getByTestId('customer-submit');
-    // First click opens the confirm dialog; handler is awaiting the
-    // resolver. Second click must be rejected by the submitting guard.
     await userEvent.click(submit);
-    await userEvent.click(submit);
+    await confirm();
+    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
 
-    // Resolve the confirm with 'proceed'. Under the fix, exactly one
-    // create call fires. Under the bug, `useConfirmStore.request`'s
-    // preemption cancels the first dialog and the second click opens a
-    // new one — when resolved, it would fire a create call from the
-    // second handler invocation, but NOT from the first (which was
-    // cancelled). So the bug signature is actually "zero OR two calls";
-    // the fix guarantees exactly one.
+    await userEvent.click(submit);
+    fireEvent.submit(submit.closest('form')!);
+    await confirm();
     await act(async () => {
-      useConfirmStore.getState().resolve(true);
+      resolveCreate(ok({ id: 'srv-1', name: 'Ada' } as Customer));
     });
 
-    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
-    // Give any phantom second call room to fire, then assert stability.
-    await new Promise((r) => setTimeout(r, 50));
     expect(customerCreateMock).toHaveBeenCalledTimes(1);
   });
 });
