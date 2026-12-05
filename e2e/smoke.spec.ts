@@ -41,10 +41,16 @@ test('app boots, seeded user can log in and log out', async ({ page }) => {
   });
 
   // ── Step 16: User clicks "Abmelden" — login screen appears ──
-  // AC-25: Clicking "Abmelden" logs out and shows login screen
-  await userIndicator.click();
-  await page.getByTestId('logout-button').click();
+  await test.step('AC-25 Abmelden signs the user out and shows the login screen', async () => {
+    const session = await page.context().cookies();
+    await userIndicator.click();
+    await page.getByTestId('logout-button').click();
 
-  await expect(page.getByTestId('login-form')).toBeVisible();
-  await expect(page.getByTestId('kanban-board')).not.toBeVisible();
+    await expect(page.getByTestId('login-form')).toBeVisible();
+    await expect(page.getByTestId('kanban-board')).not.toBeVisible();
+    // Signed out, not just shown the form: the old session cookie, sent
+    // again, no longer authenticates.
+    await page.context().addCookies(session);
+    expect((await page.request.get('/api/auth/me')).status()).toBe(401);
+  });
 });

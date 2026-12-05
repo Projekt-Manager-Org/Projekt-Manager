@@ -979,7 +979,7 @@ test.describe('Kanban board flows', () => {
         await page.getByTestId('view-toggle-kanban').click();
         await expect(page.getByTestId('kanban-board')).toBeVisible();
 
-        // AC-25: Clicking "Abmelden" logs out and shows login screen
+        // Sign out (AC-25 is asserted in smoke.spec.ts).
         await page.getByTestId('user-indicator').click();
         await page.getByTestId('logout-button').click();
 
