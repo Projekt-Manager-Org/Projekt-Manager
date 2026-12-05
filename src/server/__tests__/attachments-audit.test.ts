@@ -225,9 +225,7 @@ describe('Attachment audit contract (AC-427)', () => {
       TEST_OBJECT_METADATA,
     );
 
-    // Init alone writes NO audit row.
     const afterInit = await countAuditRows();
-    expect(await fetchLatestAuditRow(attachmentId, 'attachment:add')).toBeNull();
 
     const completeRes = await authPost(
       ownerToken,

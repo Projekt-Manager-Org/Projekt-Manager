@@ -339,18 +339,20 @@ describe('Attachment orphan reaper (AC-408)', () => {
     const now = new Date();
     const ttlMinutes = 15;
 
-    await seedPendingAt(
-      db,
-      seededProjectId,
-      new Date(now.getTime() - (ttlMinutes + 30) * MINUTE_MS),
-      true,
-    );
-    await seedPendingAt(
-      db,
-      seededProjectId,
-      new Date(now.getTime() - (ttlMinutes + 30) * MINUTE_MS),
-      false,
-    );
+    const reaped = [
+      await seedPendingAt(
+        db,
+        seededProjectId,
+        new Date(now.getTime() - (ttlMinutes + 30) * MINUTE_MS),
+        true,
+      ),
+      await seedPendingAt(
+        db,
+        seededProjectId,
+        new Date(now.getTime() - (ttlMinutes + 30) * MINUTE_MS),
+        false,
+      ),
+    ];
 
     const auditBefore = await countAuditRows(db);
 
@@ -362,6 +364,7 @@ describe('Attachment orphan reaper (AC-408)', () => {
       now,
     });
 
+    for (const { id } of reaped) expect(await fetchStatus(db, id)).toBeNull();
     const auditAfter = await countAuditRows(db);
     expect(auditAfter).toBe(auditBefore);
   });
