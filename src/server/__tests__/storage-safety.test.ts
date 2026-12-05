@@ -1,8 +1,9 @@
 /**
  * Boot-time bucket-safety probe and capability self-test — unit tests for
- * the pure validator and integration tests against the real MinIO surface:
- * it satisfies the canonical shape that init-storage.sh produces, and the
- * client reads the provider's answer to the capability probe fail-closed.
+ * the pure validator, the orchestrator and the storage client's reading of
+ * the provider's answer to the capability probe (S3 `send` mocked), plus
+ * one integration test confirming the real MinIO surface satisfies the
+ * canonical shape that init-storage.sh produces.
  *
  * The validator is the load-bearing logic; the IO method on the storage
  * client just shapes SDK output into the snapshot shape. Table-driven
@@ -70,6 +71,30 @@ describe('evaluateBucketSafety — happy path', () => {
       objectLock: { enabled: true, defaultMode: 'COMPLIANCE', defaultDays: 2 },
     });
     expect(verdict).toEqual({ ok: true });
+  });
+
+  // ExpiredObjectDeleteMarker is intentionally not required — see safety.ts
+  // file header. B2's native lifecycle handles delete-marker cleanup
+  // implicitly via daysFromHidingToDeleting, and B2's S3-compat surface
+  // never sets the field. Requiring it would refuse to start against a
+  // correctly-configured B2 bucket. This test pins the relaxed contract:
+  // a rule that has NoncurrentVersionExpiration but no Expiration block at
+  // all is the canonical B2 shape and must pass.
+  it('passes when ExpiredObjectDeleteMarker is absent (B2 native shape)', () => {
+    const verdict = evaluateBucketSafety(withRule({ expireDeleteMarker: false }));
+    expect(verdict).toEqual({ ok: true });
+  });
+});
+
+// Regression tests for operator diagnostics, beyond what AC-236 asks.
+describe('evaluateBucketSafety — operator diagnostics', () => {
+  // Defensive name-based check — surfaces the B2 portal moniker in the
+  // failure message even when the structural shape has already been
+  // rejected. Useful for operators reading logs.
+  it('fails when the rule ID matches the B2 deny-listed moniker daysFromUploadingToHiding', () => {
+    const verdict = evaluateBucketSafety(withRule({ id: 'daysFromUploadingToHiding-something' }));
+    expect(verdict.ok).toBe(false);
+    if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/daysFromUploadingToHiding/);
   });
 });
 
@@ -154,18 +179,6 @@ describe('AC-236: evaluateBucketSafety — lifecycle failures', () => {
     }
   });
 
-  // ExpiredObjectDeleteMarker is intentionally not required — see safety.ts
-  // file header. B2's native lifecycle handles delete-marker cleanup
-  // implicitly via daysFromHidingToDeleting, and B2's S3-compat surface
-  // never sets the field. Requiring it would refuse to start against a
-  // correctly-configured B2 bucket. This test pins the relaxed contract:
-  // a rule that has NoncurrentVersionExpiration but no Expiration block at
-  // all is the canonical B2 shape and must pass.
-  it('passes when ExpiredObjectDeleteMarker is absent (B2 native shape)', () => {
-    const verdict = evaluateBucketSafety(withRule({ expireDeleteMarker: false }));
-    expect(verdict).toEqual({ ok: true });
-  });
-
   // Itemized deny list — one case per disallowed action so a regression
   // that softens the message or drops the check trips the specific row.
   it('fails when Expiration.Days > 0 (auto-hides live data — equivalent to B2 daysFromUploadingToHiding)', () => {
@@ -208,26 +221,6 @@ describe('AC-236: evaluateBucketSafety — lifecycle failures', () => {
     if (!verdict.ok)
       expect(verdict.failures.join(' ')).toMatch(/mixes Expiration.*NoncurrentVersionExpiration/);
   });
-
-  // Defensive name-based check — surfaces the B2 portal moniker in the
-  // failure message even when the structural shape has already been
-  // rejected. Useful for operators reading logs.
-  it('fails when the rule ID matches the B2 deny-listed moniker daysFromUploadingToHiding', () => {
-    const verdict = evaluateBucketSafety(withRule({ id: 'daysFromUploadingToHiding-something' }));
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/daysFromUploadingToHiding/);
-  });
-
-  // The acceptable shape: NoncurrentVersionExpiration.NoncurrentDays = L
-  // is the only required field on the rule. Both shapes are accepted —
-  // with ExpiredObjectDeleteMarker = true (MinIO/AWS idiom) or without
-  // (B2 native, which reaps delete markers implicitly). Reaffirmed here
-  // as a dedicated row so a future change that narrows it further trips a
-  // specific test rather than a side effect.
-  it('passes when the only expiration field is NoncurrentVersionExpiration.NoncurrentDays', () => {
-    const verdict = evaluateBucketSafety(withRule({ noncurrentDays: 2 }));
-    expect(verdict).toEqual({ ok: true });
-  });
 });
 
 describe('AC-236: evaluateBucketSafety — R > L is a hard failure', () => {
@@ -239,15 +232,6 @@ describe('AC-236: evaluateBucketSafety — R > L is a hard failure', () => {
     });
     expect(verdict.ok).toBe(false);
     if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/R \(7d.*\) > L \(2d/);
-  });
-
-  it('passes when R = L', () => {
-    const verdict = evaluateBucketSafety({
-      ...CANONICAL_CONFIG,
-      objectLock: { enabled: true, defaultMode: 'COMPLIANCE', defaultDays: 2 },
-      lifecycleRules: [{ ...CANONICAL_RULE, noncurrentDays: 2 }],
-    });
-    expect(verdict).toEqual({ ok: true });
   });
 });
 
@@ -407,32 +391,29 @@ describe('assertStorageBucketSafe — integration with the dev MinIO bucket', ()
     const client = makeClient();
     await assertStorageBucketSafe(client);
   });
+});
 
-  // The probe is answered by the provider; only AccessDenied proves the
-  // credential cannot destroy versions.
-  describe('AC-237: the capability probe reads only AccessDenied as proof', () => {
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
+// The probe is answered by the provider; only AccessDenied proves the
+// credential cannot destroy versions.
+describe('AC-237: the capability probe reads only AccessDenied as proof', () => {
+  const probe = () => createStorageClientFromEnv(getEnv()).probeDeleteVersionCapability();
 
-    it('reads a 2xx answer as unexpected-success', async () => {
-      vi.spyOn(S3Client.prototype, 'send').mockResolvedValueOnce({} as never);
-      await expect(makeClient().probeDeleteVersionCapability()).resolves.toEqual({
-        kind: 'unexpected-success',
-      });
-    });
-
-    it.each(['NoSuchVersion', 'TimeoutError'])(
-      'reads a %s error as unexpected-error',
-      async (name) => {
-        vi.spyOn(S3Client.prototype, 'send').mockRejectedValueOnce(
-          Object.assign(new Error('provider answer'), { name }),
-        );
-        await expect(makeClient().probeDeleteVersionCapability()).resolves.toMatchObject({
-          kind: 'unexpected-error',
-          errorName: name,
-        });
-      },
-    );
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
+
+  it('reads a 2xx answer as unexpected-success', async () => {
+    vi.spyOn(S3Client.prototype, 'send').mockResolvedValueOnce({} as never);
+    await expect(probe()).resolves.toEqual({ kind: 'unexpected-success' });
+  });
+
+  it.each(['NoSuchVersion', 'TimeoutError'])(
+    'reads a %s error as unexpected-error',
+    async (name) => {
+      vi.spyOn(S3Client.prototype, 'send').mockRejectedValueOnce(
+        Object.assign(new Error('provider answer'), { name }),
+      );
+      await expect(probe()).resolves.toMatchObject({ kind: 'unexpected-error', errorName: name });
+    },
+  );
 });
