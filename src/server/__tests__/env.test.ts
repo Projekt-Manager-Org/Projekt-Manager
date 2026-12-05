@@ -435,6 +435,28 @@ describe('start.ts call-site pins for the startup guards', () => {
     expect(stripped).toMatch(/\bassertAppServerEnv\s*\(\s*env\s*\)/);
   });
 
+  // The probe's rejection must reach start()'s caller unhandled: a chained
+  // .catch() or an enclosing try in start() would let a failing bucket boot.
+  it('AC-236, AC-237: a failing bucket-safety probe refuses to start — awaited unguarded before listen(), start() rejection exits 1', () => {
+    const body = stripped.slice(stripped.search(/\basync\s+function\s+start\s*\(/));
+    const probe = body.search(/\bawait\s+assertStorageBucketSafe\s*\(\s*\w+\s*,?\s*\)\s*;/);
+    expect(probe, 'unchained `await assertStorageBucketSafe(…);` not found').toBeGreaterThan(0);
+    expect(probe).toBeLessThan(body.search(/\.listen\s*\(/));
+
+    // Block openers enclosing the probe; none may be a `try`.
+    const open: boolean[] = [];
+    for (const m of body.slice(0, probe).matchAll(/(\btry\s*)?\{|\}/g)) {
+      if (m[0] === '}') open.pop();
+      else open.push(m[1] !== undefined);
+    }
+    expect(open.length, 'probe is not inside start()').toBeGreaterThan(0);
+    expect(open, 'probe sits inside a try block').not.toContain(true);
+
+    expect(stripped).toMatch(
+      /\bstart\(\)\s*\.catch\(\s*\(\w*\)\s*=>\s*\{[^}]*\bprocess\.exit\(1\)/,
+    );
+  });
+
   // Same technique as the guard above: the reaper module owns the sweep
   // logic (unit-tested in session-reaper.test.ts), but the wiring in
   // start.ts is what actually schedules it in the running binary. A
