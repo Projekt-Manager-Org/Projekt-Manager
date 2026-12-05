@@ -115,15 +115,18 @@ describe('Authentication & Session Management', () => {
       });
       expect(res.statusCode).toBe(200);
 
-      const setCookie = res.headers['set-cookie'];
-      const cookieStr = Array.isArray(setCookie) ? setCookie[0] : setCookie;
-      const token = /session=([^;]+)/.exec(cookieStr ?? '')?.[1];
+      const setCookie = res.headers['set-cookie'] ?? [];
+      const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
+      const token = cookies.map((c) => /^session=([^;]+)/.exec(c)?.[1]).find(Boolean);
       expect(token).toBeDefined();
-      // Unreadable by page scripts; withheld from cross-site requests.
-      const attributes = cookieStr!.split(';').map((a) => a.trim());
-      expect(attributes).toContain('HttpOnly');
-      expect(attributes).toContain('SameSite=Strict');
-      // Nowhere a page script could read it.
+      // Every cookie carrying it: unreadable by page scripts, withheld
+      // from cross-site requests.
+      for (const cookie of cookies.filter((c) => c.includes(token!))) {
+        const attributes = cookie.split(';').map((a) => a.trim());
+        expect(attributes, cookie).toContain('HttpOnly');
+        expect(attributes, cookie).toContain('SameSite=Strict');
+      }
+      // Nowhere else a page script could read it.
       expect(res.body).not.toContain(token);
       for (const [name, value] of Object.entries(res.headers)) {
         if (name !== 'set-cookie') expect(String(value), name).not.toContain(token);
