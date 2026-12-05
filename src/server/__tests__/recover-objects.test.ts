@@ -90,12 +90,16 @@ describe('binary recovery tool', () => {
 
   const plaintexts = new Map<string, Buffer>();
   let cutoff: Date;
+  /** After the last fixture write; every listed version was written before it. */
+  let writtenBy: Date;
+  /** `[key, versionId]` of every version written, in write order. */
+  const writtenVersions: Array<[string, string]> = [];
   let orphanFirstPlaintext: Buffer;
   /** Not the deployed key — `wrongRecipient` is wrapped to it. */
   let other: { identity: string; recipient: string };
 
   async function put(key: string, body: Buffer, metadata: Record<string, string>) {
-    await s3.send(
+    const { VersionId } = await s3.send(
       new PutObjectCommand({
         Bucket: storage.bucket,
         Key: prefix + key,
@@ -104,6 +108,7 @@ describe('binary recovery tool', () => {
         Metadata: metadata,
       }),
     );
+    writtenVersions.push([key, VersionId!]);
   }
 
   /** Valid object: fresh DEK, real envelope; remembers its plaintext. */
@@ -182,6 +187,10 @@ describe('binary recovery tool', () => {
     });
 
     await put(keys.probe, Buffer.from('x'), {});
+    writtenBy = new Date();
+    // A write time taken at recovery would fall after `writtenBy`, even
+    // truncated to the second.
+    await sleep(1100);
   });
 
   afterAll(() => {
@@ -193,8 +202,13 @@ describe('binary recovery tool', () => {
     const dir = outDir();
     const result = await recoverObjects({ storage, identityPath, since: cutoff, outDir: dir });
 
-    // One entry per version: 4 recovered (two versions of `orphan`) + 5 failed.
-    expect(result.entries).toHaveLength(9);
+    // One entry per version since the cutoff, by its own version id:
+    // 4 recovered (two versions of `orphan`) + 5 failed.
+    const sinceCutoff = writtenVersions.filter(
+      ([key]) => key !== keys.beforeCutoff && key !== keys.probe,
+    );
+    expect(sinceCutoff).toHaveLength(9);
+    expect(result.entries.map((e) => [e.key, e.versionId]).sort()).toEqual(sinceCutoff.sort());
     const byKey = new Map<string, RecoveryIndexEntry[]>();
     for (const e of result.entries) byKey.set(e.key, [...(byKey.get(e.key) ?? []), e]);
     const only = (key: string) => {
@@ -208,7 +222,6 @@ describe('binary recovery tool', () => {
     // delete marker. Plaintext must round-trip byte-equal.
     const orphanVersions = byKey.get(keys.orphan) ?? [];
     expect(orphanVersions.map((e) => e.outcome)).toEqual(['recovered', 'recovered']);
-    expect(new Set(orphanVersions.map((e) => e.versionId)).size).toBe(2);
     const orphanPlaintexts = orphanVersions.map(plaintextOf);
     expect(orphanPlaintexts).toContainEqual(orphanFirstPlaintext);
     expect(orphanPlaintexts).toContainEqual(plaintexts.get(keys.orphan));
@@ -219,10 +232,9 @@ describe('binary recovery tool', () => {
       expect(Buffer.compare(plaintextOf(entry), plaintexts.get(key)!)).toBe(0);
     }
     for (const entry of result.entries) {
-      expect(entry.versionId, entry.key).toMatch(/.+/);
-      expect(new Date(entry.lastModified).getTime(), entry.key).toBeGreaterThanOrEqual(
-        cutoff.getTime(),
-      );
+      const writeTime = new Date(entry.lastModified).getTime();
+      expect(writeTime, entry.key).toBeGreaterThanOrEqual(cutoff.getTime());
+      expect(writeTime, entry.key).toBeLessThanOrEqual(writtenBy.getTime());
     }
     expect(only(keys.invoice).invoiceNumber).toBe('RE-2026-0042');
 
