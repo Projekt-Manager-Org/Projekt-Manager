@@ -216,8 +216,7 @@ sudo mkdir -p /opt/projekt-manager
 sudo chown deploy:deploy /opt/projekt-manager
 sudo -u deploy git clone https://github.com/Projekt-Manager-Org/Projekt-Manager.git /opt/projekt-manager
 
-# 2. Install age
-sudo apt update && sudo apt install -y age
+# 2. Install age per CONTRIBUTING.md § Runtime Requirements
 
 # 3. Upload secrets.env.age (see "Rotate a secret" above for the scp flow)
 #    No GHCR login step — the packages are public.
