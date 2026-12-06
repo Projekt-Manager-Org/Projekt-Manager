@@ -129,9 +129,12 @@ function initOk() {
   };
 }
 
+// Filter inside waitFor: another file's row may render before this one.
 const failedRow = (name: string) =>
-  screen.findAllByTestId('upload-failed-row').then((rows) => {
-    const row = rows.find((r) => r.textContent?.includes(name));
+  waitFor(() => {
+    const row = screen
+      .getAllByTestId('upload-failed-row')
+      .find((r) => r.textContent?.includes(name));
     if (!row) throw new Error(`no failed row for ${name}`);
     return row;
   });
