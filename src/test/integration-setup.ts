@@ -97,7 +97,7 @@
  */
 
 import pg from 'pg';
-import { execFileSync } from 'node:child_process';
+import { ageKeyPair } from './ageKeys.js';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -147,19 +147,7 @@ const binaryIdentityPath = path.join(
   `projekt-manager-binary-identity-${process.pid}.txt`,
 );
 
-// Generate the keypair — `age-keygen` writes the private half to stdout
-// and emits a `Public key: …` line on stderr; we ignore the stderr noise
-// (per-fork log spam during test runs) and re-derive the public half
-// cleanly via `age-keygen -y`.
-const binaryIdentity = execFileSync('age-keygen', {
-  encoding: 'utf-8',
-  stdio: ['ignore', 'pipe', 'ignore'],
-}).trim();
-const binaryRecipient = execFileSync('age-keygen', ['-y'], {
-  input: binaryIdentity,
-  encoding: 'utf-8',
-  stdio: ['pipe', 'pipe', 'ignore'],
-}).trim();
+const { identity: binaryIdentity, recipient: binaryRecipient } = ageKeyPair('x25519');
 
 // Mode 0600 — the boot probe (`assertBinaryIdentityLoaded`) will read
 // it back; production tmpfs uses 0400 with a privileged loader, but

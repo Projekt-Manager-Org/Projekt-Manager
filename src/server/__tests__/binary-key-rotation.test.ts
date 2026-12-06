@@ -12,11 +12,11 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { ageKeyPair } from '../../test/ageKeys.js';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,18 +38,6 @@ const ROTATED_ENV_KEYS = [
   'BINARY_AGE_RETIRED_RECIPIENTS',
   'BINARY_AGE_IDENTITY_PATH',
 ] as const;
-
-function freshAgeIdentity(): { identity: string; recipient: string } {
-  const identity = execFileSync('age-keygen', {
-    encoding: 'utf-8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  }).trim();
-  const recipient = execFileSync('age-keygen', ['-y'], {
-    input: identity,
-    encoding: 'utf-8',
-  }).trim();
-  return { identity, recipient };
-}
 
 describe('Binary key rotation (#554)', () => {
   let rotated: FastifyInstance;
@@ -152,7 +140,7 @@ describe('Binary key rotation (#554)', () => {
       identity: readFileSync(env.BINARY_AGE_IDENTITY_PATH, 'utf-8').trim(),
       recipient: env.BINARY_AGE_RECIPIENT!,
     };
-    const key2 = freshAgeIdentity();
+    const key2 = ageKeyPair('x25519');
     activeOnlyIdentity = key2.identity;
     retiredOnlyIdentity = key1.identity;
 

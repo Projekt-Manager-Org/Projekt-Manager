@@ -34,7 +34,7 @@ Expected: a `tmpfs:` entry under `services.app` of the form `/run/binary-key:mod
 
 ## 2. Generate the age key pair
 
-The private identity is the root of the binary recovery chain. Lost private identity = unrecoverable customer deliverables (binaries are work-product, not recovery artifacts — [ADR-0024 §Consequences](../../adr/0024-binary-attachment-e2e-encryption.md#negative)). Generate it on the operator workstation per [Key custody § New identity](../index.md#new-identity). The `age1...` recipient it prints is what `BINARY_AGE_RECIPIENT` takes in §3. Without an off-system copy, losing the password-manager entry makes every customer binary on B2 unreadable forever.
+The private identity is the root of the binary recovery chain. Lost private identity = unrecoverable customer deliverables (binaries are work-product, not recovery artifacts — [ADR-0024 §Consequences](../../adr/0024-binary-attachment-e2e-encryption.md#negative)). Generate it on the operator workstation per [Key custody § New identity](../index.md#new-identity), with `-pq=false`. The `age1...` recipient it prints is what `BINARY_AGE_RECIPIENT` takes in §3. Without an off-system copy, losing the password-manager entry makes every customer binary on B2 unreadable forever.
 
 ## 3. Push the recipient to the VPS
 
