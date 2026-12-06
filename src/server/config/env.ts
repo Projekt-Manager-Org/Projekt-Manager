@@ -485,6 +485,24 @@ export function validateEnvRuntime(): Env {
   return parseAndAggregate(process.env, { runAllGuards: false });
 }
 
+const r2Schema = envSchema.pick({
+  R2_ENDPOINT: true,
+  R2_BUCKET: true,
+  R2_ACCESS_KEY_ID: true,
+  R2_SECRET_ACCESS_KEY: true,
+  R2_REGION: true,
+});
+export type R2Env = z.infer<typeof r2Schema>;
+
+/**
+ * Only the R2 values, through the same schema. For the backup-runner
+ * operator subcommands (#1241), which run without the app's
+ * configuration: no database, no recipient.
+ */
+export function r2EnvRuntime(): R2Env {
+  return r2Schema.parse(process.env);
+}
+
 /**
  * Pre-flight / test path. Pure function over the supplied record. Runs
  * the schema AND every cross-field guard in one pass; all offences are

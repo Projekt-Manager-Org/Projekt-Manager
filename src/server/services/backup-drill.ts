@@ -34,7 +34,6 @@
  */
 
 import fs from 'node:fs/promises';
-import { z } from 'zod';
 import type { Database } from '../db/connection.js';
 import { getBackupStatus } from '../repositories/backupStatus.js';
 import {
@@ -43,6 +42,7 @@ import {
   type Manifest,
   type StatusMirrorWriter,
 } from './backup.js';
+import { checkArtifact } from './backupArtifactCheck.js';
 
 export interface DrillResult {
   outcome: 'ok' | 'failed' | 'skipped';
@@ -89,12 +89,6 @@ export interface DrillOptions {
   verifyManifest?: (dump: Uint8Array) => Promise<Manifest>;
 }
 
-/** The decrypted sidecar is file input: checked before it is compared. */
-const manifestSchema = z.record(
-  z.string(),
-  z.object({ rowCount: z.number(), checksum: z.string() }),
-);
-
 /**
  * Execute one Tier 2 drill. See module header for the skip semantics.
  */
@@ -136,36 +130,24 @@ export async function runDrill(opts: DrillOptions): Promise<DrillResult> {
     return { outcome: 'failed', reason: `decrypt: ${message}` };
   }
 
-  let expectedManifest: Manifest;
-  try {
-    expectedManifest = manifestSchema.parse(JSON.parse(new TextDecoder().decode(manifestPlain)));
-  } catch {
-    await record(false, 'drill-manifest: unreadable');
-    return { outcome: 'failed', reason: 'manifest-unreadable' };
-  }
-
-  // Verify. The verify hook is mandatory for non-skip paths; if the
-  // caller forgot to wire it, fail loudly rather than silently "pass".
-  if (!opts.verifyManifest) {
-    // A configuration error, not a verify failure — but recorded as a
-    // failed drill all the same: an unverified backup must not read green.
-    await record(false, 'drill-config: verify hook missing');
-    return { outcome: 'failed', reason: 'verify-not-wired' };
-  }
-
-  let restoreManifest: Manifest;
-  try {
-    restoreManifest = await opts.verifyManifest(plaintext);
-  } catch (err) {
-    const message = errorMessage(err);
-    await record(false, `drill-verify: ${message}`);
-    return { outcome: 'failed', reason: `verify: ${message}` };
-  }
-
-  const mismatchedTable = firstDivergingTable(expectedManifest, restoreManifest);
-  if (mismatchedTable) {
-    await record(false, `drill-mismatch on ${mismatchedTable}`);
-    return { outcome: 'failed', reason: 'manifest-mismatch', mismatchedTable };
+  const check = await checkArtifact(plaintext, manifestPlain, opts.verifyManifest);
+  if (!check.ok) {
+    switch (check.stage) {
+      case 'manifest-unreadable':
+        await record(false, 'drill-manifest: unreadable');
+        return { outcome: 'failed', reason: 'manifest-unreadable' };
+      case 'verify-not-wired':
+        // A configuration error, not a verify failure — but recorded as a
+        // failed drill all the same.
+        await record(false, 'drill-config: verify hook missing');
+        return { outcome: 'failed', reason: 'verify-not-wired' };
+      case 'verify':
+        await record(false, `drill-verify: ${check.message}`);
+        return { outcome: 'failed', reason: `verify: ${check.message}` };
+      case 'mismatch':
+        await record(false, `drill-mismatch on ${check.table}`);
+        return { outcome: 'failed', reason: 'manifest-mismatch', mismatchedTable: check.table };
+    }
   }
 
   await record(true, null);
@@ -200,17 +182,4 @@ async function inspectIdentity(identityPath: string): Promise<'absent' | 'empty'
     // in logs; skip silently and the operator re-runs load-drill-key.sh.
     return 'absent';
   }
-}
-
-function firstDivergingTable(source: Manifest, restore: Manifest): string | null {
-  const allTables = new Set([...Object.keys(source), ...Object.keys(restore)]);
-  const sorted = [...allTables].sort();
-  for (const table of sorted) {
-    const s = source[table];
-    const r = restore[table];
-    if (!s || !r) return table;
-    if (s.rowCount !== r.rowCount) return table;
-    if (s.checksum !== r.checksum) return table;
-  }
-  return null;
 }
