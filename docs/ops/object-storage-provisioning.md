@@ -101,7 +101,7 @@ The binary recovery tool ([AC-374](../spec/verification.md#1526-attachments)) ru
 b2 key create --bucket prmng-object-storage prmng-recovery listFiles,readFiles
 ```
 
-`prmng-recovery` is the key's name (a label in `b2 key list`); `--bucket` restricts the key to that bucket. `listFiles` covers `ListObjectVersions`, `readFiles` covers `HeadObject` / `GetObject` ([B2 S3 app keys](https://www.backblaze.com/docs/cloud-storage-s3-compatible-app-keys)). No write, no hide. Store both halves in the password manager only — not on the VPS. Used by the [monthly drill](binary-key/drills.md) and the [DR restore](backup/recovery.md#6-restore-into-production).
+`prmng-recovery` is the key's name (a label in `b2 key list`); `--bucket` restricts the key to that bucket. `listFiles` covers `ListObjectVersions`, `readFiles` covers `HeadObject` / `GetObject` ([B2 S3 app keys](https://www.backblaze.com/docs/cloud-storage-s3-compatible-app-keys)). No write, no hide. Store both halves in the password manager only — not on the VPS. Used by the [monthly drill](binary-key/drills.md) and the [DR restore](backup/recovery.md#3-restore-into-production).
 
 ## CORS rule on the bucket
 

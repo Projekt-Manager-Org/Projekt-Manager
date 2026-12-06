@@ -26,7 +26,8 @@ sudo -u deploy docker stop projekt-manager-backup-1
 
    To rotate: rerun [setup.md §2](setup.md#2-generate-the-age-key-pair) into a new password-manager entry; mark the old one "retired, read-only" ([Key custody](../index.md#key-custody)).
 
-4. **Push the new creds to the VPS.** Rerun [setup.md §3](setup.md#3-push-r2-credentials--recipient-to-the-vps), changing what you renewed: the R2 values, `AGE_RECIPIENT`, or both.
+4. **Push the new creds to the VPS** in one [`edit-secrets.sh`](../manual-deploy.md#rotate-a-secret) editor run: the renewed R2 values, `AGE_RECIPIENT` (from the new entry per the [recipient check](../index.md#working-file)), or both. Its `secrets.env.age.prev` is step 7's rollback; a second run would replace it.
+
 5. **Redeploy.** Rerun [setup.md §4](setup.md#4-first-deploy).
 6. **Restart the scheduler.** Bring the backup service back up so the next interval tick fires. No-op if the redeploy in step 5 already recreated and started the `backup` container (deploy.sh uses `--profile backup up -d` so the backup service is in the managed set); otherwise this flips it from the pre-step-1 stopped state:
 
@@ -34,4 +35,4 @@ sudo -u deploy docker stop projekt-manager-backup-1
    sudo -u deploy docker start projekt-manager-backup-1
    ```
 
-7. **Sanity-check.** Immediately run the monthly drill per [drills.md § Monthly drill](drills.md#monthly-operator-workstation-drill) against the next completed backup — after a key rotation, one newer than the rotation: an older dump fails against the new identity, in this drill and in the in-container one. A rotation that passes the drill is successfully done; a rotation whose drill fails is a rollback candidate — restore the previous `secrets.env.age` from the password manager and investigate before retrying. Not after replacing an X25519 key: the pre-flight rejects the old file, so fix forward.
+7. **Sanity-check.** Immediately run the monthly drill per [drills.md § Monthly drill](drills.md#monthly-operator-workstation-drill) against the next completed backup — after a key rotation, one newer than the rotation: an older dump fails against the new identity, in this drill and in the in-container one. A rotation that passes the drill is successfully done; a rotation whose drill fails is a rollback candidate — restore the previous `secrets.env.age` ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret), rollback) and investigate before retrying. Not after replacing an X25519 key: the pre-flight rejects the old file, so fix forward.

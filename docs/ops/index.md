@@ -43,7 +43,7 @@ A password field holds one line — keep the text in the entry's notes field. If
 
 The system's line: the identity is operator-held — never on the VPS disk, in CI, git, chat or a plain cloud drive, and no identity file persists on the workstation. The rest is the operating company's call, recommended but not enforced: how the password manager keeps and backs up its vault, how many off-system copies and where ([Betriebsverantwortung §4](../compliance/betriebsverantwortung.md#4-empfehlungen-an-den-betreiber)). Without an off-system copy, losing the password-manager entry is losing the identity. Keep the label → location map outside the password manager too — it is needed exactly when the password manager is gone.
 
-Plaintext secrets — identities, decrypted `secrets.env` — are handled on the operator workstation; only encrypted secret files travel (`scp`). The live VPS is inside the trusted domain: compromise there loses everything anyway ([ADR-0024 §Threat model](../adr/0024-binary-attachment-e2e-encryption.md#decision)). On the workstation, tmpfs can still be swapped to disk — encrypted swap or disk is the operating company's call.
+Plaintext secrets — identities, decrypted `secrets.env` — are handled on the operator workstation; only encrypted secret files travel (over SSH). The live VPS is inside the trusted domain: compromise there loses everything anyway ([ADR-0024 §Threat model](../adr/0024-binary-attachment-e2e-encryption.md#decision)). On the workstation, tmpfs can still be swapped to disk — encrypted swap or disk is the operating company's call.
 
 ### Working file
 
@@ -72,6 +72,21 @@ age-keygen -pq -o "$W/identity.txt"   # prints the recipient
 cat "$W/identity.txt"                 # copy into a new password-manager entry
 ```
 
-After the copy: clear the clipboard; in tmux, also `tmux clear-history`.
+Pause clipboard history before the copy — a history tool keeps the key on disk. After the copy: clear the clipboard; in tmux, also `tmux clear-history`.
 
 Mint the off-system copies the operating company keeps, then `rm -rf "$W"`.
+
+### Operator scripts
+
+Drills, rotations and `secrets.env.age` edits run from `scripts/ops/` in a repo checkout on the workstation. They need:
+
+| What                                                                                                                                                                                   | For                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `age`, `age-keygen` per [Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements)                                                                                             | every script                                                                    |
+| `$XDG_RUNTIME_DIR` on tmpfs                                                                                                                                                            | the [working file](#working-file) directory; refused otherwise, removed on exit |
+| SSH to the VPS as `deploy`, over WireGuard ([Accounts](server-setup.md#accounts)) — `SSH_TARGET`, default `hetzner`: a `~/.ssh/config` host with `HostName 10.213.17.1`, `User deploy` | deployed values, the backup container, `secrets.env.age`                        |
+| Docker                                                                                                                                                                                 | backup drill: the restore check runs in the backup image                        |
+| Node per `.nvmrc`, `npm ci` done, `jq`, `file`                                                                                                                                         | binary-key drill                                                                |
+| `vim`                                                                                                                                                                                  | editing a secret                                                                |
+
+Each asks for what it needs pasted; none prints a private key or a secret value.

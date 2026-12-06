@@ -35,7 +35,7 @@ Have the backup identity's password-manager entry at hand before invoking the de
 | `curl`, `jq`, `logger` installed                | `command -v curl jq logger`                                                   |
 | `deploy` can pull from GHCR                     | `sudo -u deploy docker pull ghcr.io/projekt-manager-org/projekt-manager:main` |
 | `secrets.env.age` exists, owned `deploy:deploy` | `ls -l /opt/projekt-manager/secrets.env.age`                                  |
-| `deploy` has no interactive login               | `getent passwd deploy` shows `/usr/sbin/nologin`                              |
+| `deploy` SSH limited to WireGuard               | `sudo grep -vc '^restrict,from=' /home/deploy/.ssh/authorized_keys` → `0`     |
 | `deploy` can fetch from origin                  | `sudo -u deploy git -C /opt/projekt-manager fetch --dry-run origin`           |
 
 ## Deploy
@@ -138,7 +138,7 @@ curl -sS https://${DOMAIN}/api/health
 
 ### Contents of `secrets.env.age`
 
-Shell `KEY='value'` format. Three required Layer 1 secrets (app + storage + TLS), one optional Layer 1 secret (push), and six Layer 2 secrets (offsite backup — ADR-0020; R2 values from [backup/setup.md §1.4](backup/setup.md#14-create-the-api-token), age recipient from [§2](backup/setup.md#2-generate-the-age-key-pair)):
+Shell `KEY='value'` format; the keys are listed in [secrets.manifest.txt](../../secrets.manifest.txt) — `deploy.sh` refuses a file missing one. Three required Layer 1 secrets (app + storage + TLS), two optional Layer 1 secrets (push, extraction), six Layer 2 secrets (offsite backup — ADR-0020; R2 values from [backup/setup.md §1.4](backup/setup.md#14-create-the-api-token), age recipient from [§2](backup/setup.md#2-generate-the-age-key-pair)):
 
 Layer 1 (required):
 
@@ -146,9 +146,10 @@ Layer 1 (required):
 - `STORAGE_SECRET_KEY` — the `applicationKey` half of the B2 app key (created via `b2 key create … readFiles,writeFiles,listFiles`; see [object-storage-provisioning.md § App key](object-storage-provisioning.md)). The matching `keyId` is `STORAGE_ACCESS_KEY` in plain `.env`.
 - `CLOUDFLARE_API_TOKEN`
 
-Layer 1 (optional — push notifications, ADR-0023):
+Layer 1 (optional):
 
-- `VAPID_PRIVATE_KEY` -- Web Push signing key. Generate once with `npx web-push generate-vapid-keys --json` and keep the `privateKey` value stable across deploys (rotating invalidates every browser subscription). The matching public key is derived at startup. Unset = push dispatch is a no-op, UI shows "nicht konfiguriert". `VAPID_SUBJECT` (e.g. `mailto:admin@<your-domain>`) is non-secret and lives in the plain `.env` next to `DOMAIN`.
+- `OPENROUTER_API_KEY` -- LLM extraction (ADR-0016); declare it empty when the feature is unused.
+- `VAPID_PRIVATE_KEY` -- Web Push signing key (ADR-0023). Generate once with `npx web-push generate-vapid-keys --json` and keep the `privateKey` value stable across deploys (rotating invalidates every browser subscription). The matching public key is derived at startup. Unset = push dispatch is a no-op, UI shows "nicht konfiguriert". `VAPID_SUBJECT` (e.g. `mailto:admin@<your-domain>`) is non-secret and lives in the plain `.env` next to `DOMAIN`.
 
 Layer 2 (required — without them the app refuses to start, [AC-774](../spec/verification.md#1522-backup-and-recovery)):
 
@@ -159,31 +160,46 @@ Layer 2 (required — without them the app refuses to start, [AC-774](../spec/ve
 - `R2_REGION` -- optional; defaults to `auto` in `docker-compose.yml`
 - `AGE_RECIPIENT` -- PUBLIC recipient only, for backup encryption at rest. The matching age identity is operator-held ([Key custody](index.md#key-custody)), never on the VPS.
 
+Binary attachments (required — ADR-0024):
+
+- `BINARY_AGE_RECIPIENT` -- PUBLIC recipient of the binary keypair ([binary-key/setup.md §2](binary-key/setup.md#2-generate-the-age-key-pair)).
+- `BINARY_AGE_RETIRED_RECIPIENTS` -- comma-separated retired recipients; declared empty until the first [rotation](binary-key/rotation.md).
+
 ### Rotate a secret
 
-`age` re-encrypts the whole file, so rotating one value means writing all of them back. The full setup procedure (including per-secret sources) lives in [backup/setup.md §3](backup/setup.md#3-push-r2-credentials--recipient-to-the-vps). Short form for rotating one existing value:
+`age` re-encrypts the whole file, so changing one value means writing all of them back. [scripts/ops/edit-secrets.sh](../../scripts/ops/edit-secrets.sh) does that from the workstation ([prerequisites](index.md#operator-scripts)): fetch, decrypt into tmpfs, change, re-encrypt, check the result decrypts, install. Keys and their sources: [§ Contents](#contents-of-secretsenvage).
 
 ```bash
-# Workstation (age must be installed locally). Decrypt the current
-# file into a working file (index.md § Working file) to recover the
-# non-rotated values, edit in place, re-encrypt.
-W="$XDG_RUNTIME_DIR/age-work"; install -d -m 700 "$W"
-(umask 077; age -d secrets.env.age > "$W/secrets.env")   # enter passphrase
-vim --clean -n "$W/secrets.env"                          # change the one value; no swap, viminfo or vimrc
-age -p -o secrets.env.age.new "$W/secrets.env"           # enter passphrase
-rm -rf "$W"
-mv secrets.env.age.new secrets.env.age
+scripts/ops/edit-secrets.sh                            # a secret: edit in vim --clean -n
+scripts/ops/edit-secrets.sh --set AGE_RECIPIENT=age1…  # a public value; lands in shell history
+```
 
-# Workstation: upload to the VPS
-scp secrets.env.age <sudo-user>@vps:/tmp/secrets.env.age
+It asks for the passphrase once to decrypt, twice to re-encrypt and once to check, refuses a changed line that is not `KEY='value'`, and prints the changed key names, never values. The file it replaced stays as `secrets.env.age.prev` — only the latest run's. Then redeploy:
 
-# VPS: ssh in as <sudo-user>, then run
-sudo mv /tmp/secrets.env.age /opt/projekt-manager/secrets.env.age
-sudo chown deploy:deploy /opt/projekt-manager/secrets.env.age
-sudo chmod 0600 /opt/projekt-manager/secrets.env.age
-
-# VPS: redeploy to pick up new values
+```bash
+# VPS
 sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+```
+
+Rollback, then redeploy:
+
+```bash
+# VPS
+sudo -u deploy mv /opt/projekt-manager/secrets.env.age.prev /opt/projekt-manager/secrets.env.age
+```
+
+### Create secrets.env.age
+
+For the first upload, or after a lost passphrase — `edit-secrets.sh` needs the current file and its passphrase. Write every key of [secrets.manifest.txt](../../secrets.manifest.txt) (sources: [§ Contents](#contents-of-secretsenvage)) into a [working file](index.md#working-file), with `vim --clean -n`, then:
+
+```bash
+# workstation
+age -p -o secrets.env.age "$W/secrets.env"   # the passphrase twice; store it in the password manager
+rm -rf "$W"
+scp secrets.env.age <admin-username>@<vps-hostname>:/tmp/
+# VPS
+sudo install -o deploy -g deploy -m 0600 /tmp/secrets.env.age /opt/projekt-manager/
+sudo rm /tmp/secrets.env.age
 ```
 
 ### Passphrase loss recovery
@@ -194,8 +210,8 @@ sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
    - `CLOUDFLARE_API_TOKEN` -- Cloudflare dashboard, scope **DNS Write + Zone Read** on the managed zone (legacy names: `Zone:DNS:Edit` + `Zone:Zone:Read`). See [dns-setup.md § Cloudflare API token scope](dns-setup.md#cloudflare-api-token-scope).
    - `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` -- issue a new R2 API token in the Cloudflare dashboard; the endpoint URL is listed alongside. Revoke the old token after the rotation deploy.
    - `R2_BUCKET`, `R2_REGION` -- read off the R2 dashboard (or fall back to the compose defaults).
-   - `AGE_RECIPIENT` -- not affected by `secrets.env.age` passphrase loss. Derive from the backup identity's password-manager entry per the [recipient check](index.md#working-file).
-2. Rebuild `secrets.env`, encrypt with `age -p`, upload (see [backup/setup.md §3](backup/setup.md#3-push-r2-credentials--recipient-to-the-vps)).
+   - `AGE_RECIPIENT`, `BINARY_AGE_RECIPIENT`, `BINARY_AGE_RETIRED_RECIPIENTS` -- not affected by passphrase loss: public values, readable from the running containers' env (`printenv`).
+2. Rebuild `secrets.env` and upload it per [§ Create secrets.env.age](#create-secretsenvage).
 3. Record new passphrase in password manager.
 
 Backup blobs in R2 remain decryptable — they are encrypted against `AGE_RECIPIENT`'s keypair, not the `secrets.env.age` passphrase. Losing only the deploy passphrase does not cost backup recoverability.
@@ -218,17 +234,13 @@ sudo -u deploy git clone https://github.com/Projekt-Manager-Org/Projekt-Manager.
 
 # 2. Install age per CONTRIBUTING.md § Runtime Requirements
 
-# 3. Upload secrets.env.age (see "Rotate a secret" above for the scp flow)
+# 3. Upload secrets.env.age per "Create secrets.env.age" above.
 #    No GHCR login step — the packages are public.
 
 # 4. First deploy
 sudo -u deploy /opt/projekt-manager/scripts/deploy.sh origin/main
 
-# 5. Lock down deploy user (ONLY after step 4 succeeds)
-sudo usermod -s /usr/sbin/nologin deploy
-sudo rm -f /home/deploy/.ssh/authorized_keys
-
-# 6. Prove locked-down flow works: stop everything, redeploy from scratch.
+# 5. Prove a cold redeploy works: stop everything, redeploy from scratch.
 # `docker stop` bypasses the compose-parse path (no secret interpolation needed)
 # and is idempotent — missing/stopped containers just no-op with `|| true`.
 sudo -u deploy docker stop projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1 projekt-manager-caddy-1 projekt-manager-backup-1 2>/dev/null || true

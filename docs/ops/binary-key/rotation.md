@@ -36,65 +36,27 @@ The old key keeps opening everything written before the rotation; bucket access 
 
 ### 1. Mint the new key and build the keyring
 
-In a [working file](../index.md#working-file) directory of its own — `$W` is created and removed by the steps below ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret), the drill), and `$D` must survive until step 4:
-
 ```bash
-D="$XDG_RUNTIME_DIR/binary-rotation"
-install -d -m 700 "$D"
-stty -echo; (umask 077; cat > "$D/current.txt"); stty echo   # paste the binary keyring's password-manager entry, Enter, Ctrl-D
-age-keygen -y "$D/current.txt"   # what landed: one public recipient per key
+scripts/ops/rotate-binary-key.sh
 ```
 
-Check the paste holds exactly the deployed keys — every later check derives from it, and step 4 may destroy the entry it came from. Print the deployed values in an interactive SSH session (`sudo` needs a terminal for its password):
+The [script](../../../scripts/ops/rotate-binary-key.sh) needs the [operator scripts' prerequisites](../index.md#operator-scripts) and, for step 2, the `secrets.env.age` passphrase. In order:
 
-```bash
-# VPS
-sudo -u deploy docker exec projekt-manager-app-1 printenv BINARY_AGE_RECIPIENT BINARY_AGE_RETIRED_RECIPIENTS
-```
-
-Paste the printed lines on the workstation (public values, no echo suppression needed) and compare:
-
-```bash
-cat > "$D/deployed.txt"   # paste, Enter, Ctrl-D
-diff <(age-keygen -y "$D/current.txt" | sort) \
-     <(tr ',' '\n' < "$D/deployed.txt" | tr -d ' \t\r' | sed '/^$/d' | sort) \
-  && echo "paste = deployed keyring"
-```
-
-Any diff output: stop — the paste or the entry is incomplete. Then:
-
-```bash
-(umask 077; age-keygen -pq=false -o "$D/new.txt" && cat "$D/new.txt" "$D/current.txt" > "$D/next.txt")
-age-keygen -y "$D/new.txt"                         # BINARY_AGE_RECIPIENT
-age-keygen -y "$D/current.txt" | paste -sd, -      # BINARY_AGE_RETIRED_RECIPIENTS
-```
-
-The last line covers every earlier retired recipient plus the previously active one.
-
-Copy `$D/next.txt` — the new keyring — into a **new** password-manager entry (clipboard hygiene per [Key custody § New identity](../index.md#new-identity)) and mint fresh off-system copies. Keep the current entry and copies until step 4.
+1. You paste the binary keyring's password-manager entry. It must hold exactly the deployed keys — every later check derives from it, and step 4 may destroy the entry it came from. A difference is named and stops the rotation.
+2. The script mints the new key (`-pq=false`, X25519 until #1240) and builds the new keyring: new key first, then every current one.
+3. You copy that file — the script names it — into a **new** password-manager entry (clipboard hygiene per [Key custody § New identity](../index.md#new-identity)) and paste the entry back as saved: the script checks it holds every key. Mint fresh off-system copies; keep the current entry and copies until step 4.
 
 ### 2. Update both recipient variables and redeploy
 
-Change both values in `secrets.env.age` and redeploy per [manual-deploy.md § Rotate a secret](../manual-deploy.md#rotate-a-secret), using the two outputs from step 1:
-
-```bash
-BINARY_AGE_RECIPIENT='age1...'
-BINARY_AGE_RETIRED_RECIPIENTS='age1...,age1...'
-```
-
-At the deploy's paste prompt ([load.md](load.md)), paste the new keyring. A missing or an extra key is rejected with its recipient named ([troubleshooting.md § Keyring mismatch](troubleshooting.md#keyring-mismatch)).
+The script then runs `scripts/ops/edit-secrets.sh` ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret)) with both values — `BINARY_AGE_RECIPIENT` the new key, `BINARY_AGE_RETIRED_RECIPIENTS` every earlier one — and prints them first: if that run fails, rerun `scripts/ops/edit-secrets.sh --set` with them. Redeploy per [manual-deploy.md](../manual-deploy.md#rotate-a-secret). At the deploy's paste prompt ([load.md](load.md)), paste the new keyring. A missing or an extra key is rejected with its recipient named ([troubleshooting.md § Keyring mismatch](troubleshooting.md#keyring-mismatch)).
 
 ### 3. Verify
 
 1. In the app, open an invoice PDF and an attachment from before the rotation. Both must open.
-2. Check each new custody copy holds the whole keyring: its [recipient check](../index.md#working-file), piped through `sort`, lists exactly the recipients from step 1.
+2. Check each new custody copy holds the whole keyring: its [recipient check](../index.md#working-file), piped through `sort`, lists exactly `BINARY_AGE_RECIPIENT` plus each `BINARY_AGE_RETIRED_RECIPIENTS` entry the script printed.
 3. Run the drill ([drills.md](drills.md)) with the new entry against a fresh upload. Later drills cycle through the new off-system copies.
 
 ### 4. Finalise
-
-```bash
-rm -rf "$D"
-```
 
 Destroying the previous password-manager entry and custody copies is recommended — fewer copies of keys that still decrypt old data — and safe: the new ones hold every key the old ones did (step 1's check, step 3.2). Custody is the operating company's call ([Key custody](../index.md#key-custody)). Record the rotation per [Operations record](../index.md#operations-record): date, reason, new and retired recipients.
 

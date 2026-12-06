@@ -1,139 +1,60 @@
 # Layer 2 Backup — Disaster Recovery
 
-Restore the production database from the most recent encrypted R2 backup. Run when production PostgreSQL is lost, corrupt, or diverged. The operator workstation is the trusted enclave; the VPS is not involved until the final step.
+Restore the production database from the most recent encrypted R2 backup. Run when production PostgreSQL is lost, corrupt, or diverged. Decryption happens only on the operator workstation; the VPS's backup container fetches the ciphertext ([without the VPS](#without-the-vps): the same image on the workstation), and the production database is touched only in §3.
 
 Concept map: [overview.md](overview.md). Design rationale: [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md).
 
 ## 1. Pick the dump
 
-If the app is still partially up, check via the owner's authenticated view — the backup-freshness badge in the header ([ui/index.md §8.1.2](../../spec/ui/index.md#812-authenticated-state)). Otherwise pull the unencrypted status mirror (`status/latest.json`) from R2:
+Needs the [operator scripts' prerequisites](../index.md#operator-scripts) and the backup container running on the VPS — it holds the R2 credentials; only ciphertext reaches the workstation. VPS gone: [without the VPS](#without-the-vps). List the daily backups, oldest first:
 
 ```bash
-AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
-AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
-AWS_DEFAULT_REGION=auto \
-  aws s3 cp "s3://projekt-manager-backups/status/latest.json" - \
-  --endpoint-url "$R2_ENDPOINT" | jq .
+scripts/ops/drill-backup.sh --list
+TS='2026-04-17T02:00:12.345Z'   # the newest from before the incident, exactly as listed
 ```
 
-The mirror's `lastBackupError` / `lastDrillError` name only the failed stage (e.g. `verify`); the detail stays in the DB row and the backup container's log.
+Every listed dump passed verify-on-create. On a rebuilt VPS, the fresh backup service soon uploads a dump of the empty database: it is listed newest and verifies too.
 
-List the daily artifacts and pick the newest `lastBackupOk = true` timestamp:
+## 2. Download, decrypt and verify
 
 ```bash
-AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
-AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
-AWS_DEFAULT_REGION=auto \
-  aws s3 ls "s3://projekt-manager-backups/daily/" \
-  --endpoint-url "$R2_ENDPOINT"
+mkdir -p -m 700 ~/restore
+scripts/ops/drill-backup.sh --ts "$TS" --out ~/restore   # paste the backup identity
 ```
 
-## 2. Download
+The [script](../../../scripts/ops/drill-backup.sh) downloads the pair through the backup container, decrypts it with the workstation's `age`, and restores it into a throwaway Postgres in the backup image, with no network, comparing every table with the manifest — the in-container drill's own check. Only on a pass does it keep `~/restore/${TS}.dump`.
+
+- `no identity matched any of the recipients` — the dump was encrypted to a different public key: the wrong identity, or the key was rotated ([rotation.md](rotation.md) step 3) after this dump. Use the retired identity ([Key custody](../index.md#key-custody)).
+- `verify failed: mismatch on <table>` or `restore: …` — this dump is not trustworthy: try the next older one, and escalate per [troubleshooting.md](troubleshooting.md).
+
+### Without the VPS
+
+The VPS is gone and not rebuilt yet: run the same image on the workstation, with the R2 token from the password manager ([setup.md §1.4](setup.md#14-create-the-api-token)) and the backup identity in a [working file](../index.md#working-file) (`$W/identity.txt`). Image: the last deployed `sha-<commit>`, or that of `main`.
 
 ```bash
-TS='2026-04-17T02:00:12.345Z'   # replace with the selected timestamp — must match a key from §1's daily/ listing exactly (colons, three-digit ms)
-mkdir -p ~/restore && cd ~/restore
-
-AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
-AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
-AWS_DEFAULT_REGION=auto \
-  aws s3 cp "s3://projekt-manager-backups/daily/${TS}.dump.age" . \
-  --endpoint-url "$R2_ENDPOINT"
-
-AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
-AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
-AWS_DEFAULT_REGION=auto \
-  aws s3 cp "s3://projekt-manager-backups/daily/${TS}.manifest.json.age" . \
-  --endpoint-url "$R2_ENDPOINT"
+IMAGE=ghcr.io/projekt-manager-org/projekt-manager-backup:sha-<commit>
+read -rs R2_SECRET_ACCESS_KEY && export R2_SECRET_ACCESS_KEY   # paste, Enter
+install -d -m 700 "$W/enc"   # the identity stays out of the networked container
+r2() { docker run --rm --user "$(id -u)" -v "$W/enc:/w" -e R2_SECRET_ACCESS_KEY \
+  -e R2_ENDPOINT=<endpoint> -e R2_BUCKET=<bucket> -e R2_ACCESS_KEY_ID=<keyId> "$IMAGE" "$@"; }
+r2 list                       # pick TS as in §1
+r2 fetch /w --ts "$TS"
+age -d -i "$W/identity.txt" -o "$W/dump" "$W/enc/$TS.dump.age"
+age -d -i "$W/identity.txt" -o "$W/manifest.json" "$W/enc/$TS.manifest.json.age"
+chmod 0644 "$W/dump" "$W/manifest.json"   # the image's uid 70 reads them; $W stays 0700
+docker run --rm --network none --log-driver none --read-only --tmpfs /tmp:rw,size=1g \
+  -v "$W/dump:/w/dump:ro" -v "$W/manifest.json:/w/manifest.json:ro" "$IMAGE" verify /w/dump /w/manifest.json
+unset R2_SECRET_ACCESS_KEY
 ```
 
-## 3. Decrypt
-
-With the backup identity in a [working file](../index.md#working-file):
+`verify ok` → keep the dump for §3, owner-only, then tear down:
 
 ```bash
-age -d -i "$W/identity.txt" "${TS}.dump.age"         > "${TS}.dump"
-age -d -i "$W/identity.txt" "${TS}.manifest.json.age" > "${TS}.manifest.json"
+mkdir -p -m 700 ~/restore && install -m 600 "$W/dump" ~/restore/"${TS}.dump"
 rm -rf "$W"
 ```
 
-If either decrypt fails with `no identity matched any of the recipients`, the dump was encrypted to a different public key. You are either holding the wrong identity, or the key was rotated ([rotation.md](rotation.md) step 3) and these objects predate the current pair: decrypt with the retired identity ([Key custody](../index.md#key-custody)).
-
-## 4. Restore into a scratch Postgres
-
-You are about to start a throwaway container. This is fully reversible — it touches no production data.
-
-No published port: every step below uses `docker exec`, and a port would serve the decrypted data on every interface, past ufw (#838).
-
-```bash
-docker run --rm -d \
-  --name pm-restore-scratch \
-  -e POSTGRES_PASSWORD=scratch \
-  -e POSTGRES_DB=projekt_manager \
-  -e POSTGRES_USER=pm \
-  postgres:17-alpine
-
-# Wait for readiness
-until docker exec pm-restore-scratch pg_isready -U pm -d projekt_manager >/dev/null 2>&1; do sleep 1; done
-
-# Restore
-docker exec -i pm-restore-scratch pg_restore \
-  --clean --if-exists --no-owner --no-privileges \
-  -U pm -d projekt_manager < "${TS}.dump"
-```
-
-## 5. Verify against the manifest
-
-The manifest is the per-table row count + deterministic checksum computed at backup time ([ADR-0020 §Decision](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#decision), [AC-174](../../spec/verification.md#1522-backup-and-recovery)). Recomputing against the scratch DB and comparing proves the encrypted round-trip end-to-end.
-
-PK ordering is load-bearing — the checksum is order-sensitive. `pk_for` queries `pg_index` on the restored scratch DB so every manifest table is covered without per-table maintenance; an unknown table (or a table missing from the restored dump) returns empty and is reported as a fatal finding.
-
-The outer `md5(…)` wraps a `COALESCE(string_agg(…), '')` so an empty table hashes to `md5('')` — the fixed constant `d41d8cd98f00b204e9800998ecf8427e`. The query below mirrors [repositories/backupSnapshot.ts::checksumTable](../../../src/server/repositories/backupSnapshot.ts) exactly; a divergence here would produce false mismatches.
-
-```bash
-# Manifest fields are `rowCount` and `checksum`, at the top level
-# (no `.tables` wrapper).
-jq -r 'to_entries[] | "\(.key)\t\(.value.rowCount)\t\(.value.checksum)"' "${TS}.manifest.json" \
-  > expected.tsv
-
-# PK columns for `table`, in declared order, comma-separated. Reads from
-# pg_index on the restored scratch DB so every manifest table is covered
-# automatically.
-pk_for() {
-  docker exec pm-restore-scratch psql -U pm -d projekt_manager -tAc "
-    SELECT string_agg(quote_ident(a.attname), ', '
-                      ORDER BY array_position(i.indkey, a.attnum))
-    FROM pg_index i
-    JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
-    WHERE i.indrelid = '$1'::regclass AND i.indisprimary;
-  "
-}
-
-while IFS=$'\t' read -r table count checksum; do
-  order_by=$(pk_for "$table")
-  if [ -z "$order_by" ]; then
-    echo "MISSING TABLE in restored DB: ${table} — manifest claims this table but the restored dump has no such table (or it has no primary key)"
-    continue
-  fi
-  actual_count=$(docker exec pm-restore-scratch psql -U pm -d projekt_manager -tAc \
-    "SELECT count(*) FROM ${table};")
-  actual_checksum=$(docker exec pm-restore-scratch psql -U pm -d projekt_manager -tAc \
-    "SELECT md5(coalesce(string_agg(md5(row(t.*)::text), '' ORDER BY ${order_by}), '')) FROM ${table} t;")
-  if [ "$actual_count" != "$count" ] || [ "$actual_checksum" != "$checksum" ]; then
-    echo "MISMATCH on ${table}: expected ${count}/${checksum}, got ${actual_count}/${actual_checksum}"
-  fi
-done < expected.tsv
-```
-
-Any `MISMATCH` line is a fatal finding — stop, escalate per [troubleshooting.md](troubleshooting.md). A clean pass means the encrypted archive round-trips against the manifest — the restore is trustworthy.
-
-Tear down the scratch container:
-
-```bash
-docker stop pm-restore-scratch
-```
-
-## 6. Restore into production
+## 3. Restore into production
 
 Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table-level restore — is out of scope for this iteration.
 
@@ -151,7 +72,7 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 3. Copy the decrypted dump from the operator workstation to the VPS, then fix ownership on the VPS:
    ```bash
    # workstation
-   scp "${TS}.dump" <admin-username>@<vps-hostname>:/tmp/
+   scp ~/restore/"${TS}.dump" <admin-username>@<vps-hostname>:/tmp/
    # VPS (back in the ssh session)
    sudo chown deploy:deploy /tmp/${TS}.dump
    ```
@@ -243,12 +164,12 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 
 **(b) Targeted restore.** Not in scope. If a partial restore is required, open an issue with the affected tables and timestamp; do not attempt without a new runbook entry.
 
-## 7. Post-restore checklist
+## 4. Post-restore checklist
 
 - [ ] `curl https://${DOMAIN}/api/health` returns 200 from a WireGuard client.
 - [ ] Log in as the owner; confirm project counts match the manifest expectations.
 - [ ] `meta_backup_status` row exists and is fresh (the first post-restore scheduled tick will overwrite it).
 - [ ] Freshness badge renders green after the next backup run.
-- [ ] Shred local copies: `shred -u ~/restore/${TS}.dump ~/restore/${TS}.manifest.json`.
-- [ ] Once §6 (a) step 5's invoices are filed and attachments re-uploaded, shred the recovered plaintexts: `find ~/restore/objects -type f -exec shred -u {} + && rm -rf ~/restore/objects`.
+- [ ] Shred the local copy: `shred -u ~/restore/${TS}.dump`.
+- [ ] Once §3 (a) step 5's invoices are filed and attachments re-uploaded, shred the recovered plaintexts: `find ~/restore/objects -type f -exec shred -u {} + && rm -rf ~/restore/objects`.
 - [ ] Rotate any credentials that may have been exposed during the incident ([setup.md § Push R2 credentials + recipient to the VPS](setup.md#3-push-r2-credentials--recipient-to-the-vps)).

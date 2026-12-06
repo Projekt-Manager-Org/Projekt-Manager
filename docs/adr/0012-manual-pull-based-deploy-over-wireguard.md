@@ -30,9 +30,9 @@ Delete the push-based GHA deploy path; replace with a manual pull-based flow the
 
 - `.github/workflows/deploy.yml` — deleted.
 - GitHub repo secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KEY`.
-- Interactive SSH for the `deploy` user (shell → `/usr/sbin/nologin`, `~deploy/.ssh/authorized_keys` removed). The outbound `github_deploy` keypair + `config` entry stay — `scripts/deploy.sh` needs them for `git fetch origin`.
+- ~~Interactive SSH for the `deploy` user (shell → `/usr/sbin/nologin`, `~deploy/.ssh/authorized_keys` removed).~~ **Reversed 2026-12-06** — [§ Amendments](#2026-12-06--deploy-ssh-for-the-operator-scripts-wireguard-only). The outbound `github_deploy` keypair + `config` entry stay — `scripts/deploy.sh` needs them for `git fetch origin`.
 
-The `deploy` user itself is kept: still owns `/opt/projekt-manager`, still in `docker` group, still the identity Compose runs under. Only SSH-accept is removed.
+The `deploy` user itself is kept: still owns `/opt/projekt-manager`, still in `docker` group, still the identity Compose runs under. SSH-accept is limited to the operator's key over WireGuard ([§ Amendments](#2026-12-06--deploy-ssh-for-the-operator-scripts-wireguard-only)).
 
 ### What stays
 
@@ -72,7 +72,7 @@ The `deploy` user itself is kept: still owns `/opt/projekt-manager`, still in `d
 
 ### Positive
 
-- **Remote trust link removed.** Compromising a workflow, an Action publisher, or GHA secrets no longer grants VPS access. The VPS is reachable only over WG by the operator's personal account, independent of the GHA supply chain.
+- **Remote trust link removed.** Compromising a workflow, an Action publisher, or GHA secrets no longer grants VPS access. The VPS is reachable only over WG by the operator's own keys (admin; `deploy` per [§ Amendments](#2026-12-06--deploy-ssh-for-the-operator-scripts-wireguard-only)), independent of the GHA supply chain.
 - **The `workflow_run` default-branch bug class is designed out.** No CD workflow file, no gotcha. `deploy.sh` lives in-tree, reviewed alongside every other code change.
 - **Secrets move off GitHub and off `docker-compose.yml`'s `environment:` at rest.** One age passphrase unlocks them at invocation; no plaintext file in the repo or on GitHub. The values do persist in Docker's container config (`/var/lib/docker`, root-only) — accepted, the VPS is inside the trust zone: root there reaches the data anyway. Secret surface = one encrypted file + one passphrase in the operator's password manager.
 - **Rollback interface = forward-deploy interface.** `./deploy.sh sha-<old>` vs `./deploy.sh origin/main`. No separate "how to roll back" to remember under pressure.
@@ -83,7 +83,7 @@ The `deploy` user itself is kept: still owns `/opt/projekt-manager`, still in `d
 
 Documented and accepted. Each has an upgrade trigger, or says why it has none.
 
-- **`deploy` is in the `docker` group, so root-equivalent.** Cutover reduces _exposure_ (no remote key hands it out), not _posture_. **Accepted, no trigger (2026-11-15).** Rootless Docker or Podman would deny `deploy` the host, not the data: `deploy` and the app reach the database, the storage keys and the loaded keyrings either way, and those are what matters. The exposure is what to guard: who holds a credential that reaches `deploy`.
+- **`deploy` is in the `docker` group, so root-equivalent.** Cutover reduces _exposure_ (~~no remote key hands it out~~ since 2026-12-06 one WireGuard-bound operator key, [§ Amendments](#2026-12-06--deploy-ssh-for-the-operator-scripts-wireguard-only)), not _posture_. **Accepted, no trigger (2026-11-15).** Rootless Docker or Podman would deny `deploy` the host, not the data: `deploy` and the app reach the database, the storage keys and the loaded keyrings either way, and those are what matters. The exposure is what to guard: who holds a credential that reaches `deploy`.
 - ~~**GHCR PAT on the VPS.**~~ **Closed 2026-09-04** — the packages went public ([ADR-0011 § Image visibility](0011-build-images-in-ci-distribute-via-ghcr.md)), `deploy` pulls anonymously, and there is no credential left to rotate.
 - **VPS reboot needs the operator.** Containers restart on their own (`restart: unless-stopped`; Docker kept their environment), but the app stays down until the operator pastes the binary identity ([ADR-0024](0024-binary-attachment-e2e-encryption.md)). Acceptable at pilot scale / single operator. Trigger: reboot-miss incidents accumulate → revisit the tmpfs-only identity in ADR-0024.
 - **Passphrase loss = regenerate secrets from sources of record** (password manager, Cloudflare dashboard, Postgres/MinIO reset paths). Recovery in `docs/ops/manual-deploy.md`.
@@ -111,3 +111,9 @@ The artifact pipeline (CI → GHCR, ADR-0011) is compatible with every step with
 - [ADR-0008: VPN-first network access](0008-vpn-first-network-access.md) — defines the operator's access path
 - [ADR-0009: Pin Docker versions across environments](0009-pin-docker-versions-across-environments.md) — still applies; deploy script relies on deterministic compose behavior
 - [ADR-0011: Build app images in CI, distribute via GHCR](0011-build-images-in-ci-distribute-via-ghcr.md) — unchanged; this ADR only replaces the distribution-to-host leg
+
+## Amendments
+
+### 2026-12-06 — `deploy` SSH for the operator scripts, WireGuard only
+
+The drills, key rotations and `secrets.env.age` edits run as scripts on the operator workstation (#1241). They read deployed values and run `docker exec` on the VPS, so they need SSH as `deploy`; through the admin user, every call would prompt for the sudo password. `deploy` gets a login shell and the operator's key, with `restrict,from="<WireGuard subnet>"`: usable only over `wg0`, no forwarding, no pty. Posture is unchanged — `deploy` was root-equivalent already ([§ Negative](#negative--residual-risks)); the exposure grows by one key, which is guarded like the admin key.

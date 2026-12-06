@@ -14,7 +14,7 @@ Symptoms that appear during or right after [setup.md §4](setup.md#4-first-deplo
 | `app` container exits with ``binary `age` identity not loaded``                 | Boot probe hit; tmpfs at `/run/binary-key/identity` is empty                                                                                                                    | Run the loader per [load.md § The paste](load.md#the-paste).                                                                                                                                |
 | pre-flight rejects `BINARY_AGE_RECIPIENT`                                       | Not an X25519 `age1…` recipient (62 characters): the private half, or a post-quantum `age1pq1…` key (mint with `-pq=false` until #1240)                                         | Private half: derive with `age-keygen -y`. Post-quantum key: regenerate per [setup.md §2](setup.md#2-generate-the-age-key-pair). Then rerun [§3](setup.md#3-push-the-recipient-to-the-vps). |
 | `secrets.env.age is missing keys …: BINARY_AGE_RETIRED_RECIPIENTS`              | `secrets.env.age` predates key rotation support                                                                                                                                 | Add `BINARY_AGE_RETIRED_RECIPIENTS=''` per [setup.md §3](setup.md#3-push-the-recipient-to-the-vps), redeploy.                                                                               |
-| pre-flight rejects `BINARY_AGE_RETIRED_RECIPIENTS`                              | An entry that is not a public `age1…` recipient (private key, truncated paste) or a stray comma. A typo that keeps the shape passes here and surfaces as `missing` at the paste | Fix the list ([rotation.md § 2](rotation.md#2-update-both-recipient-variables-and-redeploy)), redeploy.                                                                                     |
+| pre-flight rejects `BINARY_AGE_RETIRED_RECIPIENTS`                              | An entry that is not a public `age1…` recipient (private key, truncated paste) or a stray comma. A typo that keeps the shape passes here and surfaces as `missing` at the paste | Fix the list with `scripts/ops/edit-secrets.sh --set BINARY_AGE_RETIRED_RECIPIENTS=…` ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret)), redeploy.                                 |
 
 ## App refuses to start
 
@@ -43,7 +43,7 @@ If the log shows a different error class (e.g., `is not a tmpfs mount`), see § 
 
 ## Keyring mismatch
 
-`load-binary-key` rejects the paste (the boot probe logs ``binary `age` keyring mismatch: missing the active key / missing a retired key / unlisted key``):
+`load-binary-key` rejects the paste as below. The operator scripts print the same `missing:` / `unlisted:` lines and stop with `the keyring does not match the deployed recipients`; the boot probe logs ( ``binary `age` keyring mismatch: missing the active key / missing a retired key / unlisted key``):
 
 ```
 ERROR: the pasted keyring does not match BINARY_AGE_RECIPIENT + BINARY_AGE_RETIRED_RECIPIENTS.
@@ -61,7 +61,7 @@ sudo -u deploy docker exec projekt-manager-app-1 \
   printenv BINARY_AGE_RECIPIENT BINARY_AGE_RETIRED_RECIPIENTS    # on the VPS
 ```
 
-If the entry holds the right keys but the deployed values differ, `secrets.env.age` drifted — most likely a rotation updated only one side. Fix it per [rotation.md § 2](rotation.md#2-update-both-recipient-variables-and-redeploy) and redeploy.
+If the entry holds the right keys but the deployed values differ, `secrets.env.age` drifted — most likely a rotation updated only one side. Fix it with `scripts/ops/edit-secrets.sh --set` ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret)) and redeploy.
 
 ## Tmpfs not a mount
 
@@ -99,7 +99,7 @@ Three distinct causes, with different remediations:
      "SELECT id, octet_length(wrapped_dek) FROM attachments WHERE status='ready' ORDER BY created_at DESC LIMIT 10;"
    ```
 
-   A drastic outlier in `octet_length` is the smoking gun. The object carries its own copy of the envelope — `scripts/binary-key/recover-objects.ts --key <originalKey>` ([drills.md § 3](drills.md#3-run-the-recovery-tool)) decrypts the bytes regardless. Restore the row from Layer 2 backup ([docs/ops/backup/recovery.md](../backup/recovery.md)) — surgical row restore is out of scope, so this is a full-DB restore decision the owner approves.
+   A drastic outlier in `octet_length` is the smoking gun. The object carries its own copy of the envelope — [`scripts/binary-key/recover-objects.ts`](../../../scripts/binary-key/recover-objects.ts) `--key <originalKey>` (usage in its header) decrypts the bytes regardless. Restore the row from Layer 2 backup ([docs/ops/backup/recovery.md](../backup/recovery.md)) — surgical row restore is out of scope, so this is a full-DB restore decision the owner approves.
 
 2. **Wrapped to a key no longer in the keyring.** A retired recipient was dropped from `BINARY_AGE_RETIRED_RECIPIENTS` and the keyring ([rotation.md](rotation.md#what-rotation-does--and-does-not-do): never). Restore it to both and redeploy.
 
@@ -119,6 +119,8 @@ The monthly drill ([drills.md](drills.md)) exited non-zero; the index entry's `e
 `object metadata carries no wrapped envelope`: the sample predates self-describing objects (#478) or was not written by the app. Pick a fresh upload.
 
 `AccessDenied` / no versions listed: the recovery key lacks `listFiles` / `readFiles`, or `--since` / `--key` do not match the sample — see [object-storage-provisioning.md § Recovery key](../object-storage-provisioning.md#recovery-key-read-only).
+
+`No recovered version of <key> since <time>`: the sample was uploaded more than two minutes before the script started, or the key was mistyped. Rerun with a fresh upload.
 
 `Unsupported state or unable to authenticate data` (AES-GCM tag): the ciphertext was modified after upload — a separate incident on the bucket; escalate.
 
