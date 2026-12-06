@@ -296,16 +296,16 @@ docker run --rm --network "$NETWORK" \
 # the identity is operator-held (AC-175).
 step "Generating an ephemeral age keypair"
 AGE_IDENTITY="$(docker run --rm --user "$HOST_UID_GID" \
-  --entrypoint age-keygen "$BACKUP_IMAGE" 2>/dev/null)"
+  --entrypoint age-keygen "$BACKUP_IMAGE" -pq 2>/dev/null)"
 printf '%s\n' "$AGE_IDENTITY" > "${WORKDIR}/identity"
 chmod 0600 "${WORKDIR}/identity"
 AGE_RECIPIENT="$(printf '%s\n' "$AGE_IDENTITY" | docker run --rm -i --user "$HOST_UID_GID" \
   --entrypoint age-keygen "$BACKUP_IMAGE" -y 2>/dev/null)"
-if [[ ! "$AGE_RECIPIENT" =~ ^age1 ]]; then
-  echo "ERROR: age-keygen did not produce an age1… recipient (got '${AGE_RECIPIENT}')" >&2
+if [[ ! "$AGE_RECIPIENT" =~ ^age1pq1 ]]; then
+  echo "ERROR: age-keygen did not produce a post-quantum age1pq1… recipient (got '${AGE_RECIPIENT:0:20}…')" >&2
   exit 1
 fi
-echo "Recipient: ${AGE_RECIPIENT}"
+echo "Recipient: ${AGE_RECIPIENT:0:20}…"
 
 # --- 5. The production run -------------------------------------------
 

@@ -323,11 +323,6 @@ runs:
         R2_ENDPOINT: http://storage:9000
         R2_BUCKET: projekt-manager-backup-smoke
         R2_REGION: auto
-        # Throwaway age recipient — must be a real Bech32-valid key so
-        # `age` accepts it during encrypt. The private half is discarded:
-        # smoke only exercises the forward path (encrypt + upload), never
-        # decryption, so nothing in the smoke can read what it wrote.
-        AGE_RECIPIENT: age15nf2qq4znfwup9khgjk0rdgp5wg9vx33fngc727m3zdkctq29djqyr9su6
         # App-side env vars normally sourced from .env on the VPS.
         DOMAIN: smoke.invalid
         WG_BIND_IP: 127.0.0.1
@@ -358,9 +353,16 @@ runs:
         # playwright.config.ts; the private half is loaded into the
         # app's tmpfs further down (after compose up but before the
         # boot probe runs — see "Load binary identity" group).
-        BINARY_IDENTITY=$(age-keygen 2>/dev/null)
+        # X25519 until #1240; explicit, as age >= 1.4 defaults to PQ.
+        BINARY_IDENTITY=$(age-keygen -pq=false 2>/dev/null)
         BINARY_RECIPIENT=$(printf '%s' "$BINARY_IDENTITY" | age-keygen -y)
         export BINARY_AGE_RECIPIENT="$BINARY_RECIPIENT"
+
+        # Throwaway post-quantum backup recipient (#1228). The private
+        # half is discarded: smoke only exercises the forward path
+        # (encrypt + upload), never decryption.
+        AGE_RECIPIENT=$(age-keygen -pq 2>/dev/null | age-keygen -y)
+        export AGE_RECIPIENT
 
         echo "::group::Compose up (app stack, no backup yet)"
         # Explicit service list — caddy is skipped because it tries

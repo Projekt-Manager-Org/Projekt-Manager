@@ -28,6 +28,7 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { envSchema } from '../config/env.js';
+import { ageKeyPair, type AgeKeyPair } from '../../test/ageKeys.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const SCRIPT = path.join(repoRoot, 'scripts/binary-key/load-binary-key.sh');
@@ -35,13 +36,10 @@ const BINARY_DIR_LINE = 'BINARY_DIR="/run/binary-key"';
 /** A private key body; the script's own hint text says only `AGE-SECRET-KEY-1...`. */
 const SECRET_KEY_MATERIAL = /AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]/;
 
-function ageKey(): { identity: string; recipient: string } {
-  const identity = execFileSync('age-keygen', {
-    encoding: 'utf-8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  const recipient = execFileSync('age-keygen', ['-y'], { input: identity, encoding: 'utf-8' });
-  return { identity, recipient: recipient.trim() };
+/** A keyring entry: one identity line, newline-terminated. */
+function ageKey(): AgeKeyPair {
+  const { identity, recipient } = ageKeyPair('x25519');
+  return { identity: `${identity}\n`, recipient };
 }
 
 describe('load-binary-key.sh', () => {

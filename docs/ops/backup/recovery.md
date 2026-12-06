@@ -57,7 +57,7 @@ age -d -i "$W/identity.txt" "${TS}.manifest.json.age" > "${TS}.manifest.json"
 rm -rf "$W"
 ```
 
-If either decrypt fails with `no identity matched any of the recipients`, the dump was encrypted to a different public key. You are either holding the wrong identity, or the key was rotated (see [setup.md § Push R2 credentials + recipient to the VPS](setup.md#3-push-r2-credentials--recipient-to-the-vps)) and these objects predate the current pair.
+If either decrypt fails with `no identity matched any of the recipients`, the dump was encrypted to a different public key. You are either holding the wrong identity, or the key was rotated ([rotation.md](rotation.md) step 3) and these objects predate the current pair: decrypt with the retired identity ([Key custody](../index.md#key-custody)).
 
 ## 4. Restore into a scratch Postgres
 

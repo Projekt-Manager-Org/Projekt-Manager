@@ -57,7 +57,9 @@ else
   # uses 0400 with a privileged loader; the dev account is its own
   # loader so the writable bit on the owner is fine.
   umask 0077
-  age-keygen -o "$IDENTITY_PATH" >/dev/null 2>&1
+  # X25519 until the envelope leaves object metadata (#1240); explicit,
+  # because age >= 1.4 defaults to post-quantum.
+  age-keygen -pq=false -o "$IDENTITY_PATH" >/dev/null 2>&1
   chmod 0600 "$IDENTITY_PATH"
   echo "Generated dev identity at $IDENTITY_PATH (mode 0600)."
 fi

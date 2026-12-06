@@ -64,7 +64,7 @@ diff <(age-keygen -y "$D/current.txt" | sort) \
 Any diff output: stop — the paste or the entry is incomplete. Then:
 
 ```bash
-(umask 077; age-keygen -o "$D/new.txt" && cat "$D/new.txt" "$D/current.txt" > "$D/next.txt")
+(umask 077; age-keygen -pq=false -o "$D/new.txt" && cat "$D/new.txt" "$D/current.txt" > "$D/next.txt")
 age-keygen -y "$D/new.txt"                         # BINARY_AGE_RECIPIENT
 age-keygen -y "$D/current.txt" | paste -sd, -      # BINARY_AGE_RETIRED_RECIPIENTS
 ```

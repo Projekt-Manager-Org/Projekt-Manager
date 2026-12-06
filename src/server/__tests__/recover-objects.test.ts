@@ -25,6 +25,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { ageKeyPair } from '../../test/ageKeys.js';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -63,13 +64,6 @@ async function wrap(dek: Buffer, recipient: string, identity: string): Promise<s
   } finally {
     svc.close();
   }
-}
-
-async function ageKeypair(): Promise<{ identity: string; recipient: string }> {
-  const { stdout } = await execFileAsync('age-keygen');
-  const identity = stdout.split('\n').find((line) => line.startsWith('AGE-SECRET-KEY-'))!;
-  const recipient = stdout.match(/public key: (age1\S+)/)![1]!;
-  return { identity, recipient };
 }
 
 describe('binary recovery tool', () => {
@@ -163,7 +157,7 @@ describe('binary recovery tool', () => {
       [META_WRAPPED_DEK_VERSION]: '2',
     });
 
-    other = await ageKeypair();
+    other = ageKeyPair('x25519');
     const dekW = crypto.randomBytes(32);
     const plaintextW = crypto.randomBytes(64);
     plaintexts.set(keys.wrongRecipient, plaintextW);

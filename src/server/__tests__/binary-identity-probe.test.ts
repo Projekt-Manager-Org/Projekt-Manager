@@ -24,9 +24,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { ageKeyPair } from '../../test/ageKeys.js';
 import { mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -229,19 +229,6 @@ describe('AC-438: binary-identity boot probe — orchestration', () => {
     });
   }
 
-  /**
-   * Generate a real age identity via `age-keygen` and return both halves.
-   * Used to drive the orchestrator with a known-good fixture.
-   */
-  function freshAgeIdentity(): { identity: string; recipient: string } {
-    const identity = execFileSync('age-keygen', { encoding: 'utf-8' }).trim();
-    const recipient = execFileSync('age-keygen', ['-y'], {
-      input: identity,
-      encoding: 'utf-8',
-    }).trim();
-    return { identity, recipient };
-  }
-
   it('throws when the identity file does not exist (refusing to start)', async () => {
     await withTempIdentity(async (filePath) => {
       // Path under tmp but never created — the probe must throw.
@@ -295,7 +282,7 @@ describe('AC-438: binary-identity boot probe — orchestration', () => {
 
   it('throws when the derived recipient does not match the configured one (wrong identity loaded)', async () => {
     await withTempIdentity(async (filePath) => {
-      const { identity } = freshAgeIdentity();
+      const { identity } = ageKeyPair('x25519');
       writeFileSync(filePath, identity + '\n', { mode: 0o400 });
       // Configure with a *different* recipient so the round-trip output
       // mismatches. This is the "operator pasted the backup identity into
@@ -313,8 +300,8 @@ describe('AC-438: binary-identity boot probe — orchestration', () => {
 
   it('accepts a real multi-key keyring matching the active and retired recipients', async () => {
     await withTempIdentity(async (filePath) => {
-      const active = freshAgeIdentity();
-      const retired = freshAgeIdentity();
+      const active = ageKeyPair('x25519');
+      const retired = ageKeyPair('x25519');
       writeFileSync(filePath, `${retired.identity}\n${active.identity}\n`, { mode: 0o400 });
       await assertBinaryIdentityLoaded({
         identityPath: filePath,
@@ -327,8 +314,8 @@ describe('AC-438: binary-identity boot probe — orchestration', () => {
 
   it('throws when a real keyring holds a key the deploy does not list as retired', async () => {
     await withTempIdentity(async (filePath) => {
-      const active = freshAgeIdentity();
-      const unlisted = freshAgeIdentity();
+      const active = ageKeyPair('x25519');
+      const unlisted = ageKeyPair('x25519');
       writeFileSync(filePath, `${active.identity}\n${unlisted.identity}\n`, { mode: 0o400 });
       await expect(
         assertBinaryIdentityLoaded({
@@ -394,19 +381,10 @@ describe('binary-identity boot probe — bounded wait for absent file', () => {
     });
   }
 
-  function freshAgeIdentity(): { identity: string; recipient: string } {
-    const identity = execFileSync('age-keygen', { encoding: 'utf-8' }).trim();
-    const recipient = execFileSync('age-keygen', ['-y'], {
-      input: identity,
-      encoding: 'utf-8',
-    }).trim();
-    return { identity, recipient };
-  }
-
   it('returns once the identity file appears mid-wait', async () => {
     await withTempDir(async (dir) => {
       const filePath = path.join(dir, 'identity');
-      const { identity, recipient } = freshAgeIdentity();
+      const { identity, recipient } = ageKeyPair('x25519');
 
       // Land the file 100ms in — well inside the 2s timeout.
       const writeAfterMs = 100;
@@ -486,7 +464,7 @@ describe('binary-identity boot probe — bounded wait for absent file', () => {
   it('does not wait when the file is present but recipient mismatches', async () => {
     await withTempDir(async (dir) => {
       const filePath = path.join(dir, 'identity');
-      const { identity } = freshAgeIdentity();
+      const { identity } = ageKeyPair('x25519');
       writeFileSync(filePath, identity + '\n', { mode: 0o400 });
 
       const start = Date.now();

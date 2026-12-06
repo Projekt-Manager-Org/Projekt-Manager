@@ -71,6 +71,13 @@ function parseTrustedProxyCidrs(raw: string): string[] | null {
 const AGE_X25519_RECIPIENT_RE = /^age1[02-9ac-hj-np-z]{58}$/;
 
 /**
+ * A post-quantum (ML-KEM-768 + X25519 hybrid) `age` recipient: `age1pq1`
+ * + 1952 bech32 characters. Same shape-only check as above. The backup
+ * recipient must have this shape (#1228).
+ */
+const AGE_PQ_RECIPIENT_RE = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
+
+/**
  * Splits a `BINARY_AGE_RETIRED_RECIPIENTS` value into its recipients.
  * Returns null on an empty entry (stray comma) or one that is not a
  * public `age1…` recipient, so the deploy pre-flight rejects it before
@@ -237,11 +244,10 @@ export const envSchema = z.object({
   /** Public age recipient (asymmetric). Encryption fails fast if empty
    * to preserve the "no plaintext at rest" invariant (AC-167).
    *
-   * Shape-check enforced here so a private identity pasted by mistake
-   * (`AGE-SECRET-KEY-1…`) is rejected at boot instead of silently
-   * producing undecryptable backups for the first cycle. The former
-   * `scripts/backup/entrypoint.sh` did this check in bash; it now
-   * lives at the schema layer (#199 removed the shell entrypoint).
+   * Post-quantum only (#1228): backups must stay confidential for
+   * years, and a legacy X25519 key is open to harvest-now-decrypt-later.
+   * The shape check also rejects a private identity pasted by mistake at
+   * boot, instead of it producing undecryptable backups.
    *
    * `preprocess('' → undefined)` mirrors the pattern used by
    * STORAGE_PUBLIC_ENDPOINT and other compose-forwarded keys:
@@ -257,8 +263,9 @@ export const envSchema = z.object({
       .string()
       .optional()
       .refine(
-        (v) => v === undefined || v.startsWith('age1'),
-        'AGE_RECIPIENT must be the public recipient (age1…), not the private identity (AGE-SECRET-KEY-1…). Re-derive with: age-keygen -y <identity-file>',
+        (v) => v === undefined || AGE_PQ_RECIPIENT_RE.test(v),
+        'AGE_RECIPIENT must be a post-quantum public age recipient (age1pq1…, 1959 characters), ' +
+          'not a legacy X25519 key or the private identity. Re-derive with: age-keygen -y <identity-file>',
       ),
   ),
   /** Tmpfs-resident identity path used by the drill decrypt step.

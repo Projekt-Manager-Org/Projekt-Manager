@@ -63,22 +63,14 @@ process.env.STORAGE_BUCKET = E2E_STORAGE_BUCKET;
 // unwrap. Workers inherit `BINARY_AGE_RECIPIENT` /
 // `BINARY_AGE_IDENTITY_PATH` + the sentinel from the main process and
 // skip the keygen+writeFile leg.
-const { execFileSync } = await import('node:child_process');
+const { ageKeyPair } = await import('./src/test/ageKeys.js');
 const os = await import('node:os');
 if (!process.env.PM_E2E_BINARY_GENERATED) {
   const E2E_BINARY_IDENTITY_PATH = path.join(
     os.tmpdir(),
     `pm-e2e-binary-identity-${process.pid}.txt`,
   );
-  const E2E_BINARY_IDENTITY = execFileSync('age-keygen', {
-    encoding: 'utf-8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  }).trim();
-  const E2E_BINARY_RECIPIENT = execFileSync('age-keygen', ['-y'], {
-    input: E2E_BINARY_IDENTITY,
-    encoding: 'utf-8',
-    stdio: ['pipe', 'pipe', 'ignore'],
-  }).trim();
+  const { identity: E2E_BINARY_IDENTITY, recipient: E2E_BINARY_RECIPIENT } = ageKeyPair('x25519');
   fs.writeFileSync(E2E_BINARY_IDENTITY_PATH, E2E_BINARY_IDENTITY + '\n', { mode: 0o600 });
   process.on('exit', () => {
     try {

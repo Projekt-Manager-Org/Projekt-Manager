@@ -17,7 +17,7 @@ Tier 2 needs the private identity on the VPS. `load-drill-key.sh` writes it to a
 
 You are about to write private key material into RAM on the VPS; this is cleared on reboot or on container recreation, and can be overwritten by rerunning the script.
 
-1. Copy the backup identity's password-manager entry ([Key custody](../index.md#key-custody)) to the clipboard — full text, comment lines and the `AGE-SECRET-KEY-1...` body.
+1. Copy the backup identity's password-manager entry ([Key custody](../index.md#key-custody)) to the clipboard — full text, comment lines and the `AGE-SECRET-KEY-PQ-1...` body.
 2. SSH to the VPS as the admin user. Use `docker exec` directly, not `docker compose exec`. The compose path re-parses `docker-compose.yml`, which requires the full set of interpolation vars (`POSTGRES_PASSWORD`, `CLOUDFLARE_API_TOKEN`, etc.) in shell env; a bare sudo shell doesn't have them sourced, so parse aborts with `CLOUDFLARE_API_TOKEN must be declared`. Same class of problem fixed in `server-setup.md` Phase 8.1 (commit 5484903). `-it` allocates a pseudo-TTY so the script's `read -s` actually suppresses echo during the paste:
 
    ```bash
