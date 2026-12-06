@@ -66,7 +66,7 @@ import {
  * drives the real `initdb` / `pg_restore` path, which exists only in that
  * image, so it needs a handle on this function from the bundle.
  *
- * Same reason `SCHEDULES` / `buildScheduleJobs` below are exported: this
+ * Same reason `buildScheduleJobs` below is exported: this
  * file is the only entry point into the backup surface, so anything a test
  * must reach has to be reachable through it. Importing this module has no
  * side effects — `main()` runs only under the `import.meta.url` guard at
@@ -140,9 +140,8 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
 // ---------------------------------------------------------------
 
 /**
- * Cron expressions for the four registered jobs. Pulled out for tests
- * to assert pattern correctness against the canonical schedule in
- * ADR-0020 / the former `scripts/backup/crontab`.
+ * Cron expressions for the four registered jobs — the schedule in
+ * docs/ops/backup/overview.md.
  *
  * Times are Europe/Berlin local — croner reads `timezone:` and uses
  * the JS runtime's IANA `Intl` API. `node:22-alpine` bundles full ICU
@@ -151,14 +150,14 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
  * croner will silently fall back to UTC and the schedule will drift
  * by an hour twice a year — see Dockerfile.backup for the guard.
  */
-export const SCHEDULES = {
+const SCHEDULES = {
   backupWeekday: '0 9,12,15,18,21 * * 1-5',
   backupWeekend: '0 12 * * 6,0',
   drillWeekday: '2 9,12,15,18,21 * * 1-5',
   drillWeekend: '2 12 * * 6,0',
 } as const;
 
-export const SCHEDULE_TZ = 'Europe/Berlin';
+const SCHEDULE_TZ = 'Europe/Berlin';
 
 export interface ScheduleHandlers {
   /** Resolves with the per-tick exit code (informational; not used by croner). */

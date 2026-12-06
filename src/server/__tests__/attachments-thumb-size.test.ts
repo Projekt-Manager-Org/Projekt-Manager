@@ -135,7 +135,7 @@ describe('Attachment thumbnail-size persistence + HEAD re-assertion', () => {
   // the sentinel `application/octet-stream` content type per ADR-0024.
   // -------------------------------------------------------------------
   describe('complete: thumbnail HEAD re-assertion', () => {
-    it('returns 409 CONFLICT when stored thumb size differs from declared ciphertextThumbSizeBytes', async () => {
+    it('AC-402: returns 409 CONFLICT and leaves the row pending when stored thumb size differs from declared ciphertextThumbSizeBytes', async () => {
       const initRes = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/init`,

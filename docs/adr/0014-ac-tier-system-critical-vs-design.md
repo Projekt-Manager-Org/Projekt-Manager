@@ -1,7 +1,7 @@
 # ADR-0014: AC tier system — critical, design, and infra coverage
 
 - **Status:** Accepted
-- **Date:** 2026-04-12 (original); updated 2026-04-14, 2026-04-15, 2026-10-21, 2026-11-21, 2026-11-26 (see [Updates](#updates))
+- **Date:** 2026-04-12 (original); updated 2026-04-14, 2026-04-15, 2026-10-21, 2026-11-21, 2026-11-26, 2026-12-03 (see [Updates](#updates))
 - **Confidence:** High
 
 ## Context
@@ -98,6 +98,10 @@ The e2e drives the scenario and asserts what is deterministic:
 - Aesthetics is an accepted residual risk, not a gap: what only a human perceives reliably is checked by a human, and a minor visual flaw weighs less than reliability and security. Screenshot comparison stays out: it proved unreliable ([2026-04-14](#2026-04-14--screenshot-baselines-dropped)).
 - Component tests may cite a `[vis]` AC and stay as the PR-time regression catch; they are not coverage. E2E stays off the PR gate.
 - One e2e flow per screen walks its ACs, each a `test.step('AC-<n> …')`, so the report names the AC that broke.
+
+### 2026-12-03 — a citation counts only in a name
+
+The check counted any mention in a test file. A comment inside an unrelated test kept AC-436 green with no test asserting it; 46 ACs passed on comments or `it.each` rows alone. Only a name ties an ID to the test that verifies it: `scripts/check-traceability.sh` now counts an ID only in the name of a test, describe or step not marked skip, todo or fixme; [`scripts/lib/test-name-citations.mjs`](../../scripts/lib/test-name-citations.mjs) defines what counts. See [#1210](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/1210).
 
 ## References
 

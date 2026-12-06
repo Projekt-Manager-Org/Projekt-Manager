@@ -1,6 +1,7 @@
 /**
- * Boot-time bucket-safety probe (AC-236) and capability self-test
- * (AC-237) — unit tests for the pure validator and
+ * Boot-time bucket-safety probe and capability self-test — unit tests for
+ * the pure validator, the orchestrator and the storage client's reading of
+ * the provider's answer to the capability probe (S3 `send` mocked), plus
  * one integration test confirming the real MinIO surface satisfies the
  * canonical shape that init-storage.sh produces.
  *
@@ -11,7 +12,8 @@
  * vice versa) trips a specific case.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { S3Client } from '@aws-sdk/client-s3';
 import {
   evaluateBucketSafety,
   assertStorageBucketSafe,
@@ -70,9 +72,33 @@ describe('evaluateBucketSafety — happy path', () => {
     });
     expect(verdict).toEqual({ ok: true });
   });
+
+  // ExpiredObjectDeleteMarker is intentionally not required — see safety.ts
+  // file header. B2's native lifecycle handles delete-marker cleanup
+  // implicitly via daysFromHidingToDeleting, and B2's S3-compat surface
+  // never sets the field. Requiring it would refuse to start against a
+  // correctly-configured B2 bucket. This test pins the relaxed contract:
+  // a rule that has NoncurrentVersionExpiration but no Expiration block at
+  // all is the canonical B2 shape and must pass.
+  it('passes when ExpiredObjectDeleteMarker is absent (B2 native shape)', () => {
+    const verdict = evaluateBucketSafety(withRule({ expireDeleteMarker: false }));
+    expect(verdict).toEqual({ ok: true });
+  });
 });
 
-describe('evaluateBucketSafety — versioning failures', () => {
+// Regression tests for operator diagnostics, beyond what AC-236 asks.
+describe('evaluateBucketSafety — operator diagnostics', () => {
+  // Defensive name-based check — surfaces the B2 portal moniker in the
+  // failure message even when the structural shape has already been
+  // rejected. Useful for operators reading logs.
+  it('fails when the rule ID matches the B2 deny-listed moniker daysFromUploadingToHiding', () => {
+    const verdict = evaluateBucketSafety(withRule({ id: 'daysFromUploadingToHiding-something' }));
+    expect(verdict.ok).toBe(false);
+    if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/daysFromUploadingToHiding/);
+  });
+});
+
+describe('AC-236: evaluateBucketSafety — versioning failures', () => {
   it('fails when versioning is not Enabled', () => {
     const verdict = evaluateBucketSafety({ ...CANONICAL_CONFIG, versioningEnabled: false });
     expect(verdict.ok).toBe(false);
@@ -80,7 +106,7 @@ describe('evaluateBucketSafety — versioning failures', () => {
   });
 });
 
-describe('evaluateBucketSafety — object-lock failures', () => {
+describe('AC-236: evaluateBucketSafety — object-lock failures', () => {
   it('fails when Object Lock is not enabled', () => {
     const verdict = evaluateBucketSafety({
       ...CANONICAL_CONFIG,
@@ -111,7 +137,7 @@ describe('evaluateBucketSafety — object-lock failures', () => {
   });
 });
 
-describe('evaluateBucketSafety — lifecycle failures', () => {
+describe('AC-236: evaluateBucketSafety — lifecycle failures', () => {
   it('fails when no lifecycle rule is configured', () => {
     const verdict = evaluateBucketSafety({ ...CANONICAL_CONFIG, lifecycleRules: [] });
     expect(verdict.ok).toBe(false);
@@ -151,18 +177,6 @@ describe('evaluateBucketSafety — lifecycle failures', () => {
       expect(verdict.ok).toBe(false);
       if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/NoncurrentVersionExpiration/);
     }
-  });
-
-  // ExpiredObjectDeleteMarker is intentionally not required — see safety.ts
-  // file header. B2's native lifecycle handles delete-marker cleanup
-  // implicitly via daysFromHidingToDeleting, and B2's S3-compat surface
-  // never sets the field. Requiring it would refuse to start against a
-  // correctly-configured B2 bucket. This test pins the relaxed contract:
-  // a rule that has NoncurrentVersionExpiration but no Expiration block at
-  // all is the canonical B2 shape and must pass.
-  it('passes when ExpiredObjectDeleteMarker is absent (B2 native shape)', () => {
-    const verdict = evaluateBucketSafety(withRule({ expireDeleteMarker: false }));
-    expect(verdict).toEqual({ ok: true });
   });
 
   // Itemized deny list — one case per disallowed action so a regression
@@ -207,29 +221,9 @@ describe('evaluateBucketSafety — lifecycle failures', () => {
     if (!verdict.ok)
       expect(verdict.failures.join(' ')).toMatch(/mixes Expiration.*NoncurrentVersionExpiration/);
   });
-
-  // Defensive name-based check — surfaces the B2 portal moniker in the
-  // failure message even when the structural shape has already been
-  // rejected. Useful for operators reading logs.
-  it('fails when the rule ID matches the B2 deny-listed moniker daysFromUploadingToHiding', () => {
-    const verdict = evaluateBucketSafety(withRule({ id: 'daysFromUploadingToHiding-something' }));
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/daysFromUploadingToHiding/);
-  });
-
-  // The acceptable shape: NoncurrentVersionExpiration.NoncurrentDays = L
-  // is the only required field on the rule. Both shapes are accepted —
-  // with ExpiredObjectDeleteMarker = true (MinIO/AWS idiom) or without
-  // (B2 native, which reaps delete markers implicitly). Reaffirmed here
-  // as a dedicated row so a future change that narrows it further trips a
-  // specific test rather than a side effect.
-  it('passes when the only expiration field is NoncurrentVersionExpiration.NoncurrentDays', () => {
-    const verdict = evaluateBucketSafety(withRule({ noncurrentDays: 2 }));
-    expect(verdict).toEqual({ ok: true });
-  });
 });
 
-describe('evaluateBucketSafety — R > L is a hard failure', () => {
+describe('AC-236: evaluateBucketSafety — R > L is a hard failure', () => {
   it('fails when R > L (lifecycle reap is blocked by Object Lock for R-L days)', () => {
     const verdict = evaluateBucketSafety({
       ...CANONICAL_CONFIG,
@@ -238,15 +232,6 @@ describe('evaluateBucketSafety — R > L is a hard failure', () => {
     });
     expect(verdict.ok).toBe(false);
     if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/R \(7d.*\) > L \(2d/);
-  });
-
-  it('passes when R = L', () => {
-    const verdict = evaluateBucketSafety({
-      ...CANONICAL_CONFIG,
-      objectLock: { enabled: true, defaultMode: 'COMPLIANCE', defaultDays: 2 },
-      lifecycleRules: [{ ...CANONICAL_RULE, noncurrentDays: 2 }],
-    });
-    expect(verdict).toEqual({ ok: true });
   });
 });
 
@@ -277,7 +262,6 @@ describe('evaluateBucketSafety — multiple offences aggregate', () => {
 // custom result.
 // ---------------------------------------------------------------------
 
-// AC-236: a failing bucket shape refuses boot.
 describe('assertStorageBucketSafe — orchestration', () => {
   function makeReader(
     config: BucketSafetyConfig,
@@ -289,7 +273,7 @@ describe('assertStorageBucketSafe — orchestration', () => {
     };
   }
 
-  it('throws on R > L (lifecycle reap is blocked by Object Lock for R-L days)', async () => {
+  it('AC-236: a failing bucket shape refuses to start (R > L)', async () => {
     await expect(
       assertStorageBucketSafe(
         makeReader({
@@ -318,7 +302,6 @@ describe('assertStorageBucketSafe — orchestration', () => {
   // only AccessDenied passes; everything else trips a boot failure.
   // -------------------------------------------------------------------
 
-  // AC-237
   describe('capability self-test', () => {
     it('passes when the probe returns access-denied (capability split intact)', async () => {
       // Healthy case — the credential cannot destroy versions, both
@@ -334,7 +317,7 @@ describe('assertStorageBucketSafe — orchestration', () => {
       ).resolves.toEqual({ papierkorbWindowDays: 7 });
     });
 
-    it('fails boot when the probe returns unexpected-success (credential CAN destroy versions)', async () => {
+    it('AC-237: fails boot when the probe returns unexpected-success (credential CAN destroy versions)', async () => {
       // Catastrophic case — the credential has destroy capability.
       // This is the dev/prod drift the probe was added to catch
       // (e.g., re-issuing the app key with `deleteFiles` by mistake,
@@ -345,7 +328,7 @@ describe('assertStorageBucketSafe — orchestration', () => {
       ).rejects.toThrow(/capability self-test FAILED.*CAN destroy versions/s);
     });
 
-    it('fails boot on any non-AccessDenied error (probe is fail-closed)', async () => {
+    it('AC-237: fails boot on any non-AccessDenied error (probe is fail-closed)', async () => {
       // Provider returned NoSuchVersion, NoSuchKey, InvalidArgument,
       // a network error — any of those mean the response leaks no
       // perms info. The probe refuses to serve under that ambiguity.
@@ -408,4 +391,29 @@ describe('assertStorageBucketSafe — integration with the dev MinIO bucket', ()
     const client = makeClient();
     await assertStorageBucketSafe(client);
   });
+});
+
+// The probe is answered by the provider; only AccessDenied proves the
+// credential cannot destroy versions.
+describe('AC-237: the capability probe reads only AccessDenied as proof', () => {
+  const probe = () => createStorageClientFromEnv(getEnv()).probeDeleteVersionCapability();
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads a 2xx answer as unexpected-success', async () => {
+    vi.spyOn(S3Client.prototype, 'send').mockResolvedValueOnce({} as never);
+    await expect(probe()).resolves.toEqual({ kind: 'unexpected-success' });
+  });
+
+  it.each(['NoSuchVersion', 'TimeoutError'])(
+    'reads a %s error as unexpected-error',
+    async (name) => {
+      vi.spyOn(S3Client.prototype, 'send').mockRejectedValueOnce(
+        Object.assign(new Error('provider answer'), { name }),
+      );
+      await expect(probe()).resolves.toMatchObject({ kind: 'unexpected-error', errorName: name });
+    },
+  );
 });

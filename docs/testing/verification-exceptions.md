@@ -1,6 +1,6 @@
 # Verification Exceptions
 
-Tests are the test spec: an AC is covered when a test of its tier's method cites its ID (`grep -rn AC-397 src e2e scripts`) — an e2e spec for `[vis]`, any test otherwise ([ADR-0014](../adr/0014-ac-tier-system-critical-vs-design.md)). This file lists only what a test citation cannot show. [`scripts/check-traceability.sh`](../../scripts/check-traceability.sh) enforces it ([S-ACTR, S-TRAC](../../review/conventions-spec.md)).
+Tests are the test spec: an AC is covered when a test of its tier's method — an e2e spec for `[vis]`, any test otherwise — has its ID in a test, describe or step name; a comment is not coverage ([ADR-0014](../adr/0014-ac-tier-system-critical-vs-design.md)). This file lists only what a test name cannot show. [`scripts/check-traceability.sh`](../../scripts/check-traceability.sh) enforces it ([S-ACTR, S-TRAC](../../review/conventions-spec.md)).
 
 | Status    | Meaning                                                                                           |
 | --------- | ------------------------------------------------------------------------------------------------- |

@@ -1,11 +1,9 @@
 /**
  * Integration tests: client-supplied id / idempotent create.
  *
- * Covers AC-124 (customer idempotent create), AC-477 (project idempotent
- * create), and AC-127 (IDEMPOTENCY_CONFLICT on body mismatch). Exercises
- * POST /api/customers and POST /api/projects with the optional `id` field:
- * fresh insert, replay on identical body, IDEMPOTENCY_CONFLICT on
- * mismatched body, malformed id rejection, and the two race cases
+ * Exercises POST /api/customers and POST /api/projects with the optional
+ * `id` field: fresh insert, replay on identical body, IDEMPOTENCY_CONFLICT
+ * on mismatched body, malformed id rejection, and the two race cases
  * (same id + same body, same id + different body).
  *
  * The race cases mirror the shape of AC-94 (data-integrity.test.ts), using
@@ -164,7 +162,7 @@ describe('Idempotent create with client-supplied id', () => {
       expect(res.json().id).toBe(id);
     });
 
-    it('replays an identical body under the same id and does not duplicate the row', async () => {
+    it('AC-477: replays an identical body under the same id and does not duplicate the row', async () => {
       const id = randomUUID();
       const number = nextProjectNumber('REPLAY');
       const body = {

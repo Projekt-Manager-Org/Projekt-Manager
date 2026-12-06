@@ -75,7 +75,7 @@ export function UserManagement() {
           {users.map((u) => (
             <tr
               key={u.id}
-              className={`${styles.clickableRow} ${u.active ? '' : `${styles.rowInactive} deactivated`}`}
+              className={`${styles.clickableRow} ${u.active ? '' : styles.rowInactive}`}
               onClick={() => handleRowClick(u)}
             >
               <td data-label={STRINGS.ui.username}>{u.username}</td>

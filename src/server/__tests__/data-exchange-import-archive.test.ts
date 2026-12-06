@@ -775,7 +775,7 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       return res.rawPayload;
     }
 
-    it('keeps the invoice namespace and lock, stays off the attachment list, serves byte-equal bytes', async () => {
+    it('keeps the invoice namespace and lock, stays off the attachment list, serves byte-equal bytes; the object carries its envelope and number (AC-439, AC-440)', async () => {
       const invoice = await issueInvoice(ownerToken);
       const sourcePdf = await invoicePdf(ownerToken, invoice.id);
       const archive = await buildExportArchive(ownerToken);
@@ -811,7 +811,6 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       expect(restored.length).toBe(1);
       const row = restored[0]!;
       expect(row.original_key.startsWith('invoices/')).toBe(true);
-      // AC-439, AC-440 — the restored PDF carries its envelope, version and number.
       expect(await headObjectMetadata(row.original_key)).toMatchObject({
         [META_WRAPPED_DEK]: row.wrapped_dek,
         [META_WRAPPED_DEK_VERSION]: String(row.wrapped_dek_version),
@@ -1549,6 +1548,56 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
     });
   });
 
+  interface FakeSubscriber extends SseConnection {
+    chunks: string[];
+  }
+
+  /**
+   * Stage `archive` as a running import job and run the job to its end.
+   * Returns the terminal row and the `event:` lines broadcast meanwhile.
+   */
+  async function runImportJob(
+    archive: Buffer,
+    jobStorage: AttachmentStorageClient,
+  ): Promise<{ status: string; errorDetail: string | null; events: string[] }> {
+    const jobs = new DataExchangeJobService(db);
+    const job = await jobs.create('import', null);
+    const stagingDir = getEnv().TAKEOUT_STAGING_DIR;
+    const stagedPath = stagedArtifactPath(stagingDir, 'import', job.id);
+    mkdirSync(stagingDir, { recursive: true });
+    writeFileSync(stagedPath, archive);
+    await jobs.markRunningIfPending(job.id, {
+      bytesTotal: archive.length,
+      archiveRef: stagedPath,
+    });
+
+    const subscriber: FakeSubscriber = {
+      chunks: [],
+      write(chunk: string): void {
+        this.chunks.push(chunk);
+      },
+    };
+    subscribe(subscriber);
+    try {
+      await runTakeoutImport({
+        db,
+        jobs,
+        storage: jobStorage,
+        jobId: job.id,
+        stagedPath,
+        logger: { info: vi.fn(), error: vi.fn() },
+        binaryAgeRecipient: recipient,
+        binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH!,
+        invoiceObjectLockDays: INVOICE_LOCK_DAYS,
+      });
+    } finally {
+      unsubscribe(subscriber);
+    }
+    const row = await jobs.get(job.id);
+    const events = subscriber.chunks.join('').match(/^event: \S+/gm) ?? [];
+    return { status: row!.status, errorDetail: row!.errorDetail, events };
+  }
+
   // -------------------------------------------------------------------
   // AC-450, AC-337 — Pass 2 keeps inserting attachments after the restore
   // commits, so the job emits one `storage_usage_changed` and one
@@ -1562,56 +1611,6 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
     const STORAGE_EVENT = 'event: storage_usage_changed';
     const ATTACHMENT_EVENT = 'event: attachment_changed';
     const JOB_EVENT = 'event: data_exchange_job_changed';
-
-    interface FakeSubscriber extends SseConnection {
-      chunks: string[];
-    }
-
-    /**
-     * Stage `archive` as a running import job and run the job to its end.
-     * Returns the terminal row and the `event:` lines broadcast meanwhile.
-     */
-    async function runImportJob(
-      archive: Buffer,
-      jobStorage: AttachmentStorageClient,
-    ): Promise<{ status: string; errorDetail: string | null; events: string[] }> {
-      const jobs = new DataExchangeJobService(db);
-      const job = await jobs.create('import', null);
-      const stagingDir = getEnv().TAKEOUT_STAGING_DIR;
-      const stagedPath = stagedArtifactPath(stagingDir, 'import', job.id);
-      mkdirSync(stagingDir, { recursive: true });
-      writeFileSync(stagedPath, archive);
-      await jobs.markRunningIfPending(job.id, {
-        bytesTotal: archive.length,
-        archiveRef: stagedPath,
-      });
-
-      const subscriber: FakeSubscriber = {
-        chunks: [],
-        write(chunk: string): void {
-          this.chunks.push(chunk);
-        },
-      };
-      subscribe(subscriber);
-      try {
-        await runTakeoutImport({
-          db,
-          jobs,
-          storage: jobStorage,
-          jobId: job.id,
-          stagedPath,
-          logger: { info: vi.fn(), error: vi.fn() },
-          binaryAgeRecipient: recipient,
-          binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH!,
-          invoiceObjectLockDays: INVOICE_LOCK_DAYS,
-        });
-      } finally {
-        unsubscribe(subscriber);
-      }
-      const row = await jobs.get(job.id);
-      const events = subscriber.chunks.join('').match(/^event: \S+/gm) ?? [];
-      return { status: row!.status, errorDetail: row!.errorDetail, events };
-    }
 
     /** Exactly one of each event, broadcast after the job's terminal frame. */
     function expectOneOfEachAtJobEnd(events: string[]): void {
@@ -1645,7 +1644,6 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
 
       const result = await runImportJob(archive, failingUploads);
 
-      // AC-595: an attachment that cannot be restored fails the job.
       expect(result.status).toBe('failed');
       expect(result.errorDetail).toContain('storage down'); // failed in Pass 2
       expectOneOfEachAtJobEnd(result.events);
@@ -1663,6 +1661,35 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       expect(result.events).not.toContain(STORAGE_EVENT);
       expect(result.events).not.toContain(ATTACHMENT_EVENT);
       expect(await countRows('attachments')).toBe(1); // nothing wiped
+    });
+  });
+
+  // -------------------------------------------------------------------
+  // The second object PUT fails, so one attachment restores and one
+  // cannot, whatever order the archive lists them in.
+  // -------------------------------------------------------------------
+  describe('AC-595: an import that cannot restore every attachment fails', () => {
+    it('a job whose second attachment cannot be stored ends failed', async () => {
+      await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'h.pdf' });
+      await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'i.pdf' });
+      const archive = await buildExportArchive(ownerToken);
+      const base = createStorageClientFromEnv(getEnv());
+      let uploads = 0;
+      const secondUploadFails = new Proxy(base, {
+        get(target, prop) {
+          if (prop === 'upload') {
+            return (...args: Parameters<typeof base.upload>) =>
+              ++uploads === 2 ? Promise.reject(new Error('storage down')) : target.upload(...args);
+          }
+          const value = Reflect.get(target, prop, target) as unknown;
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+
+      const result = await runImportJob(archive, secondUploadFails);
+
+      expect(uploads).toBe(2);
+      expect(result.status).toBe('failed');
     });
   });
 });

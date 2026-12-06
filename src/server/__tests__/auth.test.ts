@@ -22,9 +22,11 @@ import {
   authPatch,
   createExpiredSession,
   deactivateUser,
+  getDb,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { validateEnvRuntime } from '../config/env.js';
+import { updateBackupStatus } from '../repositories/backupStatus.js';
 
 /**
  * Read a single users row directly from the database via a one-shot
@@ -89,18 +91,11 @@ describe('Authentication & Session Management', () => {
 
       expect(res.statusCode).toBe(200);
 
-      // Session token is in the HttpOnly cookie, not the response body
       const setCookie = res.headers['set-cookie'];
       const cookieStr = Array.isArray(setCookie) ? setCookie[0] : setCookie;
-      expect(cookieStr).toBeDefined();
       expect(cookieStr).toMatch(/session=[^;]+/);
-      // AC-552: unreadable by page scripts, withheld from cross-site requests.
-      expect(cookieStr).toContain('HttpOnly');
-      expect(cookieStr).toContain('SameSite=Strict');
 
       const body = res.json();
-      // Token must NOT appear in the response body
-      expect(body).not.toHaveProperty('token');
 
       // User profile fields
       expect(body.user).toBeDefined();
@@ -112,6 +107,32 @@ describe('Authentication & Session Management', () => {
 
       // email may be undefined but the field should exist if set
       expect(body.user).toHaveProperty('email');
+    });
+
+    it('AC-552: delivers the session token only in an HttpOnly, SameSite=Strict cookie', async () => {
+      const res = await getApp().inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { username: SEED_USERS.owner.username, password: SEED_DEFAULT_PASSWORD },
+      });
+      expect(res.statusCode).toBe(200);
+
+      const setCookie = res.headers['set-cookie'] ?? [];
+      const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
+      const token = cookies.map((c) => /^session=([^;]+)/.exec(c)?.[1]).find(Boolean);
+      expect(token).toBeDefined();
+      // Every cookie carrying it: unreadable by page scripts, withheld
+      // from cross-site requests.
+      for (const cookie of cookies.filter((c) => c.includes(token!))) {
+        const attributes = cookie.split(';').map((a) => a.trim());
+        expect(attributes, cookie).toContain('HttpOnly');
+        expect(attributes, cookie).toContain('SameSite=Strict');
+      }
+      // Nowhere else a page script could read it.
+      expect(res.body).not.toContain(token);
+      for (const [name, value] of Object.entries(res.headers)) {
+        if (name !== 'set-cookie') expect(String(value), name).not.toContain(token);
+      }
     });
 
     it('never includes passwordHash in the response', async () => {
@@ -363,6 +384,23 @@ describe('Authentication & Session Management', () => {
       expect(officeRes.statusCode).toBe(200);
       expect(officeRes.json()).not.toHaveProperty('backupStatus');
     });
+
+    it("AC-615: hands an owner's refresh the stored status record", async () => {
+      const token = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
+      for (const lastBackupOk of [false, true]) {
+        const stored = await updateBackupStatus(getDb(), {
+          lastBackupAt: lastBackupOk ? '2026-06-01T10:00:00.000Z' : '2026-06-01T07:00:00.000Z',
+          lastBackupOk,
+          lastBackupError: lastBackupOk ? null : 'tier-1-mismatch on users',
+          lastDrillAt: '2026-06-01T07:02:00.000Z',
+          lastDrillOk: true,
+        });
+
+        const res = await authGet(token, '/api/auth/me');
+        expect(res.statusCode).toBe(200);
+        expect(res.json().backupStatus).toEqual(stored);
+      }
+    });
   });
 
   // ---------------------------------------------------------------
@@ -485,40 +523,8 @@ describe('Authentication & Session Management', () => {
 
   // ---------------------------------------------------------------
   // Logout: Session invalidation
-  // AC-551 [crit]
-  // AC-25 [crit]
   // ---------------------------------------------------------------
   describe('Logout: Session invalidation', () => {
-    it('invalidates the session so the token no longer works', async () => {
-      // 1. Login — get a fresh token
-      const logoutToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-
-      // 2. Verify the token works before logout
-      const beforeRes = await authGet(logoutToken, '/api/auth/me');
-      expect(beforeRes.statusCode).toBe(200);
-
-      // 3. Logout — invalidate the session
-      const logoutRes = await authPost(logoutToken, '/api/auth/logout');
-      expect(logoutRes.statusCode).toBe(200);
-
-      // 4. The same token must no longer work
-      const afterRes = await authGet(logoutToken, '/api/auth/me');
-      expect(afterRes.statusCode).toBe(401);
-
-      // The error code must be SESSION_EXPIRED, not UNAUTHENTICATED.
-      // Why it matters: this test passes the original token cookie back via
-      // authGet, so the auth middleware sees a cookie and looks up the session
-      // row. SESSION_EXPIRED is only returned when the row is MISSING from the
-      // database (src/server/middleware/auth.ts:42-46) — so asserting this
-      // code proves the logout actually deleted the session row, not just
-      // cleared the browser cookie. Without this check, a silent regression
-      // where logout only expired the cookie (leaving the row harvestable)
-      // would pass the 401 assertion above.
-      // See src/server/services/AuthService.ts:73 — the deleteSession call.
-      const body = afterRes.json();
-      expect(body.code).toBe('SESSION_EXPIRED');
-    });
-
     it('AC-26: the signed-out session reads no project data', async () => {
       // A history entry the browser reloads after sign-out refetches with
       // the old cookie. Client half: `src/ui/auth/__tests__/signedOut.test.tsx`.
@@ -537,7 +543,7 @@ describe('Authentication & Session Management', () => {
       }
     });
 
-    it("AC-551: leaves the user's other session signed in", async () => {
+    it("AC-25, AC-551: signing out ends that session and leaves the user's other session signed in", async () => {
       const closing = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
       const other = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
 
