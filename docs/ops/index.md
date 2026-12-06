@@ -33,11 +33,11 @@ Drills, restores and rotations are recorded outside the systems they exercise �
 
 Applies to both operator-held `age` identities — binary ([binary-key/](binary-key/overview.md)) and backup ([backup/](backup/overview.md)). Custody copies = the working copy plus any off-system copies.
 
-| Copy              | Where                                                                                                 | Role                                                                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Working copy      | One password-manager entry per identity: the full file text, in a multi-line field                    | Every routine paste and command reads from here. Not an off-system copy.                                                                            |
-| Off-system copies | Offline: encrypted USB, paper written by hand (a print spooler writes it to disk), air-gapped KeePass | Survive loss of the password manager. Labelled copy A, copy B, …                                                                                    |
-| Retired           | Entry and copies marked "retired, read-only"                                                          | Decrypt what the old keypair protected; kept, never destroyed. Binary: none — retired keys stay in the keyring ([rotation](binary-key/rotation.md)) |
+| Copy              | Where                                                                                                 | Role                                                                                                                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Working copy      | One password-manager entry per identity: the full file text, in a multi-line field                    | Every routine paste and command reads from here. Not an off-system copy.                                                                                                                                   |
+| Off-system copies | Offline: encrypted USB, paper written by hand (a print spooler writes it to disk), air-gapped KeePass | Survive loss of the password manager. Labelled copy A, copy B, …                                                                                                                                           |
+| Retired           | Entry and copies marked "retired, read-only"                                                          | Decrypt what the old keypair protected; kept until the last of it is deleted, then destroyed with every custody copy. Binary: none — retired keys stay in the keyring ([rotation](binary-key/rotation.md)) |
 
 A password field holds one line — keep the text in the entry's notes field. If the password manager has none, one field per key works too: paste them in turn, each followed by Enter, before Ctrl-D.
 
@@ -63,11 +63,13 @@ A recipient check needs no file: `stty -echo; age-keygen -y; stty echo`, paste, 
 
 ### New identity
 
+Backup: `-pq`. Binary: `-pq=false` (X25519 until #1240).
+
 ```bash
 W="$XDG_RUNTIME_DIR/age-work"
 install -d -m 700 "$W"
-age-keygen -o "$W/identity.txt"   # prints "Public key: age1..." — the recipient
-cat "$W/identity.txt"             # copy into a new password-manager entry
+age-keygen -pq -o "$W/identity.txt"   # prints the recipient
+cat "$W/identity.txt"                 # copy into a new password-manager entry
 ```
 
 After the copy: clear the clipboard; in tmux, also `tmux clear-history`.

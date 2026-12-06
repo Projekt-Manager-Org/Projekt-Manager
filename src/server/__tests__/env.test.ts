@@ -20,10 +20,14 @@ import {
   validateEnvRuntime,
 } from '../config/env.js';
 import type { Env } from '../config/env.js';
+import { ageKeyPair } from '../../test/ageKeys.js';
 
 /** A well-formed recipient for fixtures that don't exercise the binary key. */
 const PLACEHOLDER_BINARY_RECIPIENT =
   'age15nf2qq4znfwup9khgjk0rdgp5wg9vx33fngc727m3zdkctq29djqyr9su6';
+
+/** A post-quantum backup recipient, as `age-keygen` produces it (#1228). */
+const BACKUP_RECIPIENT = ageKeyPair('pq').recipient;
 
 /** Every value the backup needs — required in production (AC-774). */
 const PROD_BACKUP_VALUES = {
@@ -31,7 +35,7 @@ const PROD_BACKUP_VALUES = {
   R2_SECRET_ACCESS_KEY: 'r2-sk',
   R2_ENDPOINT: 'https://r2.example.com',
   R2_BUCKET: 'pm-backups',
-  AGE_RECIPIENT: PLACEHOLDER_BINARY_RECIPIENT,
+  AGE_RECIPIENT: BACKUP_RECIPIENT,
 } as const;
 
 /** Minimal Env shape with only the fields the startup guards read. */
@@ -227,8 +231,9 @@ describe('assertStoragePublicEndpointInProduction', () => {
  */
 /**
  * AGE_RECIPIENT — public recipient for Layer 2 backup encryption.
- * Schema enforces the `age1…` prefix so a private identity pasted by
- * mistake (`AGE-SECRET-KEY-1…`) is rejected at boot. Compose forwards
+ * Schema accepts only a post-quantum recipient (AC-790), so neither a
+ * legacy X25519 key nor a private identity pasted by mistake reaches a
+ * backup run. Compose forwards
  * `${AGE_RECIPIENT:-}` which materialises as `""` when the operator
  * hasn't sourced secrets.env.age (dev workflows, app-only deploys),
  * so the schema MUST treat the empty string as "not set" — otherwise
@@ -242,20 +247,27 @@ describe('envSchema AGE_RECIPIENT handling (#199)', () => {
     expect(parsed.AGE_RECIPIENT).toBeUndefined();
   });
 
-  it('accepts a valid age1… public recipient', () => {
-    const valid = 'age15nf2qq4znfwup9khgjk0rdgp5wg9vx33fngc727m3zdkctq29djqyr9su6';
-    const parsed = envSchema.parse({ ...minimal, AGE_RECIPIENT: valid });
-    expect(parsed.AGE_RECIPIENT).toBe(valid);
+  it('accepts a post-quantum recipient (AC-790)', () => {
+    const parsed = envSchema.parse({ ...minimal, AGE_RECIPIENT: BACKUP_RECIPIENT });
+    expect(parsed.AGE_RECIPIENT).toBe(BACKUP_RECIPIENT);
   });
 
-  it('rejects a private identity pasted by mistake', () => {
+  it('rejects a legacy X25519 recipient at the deploy pre-flight (AC-790)', () => {
     expect(() =>
-      envSchema.parse({
-        ...minimal,
-        AGE_RECIPIENT:
-          'AGE-SECRET-KEY-1QQPQQS4M3Q4HMNAWPV4TXMFQ8YUL9G6X5RKTZ8KLZ9TYUZZTJVHWQRYR9SU',
-      }),
-    ).toThrow(/public recipient.*age1/);
+      validateEnvAggregated(baseAggregatedInput({ AGE_RECIPIENT: ageKeyPair('x25519').recipient })),
+    ).toThrow(/AGE_RECIPIENT must be a post-quantum public age recipient/);
+  });
+
+  it('rejects a truncated post-quantum recipient (AC-790)', () => {
+    expect(() =>
+      envSchema.parse({ ...minimal, AGE_RECIPIENT: BACKUP_RECIPIENT.slice(0, -1) }),
+    ).toThrow(/AGE_RECIPIENT must be a post-quantum public age recipient/);
+  });
+
+  it('rejects a private identity pasted by mistake (AC-790)', () => {
+    expect(() => envSchema.parse({ ...minimal, AGE_RECIPIENT: ageKeyPair('pq').identity })).toThrow(
+      /AGE_RECIPIENT must be a post-quantum public age recipient/,
+    );
   });
 });
 

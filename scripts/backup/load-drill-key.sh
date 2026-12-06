@@ -135,7 +135,7 @@ if ! derived="$(age-keygen -y "$DRILL_FILE" 2>/dev/null)"; then
   unset IDENTITY derived
   echo "ERROR: pasted material does not parse as a valid age identity." >&2
   echo "       Expected the file produced by 'age-keygen -o ...' —" >&2
-  echo "       the one containing a line 'AGE-SECRET-KEY-1...'. Nothing persisted." >&2
+  echo "       the one containing a line 'AGE-SECRET-KEY-PQ-1...'. Nothing persisted." >&2
   exit 1
 fi
 
