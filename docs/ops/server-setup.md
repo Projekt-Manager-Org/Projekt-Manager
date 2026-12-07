@@ -11,13 +11,13 @@
 
 ## Accounts
 
-| Account    | Purpose                               | SSH                                | sudo           | docker |
-| ---------- | ------------------------------------- | ---------------------------------- | -------------- | ------ |
-| `root`     | Disabled for SSH                      | --                                 | --             | --     |
-| Admin user | Interactive admin                     | Personal key                       | Yes (password) | No     |
-| `deploy`   | Container ops (`sudo -u deploy` only) | None (nologin, no authorized_keys) | No             | Yes    |
+| Account    | Purpose                         | SSH                          | sudo           | docker |
+| ---------- | ------------------------------- | ---------------------------- | -------------- | ------ |
+| `root`     | Disabled for SSH                | --                           | --             | --     |
+| Admin user | Interactive admin               | Personal key                 | Yes (password) | No     |
+| `deploy`   | Container ops, operator scripts | Operator key, WireGuard only | No             | Yes    |
 
-Admin credentials in password manager. `deploy` is a system account, no password.
+Admin credentials in password manager. `deploy` is a system account, no password. Its SSH key serves the [operator scripts](index.md#operator-scripts); docker access makes it root-equivalent, so guard it like the admin key — `restrict` and the WireGuard-only `from=` keep it off the public address.
 
 ## SSH hardening
 
@@ -32,7 +32,7 @@ Two layers: ufw on the host (always present, provider-independent) and the cloud
 
 | Port  | Protocol | Status | Purpose                             |
 | ----- | -------- | ------ | ----------------------------------- |
-| 22    | TCP      | Open   | SSH (admin only)                    |
+| 22    | TCP      | Open   | SSH (admin; `deploy` via `wg0`)     |
 | 51820 | UDP      | Open   | WireGuard                           |
 | --    | ICMP     | Open   | Ping / diagnostics                  |
 | 80    | TCP      | Closed | Not needed (DNS-01 ACME)            |
@@ -116,13 +116,20 @@ sudo systemctl reload sshd
 ### Phase 3 -- Deploy user
 
 ```bash
-sudo adduser --system --group --shell /usr/sbin/nologin --home /home/deploy deploy
+sudo adduser --system --group --shell /bin/bash --home /home/deploy deploy
 sudo mkdir -p /home/deploy/.ssh
 sudo chown deploy:deploy /home/deploy/.ssh
 sudo chmod 700 /home/deploy/.ssh
+# The operator's key, usable only from the WireGuard subnet; no
+# forwarding, a pty for an interactive shell:
+echo 'restrict,pty,from="10.213.17.0/24" <operator public key>' |
+  sudo -u deploy tee /home/deploy/.ssh/authorized_keys >/dev/null
+sudo chmod 600 /home/deploy/.ssh/authorized_keys
 ```
 
-**Verify:** `sudo -u deploy whoami` -> `deploy`. `sudo -u deploy sudo whoami` -> denied.
+A host provisioned with `deploy` on `/usr/sbin/nologin`: `sudo usermod -s /bin/bash deploy`, then the `authorized_keys` lines above.
+
+**Verify:** `sudo -u deploy whoami` -> `deploy`. `sudo -u deploy sudo whoami` -> denied. Once WireGuard is up (Phase 6), from the workstation: `ssh deploy@10.213.17.1 true` succeeds; the same over the public IP is refused.
 
 ### Phase 4 -- Docker
 

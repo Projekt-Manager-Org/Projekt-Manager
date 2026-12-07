@@ -261,7 +261,6 @@ ALLOWLIST=(
   # (6) The backup status object in the R2 bucket.
   "docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md|status/latest.json"
   "docs/ops/backup/overview.md|status/latest.json"
-  "docs/ops/backup/recovery.md|status/latest.json"
   "docs/ops/backup/setup.md|status/latest.json"
 
   # (6) A file inside a dependency, and one in the deploy user's home on

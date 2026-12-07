@@ -68,13 +68,14 @@ croner's `protect: true` prevents two scheduled drill ticks from overlapping wit
 
 ## Monthly operator-workstation drill
 
-Tier 2 in-container drills exercise encrypt → upload → download → decrypt against the VPS-side `age` binary and R2 endpoint. They catch pipeline and provider drift as seen from that host. The monthly workstation-side drill closes the gap between the VPS and the operator toolchain:
+Tier 2 in-container drills exercise encrypt → upload → download → decrypt against the VPS-side `age` binary and R2 endpoint. They never exercise the workstation side of a DR: the workstation's `age`, a pasted custody copy of the backup identity, and the restore path [recovery.md §2](recovery.md#2-download-decrypt-and-verify) takes. This drill runs exactly that path.
 
-- Tooling drift between operator workstation and VPS — e.g., a workstation running a newer `age` version that reads the VPS-produced header fine today but changes output next month, or a `pg_restore` major-version gap that only surfaces on the workstation path during a real DR.
-- OS/libc gap between the two environments, invisible to Tier 2 because Tier 2 never exercises the workstation toolchain.
+**Procedure:** prerequisites per [recovery.md §1](recovery.md#1-pick-the-dump); then, from the repo checkout:
 
-**Procedure:** run [recovery.md steps 1–5](recovery.md) (download, decrypt, scratch restore, manifest verify) — **stop before step 6.** No production changes.
+```bash
+scripts/ops/drill-backup.sh   # newest backup; --ts <timestamp> for another; paste the backup identity
+```
 
-Record the result per [Operations record](../index.md#operations-record). Include: dump timestamp, pass/fail, any mismatch details, workstation `age --version`.
+It keeps nothing; no production changes. It ends with a `Record:` line — dump timestamp, pass or the failed stage (`fetch`, `decrypt`, `verify`), workstation `age --version`, image tag. Record it per [Operations record](../index.md#operations-record), with any failure's reason.
 
 Cadence: first working day of each month. A missed month is not a failure — run it as soon as noticed.

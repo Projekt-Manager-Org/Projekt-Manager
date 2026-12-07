@@ -1,19 +1,19 @@
 # Layer 2 Backup — Setup
 
-End-to-end provisioning for a fresh VPS. Credential rotation reuses §1.4, §2, §3, §4 — the dedicated walkthrough lives at [rotation.md](rotation.md). Design rationale: [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md). Concept map: [overview.md](overview.md).
+End-to-end provisioning for a fresh VPS. Credential rotation reuses §1.4, §2, §4 — the dedicated walkthrough lives at [rotation.md](rotation.md). Design rationale: [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md). Concept map: [overview.md](overview.md).
 
 ## Prerequisites
 
 **Operator workstation:**
 
-- Shell with `age`, `age-keygen` ([CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements)), `ssh`, `wg-quick` (or `wg` + a platform-native WireGuard client), `docker` + `docker compose` plugin, `aws` CLI (or `rclone` — this runbook uses `aws` examples; the container image does not ship aws), `curl`, `jq`, `openssl`, `shred`. Debian/Ubuntu: `sudo apt install awscli jq curl openssl`.
+- Shell with `age`, `age-keygen` ([CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements)), `ssh`, `wg-quick` (or `wg` + a platform-native WireGuard client), `docker` + `docker compose` plugin, `aws` CLI (or `rclone` — §4 uses `aws` examples; the container image does not ship aws), `jq`. Debian/Ubuntu: `sudo apt install awscli jq`. §3 runs an [operator script](../index.md#operator-scripts).
 - Repo checked out locally: `git clone git@github.com:Projekt-Manager-Org/Projekt-Manager.git`.
 - WireGuard peer config imported and active ([wireguard-setup.md](../wireguard-setup.md)).
 - Password manager entries for: the R2 API token, the age private identity (backed up outside the system — see §2), the `secrets.env.age` passphrase.
 
 **VPS:**
 
-- Provisioned per [server-setup.md](../server-setup.md) — Docker Engine, `age`, `deploy` user with `nologin`, repo cloned at `/opt/projekt-manager`.
+- Provisioned per [server-setup.md](../server-setup.md) — Docker Engine, `age`, `deploy` user, repo cloned at `/opt/projekt-manager`.
 - `docker compose` stack is running (`app`, `db`, `storage`, `storage-init`, `caddy`).
 - `/opt/projekt-manager/secrets.env.age` exists and is decryptable with the known passphrase.
 
@@ -75,68 +75,11 @@ Losing the private identity forfeits every Tier 2 drill and every DR restore fro
 
 ## 3. Push R2 credentials + recipient to the VPS
 
-The VPS needs the new keys in `secrets.env.age`. This reuses the rotation flow in [manual-deploy.md § Rotate a secret](../manual-deploy.md#rotate-a-secret); the additions are the Layer 2 keys.
+Add the Layer 2 keys per [manual-deploy.md § Contents](../manual-deploy.md#contents-of-secretsenvage) — R2 values from §1.4, `AGE_RECIPIENT` from §2 — in the editor per [§ Rotate a secret](../manual-deploy.md#rotate-a-secret); typed there, the secrets stay out of shell history:
 
-You are about to replace the live backup credentials; this is reversible **only** if the previous `secrets.env.age` is still on hand. A fat-fingered edit with no prior copy overwrites the live file and leaves the VPS non-bootable.
-
-1. On the operator workstation, pull the current VPS copy as a typo-recovery snapshot; keep it until step 6 in §4 succeeds. Then SSH to the VPS as the admin user — keep that session open; subsequent VPS-side commands run in it.
-
-   ```bash
-   # workstation
-   scp <admin-username>@<vps-hostname>:/opt/projekt-manager/secrets.env.age ./secrets.env.age.bak
-   ssh <admin-username>@<vps-hostname>
-   ```
-
-2. On the operator workstation (not the VPS), decrypt the step-1 snapshot into a [working file](../index.md#working-file) (its first two lines) and edit it in place — typed into the editor, the secrets stay out of shell history:
-
-   ```bash
-   (umask 077; age -d ./secrets.env.age.bak > "$W/secrets.env")
-   vim --clean -n "$W/secrets.env"
-   ```
-
-   Target content:
-
-   ```bash
-   POSTGRES_PASSWORD='...'
-   STORAGE_SECRET_KEY='...'
-   CLOUDFLARE_API_TOKEN='...'
-   R2_ACCESS_KEY_ID='...'
-   R2_SECRET_ACCESS_KEY='...'
-   R2_ENDPOINT='https://<accountid>.r2.cloudflarestorage.com'
-   R2_BUCKET='projekt-manager-backups'
-   R2_REGION='auto'
-   AGE_RECIPIENT='age1pq1...'
-   ```
-
-   The first three are already in the snapshot. `STORAGE_SECRET_KEY` is the B2 app key's `applicationKey` per [object-storage-provisioning.md § App key](../object-storage-provisioning.md). The five new keys come from §1.4 (R2 token) and §2 (age recipient).
-
-3. Re-encrypt. `age -p` prompts twice for the passphrase (enter + confirm) — reuse the passphrase already stored in the password manager so the VPS decrypt in step 5 and in `scripts/deploy.sh` both keep working:
-
-   ```bash
-   age -p -o secrets.env.age "$W/secrets.env"
-   rm -rf "$W"
-   ```
-
-4. Upload and move into place. `scp` runs on the workstation; the `sudo mv`/`chown`/`chmod` run on the VPS in the ssh session opened in step 1:
-
-   ```bash
-   # workstation
-   scp secrets.env.age <admin-username>@<vps-hostname>:/tmp/secrets.env.age
-   # VPS
-   sudo mv /tmp/secrets.env.age /opt/projekt-manager/secrets.env.age
-   sudo chown deploy:deploy /opt/projekt-manager/secrets.env.age
-   sudo chmod 0600 /opt/projekt-manager/secrets.env.age
-   ```
-
-5. On the VPS: verify the new values round-trip (`age -d` prompts once for the same passphrase).
-
-   ```bash
-   sudo -u deploy age -d /opt/projekt-manager/secrets.env.age | grep -E '^(R2_|AGE_RECIPIENT)'
-   ```
-
-   You should see the Layer 2 lines exactly as sent. If any value is missing or mangled, restore the pre-change snapshot (re-run the step-4 `scp` + `mv/chown/chmod` with `./secrets.env.age.bak` as the source) and repeat from step 2. Do not iterate against a broken file.
-
-   After the deploy in §4 succeeds, `shred -u ./secrets.env.age.bak` on the operator workstation — the snapshot is a window into live credentials and should not linger. On journalled filesystems (ext4 default, APFS) `shred` is largely ceremonial, but still net-better than plain `rm`; do not downgrade.
+```bash
+scripts/ops/edit-secrets.sh
+```
 
 ## 4. First deploy
 
@@ -144,7 +87,7 @@ Pick up the new env values. This is a normal deploy; the backup service reads th
 
 You are about to cycle the running stack; the running app/db/storage containers survive the pull, the `backup` container is recreated.
 
-On the VPS (continuing in the ssh session from §3):
+SSH to the VPS as the admin user:
 
 ```bash
 sudo -u deploy /opt/projekt-manager/scripts/deploy.sh

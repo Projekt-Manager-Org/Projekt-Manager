@@ -10,6 +10,9 @@
  *     — One-shot manual backup cycle (operator-invoked).
  *   node /app/dist/server/backup-runner.js drill
  *     — One-shot manual Tier 2 drill (operator-invoked).
+ *   node /app/dist/server/backup-runner.js list | fetch | verify
+ *     — Operator subcommands for the workstation drill and a restore
+ *       (`services/backupOperator.ts`, #1241). No database, no app config.
  *
  * `schedule` does an R2 `HeadBucket` probe at startup so a stale
  * credential surfaces as a deploy-time failure (visible) rather than a
@@ -20,7 +23,8 @@
  * Exit codes:
  *   0   ok; drill skipped (per AC-168 skip != failure)
  *   1   failed; env missing; unknown internal error; schedule startup probe failed
- *   2   usage error (unknown subcommand)
+ *   2   usage error (unknown subcommand, bad argument, missing R2 value
+ *       for an operator subcommand)
  *
  * `schedule` does not exit under normal operation — it runs until
  * SIGTERM/SIGINT, then drains in-flight ticks and exits 0.
@@ -30,7 +34,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cron } from 'croner';
-import { validateEnvRuntime, type Env } from './config/env.js';
+import { r2EnvRuntime, validateEnvRuntime, type Env } from './config/env.js';
 import { featureStatus } from './config/features.js';
 import { createDatabase, type Database } from './db/connection.js';
 import {
@@ -46,6 +50,11 @@ import {
   type VerifyManifestFn,
 } from './services/backup.js';
 import { runDrill } from './services/backup-drill.js';
+import {
+  OPERATOR_SUBCOMMANDS,
+  OPERATOR_USAGE,
+  runOperatorCommand,
+} from './services/backupOperator.js';
 import { boundRuntime, writeStdin } from './services/subprocessBound.js';
 import { ephemeralPgVerify } from './services/ephemeralPg.js';
 import {
@@ -75,10 +84,11 @@ import {
 export { ephemeralPgVerify };
 
 const USAGE =
-  'usage: backup-runner <run|drill|schedule|--help>\n' +
-  '  run       — execute one Layer 2 backup cycle (pg_dump + Tier 1 verify + encrypt + upload)\n' +
-  '  drill     — execute one Tier 2 drill (download + decrypt + verify against manifest)\n' +
-  '  schedule  — register the cron schedule and run forever (container entrypoint)\n';
+  'usage: backup-runner <run|drill|schedule|list|fetch|verify|--help>\n' +
+  '  run                        — execute one Layer 2 backup cycle (pg_dump + Tier 1 verify + encrypt + upload)\n' +
+  '  drill                      — execute one Tier 2 drill (download + decrypt + verify against manifest)\n' +
+  '  schedule                   — register the cron schedule and run forever (container entrypoint)\n' +
+  OPERATOR_USAGE;
 
 async function main(): Promise<number> {
   const subcommand = process.argv[2];
@@ -86,6 +96,18 @@ async function main(): Promise<number> {
   if (subcommand === '--help' || subcommand === '-h') {
     process.stdout.write(USAGE);
     return 0;
+  }
+
+  // Before env validation: the operator subcommands run with only the
+  // R2 values (or none), not the app's full configuration.
+  if ((OPERATOR_SUBCOMMANDS as readonly string[]).includes(subcommand ?? '')) {
+    return runOperatorCommand(process.argv.slice(2), {
+      env: r2EnvRuntime(),
+      downloader: createR2Downloader,
+      verifyManifest: ephemeralPgVerify(),
+      stdout: (text) => process.stdout.write(text),
+      stderr: (text) => process.stderr.write(text),
+    });
   }
 
   // Fail early on an unknown subcommand — a typo at the container entry

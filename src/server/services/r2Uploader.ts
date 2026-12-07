@@ -47,21 +47,34 @@ export interface R2Config {
  * (run → uploader; drill → downloader).
  */
 export interface BackupDownloader {
+  /** The timestamp stem of every `daily/<stem>.dump.age`, unordered; other keys skipped. */
+  listStems(): Promise<string[]>;
   /**
    * Returns the most recent `daily/*.dump.age` + its sidecar manifest
    * alongside the `key` stem (ISO timestamp stripped of suffix), or
    * throws with a typed cue if there is no prior artifact.
    */
-  downloadLatestDumpAndManifest(): Promise<{
-    dump: Uint8Array;
-    manifest: Uint8Array;
-    key: string;
-  }>;
+  downloadLatestDumpAndManifest(): Promise<DownloadedArtifact>;
+  /** The dump + manifest pair of one stem, as `listStems` names it. */
+  downloadDumpAndManifest(stem: string): Promise<DownloadedArtifact>;
+}
+
+export interface DownloadedArtifact {
+  dump: Uint8Array;
+  manifest: Uint8Array;
+  key: string;
 }
 
 const STATUS_MIRROR_KEY = 'status/latest.json';
 const DAILY_PREFIX = 'daily/';
 const DUMP_SUFFIX = '.dump.age';
+/**
+ * A backup timestamp as `runBackup` names its objects. Anything else
+ * under `daily/` is not a backup: it never becomes "latest", and an
+ * operator-named `--ts` must match it, since it becomes an object key and
+ * a file name.
+ */
+export const BACKUP_STEM_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const MANIFEST_SUFFIX = '.manifest.json.age';
 
 /**
@@ -142,25 +155,30 @@ export function createR2Downloader(config: R2Config): BackupDownloader {
   const client = buildClient(config);
   const bucket = config.bucket;
 
+  const listStems = async (): Promise<string[]> =>
+    (await listDailyKeys(client, bucket))
+      .filter((key) => key.endsWith(DUMP_SUFFIX))
+      .map((key) => key.slice(DAILY_PREFIX.length, key.length - DUMP_SUFFIX.length))
+      .filter((stem) => BACKUP_STEM_RE.test(stem));
+
+  const downloadDumpAndManifest = async (stem: string): Promise<DownloadedArtifact> => {
+    const [dump, manifest] = await Promise.all([
+      downloadToBuffer(client, bucket, `${DAILY_PREFIX}${stem}${DUMP_SUFFIX}`),
+      downloadToBuffer(client, bucket, `${DAILY_PREFIX}${stem}${MANIFEST_SUFFIX}`),
+    ]);
+    return { dump, manifest, key: stem };
+  };
+
   return {
-    async downloadLatestDumpAndManifest(): Promise<{
-      dump: Uint8Array;
-      manifest: Uint8Array;
-      key: string;
-    }> {
-      const dumpKey = await latestKeyWithSuffix(client, bucket, DUMP_SUFFIX);
-      if (dumpKey === null) {
+    listStems,
+    downloadDumpAndManifest,
+    async downloadLatestDumpAndManifest(): Promise<DownloadedArtifact> {
+      // Stems are ISO 8601 UTC timestamps: lexical order is time order.
+      const latest = (await listStems()).sort().at(-1);
+      if (latest === undefined) {
         throw new Error('no backup artifacts found under daily/ prefix');
       }
-      const stem = dumpKey.slice(DAILY_PREFIX.length, dumpKey.length - DUMP_SUFFIX.length);
-      const manifestKey = `${DAILY_PREFIX}${stem}${MANIFEST_SUFFIX}`;
-
-      const [dump, manifest] = await Promise.all([
-        downloadToBuffer(client, bucket, dumpKey),
-        downloadToBuffer(client, bucket, manifestKey),
-      ]);
-
-      return { dump, manifest, key: stem };
+      return downloadDumpAndManifest(latest);
     },
   };
 }
@@ -223,20 +241,12 @@ export function buildClient(config: R2Config): S3Client {
 }
 
 /**
- * List `daily/` and return the lexically-greatest key that ends with
- * `suffix`, or `null` if none exists. ISO 8601 timestamps sort
- * chronologically under lexical order, so the max key is the newest.
- *
- * Handles pagination — a deployment that keeps hundreds of dailies can
- * exceed the 1000-object default page size.
+ * Every key under `daily/`, across all listing pages: a deployment that
+ * keeps hundreds of dailies exceeds the 1000-object default page size.
  */
-async function latestKeyWithSuffix(
-  client: S3Client,
-  bucket: string,
-  suffix: string,
-): Promise<string | null> {
+async function listDailyKeys(client: S3Client, bucket: string): Promise<string[]> {
+  const keys: string[] = [];
   let continuationToken: string | undefined;
-  let best: string | null = null;
   do {
     const response = await client.send(
       new ListObjectsV2Command({
@@ -246,14 +256,11 @@ async function latestKeyWithSuffix(
       }),
     );
     for (const obj of response.Contents ?? []) {
-      const key = obj.Key;
-      if (typeof key !== 'string') continue;
-      if (!key.endsWith(suffix)) continue;
-      if (best === null || key > best) best = key;
+      if (typeof obj.Key === 'string') keys.push(obj.Key);
     }
     continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
   } while (continuationToken);
-  return best;
+  return keys;
 }
 
 async function downloadToBuffer(

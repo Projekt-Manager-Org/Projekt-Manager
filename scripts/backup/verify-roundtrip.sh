@@ -30,6 +30,9 @@
 #      fixture rows present (verify-tier1-artifact.mjs arm 1).
 #   6. A corrupted artifact is rejected by the real `pg_restore` — AC-165's
 #      failure branch, reached without `manifestPerturb` (arm 2).
+#   7. The operator subcommands work in the shipped image without the app
+#      configuration: `list` and `fetch` return the uploaded pair, and
+#      `verify` passes it (#1241).
 #
 # OWNS ITS OWN ENVIRONMENT
 #   Its own Postgres, its own MinIO, its own Docker network, no published
@@ -447,5 +450,48 @@ docker run --rm \
   -e TZ="Europe/Berlin" \
   --entrypoint node "$BACKUP_IMAGE" \
   /verify-tier1-artifact.mjs /w/dump.pgdump /w/manifest.json
+
+# --- 9. The operator subcommands (#1241) ------------------------------
+
+step "Running the operator subcommands 'list', 'fetch' and 'verify'"
+# The path the workstation drill and a restore take (scripts/ops/
+# drill-backup.sh). Run here because only this image ships the bundle,
+# the R2 client and the Postgres binaries; the unit tests stub all three.
+# Only the R2 values are set — no DATABASE_URL, no AGE_RECIPIENT — since
+# these subcommands must start without the app's configuration.
+operator() {
+  docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" \
+    --read-only -v "${WORKDIR}:/w" \
+    -e R2_ENDPOINT="http://storage:9000" \
+    -e R2_BUCKET="$STORAGE_BUCKET" \
+    -e R2_ACCESS_KEY_ID="$MINIO_APP_ACCESS_KEY" \
+    -e R2_SECRET_ACCESS_KEY="$MINIO_APP_SECRET_KEY" \
+    -e R2_REGION="us-east-1" \
+    "$BACKUP_IMAGE" "$@"
+}
+stamp="$(basename "${dump_cipher[0]}" .dump.age)"
+listed="$(operator list)"
+if [ "$listed" != "$stamp" ]; then
+  echo "ERROR: 'list' printed '${listed}', expected '${stamp}'" >&2
+  exit 1
+fi
+mkdir "${WORKDIR}/fetched"
+fetched="$(operator fetch /w/fetched)"
+if [ "$fetched" != "$stamp" ]; then
+  echo "ERROR: 'fetch' printed '${fetched}', expected '${stamp}'" >&2
+  exit 1
+fi
+cmp "${dump_cipher[0]}" "${WORKDIR}/fetched/${stamp}.dump.age"
+cmp "${manifest_cipher[0]}" "${WORKDIR}/fetched/${stamp}.manifest.json.age"
+echo "'list' and 'fetch' return the uploaded pair byte for byte"
+
+# Same container shape as step 8: the image's own uid (initdb needs a
+# passwd entry), no network, no environment.
+docker run --rm \
+  --read-only --tmpfs /tmp:rw,size=1g \
+  -v "${WORKDIR}/dump.pgdump:/w/dump.pgdump:ro" \
+  -v "${WORKDIR}/manifest.json:/w/manifest.json:ro" \
+  -e TZ="Europe/Berlin" \
+  "$BACKUP_IMAGE" verify /w/dump.pgdump /w/manifest.json
 
 step "Tier 1 round-trip PASSED"

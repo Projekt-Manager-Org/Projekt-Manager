@@ -12,7 +12,7 @@ Common triggers:
 
 - **Password-manager entry lost.** Vault locked out, entry deleted, or provider gone. The deployed VPS keeps serving until the next reboot — uploads and downloads still work because the identity is in the `app` tmpfs.
 - **Password-manager entry corrupted.** The entry exists but `age-keygen -y` rejects it. Same urgency as above.
-- **A custody copy fails the monthly drill.** [drills.md § step 3](drills.md#3-run-the-recovery-tool) reported `no identity matched any of the recipients` in the index entry's `error`. This is a custody-copy failure, not necessarily a deployment failure.
+- **A custody copy fails the monthly drill.** The [drill](drills.md#procedure) reported `no identity matched any of the recipients` in the index entry's `error`. This is a custody-copy failure, not necessarily a deployment failure.
 - **Suspected key drift.** A subset of attachments decrypt fine, others don't, in a pattern matching a retired key dropped from the keyring or a replaced password-manager entry.
 
 Do **not** reboot the VPS or recreate the `app` container until you have at least one intact custody copy of the identity. A reboot wipes the tmpfs; the boot probe blocks startup; there is no copy of the identity left to paste. The window between custody loss and reboot is the recovery window.

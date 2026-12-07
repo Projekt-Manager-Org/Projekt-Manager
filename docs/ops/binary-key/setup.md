@@ -6,14 +6,14 @@ End-to-end provisioning for a fresh VPS. Rotation has its own walkthrough: [rota
 
 **Operator workstation:**
 
-- Shell with `age`, `age-keygen` ([CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements)), `ssh`, `wg-quick` (or `wg` + a platform-native WireGuard client), `docker` + `docker compose` plugin, `openssl`, `shred`. Debian/Ubuntu: `sudo apt install openssl`.
+- Shell with `age`, `age-keygen` ([CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements)), `ssh`, `wg-quick` (or `wg` + a platform-native WireGuard client), `docker` + `docker compose` plugin. §3 runs an [operator script](../index.md#operator-scripts).
 - Repo checked out locally: `git clone git@github.com:Projekt-Manager-Org/Projekt-Manager.git`.
 - WireGuard peer config imported and active ([wireguard-setup.md](../wireguard-setup.md)).
 - Password manager for the binary `age` private identity (created in §2) and the `secrets.env.age` passphrase.
 
 **VPS:**
 
-- Provisioned per [server-setup.md](../server-setup.md) — Docker Engine, `age`, `deploy` user with `nologin`, repo cloned at `/opt/projekt-manager`.
+- Provisioned per [server-setup.md](../server-setup.md) — Docker Engine, `age`, `deploy` user, repo cloned at `/opt/projekt-manager`.
 - Backup drill identity already provisioned ([docs/ops/backup/setup.md](../backup/setup.md)) — the binary identity is the second of the two operator-loaded keys.
 - `docker compose` stack is running (`app`, `db`, `storage`, `storage-init`, `caddy`, `backup`).
 - `/opt/projekt-manager/secrets.env.age` exists and is decryptable with the known passphrase.
@@ -38,53 +38,11 @@ The private identity is the root of the binary recovery chain. Lost private iden
 
 ## 3. Push the recipient to the VPS
 
-The VPS needs the public recipient in `secrets.env.age` (the variable lives there, alongside `AGE_RECIPIENT`, per [secrets.manifest.txt](../../../secrets.manifest.txt)). This reuses the rotation flow in [manual-deploy.md § Rotate a secret](../manual-deploy.md#rotate-a-secret); the additions are `BINARY_AGE_RECIPIENT` and `BINARY_AGE_RETIRED_RECIPIENTS` (empty until the first [rotation](rotation.md); `scripts/deploy.sh` refuses a `secrets.env.age` that does not declare it).
+The VPS needs the public recipient in `secrets.env.age` (the variable lives there, alongside `AGE_RECIPIENT`, per [secrets.manifest.txt](../../../secrets.manifest.txt)), and `BINARY_AGE_RETIRED_RECIPIENTS` declared — empty until the first [rotation](rotation.md); `scripts/deploy.sh` refuses a `secrets.env.age` without it. Per [manual-deploy.md § Rotate a secret](../manual-deploy.md#rotate-a-secret), with the recipient from §2:
 
-You are about to replace the live `secrets.env.age`; this is reversible **only** if the previous file is still on hand. A fat-fingered edit with no prior copy overwrites the live file and leaves the VPS non-bootable.
-
-1. On the operator workstation, pull the current VPS copy as a typo-recovery snapshot; keep it until the deploy in §4 succeeds. Then SSH to the VPS as the admin user — keep that session open; subsequent VPS-side commands run in it.
-
-   ```bash
-   # workstation
-   scp <admin-username>@<vps-hostname>:/opt/projekt-manager/secrets.env.age ./secrets.env.age.bak
-   ssh <admin-username>@<vps-hostname>
-   ```
-
-2. On the operator workstation, decrypt the current envelope into a [working file](../index.md#working-file) (its first two lines) and add the new lines. `age -d` prompts once for the passphrase already in the password manager:
-
-   ```bash
-   (umask 077; age -d ./secrets.env.age.bak > "$W/secrets.env")
-   echo "BINARY_AGE_RECIPIENT='age1...'" >> "$W/secrets.env"   # paste the recipient from §2
-   echo "BINARY_AGE_RETIRED_RECIPIENTS=''" >> "$W/secrets.env"  # empty until the first rotation
-   ```
-
-3. Re-encrypt with the same passphrase. `age -p` prompts twice (enter + confirm) — reuse the existing passphrase so `scripts/deploy.sh` keeps working:
-
-   ```bash
-   age -p -o secrets.env.age "$W/secrets.env"
-   rm -rf "$W"
-   ```
-
-4. Upload and move into place. `scp` runs on the workstation; the `sudo mv`/`chown`/`chmod` run on the VPS in the ssh session opened in step 1:
-
-   ```bash
-   # workstation
-   scp secrets.env.age <admin-username>@<vps-hostname>:/tmp/secrets.env.age
-   # VPS
-   sudo mv /tmp/secrets.env.age /opt/projekt-manager/secrets.env.age
-   sudo chown deploy:deploy /opt/projekt-manager/secrets.env.age
-   sudo chmod 0600 /opt/projekt-manager/secrets.env.age
-   ```
-
-5. On the VPS: verify the new value round-trips (`age -d` prompts once for the same passphrase).
-
-   ```bash
-   sudo -u deploy age -d /opt/projekt-manager/secrets.env.age | grep -E '^BINARY_AGE_'
-   ```
-
-   You should see exactly the recipient sent in §2 and an empty retired list. If missing or mangled, restore the pre-change snapshot (re-run the step-4 `scp` + `mv/chown/chmod` with `./secrets.env.age.bak` as the source) and repeat from step 2.
-
-   After the deploy in §4 succeeds, `shred -u ./secrets.env.age.bak` on the operator workstation — the snapshot is a window into live credentials and should not linger.
+```bash
+scripts/ops/edit-secrets.sh --set BINARY_AGE_RECIPIENT=age1… --set BINARY_AGE_RETIRED_RECIPIENTS=
+```
 
 ## 4. First deploy
 
@@ -92,7 +50,7 @@ The deploy picks up the new env values and starts the `app` service with the boo
 
 You are about to cycle the running stack; `db`, `storage`, `caddy`, and `backup` survive the pull, the `app` container is recreated.
 
-On the VPS (continuing in the ssh session from §3):
+SSH to the VPS as the admin user:
 
 ```bash
 sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
