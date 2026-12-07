@@ -38,9 +38,9 @@ The Service Worker decrypt path (synthetic origin `/encrypted-storage/<projectId
 
 B2 ciphertext. Provider operations, support staff with bucket access, leaked data-plane S3 tokens, and subpoenas served to Backblaze all see only opaque bytes ([ADR-0024 §Threat model](../../adr/0024-binary-attachment-e2e-encryption.md#decision)). A live VPS with the identity loaded is **out of scope** — code execution on the running app reads DEKs as the app does. Lost VPS disk is fine — the identity is tmpfs-only.
 
-## Relation to the backup drill key
+## Relation to the backup key
 
-The binary identity and the backup drill identity are **independent keypairs** (separate env vars `BINARY_AGE_RECIPIENT` / `BACKUP_AGE_RECIPIENT`, separate tmpfs files, independent rotation cadence, independent blast radius). After every VPS reboot, the operator pastes **both** identities — order does not matter, but the failure modes diverge:
+The binary identity and the backup identity are **independent keypairs** (separate env vars `BINARY_AGE_RECIPIENT` / `BACKUP_AGE_RECIPIENT`, separate tmpfs files, independent rotation cadence, independent blast radius). After every VPS reboot, the operator pastes **both** identities — order does not matter, but the failure modes diverge:
 
 - Missed binary paste = **app refuses to start** ([ADR-0024 §Decision "Boot probe"](../../adr/0024-binary-attachment-e2e-encryption.md#decision)). Hard down. Operator notices because the app is unreachable.
 - Missed backup paste = Tier 2 drills stale, freshness badge amber ([ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)). App keeps serving.
@@ -64,5 +64,5 @@ Two pastes after every reboot is the canonical post-restart workflow. See [load.
 - [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md) — operator-loaded-key precedent for the backup domain.
 - [ADR-0022](../../adr/0022-binary-storage-b2-compliance-object-lock.md) — durability layer (unchanged by ADR-0024; bucket primitives operate on opaque bytes).
 - [DATA.md §Layer 3](../../../DATA.md#layer-3--binary-attachments-provider-enforced-durability--e2e) — bird's-eye map across all three data layers.
-- [docs/ops/backup/](../backup/overview.md) — sibling runbook for the backup drill identity.
+- [docs/ops/backup/](../backup/overview.md) — sibling runbook for the backup identity.
 - [Key custody](../index.md#key-custody) — where the identity lives off the VPS, shared with the backup identity.

@@ -32,7 +32,7 @@ Add a dedicated **`backup` compose service** that runs on a configurable interva
 - **Freshness badge**, on every view of a signed-in owner. Green = backup and drill both fresh; amber = backup or drill aging ("Drill-Schlüssel neu laden" for the drill), or the status-mirror write failed; red = backup or drill stale, never run, or failed. DB unreachable = neutral "status unknown" — silent disappearance is a misleading-state defect class ([ADR-0014](0014-ac-tier-system-critical-vs-design.md)).
 - **Manifest checksum** per table: `SELECT md5(string_agg(md5(row(t.*)::text), '' ORDER BY <pk>)) FROM <table> t`. Deterministic PK ordering is load-bearing — two runs on the same data must produce the same checksum.
 - <a id="snapshot"></a>**Manifest and dump share one snapshot.** The manifest transaction exports its snapshot (`pg_export_snapshot()`) and pg_dump imports it (`--snapshot=<id>`). The transaction outlives the dump — an exported snapshot is importable only until its exporting transaction ends. Reading the two from independent snapshots lets an ordinary concurrent write fail Tier 1 on a sound backup, which makes a mismatch unreadable as a corruption signal.
-- **Runbook** at `docs/ops/backup/` (entry `overview.md`) covers end-to-end setup from zero so throwaway R2 credentials can be rotated safely: bucket creation with lock and lifecycle, token creation, age key generation, secrets, first deploy, `load-drill-key.sh`, DR restore, and a monthly operator-side full-cycle drill on the operator workstation. Concept-level map across all three layers lives at `DATA.md`.
+- **Runbook** at `docs/ops/backup/` (entry `overview.md`) covers end-to-end setup from zero so throwaway R2 credentials can be rotated safely: bucket creation with lock and lifecycle, token creation, age key generation, secrets, first deploy, `load-backup-key.sh`, DR restore, and a monthly operator-side full-cycle drill on the operator workstation. Concept-level map across all three layers lives at `DATA.md`.
 
 ## Alternatives Considered
 
@@ -80,7 +80,7 @@ Classic grandfather-father-son: promote a daily to weekly on Sundays and monthly
 
 - **New external trust boundary (R2)** — tokens, bucket policy, and provider insider risk now sit inside the security perimeter.
 - **New long-lived encryption keys** — the age recipient is embedded in container env; the private identity must be backed up by the operator on their own schedule, outside the system.
-- **New tmpfs-resident secret handling** — `load-drill-key.sh` introduces an operator procedure whose correctness is not fully mechanically enforceable; a procedural error (e.g., writing to a non-tmpfs path) would persist the identity to disk.
+- **New tmpfs-resident secret handling** — `load-backup-key.sh` introduces an operator procedure whose correctness is not fully mechanically enforceable; a procedural error (e.g., writing to a non-tmpfs path) would persist the identity to disk.
 - **A security audit is required** before release — new external trust boundary, new encryption keys, new tmpfs private-key handling meet the trigger in [CONTRIBUTING.md §Security audit](../../CONTRIBUTING.md#security-audit).
 - Operator must maintain the private identity off-system; losing it forfeits Tier 2 drills and every DR restore from encrypted archives.
 - Linear retention keeps a rolling window of encrypted objects (see §Retention for the current window length), by design — acceptable on the free tier at the current cadence, but the operator must monitor bucket size if the schedule tightens or the window extends.
@@ -132,7 +132,7 @@ Two issues compounded:
 **What changed:**
 
 - Schedule moved into the backend bundle. `src/server/backup-runner.ts` gained a `schedule` subcommand that registers four `croner@10` jobs (backup weekday/weekend × drill weekday/weekend) with `timezone: 'Europe/Berlin'` and `protect: true` (croner's in-process equivalent of the former `flock -n` in `run-backup.sh`). The container's `ENTRYPOINT` is `["node", "/app/dist/server/backup-runner.js"]`, `CMD` is `["schedule"]`.
-- Container runs as `USER postgres` (UID 70, from the `postgresql17` apk package). The tmpfs at `/run/drill-key` is mounted `uid=70,gid=70,mode=0700` to match.
+- Container runs as `USER postgres` (UID 70, from the `postgresql17` apk package). The tmpfs at `/run/backup-key` is mounted `uid=70,gid=70,mode=0700` to match.
 - `ephemeralPg.ts` simplified: the root → postgres demotion path (`findDemoter`, `chownRecursiveToPostgres`, `su-exec` / `gosu` detection) was deleted. The verify Postgres spawns directly under UID 70.
 - `apk add` shrank from 11 packages to 6: dropped `dcron`, `tzdata`, `su-exec`, `jq`, `coreutils` (no more bash flock/date/stat callers after the script layer collapsed). croner reads timezones via the JS runtime's IANA `Intl` API; `node:22-alpine` bundles full ICU + tzdata so no OS package is required (a future runtime swap to a slim image without ICU would silently fall back to UTC — guard noted in `Dockerfile.backup`).
 - Startup R2 `HeadBucket` probe (formerly `scripts/backup/probe-r2.mjs` invoked by `entrypoint.sh`) folded into `scheduleSubcommand` so a stale credential surfaces as a fast container restart, not a missed cron tick an hour later.

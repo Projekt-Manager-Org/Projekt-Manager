@@ -96,7 +96,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     R2_BUCKET: undefined,
     R2_REGION: 'auto',
     BACKUP_AGE_RECIPIENT: undefined,
-    BACKUP_AGE_IDENTITY_PATH: '/run/drill-key/identity',
+    BACKUP_AGE_IDENTITY_PATH: '/run/backup-key/identity',
     VAPID_PRIVATE_KEY: undefined,
     VAPID_SUBJECT: undefined,
     ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES: undefined,

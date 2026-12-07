@@ -14,7 +14,7 @@ End-to-end provisioning for a fresh VPS. Rotation has its own walkthrough: [rota
 **VPS:**
 
 - Provisioned per [server-setup.md](../server-setup.md) — Docker Engine, `age`, `deploy` user, repo cloned at `/opt/projekt-manager`.
-- Backup drill identity already provisioned ([docs/ops/backup/setup.md](../backup/setup.md)) — the binary identity is the second of the two operator-loaded keys.
+- Backup identity already provisioned ([docs/ops/backup/setup.md](../backup/setup.md)) — the binary identity is the second of the two operator-loaded keys.
 - `docker compose` stack is running (`app`, `db`, `storage`, `storage-init`, `caddy`, `backup`).
 - `/opt/projekt-manager/secrets.env.age` exists and is decryptable with the known passphrase.
 
@@ -22,7 +22,7 @@ Runtime versions are not pinned here — [CONTRIBUTING.md § Runtime Requirement
 
 ## 1. Confirm app-service tmpfs and boot probe
 
-The `app` service must mount a tmpfs at the binary-identity path. Without it, `scripts/binary-key/load-binary-key.sh` refuses to write (mirrors the backup `load-drill-key.sh` invariant — see [scripts/backup/load-drill-key.sh](../../../scripts/backup/load-drill-key.sh) for the precedent). The boot probe in the `app` process refuses to start the container without the identity loaded.
+The `app` service must mount a tmpfs at the binary-identity path. Without it, `scripts/binary-key/load-binary-key.sh` refuses to write (mirrors the backup `load-backup-key.sh` invariant — see [scripts/backup/load-backup-key.sh](../../../scripts/backup/load-backup-key.sh) for the precedent). The boot probe in the `app` process refuses to start the container without the identity loaded.
 
 Verify the compose definition before generating the key — a missing tmpfs directive turns step 4 into a deploy failure.
 
@@ -58,7 +58,7 @@ sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
 
 `scripts/deploy.sh` decrypts `secrets.env.age`, exports all keys (including the new `BINARY_AGE_RECIPIENT`) into the compose env, pulls the pinned image, `docker compose up -d`, and polls `/api/health` ([manual-deploy.md](../manual-deploy.md)).
 
-The `app` container will fail its first `/api/health` probe — the boot gate is waiting on the identity. `scripts/deploy.sh` should auto-prompt for the binary-identity paste (mirrors the backup deploy auto-prompt in [docs/ops/backup/drills.md § Loading](../backup/drills.md#loading-the-drill-key-on-the-vps)). If it does, follow [load.md § The paste](load.md#the-paste); if it skips the prompt (deploy script regression), invoke the loader manually per [load.md § Standalone reload](load.md#standalone-reload).
+The `app` container will fail its first `/api/health` probe — the boot gate is waiting on the identity. `scripts/deploy.sh` should auto-prompt for the binary-identity paste (mirrors the backup deploy auto-prompt in [docs/ops/backup/drills.md § Loading](../backup/drills.md#loading-the-backup-key-on-the-vps)). If it does, follow [load.md § The paste](load.md#the-paste); if it skips the prompt (deploy script regression), invoke the loader manually per [load.md § Standalone reload](load.md#standalone-reload).
 
 ## 5. Load the identity
 

@@ -20,7 +20,7 @@
 #      BINARY_AGE_RETIRED_RECIPIENTS as a set — the boot probe's check
 #      (ADR-0024 § Key rotation). A missing key leaves everything wrapped
 #      to it unreadable; an unlisted one is a mispaste (most often the
-#      backup drill identity). Reject before the boot probe sees it.
+#      backup identity). Reject before the boot probe sees it.
 #   4. The identity string lives in shell memory only for the duration
 #      of this script; the variable is `unset` before exit. A
 #      kernel-level secure-wipe of the memory pages is not attempted —

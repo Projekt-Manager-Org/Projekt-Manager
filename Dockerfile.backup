@@ -66,10 +66,10 @@ FROM node:24.23.0-alpine@sha256:799beaca4211c16c8f7f2694f74cb730473e3eb1828521ff
 #                          "extension pg_trgm is not available".
 #   age                  — envelope encryption (asymmetric recipient
 #                          in env; private identity operator-held).
-#   bash                 — load-drill-key.sh uses bash idioms (pipefail,
+#   bash                 — load-backup-key.sh uses bash idioms (pipefail,
 #                          [[, arrays, $'\004' EOT terminator for the
 #                          tmpfs paste). Alpine's default /bin/sh is ash.
-#   findmnt              — used by load-drill-key.sh's tmpfs-invariant
+#   findmnt              — used by load-backup-key.sh's tmpfs-invariant
 #                          check (AC-175 safety gate). Without it the
 #                          script falls back to /proc/mounts parsing
 #                          which is strictly less reliable.
@@ -144,24 +144,24 @@ COPY --from=appsrc /app/node_modules /app/node_modules
 COPY --from=appsrc /app/dist         /app/dist
 COPY --from=appsrc /app/package.json /app/package.json
 
-# Operator helper: the tmpfs drill-key loader. Copied into
-# /usr/local/bin/ so operators can `docker compose exec backup load-drill-key`
+# Operator helper: the tmpfs backup-key loader. Copied into
+# /usr/local/bin/ so operators can `docker compose exec backup load-backup-key`
 # without typing the full path. The script itself is shell because it
 # is interactive (reads a pasted identity from stdin); the operational
 # pipeline never invokes it on a schedule.
-COPY scripts/backup/load-drill-key.sh /usr/local/bin/load-drill-key
-RUN chmod +x /usr/local/bin/load-drill-key
+COPY scripts/backup/load-backup-key.sh /usr/local/bin/load-backup-key
+RUN chmod +x /usr/local/bin/load-backup-key
 
-# Tmpfs-destination directory for the operator-loaded drill identity.
+# Tmpfs-destination directory for the operator-loaded backup identity.
 # The actual mount is injected by compose with uid=70,gid=70,mode=0700
 # (see docker-compose.yml services.backup.tmpfs). We pre-create the
 # mountpoint with matching ownership so if compose's tmpfs directive
 # is ever accidentally removed, the script path still exists (and
-# load-drill-key.sh's tmpfs-invariant check refuses to write —
+# load-backup-key.sh's tmpfs-invariant check refuses to write —
 # defense in depth for AC-175).
-RUN mkdir -p /run/drill-key \
- && chown postgres:postgres /run/drill-key \
- && chmod 0700 /run/drill-key
+RUN mkdir -p /run/backup-key \
+ && chown postgres:postgres /run/backup-key \
+ && chmod 0700 /run/backup-key
 
 # Run as the `postgres` system user (UID 70, created by the
 # postgresql17 apk package). Resolves Trivy IaC DS-0002 at the
@@ -176,7 +176,7 @@ RUN mkdir -p /run/drill-key \
 #     it spawns directly under this UID. The postgres binary's
 #     refusal-to-run-as-uid-0 rule was the original justification
 #     for `su-exec`; with UID 70 it just works.
-#   - The tmpfs at /run/drill-key is mounted uid=70,gid=70,mode=0700
+#   - The tmpfs at /run/backup-key is mounted uid=70,gid=70,mode=0700
 #     so the in-container user can read/write the loaded identity.
 #
 # The image stays compose-level `read_only: true`; writes are still

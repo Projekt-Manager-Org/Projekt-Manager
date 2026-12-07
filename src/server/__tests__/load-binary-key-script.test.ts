@@ -153,7 +153,7 @@ describe('load-binary-key.sh', () => {
     expect(loaded()).toBeNull();
   });
 
-  it('rejects an unlisted key in the paste (e.g. the backup drill identity), naming it', () => {
+  it('rejects an unlisted key in the paste (e.g. the backup identity), naming it', () => {
     reset();
     const res = load(k2.identity + k3.identity, { BINARY_AGE_RECIPIENT: k2.recipient });
     expect(res.status).toBe(1);

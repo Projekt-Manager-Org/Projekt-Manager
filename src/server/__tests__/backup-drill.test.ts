@@ -70,7 +70,7 @@ describe('Layer 2 drill — AC-168 skip, AC-619 outcome, AC-617 mirror, AC-345 f
     // Emulate a tmpfs-style mount point with a temp directory. The
     // drill MUST NOT assume a specific absolute path — the identity
     // path is passed through explicitly so the test can control it.
-    keyDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-drill-key-'));
+    keyDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-backup-key-'));
   });
 
   afterAll(async () => {
@@ -130,7 +130,7 @@ describe('Layer 2 drill — AC-168 skip, AC-619 outcome, AC-617 mirror, AC-345 f
 
   it("returns outcome='skipped' when the identity file exists but is empty", async () => {
     // Equally "absent" for our purpose — an empty tmpfs file represents
-    // "operator ran load-drill-key.sh but nothing was piped in". The
+    // "operator ran load-backup-key.sh but nothing was piped in". The
     // drill still must not attempt to decrypt.
     const empty = path.join(keyDir, 'empty.txt');
     await fs.writeFile(empty, '');

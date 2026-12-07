@@ -179,7 +179,7 @@ async function inspectIdentity(identityPath: string): Promise<'absent' | 'empty'
     // ENOENT — the common "no key loaded" state — plus any other stat
     // failure maps to absent. We refuse to distinguish permission
     // errors here because doing so would surface identity-path details
-    // in logs; skip silently and the operator re-runs load-drill-key.sh.
+    // in logs; skip silently and the operator re-runs load-backup-key.sh.
     return 'absent';
   }
 }

@@ -14,7 +14,7 @@
  * `execFile` with explicit args; never constructs a shell string with
  * user input. The recipient is a public string and is safe to log; the
  * identity path resolves to a tmpfs-loaded private file the operator
- * paste's during boot (mirroring `scripts/backup/load-drill-key.sh`).
+ * paste's during boot (mirroring `scripts/backup/load-backup-key.sh`).
  *
  * Failure shape: `KeyEnvelopeUnwrapError` is thrown for every
  * unwrap-side fault — a key not in the loaded keyring, corrupted

@@ -75,7 +75,7 @@ function makeEnv(overrides: Partial<Env>): Env {
     R2_BUCKET: undefined,
     R2_REGION: 'auto',
     BACKUP_AGE_RECIPIENT: undefined,
-    BACKUP_AGE_IDENTITY_PATH: '/run/drill-key/identity',
+    BACKUP_AGE_IDENTITY_PATH: '/run/backup-key/identity',
     // BINARY_AGE_RECIPIENT placeholder so happy-path fixtures pass the
     // app-server presence check (ADR-0024). Per-test arms override to
     // undefined when exercising the missing-field branch.

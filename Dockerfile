@@ -55,7 +55,7 @@ COPY --from=build /app/src/server/services/invoice/xsd ./dist/server/xsd
 # `bash` is required by load-binary-key.sh's shebang. Alpine's BusyBox
 # `ash` lacks the bash-isms the script relies on (`[[ ]]`, `$'\004'`,
 # `read -d`, `set -o pipefail`); rather than rewrite to POSIX and lose
-# byte-for-byte parity with load-drill-key.sh, install bash like the
+# byte-for-byte parity with load-backup-key.sh, install bash like the
 # backup image does (Dockerfile.backup).
 # `apk upgrade` before the add: the pinned base digest is whatever Docker
 # Hub last built, so it lags Alpine's security repo by however long it
@@ -97,7 +97,7 @@ RUN rm -rf /usr/local/lib/node_modules/npm \
 
 # Operator helper: load the binary `age` private identity into tmpfs
 # (ADR-0024 §Operator workflow). Mirrors how Dockerfile.backup installs
-# load-drill-key — script lives in repo as *.sh, container path drops
+# load-backup-key — script lives in repo as *.sh, container path drops
 # the suffix so the runbook command stays short.
 COPY scripts/binary-key/load-binary-key.sh /usr/local/bin/load-binary-key
 RUN chmod +x /usr/local/bin/load-binary-key

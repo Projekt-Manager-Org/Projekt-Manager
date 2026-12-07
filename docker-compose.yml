@@ -282,8 +282,8 @@ services:
     init: true
     read_only: true
     tmpfs:
-      # Operator-loaded drill identity (AC-175). The script
-      # load-drill-key.sh asserts this mount is tmpfs before writing;
+      # Operator-loaded backup identity (AC-175). The script
+      # load-backup-key.sh asserts this mount is tmpfs before writing;
       # removing this directive will make the script refuse rather
       # than persist the identity to disk.
       #
@@ -292,7 +292,7 @@ services:
       # USER directive). Without matching ownership, the loader would
       # be unable to write the identity even though it can resolve
       # the path.
-      - /run/drill-key:mode=0700,uid=70,gid=70
+      - /run/backup-key:mode=0700,uid=70,gid=70
       # Ephemeral Postgres workdir for Tier 1 verify-on-create
       # (initdb output, WAL, socket). Kept out of any volume because
       # it must never survive a run — the integrity proof is that
@@ -300,7 +300,7 @@ services:
       #
       # Historically there was a second `- /var/run` mount here for
       # bash-side flock lockfiles, but on Alpine /var/run is a symlink
-      # to /run, so that tmpfs landed on /run and shadowed /run/drill-key
+      # to /run, so that tmpfs landed on /run and shadowed /run/backup-key
       # above it (tmpfs mounts stack in list order; a fresh /run
       # tmpfs hides every earlier mount under /run/*). flock is gone
       # with the bash scripts (#199 — croner's `protect: true` is the
@@ -317,8 +317,8 @@ services:
       # secrets.env.age via scripts/deploy.sh (see
       # docs/ops/backup/setup.md §3 for provisioning). BACKUP_AGE_RECIPIENT is
       # the PUBLIC recipient only; the private identity is
-      # operator-held and loaded into tmpfs via load-drill-key.sh per
-      # docs/ops/backup/drills.md § Loading the drill key (AC-175).
+      # operator-held and loaded into tmpfs via load-backup-key.sh per
+      # docs/ops/backup/drills.md § Loading the backup key (AC-175).
       # `:-` empty defaults silence compose's "variable is not set"
       # warnings when the operator hasn't sourced secrets.env.age (dev
       # workflows, where the `backup` profile stays gated off). In
@@ -341,7 +341,7 @@ services:
       # src/server/config/env.ts — kept explicit in compose so
       # check-env-drift.sh sees it and so the runner's Zod
       # schema cannot silently fall back to its default at runtime.
-      BACKUP_AGE_IDENTITY_PATH: ${BACKUP_AGE_IDENTITY_PATH:-/run/drill-key/identity}
+      BACKUP_AGE_IDENTITY_PATH: ${BACKUP_AGE_IDENTITY_PATH:-/run/backup-key/identity}
       # Container-local timezone. croner reads `timezone: 'Europe/Berlin'`
       # explicitly inside scheduleSubcommand (#199), so the schedule is
       # not load-bearing on this env var — it is informational for

@@ -408,7 +408,7 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
       // tmpfs identity prefix before logging. Defense in depth.
       const raw = errorMessage(err);
       const scrubbed = sanitizeErrorMessage(raw).replace(
-        /\/run\/drill-key\/[^\s"'`]*/g,
+        /\/run\/backup-key\/[^\s"'`]*/g,
         '<redacted-identity-path>',
       );
       process.stderr.write(`backup-runner: drill unexpected error: ${scrubbed}\n`);
@@ -450,15 +450,16 @@ export function backupConfigFromEnv(env: Env): BackupConfig {
 }
 
 /** Prefix that BACKUP_AGE_IDENTITY_PATH must resolve under (M5 audit). */
-const DRILL_TMPFS_PREFIX = '/run/drill-key/';
+const BACKUP_KEY_TMPFS_PREFIX = '/run/backup-key/';
 
 function assertIdentityPathUnderTmpfs(identityPath: string): void {
   const resolved = path.resolve(identityPath);
   const underPrefix =
-    resolved === DRILL_TMPFS_PREFIX.slice(0, -1) || resolved.startsWith(DRILL_TMPFS_PREFIX);
+    resolved === BACKUP_KEY_TMPFS_PREFIX.slice(0, -1) ||
+    resolved.startsWith(BACKUP_KEY_TMPFS_PREFIX);
   if (!underPrefix) {
     throw new Error(
-      `BACKUP_AGE_IDENTITY_PATH must resolve under ${DRILL_TMPFS_PREFIX} ` +
+      `BACKUP_AGE_IDENTITY_PATH must resolve under ${BACKUP_KEY_TMPFS_PREFIX} ` +
         `(got ${JSON.stringify(resolved)})`,
     );
   }

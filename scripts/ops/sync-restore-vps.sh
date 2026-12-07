@@ -28,7 +28,7 @@
 # script `sync-vps-to-dev.sh` has used since it landed).
 #
 # The backup container is `pause`d, not stopped, for the same reason:
-# `docker pause` freezes via cgroup freezer so /run/drill-key (AC-175)
+# `docker pause` freezes via cgroup freezer so /run/backup-key (AC-175)
 # survives, while still preventing the in-process croner schedule
 # (#199) from firing a backup tick mid-restore.
 
@@ -81,7 +81,7 @@ fi
 # its in-process croner schedule can't fire a backup tick mid-restore —
 # pg_dump racing `pg_dump --clean`'s DROP/CREATE statements would either
 # lock-fight or capture stale tables. `docker pause` freezes the container
-# via the cgroup freezer, so /run/drill-key (AC-175) is preserved.
+# via the cgroup freezer, so /run/backup-key (AC-175) is preserved.
 if running "$BACKUP_CONTAINER"; then
   echo "  pausing backup..."
   docker pause "$BACKUP_CONTAINER" >/dev/null

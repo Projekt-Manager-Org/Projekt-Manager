@@ -103,7 +103,7 @@ describe('AC-438: binary-identity boot probe — pure validator', () => {
   });
 
   it('fails when the keyring holds a key that is configured neither as active nor as retired', () => {
-    // The backup drill identity pasted alongside the binary keyring.
+    // The backup identity pasted alongside the binary keyring.
     const verdict = evaluateBinaryIdentity({
       ...CANONICAL,
       derivedRecipients: [ACTIVE, STRANGER],
@@ -174,7 +174,7 @@ describe('AC-438: binary-identity boot probe — pure validator', () => {
 
   it('fails when the derived recipient does not match BINARY_AGE_RECIPIENT (wrong identity loaded)', () => {
     // The most common operator error per `docs/ops/binary-key/load.md`:
-    // pasting the backup drill identity into the binary loader (or
+    // pasting the backup identity into the binary loader (or
     // vice versa). The probe rejects before any wrap takes place.
     const verdict = evaluateBinaryIdentity({ ...CANONICAL, derivedRecipients: [STRANGER] });
     expect(verdict.ok).toBe(false);

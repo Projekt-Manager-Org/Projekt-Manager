@@ -2,18 +2,18 @@
 
 Tier 2 drills prove the encrypted round-trip on the real R2 endpoint. There are two kinds:
 
-- **Tier 2 in-container drill** — runs on every backup tick (offset +2 min), unattended, but only when the operator's private identity is loaded into the VPS tmpfs. See [§ Loading the drill key](#loading-the-drill-key-on-the-vps).
+- **Tier 2 in-container drill** — runs on every backup tick (offset +2 min), unattended, but only when the operator's private identity is loaded into the VPS tmpfs. See [§ Loading the backup key](#loading-the-backup-key-on-the-vps).
 - **Monthly operator-workstation drill** — a manual end-to-end restore the operator performs on their own machine. Closes the gap Tier 2 cannot see. See [§ Monthly drill](#monthly-operator-workstation-drill).
 
 Concept map: [overview.md](overview.md). Design rationale: [ADR-0020 §Decision](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#decision).
 
-## Loading the drill key on the VPS
+## Loading the backup key on the VPS
 
-Tier 2 needs the private identity on the VPS. `load-drill-key.sh` writes it to a tmpfs mount inside the `backup` container and never anywhere else ([AC-175](../../spec/verification.md#1522-backup-and-recovery)).
+Tier 2 needs the private identity on the VPS. `load-backup-key.sh` writes it to a tmpfs mount inside the `backup` container and never anywhere else ([AC-175](../../spec/verification.md#1522-backup-and-recovery)).
 
-**Location:** `scripts/backup/load-drill-key.sh` in the repo. `Dockerfile.backup` copies it into the image at `/usr/local/bin/load-drill-key` (no `.sh`) — that is the only path the operator ever invokes, via `docker exec` into the running backup container. The tmpfs target inside the container is `/run/drill-key/identity` (file mode 0400, owned by the container's non-root `postgres` user (UID 70); the tmpfs mount itself is mode 0700 uid=70 gid=70).
+**Location:** `scripts/backup/load-backup-key.sh` in the repo. `Dockerfile.backup` copies it into the image at `/usr/local/bin/load-backup-key` (no `.sh`) — that is the only path the operator ever invokes, via `docker exec` into the running backup container. The tmpfs target inside the container is `/run/backup-key/identity` (file mode 0400, owned by the container's non-root `postgres` user (UID 70); the tmpfs mount itself is mode 0700 uid=70 gid=70).
 
-**Deploy auto-prompt:** `scripts/deploy.sh` checks `/run/drill-key/identity` after `docker compose --profile backup up -d` and invokes `load-drill-key` interactively when the tmpfs is empty (the common case after a deploy that recreated the backup container). Have the backup identity's password-manager entry at hand when running a deploy — that's the single intended trigger for the steps below in normal operation. The standalone invocation documented here remains the recovery path for ad-hoc reloads (operator-initiated rotation, post-VPS-reboot without a redeploy, container restart triggered outside the deploy flow).
+**Deploy auto-prompt:** `scripts/deploy.sh` checks `/run/backup-key/identity` after `docker compose --profile backup up -d` and invokes `load-backup-key` interactively when the tmpfs is empty (the common case after a deploy that recreated the backup container). Have the backup identity's password-manager entry at hand when running a deploy — that's the single intended trigger for the steps below in normal operation. The standalone invocation documented here remains the recovery path for ad-hoc reloads (operator-initiated rotation, post-VPS-reboot without a redeploy, container restart triggered outside the deploy flow).
 
 You are about to write private key material into RAM on the VPS; this is cleared on reboot or on container recreation, and can be overwritten by rerunning the script.
 
@@ -21,30 +21,30 @@ You are about to write private key material into RAM on the VPS; this is cleared
 2. SSH to the VPS as the admin user. Use `docker exec` directly, not `docker compose exec`. The compose path re-parses `docker-compose.yml`, which requires the full set of interpolation vars (`POSTGRES_PASSWORD`, `CLOUDFLARE_API_TOKEN`, etc.) in shell env; a bare sudo shell doesn't have them sourced, so parse aborts with `CLOUDFLARE_API_TOKEN must be declared`. Same class of problem fixed in `server-setup.md` Phase 8.1 (commit 5484903). `-it` allocates a pseudo-TTY so the script's `read -s` actually suppresses echo during the paste:
 
    ```bash
-   sudo -u deploy docker exec -it projekt-manager-backup-1 load-drill-key
+   sudo -u deploy docker exec -it projekt-manager-backup-1 load-backup-key
    ```
 
 3. The script prompts with `read -s` ("Paste age identity, finish with Ctrl-D:"). Paste the clipboard contents, press Enter, then Ctrl-D. The script:
    - Validates the destination is a tmpfs mount, the paste parses as an `age` identity (`age-keygen -y` round-trip), and its recipient matches `BACKUP_AGE_RECIPIENT`.
-   - Writes the identity to `/run/drill-key/identity` (tmpfs, mode 0400, owned by `postgres` UID 70).
+   - Writes the identity to `/run/backup-key/identity` (tmpfs, mode 0400, owned by `postgres` UID 70).
    - Unsets its own buffer before exit (no secure memory wipe).
 
 4. Verify the key is loaded without exposing it:
 
    ```bash
    sudo -u deploy docker exec projekt-manager-backup-1 \
-     test -s /run/drill-key/identity && echo "drill key loaded"
+     test -s /run/backup-key/identity && echo "backup key loaded"
    ```
 
    The next cron tick picks it up: `meta_backup_status.lastDrillAt` advances, `lastDrillOk = true`, the badge flips green.
 
 5. **After every VPS reboot or container recreate, the key is gone.** Reload by repeating steps 2–3. Until you do, Tier 2 is skipped (not failed — [AC-168](../../spec/verification.md#1522-backup-and-recovery)), but the badge turns amber ("Drill-Schlüssel neu laden") after the staleness threshold **[C]**.
 
-**Never** write the identity to any path other than `/run/drill-key/identity`. Specifically: not to a bind mount, not to `/opt/projekt-manager`, not to an env var in `secrets.env.age`, not to `docker compose exec backup sh -c 'echo ... >'`. A persisted copy on the VPS disk defeats the entire threat model ([AC-175](../../spec/verification.md#1522-backup-and-recovery)).
+**Never** write the identity to any path other than `/run/backup-key/identity`. Specifically: not to a bind mount, not to `/opt/projekt-manager`, not to an env var in `secrets.env.age`, not to `docker compose exec backup sh -c 'echo ... >'`. A persisted copy on the VPS disk defeats the entire threat model ([AC-175](../../spec/verification.md#1522-backup-and-recovery)).
 
 ## Triggering a drill manually
 
-The backup image's `node /app/dist/server/backup-runner.js drill` subcommand runs the same code path the in-container croner schedule fires — so an operator can trigger a one-shot drill without waiting for the next scheduled tick. Common reasons: verifying a freshly-loaded drill key, reproducing a failure seen in the scheduler logs, closing "Drill: noch nie ausgeführt" immediately after setup.
+The backup image's `node /app/dist/server/backup-runner.js drill` subcommand runs the same code path the in-container croner schedule fires — so an operator can trigger a one-shot drill without waiting for the next scheduled tick. Common reasons: verifying a freshly-loaded backup key, reproducing a failure seen in the scheduler logs, closing "Drill: noch nie ausgeführt" immediately after setup.
 
 From the admin ssh session:
 
@@ -55,7 +55,7 @@ sudo -u deploy docker exec projekt-manager-backup-1 node /app/dist/server/backup
 Expected one-liners on stdout:
 
 - `backup-runner: drill ok` — full Tier 2 round-trip succeeded. `meta_backup_status.lastDrillAt` advanced and `lastDrillOk` is true.
-- `backup-runner: drill skipped reason=key-absent` — no identity at `/run/drill-key/identity`. Load the key via [§Loading](#loading-the-drill-key-on-the-vps) and retry. Skip is not a failure ([AC-168](../../spec/verification.md#1522-backup-and-recovery)), so the status row is not mutated.
+- `backup-runner: drill skipped reason=key-absent` — no identity at `/run/backup-key/identity`. Load the key via [§Loading](#loading-the-backup-key-on-the-vps) and retry. Skip is not a failure ([AC-168](../../spec/verification.md#1522-backup-and-recovery)), so the status row is not mutated.
 - `backup-runner: drill failed reason=...` — something between download, decrypt, and verify broke. `lastDrillOk=false`, `lastDrillError` carries the cue, and the badge shows red `Drill: fehlgeschlagen`; see [troubleshooting.md](troubleshooting.md).
 
 > A drill verifies the **latest** backup. After a deploy that adds a table, no existing dump has it yet, so the drill fails (`verify: Failed query: ... FROM "<new_table>"`) until a backup runs against the new schema. Take one `run`, then re-run `drill` to clear the red badge:

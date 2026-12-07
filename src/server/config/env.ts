@@ -271,7 +271,7 @@ export const envSchema = z.object({
   /** Tmpfs-resident identity path used by the drill decrypt step.
    * Default matches the tmpfs mount in docker-compose.yml's `backup`
    * service so operators don't need to set it. */
-  BACKUP_AGE_IDENTITY_PATH: z.string().default('/run/drill-key/identity'),
+  BACKUP_AGE_IDENTITY_PATH: z.string().default('/run/backup-key/identity'),
   // ---------------------------------------------------------------
   // Binary attachment e2e (ADR-0024 / AC-438). Independent keypair from
   // BACKUP_AGE_RECIPIENT above — separate rotation cadence and

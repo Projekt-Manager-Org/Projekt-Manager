@@ -31,8 +31,8 @@ trap 'rm -rf "$TMP_ROOT"' EXIT
 # cluster, $d/head the checkout. Knobs, read by the stubs at run time:
 # FAIL_CHECKOUT, FAIL_DEPLOY (fails past the drift guard), FAIL_CONVERGE,
 # FAIL_FRESH, LOSE_VOLUME (the switch replaces the cluster), DB_DOWN,
-# FAIL_BACKUP=<n> (the n-th backup cycle fails), DRILL_MISSING,
-# FAIL_DRILL_LOAD, NO_GUARD (deploy.sh predates the drift guard),
+# FAIL_BACKUP=<n> (the n-th backup cycle fails), BACKUP_KEY_MISSING,
+# FAIL_BACKUP_KEY_LOAD, NO_GUARD (deploy.sh predates the drift guard),
 # PINS_CHANGED / DIFF_ERROR (git diff exits 1 / 128).
 stage() {
   local d
@@ -81,8 +81,8 @@ case "$*" in
     echo "$n" >"$STUB_DIR/backups"
     [[ "${FAIL_BACKUP:-0}" != "$n" ]]
     ;;
-  "exec projekt-manager-backup-1 test -s /run/drill-key/identity") [[ "${DRILL_MISSING:-0}" != 1 ]] ;;
-  "exec -it projekt-manager-backup-1 load-drill-key") [[ "${FAIL_DRILL_LOAD:-0}" != 1 ]] ;;
+  "exec projekt-manager-backup-1 test -s /run/backup-key/identity") [[ "${BACKUP_KEY_MISSING:-0}" != 1 ]] ;;
+  "exec -it projekt-manager-backup-1 load-backup-key") [[ "${FAIL_BACKUP_KEY_LOAD:-0}" != 1 ]] ;;
   "inspect "*) echo "DOMAIN=pm.example.test" ;;
   *) echo "docker stub: unexpected $*" >&2; exit 99 ;;
 esac
@@ -271,15 +271,15 @@ expect_rc 1 "fails"
 check "no backup after it" [ "$(backups)" == 1 ]
 check "names the deploy" says "FAIL: deploy.sh sha-$REF"
 
-echo "Case: test, drill key missing, pasted now"
+echo "Case: test, backup key missing, pasted now"
 d="$(stage)"
-DRILL_MISSING=1 run "$d" test "$REF"
+BACKUP_KEY_MISSING=1 run "$d" test "$REF"
 expect_rc 0 "accepted"
-check "asked for the paste" called "docker exec -it projekt-manager-backup-1 load-drill-key"
+check "asked for the paste" called "docker exec -it projekt-manager-backup-1 load-backup-key"
 
-echo "Case: test, drill key paste fails"
+echo "Case: test, backup key paste fails"
 d="$(stage)"
-DRILL_MISSING=1 FAIL_DRILL_LOAD=1 run "$d" test "$REF"
+BACKUP_KEY_MISSING=1 FAIL_BACKUP_KEY_LOAD=1 run "$d" test "$REF"
 expect_rc 1 "fails"
 check "no backup after it" [ "$(backups)" == 1 ]
 
