@@ -171,7 +171,7 @@ RUN mkdir -p /run/drill-key \
 #   - The scheduler moved from `dcron` (which historically ran as
 #     root because CAP_SETUID is needed to exec entries on behalf of
 #     other users) to in-process `croner` inside the Node bundle.
-#     Node-as-PID-1 needs no special caps to run its own children.
+#     Node needs no special caps to run its own children.
 #   - The ephemeral verify Postgres no longer needs a demotion step:
 #     it spawns directly under this UID. The postgres binary's
 #     refusal-to-run-as-uid-0 rule was the original justification
@@ -189,10 +189,6 @@ USER postgres
 # drain (stop jobs, await in-flight ticks, close the DB pool, exit 0)
 # — see scheduleSubcommand in src/server/backup-runner.ts.
 #
-# No `init: true` needed in compose. The historical reason was dcron's
-# fork()+setpgid() per cron entry tripping Docker's PID-1 protection;
-# croner does not fork. Node-as-PID-1 reaps its own children via libuv
-# (ephemeralPg.ts's postgres/initdb/pg_restore subprocesses are all
-# awaited, so no orphan-reaping concern).
+# Compose runs this under Docker's init: ARCHITECTURE.md § Infrastructure.
 ENTRYPOINT ["node", "/app/dist/server/backup-runner.js"]
 CMD ["schedule"]

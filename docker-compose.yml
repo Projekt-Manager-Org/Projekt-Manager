@@ -20,6 +20,8 @@ services:
     # overlay (docker-compose.dev.yml) reintroduces `build: .` so
     # local development still builds from source.
     image: ghcr.io/projekt-manager-org/projekt-manager:${APP_IMAGE_TAG:?APP_IMAGE_TAG must be set}
+    # Node must not be PID 1: ARCHITECTURE.md § Infrastructure (#1246).
+    init: true
     read_only: true
     tmpfs:
       - /tmp
@@ -276,11 +278,8 @@ services:
     # `docker compose up`; the only safe way to run is with an
     # operator-supplied SHA.
     image: ghcr.io/projekt-manager-org/projekt-manager-backup:${APP_IMAGE_TAG:?APP_IMAGE_TAG must be set}
-    # No `init: true` — the historical reason was dcron's fork()+
-    # setpgid() per cron entry tripping Docker's PID-1 protection.
-    # croner does not fork; Node-as-PID-1 reaps its own children via
-    # libuv and handles SIGTERM in scheduleSubcommand for a graceful
-    # drain. See #199 for the rearchitecture context.
+    # Node must not be PID 1: ARCHITECTURE.md § Infrastructure (#1246).
+    init: true
     read_only: true
     tmpfs:
       # Operator-loaded drill identity (AC-175). The script

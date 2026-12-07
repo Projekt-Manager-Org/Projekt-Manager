@@ -159,3 +159,7 @@ A failed mirror write used to be appended to the run's error field, which no bad
 age v1.4 warns on every use of a legacy X25519 key, and a later version will refuse to encrypt to one; upstream's reason is harvest-now-decrypt-later. Backups sit with a third party (R2) for the whole retention window, so the key pair moves to post-quantum (ML-KEM-768 + X25519 hybrid, age ≥ 1.3). `AGE_RECIPIENT` accepts only the `age1pq1…` shape: a legacy key fails the deploy pre-flight, so the first deploy carrying the check is also the key rotation.
 
 Archives encrypted to the old key are not re-encrypted. They expire under [§Retention](#retention); the old identity is kept "retired, read-only" until the last of them is deleted, then destroyed. Re-encrypting would not help against an attacker who already copied them.
+
+### 2026-12-07 — `init: true` restored (#1246)
+
+The 2026-05-18 amendment dropped the init because Node reaps its own subprocesses. It does not reap orphans reparented to PID 1, such as a `docker exec`'d shell's background child; those stay zombies. Docker's init forwards SIGTERM, so the graceful drain is unchanged.

@@ -4,7 +4,7 @@
  * Subcommands:
  *   node /app/dist/server/backup-runner.js schedule
  *     — Container entrypoint. Registers the cron schedule via croner
- *       (ADR-0020 §Decision) and runs forever as PID 1. Replaces the
+ *       (ADR-0020 §Decision) and runs forever as the container's main process. Replaces the
  *       former `dcron` + `scripts/backup/run-*.sh` shell layer (#199).
  *   node /app/dist/server/backup-runner.js run
  *     — One-shot manual backup cycle (operator-invoked).
