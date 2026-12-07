@@ -33,9 +33,10 @@ op_workdir
 since="$(date -u -d '-2 min' +%FT%TZ)"
 
 # newest_upload: "<object key>|<filename>" of the newest attachment since
-# $since, or nothing. Every value in the query is a constant or $since.
+# $since whose upload completed, or nothing. Every value in the query is
+# a constant or $since.
 newest_upload() {
-  op_ssh "docker exec $DB_CONTAINER psql -U pm -d projekt_manager -tAc \"SELECT original_key || '|' || filename FROM attachments WHERE created_at >= '$since' ORDER BY created_at DESC LIMIT 1\"" ||
+  op_ssh "docker exec $DB_CONTAINER psql -U pm -d projekt_manager -tAc \"SELECT original_key || '|' || filename FROM attachments WHERE created_at >= '$since' AND status <> 'pending' ORDER BY created_at DESC LIMIT 1\"" ||
     op_die "cannot read the newest attachment from $DB_CONTAINER on $SSH_TARGET"
 }
 
@@ -49,6 +50,9 @@ done
 key="${row%%|*}"
 [[ "$key" =~ $KEY_RE ]] || op_die "the newest upload's object key is not an attachment .orig: '$key'"
 echo "Sample: ${row#*|} — $key" >&2
+# Anyone may upload meanwhile: nothing is decrypted before a yes.
+read -rp "Is that your upload? [y/N] " mine || mine=""
+[ "$mine" = y ] || op_die "not the sample — rerun the drill and upload again"
 read -rp "Delete it in the app, then press Enter. " _ || op_die "no input"
 
 # The drill proves the copy pasted below; drills.md cycles through them.

@@ -291,6 +291,15 @@ check "runs no verify" not_called "docker run"
 check "records FAILED" says "backup drill $STAMP FAILED (decrypt)"
 check "leaves no working file" no_work_left
 
+echo "Case: drill-backup, a recipient pasted as the identity"
+d="$(stage)"
+echo "age1pq1backup" >"$d/stdin"
+run "$d" drill-backup.sh
+expect_rc 1 "refuses"
+check "says what was pasted" says "age1... lines are the public recipients"
+check "runs no decrypt" not_called "age -d"
+check "leaves no working file" no_work_left
+
 echo "Case: drill-backup, unexpected remote directory"
 d="$(stage)"
 echo "$IDENTITY" >"$d/stdin"
@@ -381,10 +390,13 @@ echo "Case: drill-binary-key, sample recovered, not confirmed"
 # the sample you uploaded": the case covers the default, no.
 d="$(stage_upload)"
 echo "bucket-1" >"$d/vps/env/STORAGE_BUCKET"
-printf '\n\ncopy A\nkey-id\nrecovery-secret\n%s\n' "$K1" >"$d/stdin"
+printf '\ny\n\ncopy A\nkey-id\nrecovery-secret\n%s\n' "$K1" >"$d/stdin"
 run "$d" drill-binary-key.sh
 expect_rc 1 "not passed"
 check "names the sample it found" says "Sample: sample.pdf — $KEY"
+check "looks only at completed uploads since the start, newest first" \
+  called "created_at >= '20"
+check "…excluding pending rows" called "status <> 'pending' ORDER BY created_at DESC LIMIT 1"
 check "runs the recovery tool for the one key" called "--key $KEY"
 check "storage values come from the app container" called "npx env STORAGE_BUCKET=bucket-1"
 check "the secret reaches the tool" called "npx env STORAGE_SECRET_KEY set"
@@ -396,7 +408,7 @@ check "leaves no working file" no_work_left
 
 echo "Case: drill-binary-key, recovery fails"
 d="$(stage_upload)"
-printf '\n\ncopy A\nkey-id\nrecovery-secret\n%s\n' "$K1" >"$d/stdin"
+printf '\ny\n\ncopy A\nkey-id\nrecovery-secret\n%s\n' "$K1" >"$d/stdin"
 RECOVER_FAIL=1 run "$d" drill-binary-key.sh
 expect_rc 1 "fails"
 check "shows the index error" says "failed: $KEY — no identity matched"
@@ -411,6 +423,22 @@ run "$d" drill-binary-key.sh
 expect_rc 1 "refuses"
 check "runs no recovery" not_called "npx"
 
+echo "Case: drill-binary-key, the sample found is not the operator's"
+d="$(stage_upload)"
+printf '\nn\n' >"$d/stdin"
+run "$d" drill-binary-key.sh
+expect_rc 1 "stops"
+check "says to rerun" says "not the sample"
+check "runs no recovery" not_called "npx"
+
+echo "Case: drill-binary-key, the lookup fails"
+d="$(stage_upload)"
+printf '\n\n\n' >"$d/stdin"
+SSH_DOWN=1 run "$d" drill-binary-key.sh
+expect_rc 1 "fails, not an endless wait"
+check "says so" says "cannot read the newest attachment"
+check "looks once" test "$(grep -c "psql" "$d/calls")" -eq 1
+
 echo "Case: drill-binary-key, nothing uploaded"
 d="$(stage)"
 printf '\n\n' >"$d/stdin"
@@ -423,13 +451,13 @@ check "leaves no working file" no_work_left
 
 echo "Case: drill-binary-key, the copy label defaults to the password manager"
 d="$(stage_upload)"
-printf '\n\n\nkey-id\nrecovery-secret\n%s\n' "$K1" >"$d/stdin"
+printf '\ny\n\n\nkey-id\nrecovery-secret\n%s\n' "$K1" >"$d/stdin"
 run "$d" drill-binary-key.sh
 check "records it" says "copy=\"password manager\""
 
 echo "Case: drill-binary-key, the recipients pasted instead of the keyring"
 d="$(stage_upload)"
-printf '\n\ncopy A\nkey-id\nrecovery-secret\nage1one\nage1two\n' >"$d/stdin"
+printf '\ny\n\ncopy A\nkey-id\nrecovery-secret\nage1one\nage1two\n' >"$d/stdin"
 run "$d" drill-binary-key.sh
 expect_rc 1 "refuses"
 check "says what was pasted" says "age1... lines are the public recipients"
@@ -440,7 +468,7 @@ echo "Case: drill-binary-key, SSH fails reading only the retired recipients"
 d="$(stage_upload)"
 echo "$R2" >"$d/vps/env/BINARY_AGE_RECIPIENT"
 echo "$R1" >"$d/vps/env/BINARY_AGE_RETIRED_RECIPIENTS"
-printf '\n\ncopy A\nkey-id\nrecovery-secret\n%s\n' "$K2" >"$d/stdin"
+printf '\ny\n\ncopy A\nkey-id\nrecovery-secret\n%s\n' "$K2" >"$d/stdin"
 SSH_DOWN_FOR=BINARY_AGE_RETIRED_RECIPIENTS run "$d" drill-binary-key.sh
 expect_rc 1 "fails, not a pass on the active key alone"
 check "runs no recovery" not_called "npx"
@@ -448,7 +476,7 @@ check "records FAILED" says "FAILED (keyring)"
 
 echo "Case: drill-binary-key, keyring mismatch"
 d="$(stage_upload)"
-printf '\n\ncopy A\nkey-id\nrecovery-secret\n%s\n' "$K2" >"$d/stdin"
+printf '\ny\n\ncopy A\nkey-id\nrecovery-secret\n%s\n' "$K2" >"$d/stdin"
 run "$d" drill-binary-key.sh
 expect_rc 1 "fails"
 check "runs no recovery" not_called "npx"
@@ -465,6 +493,14 @@ expect_rc 1 "refuses"
 check "mints nothing" not_called "age-keygen -pq=false"
 check "secrets untouched" not_called "secrets.env.age.new"
 check "leaves no working file" no_work_left
+
+echo "Case: rotate-binary-key, recipients pasted as the current keyring"
+d="$(stage)"
+printf 'age1one\nage1two\n' >"$d/stdin"
+run "$d" rotate-binary-key.sh
+expect_rc 1 "refuses"
+check "says what was pasted" says "age1... lines are the public recipients"
+check "mints nothing" not_called "age-keygen -pq=false"
 
 echo "Case: rotation's saved-entry check"
 d="$(stage)"

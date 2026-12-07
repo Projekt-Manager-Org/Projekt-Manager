@@ -109,7 +109,7 @@ op_check_keyring() {
     diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") |
       sed -n 's/^< /missing:  /p; s/^> /unlisted: /p' | op_shorten >&2
     # The two identities sit side by side in the password manager.
-    backup="$(op_app_env AGE_RECIPIENT)" || backup=""
+    backup="$(op_ssh docker exec "$APP_CONTAINER" printenv AGE_RECIPIENT 2>/dev/null)" || backup=""
     if [ -n "$backup" ] && printf '%s\n' "$have" | grep -qxF -- "$backup"; then
       echo "That paste holds the backup identity (AGE_RECIPIENT), not the binary keyring." >&2
     fi
