@@ -21,7 +21,7 @@ set -euo pipefail
 op_require ssh "$KEYGEN"
 op_workdir
 
-op_paste "$OP_WORK/current.txt" "the current binary keyring (password-manager entry)"
+op_paste_identity "$OP_WORK/current.txt" "the current binary keyring (password-manager entry)"
 op_check_keyring "$OP_WORK/current.txt"
 
 (umask 077 && "$KEYGEN" -pq=false -o "$OP_WORK/new.txt" 2>/dev/null)
@@ -39,7 +39,7 @@ read -rp "Press Enter once the new entry is saved. " _
 
 # Proves the saved entry holds every key: the deploy's paste and every
 # later recovery read from it, not from this file.
-op_paste "$OP_WORK/saved.txt" "the new entry, as saved"
+op_paste_identity "$OP_WORK/saved.txt" "the new entry, as saved"
 op_same_keys "$OP_WORK/saved.txt" "$OP_WORK/next.txt" ||
   op_die "the saved entry is not the new keyring — nothing was changed on the VPS"
 echo "The saved entry holds the new keyring" >&2

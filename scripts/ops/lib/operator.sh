@@ -59,6 +59,15 @@ op_paste() {
   [ -s "$1" ] || op_die "nothing pasted for $2"
 }
 
+# op_paste_identity <file> <what>: op_paste for an age identity or
+# keyring. Refuses a paste with no identity line: the public age1...
+# recipients sit next to it in secrets.env and are the likely slip.
+op_paste_identity() {
+  op_paste "$1" "$2 (its AGE-SECRET-KEY-... lines)"
+  grep -q '^AGE-SECRET-KEY-' "$1" ||
+    op_die "no AGE-SECRET-KEY- line pasted for $2 — age1... lines are the public recipients, not the identity"
+}
+
 # The remote login shell joins and re-parses the arguments: pass only
 # values checked against a strict pattern, never free text. Stdin stays
 # with the script: what the operator types early is meant for a prompt.

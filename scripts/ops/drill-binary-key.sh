@@ -10,8 +10,9 @@
 # the browser, pastes the keyring and the read-only recovery key, and
 # judges the recovered file.
 #
-# Storage endpoint, bucket, region and key prefix are read from the
-# running app container over SSH: public, and what the app writes to.
+# Over SSH: the sample's object key from the database (the newest
+# attachment since the start), and the storage endpoint, bucket, region
+# and key prefix from the running app container.
 
 set -euo pipefail
 
@@ -21,27 +22,44 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 KEY_RE='^attachments/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.orig$'
 
+DB_CONTAINER="projekt-manager-db-1"
+
 [ $# -eq 0 ] || { echo "usage: ${0##*/}" >&2; exit 2; }
 op_require ssh npx jq file "$AGE" "$KEYGEN"
 op_workdir
 
-# The recovery tool looks back from here: upload after this point.
+# The sample is the newest upload from here on; the margin absorbs clock
+# skew between the workstation and the VPS.
 since="$(date -u -d '-2 min' +%FT%TZ)"
-cat >&2 <<'TEXT'
-1. Now upload a fresh photo or small PDF to the drill project.
-2. Copy its object key from the URL path of the storage PUT in the
-   browser's network tab, without the bucket segment.
-3. Delete the attachment in the app.
-TEXT
-read -rp "Object key (attachments/<projectId>/<attachmentId>.orig): " key
-[[ "$key" =~ $KEY_RE ]] || op_die "not an attachment .orig object key: '$key'"
-read -rp "Custody copy used (password manager, copy A, ...): " copy
 
-read -rp "Recovery keyId: " access_key
-read -rsp "Recovery applicationKey (hidden): " secret_key
+# newest_upload: "<object key>|<filename>" of the newest attachment since
+# $since, or nothing. Every value in the query is a constant or $since.
+newest_upload() {
+  op_ssh "docker exec $DB_CONTAINER psql -U pm -d projekt_manager -tAc \"SELECT original_key || '|' || filename FROM attachments WHERE created_at >= '$since' ORDER BY created_at DESC LIMIT 1\"" ||
+    op_die "cannot read the newest attachment from $DB_CONTAINER on $SSH_TARGET"
+}
+
+read -rp "Upload a fresh photo or small PDF to the drill project, then press Enter. " _ ||
+  op_die "no input"
+while :; do
+  row="$(newest_upload)"
+  [ -z "$row" ] || break
+  read -rp "No upload since $since yet. Press Enter to look again. " _ || op_die "no input"
+done
+key="${row%%|*}"
+[[ "$key" =~ $KEY_RE ]] || op_die "the newest upload's object key is not an attachment .orig: '$key'"
+echo "Sample: ${row#*|} — $key" >&2
+read -rp "Delete it in the app, then press Enter. " _ || op_die "no input"
+
+# The drill proves the copy pasted below; drills.md cycles through them.
+read -rp "Which copy of the binary keyring will you paste — password manager, or off-system copy A, B, ...? [password manager] " copy
+copy="${copy:-password manager}"
+
+read -rp "B2 read-only recovery key (object-storage-provisioning.md) — keyID: " access_key
+read -rsp "B2 read-only recovery key — applicationKey (hidden): " secret_key
 echo >&2
 # Last: the paste reads to end of input.
-op_paste "$OP_WORK/keyring.txt" "the binary keyring from that custody copy"
+op_paste_identity "$OP_WORK/keyring.txt" "the binary keyring from that copy"
 
 verdict=FAILED
 # In a subshell: a mismatch is a drill result to record, not an abort.

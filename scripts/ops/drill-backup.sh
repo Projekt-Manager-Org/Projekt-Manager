@@ -97,7 +97,7 @@ if [ "$copied" -eq 0 ]; then
 fi
 echo "Backup: $stamp" >&2
 
-op_paste "$OP_WORK/identity.txt" "the backup identity"
+op_paste_identity "$OP_WORK/identity.txt" "the backup identity"
 decrypted=1
 "$AGE" -d -i "$OP_WORK/identity.txt" -o "$OP_WORK/dump" "$OP_WORK/$stamp.dump.age" &&
   "$AGE" -d -i "$OP_WORK/identity.txt" -o "$OP_WORK/manifest.json" "$OP_WORK/$stamp.manifest.json.age" ||
