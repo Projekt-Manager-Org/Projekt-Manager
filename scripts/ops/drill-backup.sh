@@ -17,8 +17,9 @@
 #    in-container drill's own check.
 # 4. Prints one line for the operations record.
 #
-# --out keeps the verified plaintext dump (mode 0600) for recovery.md §3.
-# It leaves tmpfs there: the directory is the operator's to protect.
+# --out keeps the verified plaintext dump (mode 0600) for
+# docs/ops/backup/recovery.md §3. It leaves tmpfs there: the directory is
+# the operator's to protect.
 
 set -euo pipefail
 
