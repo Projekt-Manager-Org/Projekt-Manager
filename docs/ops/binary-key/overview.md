@@ -40,7 +40,7 @@ B2 ciphertext. Provider operations, support staff with bucket access, leaked dat
 
 ## Relation to the backup drill key
 
-The binary identity and the backup drill identity are **independent keypairs** (separate env vars `BINARY_AGE_RECIPIENT` / `AGE_RECIPIENT`, separate tmpfs files, independent rotation cadence, independent blast radius). After every VPS reboot, the operator pastes **both** identities — order does not matter, but the failure modes diverge:
+The binary identity and the backup drill identity are **independent keypairs** (separate env vars `BINARY_AGE_RECIPIENT` / `BACKUP_AGE_RECIPIENT`, separate tmpfs files, independent rotation cadence, independent blast radius). After every VPS reboot, the operator pastes **both** identities — order does not matter, but the failure modes diverge:
 
 - Missed binary paste = **app refuses to start** ([ADR-0024 §Decision "Boot probe"](../../adr/0024-binary-attachment-e2e-encryption.md#decision)). Hard down. Operator notices because the app is unreachable.
 - Missed backup paste = Tier 2 drills stale, freshness badge amber ([ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)). App keeps serving.

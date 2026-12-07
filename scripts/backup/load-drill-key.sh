@@ -15,7 +15,7 @@
 #      age-keygen -y; a malformed paste (e.g., the operator copied the
 #      public recipient file instead of the private identity) is
 #      rejected and the partial write deleted.
-#   3. The derived recipient is compared to AGE_RECIPIENT. Mismatch =
+#   3. The derived recipient is compared to BACKUP_AGE_RECIPIENT. Mismatch =
 #      operator loaded the wrong key pair; reject before any backup
 #      cycles with a useless drill key.
 #   4. The identity string lives in shell memory only for the duration
@@ -72,9 +72,9 @@ if [[ "$fstype" != "tmpfs" ]]; then
   exit 1
 fi
 
-# --- Invariant 3 preflight: AGE_RECIPIENT must be set ----------------
-if [[ -z "${AGE_RECIPIENT:-}" ]]; then
-  echo "ERROR: AGE_RECIPIENT not set in the backup container env." >&2
+# --- Invariant 3 preflight: BACKUP_AGE_RECIPIENT must be set ----------------
+if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  echo "ERROR: BACKUP_AGE_RECIPIENT not set in the backup container env." >&2
   echo "       Cannot verify the pasted identity matches the deployed recipient." >&2
   exit 1
 fi
@@ -139,10 +139,10 @@ if ! derived="$(age-keygen -y "$DRILL_FILE" 2>/dev/null)"; then
   exit 1
 fi
 
-if [[ "$derived" != "$AGE_RECIPIENT" ]]; then
+if [[ "$derived" != "$BACKUP_AGE_RECIPIENT" ]]; then
   rm -f "$DRILL_FILE"
   unset IDENTITY derived
-  echo "ERROR: the pasted identity's public recipient does not match AGE_RECIPIENT." >&2
+  echo "ERROR: the pasted identity's public recipient does not match BACKUP_AGE_RECIPIENT." >&2
   echo "       The identity is for a DIFFERENT key pair than the one backups" >&2
   echo "       are encrypted to. Drills would fail 100% with this key. Nothing persisted." >&2
   exit 1

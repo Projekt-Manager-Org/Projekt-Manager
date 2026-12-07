@@ -50,8 +50,7 @@ stage() {
   d="$(mktemp -d -p "$TMP_ROOT")"
   mkdir -p "$d/bin" "$d/run" "$d/vps/env" "$d/vps/tmp" "$d/out"
   : >"$d/calls"
-  # BINARY_AGE_RECIPIENT ends in AGE_RECIPIENT, as in the real file.
-  printf "POSTGRES_PASSWORD='pg-secret'\nBINARY_AGE_RECIPIENT='age1bin'\nAGE_RECIPIENT='age1pq1old'\nR2_SECRET_ACCESS_KEY='r2-secret'\n" \
+  printf "POSTGRES_PASSWORD='pg-secret'\nBINARY_AGE_RECIPIENT='age1bin'\nBACKUP_AGE_RECIPIENT='age1pq1old'\nR2_SECRET_ACCESS_KEY='r2-secret'\n" \
     >"$d/vps/secrets.env.age"
   echo "$R1" >"$d/vps/env/BINARY_AGE_RECIPIENT"
 
@@ -343,7 +342,7 @@ check "never prints a key" not_says "AGE-SECRET-KEY"
 
 echo "Case: the backup identity pasted as the keyring"
 d="$(stage)"
-echo "$IDENTITY" | tr 'A-Z' 'a-z' >"$d/vps/env/AGE_RECIPIENT"
+echo "$IDENTITY" | tr 'A-Z' 'a-z' >"$d/vps/env/BACKUP_AGE_RECIPIENT"
 echo "$IDENTITY" >"$d/keyring"
 keyring_check
 expect_rc 1 "refused"
@@ -530,12 +529,12 @@ BINARY_AGE_RETIRED_RECIPIENTS=$R2,$R1" ]
 echo "Case: edit-secrets --set an existing value"
 d="$(stage)"
 : >"$d/stdin"
-run "$d" edit-secrets.sh --set AGE_RECIPIENT=age1pq1new
+run "$d" edit-secrets.sh --set BACKUP_AGE_RECIPIENT=age1pq1new
 expect_rc 0 "accepted"
-check "changes that line" bash -c "grep -qxF \"AGE_RECIPIENT='age1pq1new'\" '$d/vps/secrets.env.age'"
-check "leaves the others byte for byte" [ "$(secrets | grep -v ^AGE_RECIPIENT)" == "$(grep -v ^AGE_RECIPIENT "$d/vps/secrets.env.age.prev")" ]
-check "keeps the previous file" bash -c "grep -qxF \"AGE_RECIPIENT='age1pq1old'\" '$d/vps/secrets.env.age.prev'"
-check "names the key" says "Changed: AGE_RECIPIENT"
+check "changes that line" bash -c "grep -qxF \"BACKUP_AGE_RECIPIENT='age1pq1new'\" '$d/vps/secrets.env.age'"
+check "leaves the others byte for byte" [ "$(secrets | grep -v ^BACKUP_AGE_RECIPIENT)" == "$(grep -v ^BACKUP_AGE_RECIPIENT "$d/vps/secrets.env.age.prev")" ]
+check "keeps the previous file" bash -c "grep -qxF \"BACKUP_AGE_RECIPIENT='age1pq1old'\" '$d/vps/secrets.env.age.prev'"
+check "names the key" says "Changed: BACKUP_AGE_RECIPIENT"
 check "prints no secret value" not_says "pg-secret"
 check "leaves no working file" no_work_left
 
@@ -550,13 +549,13 @@ check "keeps the rest" [ "$(secrets | wc -l)" == 5 ]
 echo "Case: edit-secrets --set the current value"
 d="$(stage)"
 : >"$d/stdin"
-run "$d" edit-secrets.sh --set AGE_RECIPIENT=age1pq1old
+run "$d" edit-secrets.sh --set BACKUP_AGE_RECIPIENT=age1pq1old
 expect_rc 0 "accepted"
 check "says no change" says "No change; nothing uploaded"
 check "uploads nothing" not_called "secrets.env.age.new"
 
 echo "Case: edit-secrets --set a value the file cannot hold"
-for kv in "AGE_RECIPIENT=it's" "lower=x" "AGE_RECIPIENT"; do
+for kv in "BACKUP_AGE_RECIPIENT=it's" "lower=x" "BACKUP_AGE_RECIPIENT"; do
   d="$(stage)"
   : >"$d/stdin"
   run "$d" edit-secrets.sh --set "$kv"
@@ -592,17 +591,17 @@ check "still uploaded" called "secrets.env.age.new"
 echo "Case: edit-secrets, re-encrypted with another passphrase"
 d="$(stage)"
 : >"$d/stdin"
-ENCRYPT_EMPTY=1 run "$d" edit-secrets.sh --set AGE_RECIPIENT=age1pq1new
+ENCRYPT_EMPTY=1 run "$d" edit-secrets.sh --set BACKUP_AGE_RECIPIENT=age1pq1new
 expect_rc 1 "refused"
 check "says so" says "does not decrypt to the edit"
 check "uploads nothing" not_called "secrets.env.age.new"
-check "the VPS file is unchanged" bash -c "grep -qxF \"AGE_RECIPIENT='age1pq1old'\" '$d/vps/secrets.env.age'"
+check "the VPS file is unchanged" bash -c "grep -qxF \"BACKUP_AGE_RECIPIENT='age1pq1old'\" '$d/vps/secrets.env.age'"
 check "leaves no working file" no_work_left
 
 echo "Case: edit-secrets, wrong passphrase"
 d="$(stage)"
 : >"$d/stdin"
-DECRYPT_FAIL=1 run "$d" edit-secrets.sh --set AGE_RECIPIENT=age1pq1new
+DECRYPT_FAIL=1 run "$d" edit-secrets.sh --set BACKUP_AGE_RECIPIENT=age1pq1new
 expect_rc 1 "fails"
 check "uploads nothing" not_called "secrets.env.age.new"
 check "leaves no working file" no_work_left

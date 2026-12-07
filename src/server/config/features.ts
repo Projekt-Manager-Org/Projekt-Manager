@@ -34,7 +34,7 @@ export const BACKUP_REQUIRES = [
   'R2_SECRET_ACCESS_KEY',
   'R2_ENDPOINT',
   'R2_BUCKET',
-  'AGE_RECIPIENT',
+  'BACKUP_AGE_RECIPIENT',
 ] as const satisfies readonly (keyof Env)[];
 
 /** Single source of truth: feature → required env vars. Adding a feature

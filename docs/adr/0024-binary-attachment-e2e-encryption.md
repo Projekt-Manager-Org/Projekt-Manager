@@ -75,7 +75,7 @@ Each user holds a private key derived from their password; attachments wrap to a
 
 Refactor `PhotoGallery`, `BinaryList`, the lightbox, and the PDF preview to fetch ciphertext via JS, decrypt with WebCrypto, build a `Blob` URL via `URL.createObjectURL`, and pass that to `<img src=>` / `<iframe src=>`. Ruled out: every consumer of an attachment URL becomes a stateful component holding `id → blobUrl` maps with `revokeObjectURL` cleanup, gallery-open latency grows from native HTTP image-decode (off main thread, with cache) to per-thumb sequential WebCrypto decrypt on the main thread, and the diff touches every place attachments render. The Service Worker path (chosen, see Decision) keeps `<img src="...">` working unchanged and centralizes the decrypt logic in one place.
 
-### Reuse the backup `AGE_RECIPIENT`
+### Reuse `BACKUP_AGE_RECIPIENT`
 
 One identity for both backups and binaries. Ruled out: coupled rotation (rotating one forces re-encryption of the other domain), and a single compromised identity exposes both the backup history on R2 and every binary on B2 — twice the blast radius for a fixed operator burden saving.
 

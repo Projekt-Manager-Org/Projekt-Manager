@@ -35,7 +35,7 @@ const PROD_BACKUP_VALUES = {
   R2_SECRET_ACCESS_KEY: 'r2-sk',
   R2_ENDPOINT: 'https://r2.example.com',
   R2_BUCKET: 'pm-backups',
-  AGE_RECIPIENT: BACKUP_RECIPIENT,
+  BACKUP_AGE_RECIPIENT: BACKUP_RECIPIENT,
 } as const;
 
 /** Minimal Env shape with only the fields the startup guards read. */
@@ -74,8 +74,8 @@ function makeEnv(overrides: Partial<Env>): Env {
     R2_ENDPOINT: undefined,
     R2_BUCKET: undefined,
     R2_REGION: 'auto',
-    AGE_RECIPIENT: undefined,
-    AGE_IDENTITY_PATH: '/run/drill-key/identity',
+    BACKUP_AGE_RECIPIENT: undefined,
+    BACKUP_AGE_IDENTITY_PATH: '/run/drill-key/identity',
     // BINARY_AGE_RECIPIENT placeholder so happy-path fixtures pass the
     // app-server presence check (ADR-0024). Per-test arms override to
     // undefined when exercising the missing-field branch.
@@ -230,44 +230,46 @@ describe('assertStoragePublicEndpointInProduction', () => {
  * test freezes the fix.
  */
 /**
- * AGE_RECIPIENT — public recipient for Layer 2 backup encryption.
+ * BACKUP_AGE_RECIPIENT — public recipient for Layer 2 backup encryption.
  * Schema accepts only a post-quantum recipient (AC-790), so neither a
  * legacy X25519 key nor a private identity pasted by mistake reaches a
  * backup run. Compose forwards
- * `${AGE_RECIPIENT:-}` which materialises as `""` when the operator
+ * `${BACKUP_AGE_RECIPIENT:-}` which materialises as `""` when the operator
  * hasn't sourced secrets.env.age (dev workflows, app-only deploys),
  * so the schema MUST treat the empty string as "not set" — otherwise
  * any non-backup deploy fails env validation and the app won't boot.
  */
-describe('envSchema AGE_RECIPIENT handling (#199)', () => {
+describe('envSchema BACKUP_AGE_RECIPIENT handling (#199)', () => {
   const minimal = { DATABASE_URL: 'postgres://unused' };
 
   it('coerces "" to undefined so app-only deploys (no backup secrets) boot', () => {
-    const parsed = envSchema.parse({ ...minimal, AGE_RECIPIENT: '' });
-    expect(parsed.AGE_RECIPIENT).toBeUndefined();
+    const parsed = envSchema.parse({ ...minimal, BACKUP_AGE_RECIPIENT: '' });
+    expect(parsed.BACKUP_AGE_RECIPIENT).toBeUndefined();
   });
 
   it('accepts a post-quantum recipient (AC-790)', () => {
-    const parsed = envSchema.parse({ ...minimal, AGE_RECIPIENT: BACKUP_RECIPIENT });
-    expect(parsed.AGE_RECIPIENT).toBe(BACKUP_RECIPIENT);
+    const parsed = envSchema.parse({ ...minimal, BACKUP_AGE_RECIPIENT: BACKUP_RECIPIENT });
+    expect(parsed.BACKUP_AGE_RECIPIENT).toBe(BACKUP_RECIPIENT);
   });
 
   it('rejects a legacy X25519 recipient at the deploy pre-flight (AC-790)', () => {
     expect(() =>
-      validateEnvAggregated(baseAggregatedInput({ AGE_RECIPIENT: ageKeyPair('x25519').recipient })),
-    ).toThrow(/AGE_RECIPIENT must be a post-quantum public age recipient/);
+      validateEnvAggregated(
+        baseAggregatedInput({ BACKUP_AGE_RECIPIENT: ageKeyPair('x25519').recipient }),
+      ),
+    ).toThrow(/BACKUP_AGE_RECIPIENT must be a post-quantum public age recipient/);
   });
 
   it('rejects a truncated post-quantum recipient (AC-790)', () => {
     expect(() =>
-      envSchema.parse({ ...minimal, AGE_RECIPIENT: BACKUP_RECIPIENT.slice(0, -1) }),
-    ).toThrow(/AGE_RECIPIENT must be a post-quantum public age recipient/);
+      envSchema.parse({ ...minimal, BACKUP_AGE_RECIPIENT: BACKUP_RECIPIENT.slice(0, -1) }),
+    ).toThrow(/BACKUP_AGE_RECIPIENT must be a post-quantum public age recipient/);
   });
 
   it('rejects a private identity pasted by mistake (AC-790)', () => {
-    expect(() => envSchema.parse({ ...minimal, AGE_RECIPIENT: ageKeyPair('pq').identity })).toThrow(
-      /AGE_RECIPIENT must be a post-quantum public age recipient/,
-    );
+    expect(() =>
+      envSchema.parse({ ...minimal, BACKUP_AGE_RECIPIENT: ageKeyPair('pq').identity }),
+    ).toThrow(/BACKUP_AGE_RECIPIENT must be a post-quantum public age recipient/);
   });
 });
 

@@ -156,7 +156,7 @@ A failed mirror write used to be appended to the run's error field, which no bad
 
 ### 2026-12-06 — Post-quantum key pair (#1228)
 
-age v1.4 warns on every use of a legacy X25519 key, and a later version will refuse to encrypt to one; upstream's reason is harvest-now-decrypt-later. Backups sit with a third party (R2) for the whole retention window, so the key pair moves to post-quantum (ML-KEM-768 + X25519 hybrid, age ≥ 1.3). `AGE_RECIPIENT` accepts only the `age1pq1…` shape: a legacy key fails the deploy pre-flight, so the first deploy carrying the check is also the key rotation.
+age v1.4 warns on every use of a legacy X25519 key, and a later version will refuse to encrypt to one; upstream's reason is harvest-now-decrypt-later. Backups sit with a third party (R2) for the whole retention window, so the key pair moves to post-quantum (ML-KEM-768 + X25519 hybrid, age ≥ 1.3). `BACKUP_AGE_RECIPIENT` accepts only the `age1pq1…` shape: a legacy key fails the deploy pre-flight, so the first deploy carrying the check is also the key rotation.
 
 Archives encrypted to the old key are not re-encrypted. They expire under [§Retention](#retention); the old identity is kept "retired, read-only" until the last of them is deleted, then destroyed. Re-encrypting would not help against an attacker who already copied them.
 

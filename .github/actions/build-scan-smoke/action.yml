@@ -361,8 +361,8 @@ runs:
         # Throwaway post-quantum backup recipient (#1228). The private
         # half is discarded: smoke only exercises the forward path
         # (encrypt + upload), never decryption.
-        AGE_RECIPIENT=$(age-keygen -pq 2>/dev/null | age-keygen -y)
-        export AGE_RECIPIENT
+        BACKUP_AGE_RECIPIENT=$(age-keygen -pq 2>/dev/null | age-keygen -y)
+        export BACKUP_AGE_RECIPIENT
 
         echo "::group::Compose up (app stack, no backup yet)"
         # Explicit service list — caddy is skipped because it tries

@@ -43,7 +43,7 @@ The `[C]` values. A deployment changes one through the env var or the place its 
 - Restore confirmation phrase — typed to confirm an import that replaces business data; matched case-sensitively, ignoring surrounding whitespace ([AC-592](verification.md#1514-data-exchange)).
 - Backup and drill schedule — the times backups and drills start ([AC-616](verification.md#1522-backup-and-recovery)).
 - Backup freshness thresholds — full days of age of the last backup and of the last drill beyond which the backup badge turns amber and red ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)). Defaults: backup amber 2 / red 4, drill amber 14 / red 30.
-- Backup public recipient — the operator's post-quantum `age` public recipient every backup is encrypted to ([AC-167](verification.md#1522-backup-and-recovery), [AC-790](verification.md#1522-backup-and-recovery), [ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)). No default; required in production ([AC-774](verification.md#1522-backup-and-recovery)). Env var: `AGE_RECIPIENT`.
+- Backup public recipient — the operator's post-quantum `age` public recipient every backup is encrypted to ([AC-167](verification.md#1522-backup-and-recovery), [AC-790](verification.md#1522-backup-and-recovery), [ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)). No default; required in production ([AC-774](verification.md#1522-backup-and-recovery)). Env var: `BACKUP_AGE_RECIPIENT`.
 - Audit retention window — default 90 days ([AC-632](verification.md#1523-audit-log)). Env var: `AUDIT_RETENTION_WINDOW_DAYS`.
 - Audit entry text — the German text each audit entry shows in the activity feed ([ui/workflow-views.md §8.4.1](ui/workflow-views.md#841-activity-feed)) and the Aktivität view ([ui/management.md §8.13](ui/management.md#813-audit-view)).
 - Realtime heartbeat — used by [AC-275](verification.md#1528-realtime-events) and [AC-27](verification.md#154-authentication). Default 25 s, from 1 s to 600 s. Env var: `SSE_HEARTBEAT_INTERVAL_MS`.
@@ -71,11 +71,11 @@ The `[C]` values. A deployment changes one through the env var or the place its 
 
 An optional feature runs only while every value it needs is set:
 
-| Feature                 | Needs                                                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------- |
-| Push notifications      | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                                    |
-| Email extraction        | `OPENROUTER_API_KEY` ([AC-734](verification.md#1518-email-data-intake))                 |
-| First-run administrator | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`                                  |
-| Backup                  | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, `R2_BUCKET`, `AGE_RECIPIENT` |
+| Feature                 | Needs                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| Push notifications      | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                                           |
+| Email extraction        | `OPENROUTER_API_KEY` ([AC-734](verification.md#1518-email-data-intake))                        |
+| First-run administrator | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`                                         |
+| Backup                  | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, `R2_BUCKET`, `BACKUP_AGE_RECIPIENT` |
 
 Backup is not optional in production ([AC-774](verification.md#1522-backup-and-recovery)). A deploy refuses an invalid configuration ([AC-231](verification.md#1527-configuration-and-feature-manifest)); each start reports which features run ([AC-230](verification.md#1527-configuration-and-feature-manifest)).
