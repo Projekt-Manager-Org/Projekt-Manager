@@ -24,7 +24,7 @@ You are about to write private key material into RAM on the VPS; this is cleared
    sudo -u deploy docker exec -it projekt-manager-backup-1 load-backup-key
    ```
 
-3. The script prompts with `read -s` ("Paste age identity, finish with Ctrl-D:"). Paste the clipboard contents, press Enter, then Ctrl-D. The script:
+3. The script prompts with `read -s` ("Paste the backup identity, finish with Ctrl-D:"). Paste the clipboard contents, press Enter, then Ctrl-D. The script:
    - Validates the destination is a tmpfs mount, the paste parses as an `age` identity (`age-keygen -y` round-trip), and its recipient matches `BACKUP_AGE_RECIPIENT`.
    - Writes the identity to `/run/backup-key/identity` (tmpfs, mode 0400, owned by `postgres` UID 70).
    - Unsets its own buffer before exit (no secure memory wipe).

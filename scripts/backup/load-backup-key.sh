@@ -80,7 +80,7 @@ if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
 fi
 
 # --- Prompt ----------------------------------------------------------
-echo "Paste age identity, finish with Ctrl-D:"
+echo "Paste the backup identity, finish with Ctrl-D:"
 # -s  suppress echo (no visible leak to the terminal)
 # -r  raw mode (preserve backslashes in the pasted material)
 # -d $'\004' use EOT (Ctrl-D) as the delimiter so multi-line paste works
