@@ -63,6 +63,8 @@ sudo -u deploy docker exec projekt-manager-app-1 \
 
 If the entry holds the right keys but the deployed values differ, `secrets.env.age` drifted — most likely a rotation updated only one side. Fix it with `scripts/ops/edit-secrets.sh --set` ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret)) and redeploy.
 
+The operator scripts add `That paste holds the backup identity (AGE_RECIPIENT), not the binary keyring.` when the unlisted key is the deployed backup recipient: paste the binary keyring entry instead.
+
 ## Tmpfs not a mount
 
 `load-binary-key` rejects the paste with:
@@ -120,7 +122,7 @@ The monthly drill ([drills.md](drills.md)) exited non-zero; the index entry's `e
 
 `AccessDenied` / no versions listed: the recovery key lacks `listFiles` / `readFiles`, or `--since` / `--key` do not match the sample — see [object-storage-provisioning.md § Recovery key](../object-storage-provisioning.md#recovery-key-read-only).
 
-`No recovered version of <key> since <time>`: the sample was uploaded more than two minutes before the script started, or the key was mistyped. Rerun with a fresh upload.
+`No recovered version of <key> since <time>`: the object's storage timestamp is older than the start minus two minutes — the workstation clock is off (`timedatectl`). Fix it, rerun with a fresh upload.
 
 `Unsupported state or unable to authenticate data` (AES-GCM tag): the ciphertext was modified after upload — a separate incident on the bucket; escalate.
 

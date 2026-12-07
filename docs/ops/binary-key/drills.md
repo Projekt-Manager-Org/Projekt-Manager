@@ -14,7 +14,7 @@ A failed drill is a custody emergency — escalate per [recovery.md § Drill-fai
 
 The recovery tool runs on the operator workstation, read-only: no database, nothing written to B2. [scripts/ops/drill-binary-key.sh](../../../scripts/ops/drill-binary-key.sh) does the bookkeeping; the browser, the pastes and the judgement stay with you.
 
-**Prerequisites:** the [operator scripts' prerequisites](../index.md#operator-scripts) — over SSH the script reads the deployed recipients and the storage location — and the read-only recovery key from the password manager ([object-storage-provisioning.md § Recovery key](../object-storage-provisioning.md#recovery-key-read-only)).
+**Prerequisites:** the [operator scripts' prerequisites](../index.md#operator-scripts) — over SSH the script reads the sample's object key from the database, the deployed recipients and the storage location — and the read-only recovery key from the password manager ([object-storage-provisioning.md § Recovery key](../object-storage-provisioning.md#recovery-key-read-only)).
 
 **One-time setup:** a dedicated drill customer and project in the app (e.g. the operating company as customer, project `Betrieb – Schlüsselprobe`). Samples never go under a real customer: each upload is visible to the project's members and leaves permanent audit entries in that customer's record.
 
@@ -22,12 +22,13 @@ The recovery tool runs on the operator workstation, read-only: no database, noth
 scripts/ops/drill-binary-key.sh
 ```
 
-It asks for, in order:
+It walks you through, in order:
 
-1. **The sample's object key.** After starting the script — it looks back only two minutes — upload a fresh photo or small PDF to the drill project. Copy the key from the URL path of the storage `PUT` in the browser's network tab, without the bucket segment — `attachments/<projectId>/<attachmentId>.orig` (a photo's second `PUT` is its `.thumb`). Then delete the attachment in the app: the drill reads a version behind a delete marker, as a disaster restore does, and the Papierkorb purges the sample after `L` days ([architecture.md §12.2](../../spec/architecture.md#122-company-configurable-settings)).
-2. **The custody copy's label** — this month's per [§ Cycle the custody copies](#cycle-the-custody-copies), the load-bearing choice.
-3. **The recovery key**, keyId then `applicationKey` (hidden).
-4. **The keyring** from that copy, pasted last. It must hold exactly the deployed active and retired recipients; a difference is named and stops the drill ([troubleshooting.md § Keyring mismatch](troubleshooting.md#keyring-mismatch)). The sample proves only the active key; this check covers the retired ones.
+1. **Upload** a fresh photo or small PDF to the drill project, after the script started, then Enter. It names the sample it found — the newest upload — as `Sample: <filename> — <object key>`.
+2. **Delete** that attachment in the app, then Enter: the drill reads a version behind a delete marker, as a disaster restore does, and the Papierkorb purges the sample after `L` days ([architecture.md §12.2](../../spec/architecture.md#122-company-configurable-settings)).
+3. **Which keyring copy** you will paste — this month's per [§ Cycle the custody copies](#cycle-the-custody-copies), the load-bearing choice. Enter takes the password manager.
+4. **The B2 read-only recovery key**, keyID then `applicationKey` (hidden).
+5. **The binary keyring** from that copy — its `AGE-SECRET-KEY-…` lines, not the backup identity — pasted last. It must hold exactly the deployed active and retired recipients; a difference is named and stops the drill ([troubleshooting.md § Keyring mismatch](troubleshooting.md#keyring-mismatch)). The sample proves only the active key; this check covers the retired ones.
 
 It then runs the recovery tool for the one key and shows the recovered file's type. Open the file it names and answer `y` if it is what you uploaded; the AES-GCM tag already proves integrity, this proves it is the right object. A `failed` entry carries the reason — see [troubleshooting.md § Drill failure](troubleshooting.md#drill-failure-on-the-workstation). The working directory is removed on exit.
 

@@ -17,9 +17,10 @@ operator (over WireGuard):                        v
     -> refuse on Docker pin drift (scripts/ops/docker-converge.sh --check)
     -> decrypt secrets.env.age (age passphrase prompt)
     -> docker compose pull app backup db + up -d (deploy profiles)
+    -> binary keyring paste (load-binary-key)
     -> smoke test /api/health (60s timeout)
     -> health through Caddy from the host (120s timeout)
-    -> drill-key reload prompt (when /run/drill-key/identity is empty)
+    -> backup identity paste (load-drill-key, when /run/drill-key/identity is empty)
 ```
 
 Every commit the merge queue lands has `sha-<commit>` from its queue run, and `promote` only moves `main` onto it (~30s, no rebuild), and only while that commit is still the head of `main`. A commit no queue run named, or one whose image set retention reaped, has none; `promote` then rebuilds through the same composite action: ~5 min, with a `::warning::` in the run log. A PR run's `sha-<pr-tip>` (or a dispatch's) is for deploying a branch; nothing promotes it. See ADR-0011 §"Build once, promote on merge" for the full topology.
@@ -55,7 +56,14 @@ sudo -u deploy /opt/projekt-manager/scripts/deploy.sh <sha>
 
 # Past the CI check (§ CI check)
 sudo -u deploy /opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" <ref>
+
+# From the workstation, as deploy (Operator scripts in index.md): quote the
+# whole remote command — the VPS shell parses it again, and a "#" in the
+# reason would start a comment there, dropping the ref after it
+ssh -t hetzner '/opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" <ref>'
 ```
+
+It asks for two pastes: the binary keyring, then the backup identity.
 
 The script: fetches origin, refuses unless CI passed the SHA ([§ CI check](#ci-check)), checks it out, refuses if the host drifted from the Docker pins (`scripts/ops/docker-converge.sh --check`), decrypts `secrets.env.age` into the shell env (capture-then-`eval`; no plaintext file — Docker still keeps the values in the container config, [ADR-0012](../adr/0012-manual-pull-based-deploy-over-wireguard.md)), sets `APP_IMAGE_TAG=sha-<sha>`, runs `docker compose pull app backup db && docker compose up -d` under the deploy profiles (`scripts/lib/deploy-compose.sh`, shared with the nightly inventory scan) — `db` carries the new tag too, so every deploy restarts Postgres (up to 60 s to stop) — polls `/api/health` for 60s, reloads Caddy, polls `https://$DOMAIN/api/health` through Caddy from the host for 120s (`scripts/smoke-caddy-health.sh`), and — when the backup container's tmpfs is empty — prompts the operator to paste the age private identity into `/run/drill-key/identity` via the existing `load-drill-key` tool (no key persisted to disk). A failed or skipped paste warns but does not abort the deploy; reload manually with `docker exec -it projekt-manager-backup-1 load-drill-key`.
 
