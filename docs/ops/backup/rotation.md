@@ -27,11 +27,11 @@ ssh hetzner docker stop projekt-manager-backup-1
    To rotate: a new identity per [Key custody § New identity](../index.md#new-identity) (`-pq`), in a new password-manager entry. Mark the old entry "retired, read-only", with its destroy date.
 
 4. **Push the new values to the VPS** with one [`edit-secrets.sh`](../manual-deploy.md#rotate-a-secret) run from the workstation checkout. Its `secrets.env.age.prev` is step 7's rollback; a second run would replace it.
-   - **Key only:** derive the recipient from the new entry — paste it, Enter, Ctrl-D; expect `1959 age1pq1…` — and set it, in the same shell:
+   - **Key only:** derive the recipient from the new entry — paste it, Enter, Ctrl-D; expect `1959 age1pq1…` — and set it, in the same shell. The second line runs only on a post-quantum recipient; interrupted mid-paste, `stty echo`:
 
      ```bash
      stty -echo; r="$(/usr/bin/age-keygen -y)"; stty echo; echo "${#r} ${r:0:8}"
-     scripts/ops/edit-secrets.sh --set "AGE_RECIPIENT=$r"
+     [ "${#r}" -eq 1959 ] && scripts/ops/edit-secrets.sh --set "AGE_RECIPIENT=$r"
      ```
 
    - **R2 values (and the recipient):** `scripts/ops/edit-secrets.sh` opens the editor; typed there, the secrets stay out of shell history. The recipient from the new entry per the [recipient check](../index.md#working-file).

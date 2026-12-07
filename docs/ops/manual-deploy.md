@@ -17,7 +17,7 @@ operator (over WireGuard):                        v
     -> refuse on Docker pin drift (scripts/ops/docker-converge.sh --check)
     -> decrypt secrets.env.age (age passphrase prompt)
     -> docker compose pull app backup db + up -d (deploy profiles)
-    -> binary keyring paste (load-binary-key)
+    -> binary keyring paste (load-binary-key, when /run/binary-key/identity is empty)
     -> smoke test /api/health (60s timeout)
     -> health through Caddy from the host (120s timeout)
     -> backup identity paste (load-drill-key, when /run/drill-key/identity is empty)
@@ -63,9 +63,9 @@ sudo -u deploy /opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>"
 ssh -t hetzner '/opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" <ref>'
 ```
 
-It asks for two pastes: the binary keyring, then the backup identity.
+After a deploy that recreated the containers it asks for two pastes, each only when its tmpfs is empty: the binary keyring, then the backup identity.
 
-The script: fetches origin, refuses unless CI passed the SHA ([§ CI check](#ci-check)), checks it out, refuses if the host drifted from the Docker pins (`scripts/ops/docker-converge.sh --check`), decrypts `secrets.env.age` into the shell env (capture-then-`eval`; no plaintext file — Docker still keeps the values in the container config, [ADR-0012](../adr/0012-manual-pull-based-deploy-over-wireguard.md)), sets `APP_IMAGE_TAG=sha-<sha>`, runs `docker compose pull app backup db && docker compose up -d` under the deploy profiles (`scripts/lib/deploy-compose.sh`, shared with the nightly inventory scan) — `db` carries the new tag too, so every deploy restarts Postgres (up to 60 s to stop) — polls `/api/health` for 60s, reloads Caddy, polls `https://$DOMAIN/api/health` through Caddy from the host for 120s (`scripts/smoke-caddy-health.sh`), and — when the backup container's tmpfs is empty — prompts the operator to paste the age private identity into `/run/drill-key/identity` via the existing `load-drill-key` tool (no key persisted to disk). A failed or skipped paste warns but does not abort the deploy; reload manually with `docker exec -it projekt-manager-backup-1 load-drill-key`.
+The script: fetches origin, refuses unless CI passed the SHA ([§ CI check](#ci-check)), checks it out, refuses if the host drifted from the Docker pins (`scripts/ops/docker-converge.sh --check`), decrypts `secrets.env.age` into the shell env (capture-then-`eval`; no plaintext file — Docker still keeps the values in the container config, [ADR-0012](../adr/0012-manual-pull-based-deploy-over-wireguard.md)), sets `APP_IMAGE_TAG=sha-<sha>`, runs `docker compose pull app backup db && docker compose up -d` under the deploy profiles (`scripts/lib/deploy-compose.sh`, shared with the nightly inventory scan) — `db` carries the new tag too, so every deploy restarts Postgres (up to 60 s to stop) — prompts for the binary keyring via `load-binary-key` when the app container's tmpfs is empty, polls `/api/health` for 60s, reloads Caddy, polls `https://$DOMAIN/api/health` through Caddy from the host for 120s (`scripts/smoke-caddy-health.sh`), and — when the backup container's tmpfs is empty — prompts the operator to paste the age private identity into `/run/drill-key/identity` via the existing `load-drill-key` tool (no key persisted to disk). A failed or skipped paste warns but does not abort the deploy; reload manually with `docker exec -it projekt-manager-backup-1 load-drill-key`.
 
 Finally — only after the stack is verified healthy — it garbage-collects superseded images. App/backup layers are `node_modules`-heavy (thousands of tiny files) and accumulate one image-set per deploy, exhausting inodes long before disk bytes if left unbounded. Retention is count-based: it keeps the most-recent `DEPLOY_IMAGE_RETENTION` (default `3`) tags per repo image — current + 2 rollback targets — and prunes BuildKit cache older than `DEPLOY_BUILD_CACHE_MAX_AGE` (default `168h`). GC runs last and is failure-tolerant; a reclaim hiccup never fails an already-successful deploy.
 

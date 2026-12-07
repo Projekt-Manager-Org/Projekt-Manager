@@ -122,7 +122,9 @@ The monthly drill ([drills.md](drills.md)) exited non-zero; the index entry's `e
 
 `AccessDenied` / no versions listed: the recovery key lacks `listFiles` / `readFiles`, or `--since` / `--key` do not match the sample — see [object-storage-provisioning.md § Recovery key](../object-storage-provisioning.md#recovery-key-read-only).
 
-`No recovered version of <key> since <time>`: the object's storage timestamp is older than the start minus two minutes — the workstation clock is off (`timedatectl`). Fix it, rerun with a fresh upload.
+`No upload since <time> yet` keeps coming after the upload finished: the workstation clock runs ahead of the VPS by more than two minutes (`timedatectl` on both). Fix it, rerun.
+
+`No recovered version of <key> since <time>`: the storage clock runs behind; rerun with a fresh upload. Persisting — escalate.
 
 `Unsupported state or unable to authenticate data` (AES-GCM tag): the ciphertext was modified after upload — a separate incident on the bucket; escalate.
 
