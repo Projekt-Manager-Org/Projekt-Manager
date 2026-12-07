@@ -294,7 +294,7 @@ docker run --rm --network "$NETWORK" \
 #
 # Generated inside the backup image so the host needs no `age` on PATH
 # (the `docker` CI job installs none). The private half never leaves this
-# script's temp dir and dies with the trap. AGE_RECIPIENT — the public
+# script's temp dir and dies with the trap. BACKUP_AGE_RECIPIENT — the public
 # half — is all the backup container gets, exactly as in production where
 # the identity is operator-held (AC-175).
 step "Generating an ephemeral age keypair"
@@ -302,13 +302,13 @@ AGE_IDENTITY="$(docker run --rm --user "$HOST_UID_GID" \
   --entrypoint age-keygen "$BACKUP_IMAGE" -pq 2>/dev/null)"
 printf '%s\n' "$AGE_IDENTITY" > "${WORKDIR}/identity"
 chmod 0600 "${WORKDIR}/identity"
-AGE_RECIPIENT="$(printf '%s\n' "$AGE_IDENTITY" | docker run --rm -i --user "$HOST_UID_GID" \
+BACKUP_AGE_RECIPIENT="$(printf '%s\n' "$AGE_IDENTITY" | docker run --rm -i --user "$HOST_UID_GID" \
   --entrypoint age-keygen "$BACKUP_IMAGE" -y 2>/dev/null)"
-if [[ ! "$AGE_RECIPIENT" =~ ^age1pq1 ]]; then
-  echo "ERROR: age-keygen did not produce a post-quantum age1pq1… recipient (got '${AGE_RECIPIENT:0:20}…')" >&2
+if [[ ! "$BACKUP_AGE_RECIPIENT" =~ ^age1pq1 ]]; then
+  echo "ERROR: age-keygen did not produce a post-quantum age1pq1… recipient (got '${BACKUP_AGE_RECIPIENT:0:20}…')" >&2
   exit 1
 fi
-echo "Recipient: ${AGE_RECIPIENT:0:20}…"
+echo "Recipient: ${BACKUP_AGE_RECIPIENT:0:20}…"
 
 # --- 5. The production run -------------------------------------------
 
@@ -336,7 +336,7 @@ docker run --rm --network "$NETWORK" \
   -e R2_ACCESS_KEY_ID="$MINIO_APP_ACCESS_KEY" \
   -e R2_SECRET_ACCESS_KEY="$MINIO_APP_SECRET_KEY" \
   -e R2_REGION="us-east-1" \
-  -e AGE_RECIPIENT="$AGE_RECIPIENT" \
+  -e BACKUP_AGE_RECIPIENT="$BACKUP_AGE_RECIPIENT" \
   -e TZ="Europe/Berlin" \
   -e NODE_ENV="production" \
   "$BACKUP_IMAGE" run
@@ -457,7 +457,7 @@ step "Running the operator subcommands 'list', 'fetch' and 'verify'"
 # The path the workstation drill and a restore take (scripts/ops/
 # drill-backup.sh). Run here because only this image ships the bundle,
 # the R2 client and the Postgres binaries; the unit tests stub all three.
-# Only the R2 values are set — no DATABASE_URL, no AGE_RECIPIENT — since
+# Only the R2 values are set — no DATABASE_URL, no BACKUP_AGE_RECIPIENT — since
 # these subcommands must start without the app's configuration.
 operator() {
   docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" \

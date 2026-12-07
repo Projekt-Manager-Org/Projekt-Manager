@@ -387,9 +387,9 @@ docker compose "${DEPLOY_COMPOSE_PROFILES[@]}" up -d
 # operator paste in time?". Sequence: compose up → operator paste →
 # smoke gate → caddy reload.
 #
-# The drill-key block (further down) runs AFTER the smoke probe because
-# its container has no boot gate — backups serve in degraded mode if
-# the drill key is missing.
+# The backup-key block (further down) runs AFTER the smoke probe because
+# its container has no boot gate — backups run without the backup key;
+# only Tier 2 drills skip.
 #
 # Skip when the tmpfs is still warm (compose-only changes that didn't
 # recreate the app container).
@@ -462,33 +462,33 @@ if ! ./scripts/smoke-caddy-health.sh 120; then
   exit 1
 fi
 
-# --- Drill-key reload (operator-loaded; AC-175 tmpfs-only) -----------
-# Container recreation wipes the tmpfs at /run/drill-key. Until the
+# --- Backup-key reload (operator-loaded; AC-175 tmpfs-only) -----------
+# Container recreation wipes the tmpfs at /run/backup-key. Until the
 # operator re-pastes the age private identity, every Tier 2 drill tick
 # silently skips (services/backup-drill.ts: outcome='skipped' on absent
 # key — by design, but the badge stays at "noch nie ausgeführt" until
 # a successful drill writes meta_backup_status.lastDrillAt). Folding
 # the reload into the deploy session — same TTY the operator used to
 # decrypt secrets.env.age above — closes the gap without weakening
-# AC-175: load-drill-key still reads the paste over a restricted-mode
+# AC-175: load-backup-key still reads the paste over a restricted-mode
 # stdin and writes only to tmpfs.
 #
 # Skip when the tmpfs is still warm (compose-only changes that didn't
 # recreate the backup container). docker exec exits non-zero if the
 # file is absent OR empty — `test -s` covers both. Stderr is redirected
 # because a "no such file" error is the expected absent path.
-if docker exec projekt-manager-backup-1 test -s /run/drill-key/identity 2>/dev/null; then
-  echo "Drill key already in tmpfs — skipping reload."
+if docker exec projekt-manager-backup-1 test -s /run/backup-key/identity 2>/dev/null; then
+  echo "Backup key already in tmpfs — skipping reload."
 else
   echo
-  echo "==> Loading drill key (operator paste; AC-175 tmpfs-only)"
-  # `-it` allocates a pseudo-TTY so load-drill-key's `read -s` actually
+  echo "==> Loading backup key (operator paste; AC-175 tmpfs-only)"
+  # `-it` allocates a pseudo-TTY so load-backup-key's `read -s` actually
   # suppresses echo. Failure here does not abort the deploy — app and
   # backups are already serving — but a loud warning prevents the
   # "silent skip until the badge goes amber days later" trap.
-  if ! docker exec -it projekt-manager-backup-1 load-drill-key; then
-    echo "WARN: drill key not loaded — Tier 2 drills will skip until you run:" >&2
-    echo "      docker exec -it projekt-manager-backup-1 load-drill-key" >&2
+  if ! docker exec -it projekt-manager-backup-1 load-backup-key; then
+    echo "WARN: backup key not loaded — Tier 2 drills will skip until you run:" >&2
+    echo "      docker exec -it projekt-manager-backup-1 load-backup-key" >&2
   fi
 fi
 

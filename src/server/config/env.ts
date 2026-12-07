@@ -251,30 +251,30 @@ export const envSchema = z.object({
    *
    * `preprocess('' → undefined)` mirrors the pattern used by
    * STORAGE_PUBLIC_ENDPOINT and other compose-forwarded keys:
-   * docker-compose.yml writes `${AGE_RECIPIENT:-}`, which materialises
+   * docker-compose.yml writes `${BACKUP_AGE_RECIPIENT:-}`, which materialises
    * as the empty string when the operator has not sourced
    * secrets.env.age (dev workflows; backup profile gated off). Without
    * the preprocess, the empty string would fail the refine instead of
    * reading as unset — outside production a valid state; in production
    * `checkBackupInProduction` names it (AC-774). */
-  AGE_RECIPIENT: z.preprocess(
+  BACKUP_AGE_RECIPIENT: z.preprocess(
     (v) => (v === '' ? undefined : v),
     z
       .string()
       .optional()
       .refine(
         (v) => v === undefined || AGE_PQ_RECIPIENT_RE.test(v),
-        'AGE_RECIPIENT must be a post-quantum public age recipient (age1pq1…, 1959 characters), ' +
+        'BACKUP_AGE_RECIPIENT must be a post-quantum public age recipient (age1pq1…, 1959 characters), ' +
           'not a legacy X25519 key or the private identity. Re-derive with: age-keygen -y <identity-file>',
       ),
   ),
   /** Tmpfs-resident identity path used by the drill decrypt step.
    * Default matches the tmpfs mount in docker-compose.yml's `backup`
    * service so operators don't need to set it. */
-  AGE_IDENTITY_PATH: z.string().default('/run/drill-key/identity'),
+  BACKUP_AGE_IDENTITY_PATH: z.string().default('/run/backup-key/identity'),
   // ---------------------------------------------------------------
   // Binary attachment e2e (ADR-0024 / AC-438). Independent keypair from
-  // the backup AGE_RECIPIENT above — separate rotation cadence and
+  // BACKUP_AGE_RECIPIENT above — separate rotation cadence and
   // separate blast radius. The boot-time probe
   // `assertBinaryIdentityLoaded` refuses to start the app service when
   // the recipients derived from the tmpfs-loaded keyring are not exactly
@@ -620,7 +620,7 @@ type GuardSource = {
   R2_SECRET_ACCESS_KEY?: string | undefined;
   R2_ENDPOINT?: string | undefined;
   R2_BUCKET?: string | undefined;
-  AGE_RECIPIENT?: string | undefined;
+  BACKUP_AGE_RECIPIENT?: string | undefined;
 };
 
 const TRUSTED_PROXY_MISSING_MSG =

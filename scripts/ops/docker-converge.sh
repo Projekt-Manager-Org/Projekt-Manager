@@ -24,7 +24,7 @@
 # A converge that moves docker-ce or containerd.io restarts the Docker
 # daemon (package postinst), which stops every container and wipes tmpfs
 # mounts. On the VPS, re-run deploy.sh afterwards to reload the binary and
-# drill keys.
+# backup keys.
 #
 # The image store is checked, never switched: apt cannot change it, and a
 # switch hides every existing image and container. Store drift alone is
@@ -147,5 +147,5 @@ if [[ "$mode" == packages ]]; then
   echo "Docker packages converged to $PINS_FILE."
 else
   echo "Docker host converged to $PINS_FILE. If the daemon restarted,"
-  echo "re-run deploy.sh on the VPS to reload the binary and drill keys."
+  echo "re-run deploy.sh on the VPS to reload the binary and backup keys."
 fi

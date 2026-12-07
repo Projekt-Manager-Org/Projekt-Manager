@@ -145,7 +145,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-171 | retired | —                                                                                  |
 | AC-172 | retired | —                                                                                  |
 | AC-173 | infra   | provider-side review against the recovery runbook                                  |
-| AC-175 | infra   | repo scan of `scripts/backup/load-drill-key.sh` (tmpfs-only); runbook review       |
+| AC-175 | infra   | repo scan of `scripts/backup/load-backup-key.sh` (tmpfs-only); runbook review      |
 | AC-176 | retired | —                                                                                  |
 | AC-177 | retired | —                                                                                  |
 | AC-178 | retired | —                                                                                  |

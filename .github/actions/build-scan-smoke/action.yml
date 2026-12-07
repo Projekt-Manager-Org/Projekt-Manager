@@ -260,7 +260,7 @@ runs:
     #   - shared env schema required STORAGE_* (unused by backup-runner)
     #   - listen_addresses='' literal quotes in execve
     #   - pg Pool defaulting to a role that doesn't exist
-    #   - /var/run tmpfs shadowing /run/drill-key
+    #   - /var/run tmpfs shadowing /run/backup-key
     #   - seed fixture readFileSync at module load (since fixed to an
     #     inlined JSON import so the specific ENOENT can't recur)
     #
@@ -361,8 +361,8 @@ runs:
         # Throwaway post-quantum backup recipient (#1228). The private
         # half is discarded: smoke only exercises the forward path
         # (encrypt + upload), never decryption.
-        AGE_RECIPIENT=$(age-keygen -pq 2>/dev/null | age-keygen -y)
-        export AGE_RECIPIENT
+        BACKUP_AGE_RECIPIENT=$(age-keygen -pq 2>/dev/null | age-keygen -y)
+        export BACKUP_AGE_RECIPIENT
 
         echo "::group::Compose up (app stack, no backup yet)"
         # Explicit service list — caddy is skipped because it tries
@@ -524,26 +524,26 @@ runs:
         echo "  backup-runner run completed end-to-end — smoke OK"
         echo "::endgroup::"
 
-        echo "::group::Drill-key tmpfs reachable?"
-        # Catches the /var/run tmpfs shadowing /run/drill-key bug by
+        echo "::group::Backup-key tmpfs reachable?"
+        # Catches the /var/run tmpfs shadowing /run/backup-key bug by
         # confirming the script can at least reach the write path
-        # (sends an empty paste — load-drill-key rejects with a
+        # (sends an empty paste — load-backup-key rejects with a
         # clear "empty input" message, which proves the tmpfs-invariant
         # check passed).
         set +e
-        dk_out=$(echo | docker exec -i projekt-manager-backup-1 /usr/local/bin/load-drill-key 2>&1)
+        dk_out=$(echo | docker exec -i projekt-manager-backup-1 /usr/local/bin/load-backup-key 2>&1)
         dk_rc=$?
         set -e
         echo "$dk_out"
         if echo "$dk_out" | grep -q "not a tmpfs mount"; then
-          echo "::error::load-drill-key reports /run/drill-key is not tmpfs — the /var/run tmpfs is shadowing it again"
+          echo "::error::load-backup-key reports /run/backup-key is not tmpfs — the /var/run tmpfs is shadowing it again"
           exit 1
         fi
         if echo "$dk_out" | grep -q "No such file or directory"; then
-          echo "::error::load-drill-key cannot reach /run/drill-key/identity — mount topology regressed"
+          echo "::error::load-backup-key cannot reach /run/backup-key/identity — mount topology regressed"
           exit 1
         fi
-        echo "  drill-key tmpfs path is reachable — smoke OK"
+        echo "  backup-key tmpfs path is reachable — smoke OK"
         echo "::endgroup::"
 
     # Tier 1 round-trip against the real initdb / pg_dump / pg_restore

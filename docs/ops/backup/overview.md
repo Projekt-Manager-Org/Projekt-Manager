@@ -35,7 +35,7 @@ Every backup is verified before it is uploaded (**Tier 1**). A separate drill re
 | ---------------------------------------------------------------------------------------- | ---------------------------------------- |
 | Bring Layer 2 up on a fresh VPS, or re-issue R2 credentials / age keys                   | [setup.md](setup.md)                     |
 | Production DB is lost, corrupt, or diverged — restore from R2                            | [recovery.md](recovery.md)               |
-| Load the drill key on the VPS, or run the monthly workstation-side verify                | [drills.md](drills.md)                   |
+| Load the backup key on the VPS, or run the monthly workstation-side verify               | [drills.md](drills.md)                   |
 | `meta_backup_status.lastBackupOk` stays `false`, service crash-loops, manifests mismatch | [troubleshooting.md](troubleshooting.md) |
 
 ## Cadence

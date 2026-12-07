@@ -4,7 +4,7 @@
 # Rule: ARCHITECTURE.md § Design Decisions (documentation drift guards).
 #
 # Every tracked `*.md` names files: `src/server/services/mutate.ts`,
-# `scripts/backup/load-drill-key.sh`, `e2e/kanban-flows.spec.ts`. When a
+# `scripts/backup/load-backup-key.sh`, `e2e/kanban-flows.spec.ts`. When a
 # file is renamed or deleted, the prose keeps its old name and nothing
 # notices — the third round of doc-vs-code drift fixed by hand (#289,
 # #292, #306) all included dead path references.

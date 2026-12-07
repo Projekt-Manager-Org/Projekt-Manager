@@ -20,7 +20,7 @@ operator (over WireGuard):                        v
     -> binary keyring paste (load-binary-key, when /run/binary-key/identity is empty)
     -> smoke test /api/health (60s timeout)
     -> health through Caddy from the host (120s timeout)
-    -> backup identity paste (load-drill-key, when /run/drill-key/identity is empty)
+    -> backup identity paste (load-backup-key, when /run/backup-key/identity is empty)
 ```
 
 Every commit the merge queue lands has `sha-<commit>` from its queue run, and `promote` only moves `main` onto it (~30s, no rebuild), and only while that commit is still the head of `main`. A commit no queue run named, or one whose image set retention reaped, has none; `promote` then rebuilds through the same composite action: ~5 min, with a `::warning::` in the run log. A PR run's `sha-<pr-tip>` (or a dispatch's) is for deploying a branch; nothing promotes it. See ADR-0011 §"Build once, promote on merge" for the full topology.
@@ -65,7 +65,7 @@ ssh -t hetzner '/opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>
 
 After a deploy that recreated the containers it asks for two pastes, each only when its tmpfs is empty: the binary keyring, then the backup identity.
 
-The script: fetches origin, refuses unless CI passed the SHA ([§ CI check](#ci-check)), checks it out, refuses if the host drifted from the Docker pins (`scripts/ops/docker-converge.sh --check`), decrypts `secrets.env.age` into the shell env (capture-then-`eval`; no plaintext file — Docker still keeps the values in the container config, [ADR-0012](../adr/0012-manual-pull-based-deploy-over-wireguard.md)), sets `APP_IMAGE_TAG=sha-<sha>`, runs `docker compose pull app backup db && docker compose up -d` under the deploy profiles (`scripts/lib/deploy-compose.sh`, shared with the nightly inventory scan) — `db` carries the new tag too, so every deploy restarts Postgres (up to 60 s to stop) — prompts for the binary keyring via `load-binary-key` when the app container's tmpfs is empty, polls `/api/health` for 60s, reloads Caddy, polls `https://$DOMAIN/api/health` through Caddy from the host for 120s (`scripts/smoke-caddy-health.sh`), and — when the backup container's tmpfs is empty — prompts the operator to paste the age private identity into `/run/drill-key/identity` via the existing `load-drill-key` tool (no key persisted to disk). A failed or skipped paste warns but does not abort the deploy; reload manually with `docker exec -it projekt-manager-backup-1 load-drill-key`.
+The script: fetches origin, refuses unless CI passed the SHA ([§ CI check](#ci-check)), checks it out, refuses if the host drifted from the Docker pins (`scripts/ops/docker-converge.sh --check`), decrypts `secrets.env.age` into the shell env (capture-then-`eval`; no plaintext file — Docker still keeps the values in the container config, [ADR-0012](../adr/0012-manual-pull-based-deploy-over-wireguard.md)), sets `APP_IMAGE_TAG=sha-<sha>`, runs `docker compose pull app backup db && docker compose up -d` under the deploy profiles (`scripts/lib/deploy-compose.sh`, shared with the nightly inventory scan) — `db` carries the new tag too, so every deploy restarts Postgres (up to 60 s to stop) — prompts for the binary keyring via `load-binary-key` when the app container's tmpfs is empty, polls `/api/health` for 60s, reloads Caddy, polls `https://$DOMAIN/api/health` through Caddy from the host for 120s (`scripts/smoke-caddy-health.sh`), and — when the backup container's tmpfs is empty — prompts the operator to paste the age private identity into `/run/backup-key/identity` via the existing `load-backup-key` tool (no key persisted to disk). A failed or skipped paste warns but does not abort the deploy; reload manually with `docker exec -it projekt-manager-backup-1 load-backup-key`.
 
 Finally — only after the stack is verified healthy — it garbage-collects superseded images. App/backup layers are `node_modules`-heavy (thousands of tiny files) and accumulate one image-set per deploy, exhausting inodes long before disk bytes if left unbounded. Retention is count-based: it keeps the most-recent `DEPLOY_IMAGE_RETENTION` (default `3`) tags per repo image — current + 2 rollback targets — and prunes BuildKit cache older than `DEPLOY_BUILD_CACHE_MAX_AGE` (default `168h`). GC runs last and is failure-tolerant; a reclaim hiccup never fails an already-successful deploy.
 
@@ -166,7 +166,7 @@ Layer 2 (required — without them the app refuses to start, [AC-774](../spec/ve
 - `R2_ENDPOINT` -- `https://<accountid>.r2.cloudflarestorage.com`
 - `R2_BUCKET` -- optional; defaults to `projekt-manager-backups` in `docker-compose.yml`
 - `R2_REGION` -- optional; defaults to `auto` in `docker-compose.yml`
-- `AGE_RECIPIENT` -- PUBLIC recipient only, for backup encryption at rest. The matching age identity is operator-held ([Key custody](index.md#key-custody)), never on the VPS.
+- `BACKUP_AGE_RECIPIENT` -- PUBLIC recipient only, for backup encryption at rest. The matching age identity is operator-held ([Key custody](index.md#key-custody)), never on the VPS.
 
 Binary attachments (required — ADR-0024):
 
@@ -179,7 +179,7 @@ Binary attachments (required — ADR-0024):
 
 ```bash
 scripts/ops/edit-secrets.sh                            # a secret: edit in vim --clean -n
-scripts/ops/edit-secrets.sh --set AGE_RECIPIENT=age1…  # a public value; lands in shell history
+scripts/ops/edit-secrets.sh --set BACKUP_AGE_RECIPIENT=age1…  # a public value; lands in shell history
 ```
 
 It asks for the passphrase once to decrypt, twice to re-encrypt and once to check, refuses a changed line that is not `KEY='value'`, and prints the changed key names, never values. The file it replaced stays as `secrets.env.age.prev` — only the latest run's. Then redeploy:
@@ -218,11 +218,11 @@ sudo rm /tmp/secrets.env.age
    - `CLOUDFLARE_API_TOKEN` -- Cloudflare dashboard, scope **DNS Write + Zone Read** on the managed zone (legacy names: `Zone:DNS:Edit` + `Zone:Zone:Read`). See [dns-setup.md § Cloudflare API token scope](dns-setup.md#cloudflare-api-token-scope).
    - `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` -- issue a new R2 API token in the Cloudflare dashboard; the endpoint URL is listed alongside. Revoke the old token after the rotation deploy.
    - `R2_BUCKET`, `R2_REGION` -- read off the R2 dashboard (or fall back to the compose defaults).
-   - `AGE_RECIPIENT`, `BINARY_AGE_RECIPIENT`, `BINARY_AGE_RETIRED_RECIPIENTS` -- not affected by passphrase loss: public values, readable from the running containers' env (`printenv`).
+   - `BACKUP_AGE_RECIPIENT`, `BINARY_AGE_RECIPIENT`, `BINARY_AGE_RETIRED_RECIPIENTS` -- not affected by passphrase loss: public values, readable from the running containers' env (`printenv`).
 2. Rebuild `secrets.env` and upload it per [§ Create secrets.env.age](#create-secretsenvage).
 3. Record new passphrase in password manager.
 
-Backup blobs in R2 remain decryptable — they are encrypted against `AGE_RECIPIENT`'s keypair, not the `secrets.env.age` passphrase. Losing only the deploy passphrase does not cost backup recoverability.
+Backup blobs in R2 remain decryptable — they are encrypted against `BACKUP_AGE_RECIPIENT`'s keypair, not the `secrets.env.age` passphrase. Losing only the deploy passphrase does not cost backup recoverability.
 
 ### GHCR pull credential — none
 

@@ -22,7 +22,7 @@
  *      manifest so integration tests can force a mismatch without having
  *      to stub pg_dump / initdb.
  *   5. Encrypts the dump + the manifest JSON via an injected `encrypt`
- *      function (production wires `age -r $AGE_RECIPIENT`; tests inject
+ *      function (production wires `age -r $BACKUP_AGE_RECIPIENT`; tests inject
  *      a fake). An encryption failure fails the run (AC-167).
  *   6. Uploads `daily/<iso>.dump.age` and `daily/<iso>.manifest.json.age`.
  *   7. Records the outcome — success or a failure at any step — via
@@ -96,7 +96,7 @@ export type StatusMirrorWriter = Pick<BackupUploader, 'putStatusMirror'>;
 
 /**
  * Encryption surface. Async function that maps plaintext bytes to
- * ciphertext bytes. Production: spawn `age -r $AGE_RECIPIENT`. Tests:
+ * ciphertext bytes. Production: spawn `age -r $BACKUP_AGE_RECIPIENT`. Tests:
  * `fakeEncrypt` from `src/test/backupTestHarness.ts`.
  */
 export type Encryptor = (plaintext: Uint8Array) => Promise<Uint8Array>;
@@ -746,7 +746,7 @@ export function ageEncrypt(recipient: string): Encryptor {
     // Fail fast — do NOT fall back to plaintext. Refuse-to-serve semantics
     // per CLAUDE.md "Data integrity, security and quality defaults are
     // the baseline, not open questions".
-    throw new Error('AGE_RECIPIENT is empty — refusing to produce plaintext artifacts');
+    throw new Error('BACKUP_AGE_RECIPIENT is empty — refusing to produce plaintext artifacts');
   }
   return async (plaintext: Uint8Array) => {
     return spawnCollect('age', ['-r', recipient], { stdin: plaintext });

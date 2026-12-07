@@ -51,10 +51,10 @@ ERROR: the pasted keyring does not match BINARY_AGE_RECIPIENT + BINARY_AGE_RETIR
        unlisted: age1...
 ```
 
-- **`unlisted`** — the paste holds a key the deploy doesn't name. Most often the **backup drill identity** pasted into `load-binary-key` (or the binary keyring into `load-drill-key`) — same shape file, different keypair.
+- **`unlisted`** — the paste holds a key the deploy doesn't name. Most often the **backup identity** pasted into `load-binary-key` (or the binary keyring into `load-backup-key`) — same shape file, different keypair.
 - **`missing`** — a configured key is not in the paste. Missing the active one: the wrong entry, or a copy from before the last rotation. Missing a retired one: the new key alone pasted instead of the keyring, or a keyring not built per [rotation.md § 1](rotation.md#1-mint-the-new-key-and-build-the-keyring).
 
-Derive the recipients from the password-manager entries per the [recipient check](../index.md#working-file), once per entry: the binary entry should give `BINARY_AGE_RECIPIENT` plus every `BINARY_AGE_RETIRED_RECIPIENTS` entry (pipe it through `sort`), the backup entry `AGE_RECIPIENT`. The deployed values:
+Derive the recipients from the password-manager entries per the [recipient check](../index.md#working-file), once per entry: the binary entry should give `BINARY_AGE_RECIPIENT` plus every `BINARY_AGE_RETIRED_RECIPIENTS` entry (pipe it through `sort`), the backup entry `BACKUP_AGE_RECIPIENT`. The deployed values:
 
 ```bash
 sudo -u deploy docker exec projekt-manager-app-1 \
@@ -63,7 +63,7 @@ sudo -u deploy docker exec projekt-manager-app-1 \
 
 If the entry holds the right keys but the deployed values differ, `secrets.env.age` drifted — most likely a rotation updated only one side. Fix it with `scripts/ops/edit-secrets.sh --set` ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret)) and redeploy.
 
-The operator scripts add `That paste holds the backup identity (AGE_RECIPIENT), not the binary keyring.` when the unlisted key is the deployed backup recipient: paste the binary keyring entry instead.
+The operator scripts add `That paste holds the backup identity (BACKUP_AGE_RECIPIENT), not the binary keyring.` when the unlisted key is the deployed backup recipient: paste the binary keyring entry instead.
 
 ## Tmpfs not a mount
 
@@ -86,7 +86,7 @@ services:
       - /run/binary-key:mode=0700,uid=1001,gid=1001
 ```
 
-After the edit, redeploy and retry the paste. If the directive is intact in the file but the mount isn't taking effect, see [docs/ops/backup/drills.md § Loading](../backup/drills.md#loading-the-drill-key-on-the-vps) note about tmpfs stacking on `/run` — the same class of issue applies here.
+After the edit, redeploy and retry the paste. If the directive is intact in the file but the mount isn't taking effect, see [docs/ops/backup/drills.md § Loading](../backup/drills.md#loading-the-backup-key-on-the-vps) note about tmpfs stacking on `/run` — the same class of issue applies here.
 
 ## Decryption fails for one attachment
 

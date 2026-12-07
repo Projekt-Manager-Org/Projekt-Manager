@@ -163,7 +163,7 @@ export function evaluateBinaryIdentity(snapshot: BinaryIdentitySnapshot): Binary
 
   // Set equality, checked both ways: a configured key missing from the
   // keyring leaves everything wrapped to it unreadable; an unlisted key
-  // is a mispaste (most often the backup drill identity).
+  // is a mispaste (most often the backup identity).
   if (snapshot.derivedRecipients !== null) {
     const derived = new Set(snapshot.derivedRecipients);
     const configured = new Set([snapshot.configuredRecipient, ...snapshot.retiredRecipients]);
@@ -188,7 +188,7 @@ export function evaluateBinaryIdentity(snapshot: BinaryIdentitySnapshot): Binary
         failures.push(
           `binary \`age\` keyring mismatch: unlisted key "${recipient}" — neither ` +
             `BINARY_AGE_RECIPIENT nor BINARY_AGE_RETIRED_RECIPIENTS names it ` +
-            `(common operator error: pasting the backup drill identity).`,
+            `(common operator error: pasting the backup identity).`,
         );
       }
     }
@@ -267,7 +267,7 @@ async function captureSnapshot(
   if (fileExists && fileReadable) {
     try {
       const content = await readFile(identityPath, 'utf-8');
-      // Pipe content via stdin. The drill-key loader passes the file
+      // Pipe content via stdin. The backup-key loader passes the file
       // path as argv to `age-keygen -y`; piping via stdin keeps the
       // secret material out of `ps`/argv surface and matches what
       // integration-setup.ts already uses for its keypair derivation.

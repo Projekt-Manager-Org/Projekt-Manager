@@ -24,7 +24,7 @@
 #
 # Acceptance, numbered as in the runbook:
 #   1. The last deploy.sh exits 0 (containers up, binary key loaded, health
-#      inside the app and through Caddy) and the drill key is loaded.
+#      inside the app and through Caddy) and the backup key is loaded.
 #   2. One backup cycle exits 0.
 #   3. From a WireGuard client: printed, it cannot run from here.
 #   4. The system_identifier equals the recorded one: the same Postgres
@@ -119,9 +119,9 @@ switch() {
 # accept <recorded system_identifier, may be empty>
 accept() {
   local recorded="$1" now
-  if ! docker exec "$BACKUP" test -s /run/drill-key/identity 2>/dev/null; then
-    echo "==> Drill key not loaded; paste it now"
-    docker exec -it "$BACKUP" load-drill-key || fail "drill key not loaded"
+  if ! docker exec "$BACKUP" test -s /run/backup-key/identity 2>/dev/null; then
+    echo "==> Backup key not loaded; paste it now"
+    docker exec -it "$BACKUP" load-backup-key || fail "backup key not loaded"
   fi
   backup_cycle || fail "backup cycle after the switch"
   now="$(sysid)" || now=""

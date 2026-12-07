@@ -69,13 +69,13 @@ Must be created through the R2 dashboard — not Profile → API Tokens. Only th
 
 ## 2. Generate the age key pair
 
-The private identity is the root of the recovery chain — long-lived private key material, reversible only by discarding the ciphertext it protects. Generate it on the operator workstation per [Key custody § New identity](../index.md#new-identity). The post-quantum `age1pq1...` recipient it prints is what `AGE_RECIPIENT` takes in §3; the deploy pre-flight rejects any other shape.
+The private identity is the root of the recovery chain — long-lived private key material, reversible only by discarding the ciphertext it protects. Generate it on the operator workstation per [Key custody § New identity](../index.md#new-identity). The post-quantum `age1pq1...` recipient it prints is what `BACKUP_AGE_RECIPIENT` takes in §3; the deploy pre-flight rejects any other shape.
 
 Losing the private identity forfeits every Tier 2 drill and every DR restore from encrypted R2 objects ([ADR-0020 §Consequences](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#consequences)). A single compromise invalidates future-read secrecy — rotate via [rotation.md](rotation.md) if suspected.
 
 ## 3. Push R2 credentials + recipient to the VPS
 
-Add the Layer 2 keys per [manual-deploy.md § Contents](../manual-deploy.md#contents-of-secretsenvage) — R2 values from §1.4, `AGE_RECIPIENT` from §2 — in the editor per [§ Rotate a secret](../manual-deploy.md#rotate-a-secret); typed there, the secrets stay out of shell history:
+Add the Layer 2 keys per [manual-deploy.md § Contents](../manual-deploy.md#contents-of-secretsenvage) — R2 values from §1.4, `BACKUP_AGE_RECIPIENT` from §2 — in the editor per [§ Rotate a secret](../manual-deploy.md#rotate-a-secret); typed there, the secrets stay out of shell history:
 
 ```bash
 scripts/ops/edit-secrets.sh
@@ -108,7 +108,7 @@ First-run expectations, in order (next scheduled tick — see [overview.md § Ca
 1. The in-process croner schedule inside the `backup` container logs a `backup-runner: schedule: registered backup-weekday next=…` line at startup and a `backup tick` line at the next scheduled hour.
 2. A run writes a row into `meta_backup_status` with `lastBackupOk = true` and a fresh `lastBackupAt`.
 3. Three R2 objects appear under `projekt-manager-backups`: `daily/<iso>.dump.age`, `daily/<iso>.manifest.json.age`, and `status/latest.json`.
-4. Signed in as an owner, the freshness badge in the header turns green — or red `Drill: noch nie ausgeführt` until the first Tier 2 drill runs, which is expected until the drill key is loaded per [drills.md](drills.md).
+4. Signed in as an owner, the freshness badge in the header turns green — or red `Drill: noch nie ausgeführt` until the first Tier 2 drill runs, which is expected until the backup key is loaded per [drills.md](drills.md).
 
 Sanity-check the status mirror from the operator workstation, using the new token. The bucket is private — unsigned calls return 401, so every fetch is signed:
 

@@ -118,7 +118,7 @@ async function main(): Promise<number> {
   }
 
   // Env validation — reuses the app's schema. The backup-specific keys
-  // are declared there with the right defaults (AGE_IDENTITY_PATH etc.).
+  // are declared there with the right defaults (BACKUP_AGE_IDENTITY_PATH etc.).
   const env = validateEnvRuntime();
   const backup = backupConfigFromEnv(env);
 
@@ -362,7 +362,7 @@ function buildDrillDeps(env: Env, backup: BackupConfig, db: Database): DrillHand
     uploader: createR2Uploader(backup.r2),
     downloader: createR2Downloader(backup.r2),
     verifyManifest: ephemeralPgVerify(),
-    identityPath: env.AGE_IDENTITY_PATH,
+    identityPath: env.BACKUP_AGE_IDENTITY_PATH,
   };
 }
 
@@ -370,7 +370,7 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
   return async () => {
     try {
       // M5 audit finding: guard against an operator typo that would
-      // point AGE_IDENTITY_PATH at a sensitive system file or escape
+      // point BACKUP_AGE_IDENTITY_PATH at a sensitive system file or escape
       // via `..` into the host FS. Refuse loudly rather than pass a
       // wild path through to `age -d -i`.
       assertIdentityPathUnderTmpfs(deps.identityPath);
@@ -408,7 +408,7 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
       // tmpfs identity prefix before logging. Defense in depth.
       const raw = errorMessage(err);
       const scrubbed = sanitizeErrorMessage(raw).replace(
-        /\/run\/drill-key\/[^\s"'`]*/g,
+        /\/run\/backup-key\/[^\s"'`]*/g,
         '<redacted-identity-path>',
       );
       process.stderr.write(`backup-runner: drill unexpected error: ${scrubbed}\n`);
@@ -445,20 +445,21 @@ export function backupConfigFromEnv(env: Env): BackupConfig {
       secretAccessKey: env.R2_SECRET_ACCESS_KEY as string,
       region: env.R2_REGION,
     },
-    recipient: env.AGE_RECIPIENT as string,
+    recipient: env.BACKUP_AGE_RECIPIENT as string,
   };
 }
 
-/** Prefix that AGE_IDENTITY_PATH must resolve under (M5 audit). */
-const DRILL_TMPFS_PREFIX = '/run/drill-key/';
+/** Prefix that BACKUP_AGE_IDENTITY_PATH must resolve under (M5 audit). */
+const BACKUP_KEY_TMPFS_PREFIX = '/run/backup-key/';
 
 function assertIdentityPathUnderTmpfs(identityPath: string): void {
   const resolved = path.resolve(identityPath);
   const underPrefix =
-    resolved === DRILL_TMPFS_PREFIX.slice(0, -1) || resolved.startsWith(DRILL_TMPFS_PREFIX);
+    resolved === BACKUP_KEY_TMPFS_PREFIX.slice(0, -1) ||
+    resolved.startsWith(BACKUP_KEY_TMPFS_PREFIX);
   if (!underPrefix) {
     throw new Error(
-      `AGE_IDENTITY_PATH must resolve under ${DRILL_TMPFS_PREFIX} ` +
+      `BACKUP_AGE_IDENTITY_PATH must resolve under ${BACKUP_KEY_TMPFS_PREFIX} ` +
         `(got ${JSON.stringify(resolved)})`,
     );
   }

@@ -83,14 +83,14 @@ describe('AC-230: the backup runner runs exactly when the manifest reports backu
     R2_SECRET_ACCESS_KEY: 'sk',
     R2_ENDPOINT: 'https://r2.example.com',
     R2_BUCKET: 'pm-backups',
-    AGE_RECIPIENT: 'age1placeholder',
+    BACKUP_AGE_RECIPIENT: 'age1placeholder',
   };
 
   const cases: [string, Partial<Env>][] = [
     ['nothing set', {}],
     ['every value set', ALL],
     ['R2_ENDPOINT missing', { ...ALL, R2_ENDPOINT: undefined }],
-    ['AGE_RECIPIENT missing', { ...ALL, AGE_RECIPIENT: undefined }],
+    ['BACKUP_AGE_RECIPIENT missing', { ...ALL, BACKUP_AGE_RECIPIENT: undefined }],
     ['whitespace R2_BUCKET', { ...ALL, R2_BUCKET: '  ' }],
   ];
 

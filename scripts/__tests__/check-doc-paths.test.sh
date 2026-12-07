@@ -58,7 +58,7 @@ stage() {
   : >"$d/src/server/services/events.ts"
   : >"$d/src/server/oauth.ts"
   : >"$d/src/ui/kanban/KanbanBoard.tsx"
-  : >"$d/scripts/backup/load-drill-key.sh"
+  : >"$d/scripts/backup/load-backup-key.sh"
   : >"$d/review/conventions-shell.md"
   printf 'docs/generated/\n' >"$d/.gitignore"
   mkdir -p "$d/docs/generated"

@@ -18,7 +18,7 @@ ssh hetzner docker stop projekt-manager-backup-1
 
 1. **Burn the R2 token.** Cloudflare dashboard → R2 Object Storage → **{ } API** → **Manage API tokens** → select the current token → **Delete**. Confirm. Every client using this token fails on its next call — the scheduler is already stopped, so the VPS side stays quiet.
 2. **Issue a fresh R2 token.** Re-run [setup.md §1.4](setup.md#14-create-the-api-token). Capture the new Access Key ID, Secret Access Key, Endpoint URL.
-3. **Rotate the age key pair.** Required while `AGE_RECIPIENT` is a legacy X25519 key — the deploy pre-flight rejects it. A key-only rotation runs steps 3–5 and 7. Otherwise optional: do it if the password-manager entry or a custody copy is suspected compromised, the operator workstation was lost, or on a slower cadence than the token rotation.
+3. **Rotate the age key pair.** Required while `BACKUP_AGE_RECIPIENT` is a legacy X25519 key — the deploy pre-flight rejects it. A key-only rotation runs steps 3–5 and 7. Otherwise optional: do it if the password-manager entry or a custody copy is suspected compromised, the operator workstation was lost, or on a slower cadence than the token rotation.
 
    Cost: older R2 objects encrypted to the old recipient become unreadable by the new identity. Options:
    - **Accept the gap.** Old dumps expire under [ADR-0020 §Retention](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention); until then a restore from one needs the retired identity ([Key custody](../index.md#key-custody)). Note the destroy date in the retired entry: rotation day plus the total retention. On that date, once `daily/` lists nothing older than the rotation, destroy the retired identity and every custody copy.
@@ -31,7 +31,7 @@ ssh hetzner docker stop projekt-manager-backup-1
 
      ```bash
      stty -echo; r="$(/usr/bin/age-keygen -y)"; stty echo; echo "${#r} ${r:0:8}"
-     [ "${#r}" -eq 1959 ] && scripts/ops/edit-secrets.sh --set "AGE_RECIPIENT=$r"
+     [ "${#r}" -eq 1959 ] && scripts/ops/edit-secrets.sh --set "BACKUP_AGE_RECIPIENT=$r"
      ```
 
    - **R2 values (and the recipient):** `scripts/ops/edit-secrets.sh` opens the editor; typed there, the secrets stay out of shell history. The recipient from the new entry per the [recipient check](../index.md#working-file).

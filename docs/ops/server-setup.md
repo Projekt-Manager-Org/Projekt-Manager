@@ -207,11 +207,11 @@ sudo /opt/projekt-manager/scripts/ops/docker-bump.sh test origin/renovate/docker
 
 It records the Postgres `system_identifier` (once, in `/var/lib/projekt-manager/docker-bump-sysid`: it names the cluster, so a later test refuses on another one; after replacing the cluster on purpose, a restore or a reseed on a new volume, delete the file), runs one backup cycle as the restore point, then switches: `deploy.sh <ref>` checks out the PR's pins and refuses at the drift guard, `docker-converge.sh` installs them, `deploy.sh <sha>` deploys the SHA the first run checked out, even if Renovate rebased the branch meanwhile. It asks for the secrets passphrase and the key pastes.
 
-A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon (no `live-restore`): every container stops, `restart: unless-stopped` brings them back, and the binary/drill-key tmpfs is wiped. The app stays down until the second `deploy.sh` reloads the keys ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon (no `live-restore`): every container stops, `restart: unless-stopped` brings them back, and the binary/backup-key tmpfs is wiped. The app stays down until the second `deploy.sh` reloads the keys ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
 
 **3. Acceptance.** All four pass = the bump works. The script runs 1, 2 and 4 and ends with `PASS` (and records the tested SHA for step 4), or `FAIL` and the next step:
 
-1. The second `deploy.sh` exits 0 and the drill key is loaded: containers up, both keys loaded, `/api/health` inside the app (DB query + external object storage, i.e. container DNS and egress), and `https://$DOMAIN/api/health` through Caddy on the published WireGuard address.
+1. The second `deploy.sh` exits 0 and the backup key is loaded: containers up, both keys loaded, `/api/health` inside the app (DB query + external object storage, i.e. container DNS and egress), and `https://$DOMAIN/api/health` through Caddy on the published WireGuard address.
 2. One backup cycle exits 0. Nothing else checks the backup container after a converge.
 3. **By hand**, from the workstation over WireGuard: `curl -fsS https://$DOMAIN/api/health` returns `"status":"ok"`. The host-side probe never traverses the forwarding rules a client's packets take.
 4. The `system_identifier` equals the recorded one: the data is the same Postgres cluster. A lost volume would come back empty, and the app would still report healthy.

@@ -95,8 +95,8 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     R2_ENDPOINT: undefined,
     R2_BUCKET: undefined,
     R2_REGION: 'auto',
-    AGE_RECIPIENT: undefined,
-    AGE_IDENTITY_PATH: '/run/drill-key/identity',
+    BACKUP_AGE_RECIPIENT: undefined,
+    BACKUP_AGE_IDENTITY_PATH: '/run/backup-key/identity',
     VAPID_PRIVATE_KEY: undefined,
     VAPID_SUBJECT: undefined,
     ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES: undefined,
@@ -196,13 +196,13 @@ describe('AC-230: featureStatus(env, "admin-bootstrap")', () => {
 });
 
 describe('AC-230: featureStatus(env, "backup")', () => {
-  it('returns { enabled: true } when every R2_* var and AGE_RECIPIENT is set', async () => {
+  it('returns { enabled: true } when every R2_* var and BACKUP_AGE_RECIPIENT is set', async () => {
     const env = makeEnv({
       R2_ACCESS_KEY_ID: 'ak',
       R2_SECRET_ACCESS_KEY: 'sk',
       R2_ENDPOINT: 'https://r2.example.com',
       R2_BUCKET: 'pm-backups',
-      AGE_RECIPIENT: 'age1xyz',
+      BACKUP_AGE_RECIPIENT: 'age1xyz',
     });
     expect(featureStatus(env, 'backup')).toEqual({ enabled: true });
   });
@@ -213,7 +213,7 @@ describe('AC-230: featureStatus(env, "backup")', () => {
       R2_SECRET_ACCESS_KEY: undefined,
       R2_ENDPOINT: undefined,
       R2_BUCKET: undefined,
-      AGE_RECIPIENT: undefined,
+      BACKUP_AGE_RECIPIENT: undefined,
     });
     const status = featureStatus(env, 'backup');
     expect(status).toEqual({
@@ -228,7 +228,7 @@ describe('AC-230: featureStatus(env, "backup")', () => {
       R2_SECRET_ACCESS_KEY: undefined,
       R2_ENDPOINT: undefined,
       R2_BUCKET: undefined,
-      AGE_RECIPIENT: undefined,
+      BACKUP_AGE_RECIPIENT: undefined,
     });
     const status = featureStatus(env, 'backup');
     expect(status).toEqual({
@@ -305,7 +305,7 @@ describe('AC-230: emitFeatureManifest emits exactly one structured info line', (
       R2_SECRET_ACCESS_KEY: undefined,
       R2_ENDPOINT: undefined,
       R2_BUCKET: undefined,
-      AGE_RECIPIENT: undefined,
+      BACKUP_AGE_RECIPIENT: undefined,
     });
 
     emitFeatureManifest(env, { info });
@@ -339,7 +339,7 @@ describe('AC-230: emitFeatureManifest emits exactly one structured info line', (
       R2_SECRET_ACCESS_KEY: undefined,
       R2_ENDPOINT: undefined,
       R2_BUCKET: undefined,
-      AGE_RECIPIENT: undefined,
+      BACKUP_AGE_RECIPIENT: undefined,
     });
 
     emitFeatureManifest(env, { info });
@@ -498,7 +498,7 @@ describe('AC-230: start.ts wires emitFeatureManifest into the boot path', () => 
 // `services.app.environment:` block — vars not declared there are
 // invisible to the CLI even when set in the operator's shell.
 //
-// The April 2026 regression: backup-related vars (R2_*, AGE_RECIPIENT)
+// The April 2026 regression: backup-related vars (R2_*, BACKUP_AGE_RECIPIENT)
 // were forwarded to `services.backup.environment:` only because at
 // runtime that's the only consumer. The pre-flight CLI then reported
 // "backup disabled — R2_ACCESS_KEY_ID is not set" on every deploy where
