@@ -482,6 +482,18 @@ jobs:
           fi
           echo "Dev ports are loopback-only."
 
+          # Node as PID 1 leaves orphaned processes as zombies (#1246,
+          # ARCHITECTURE.md § Infrastructure). A service missing from the
+          # file fails too: `null == true` is false.
+          prod_config=$(docker compose -f docker-compose.yml --profile '*' config --format json)
+          for service in app backup; do
+            if ! jq -e --arg s "$service" '.services[$s].init == true' <<<"$prod_config" >/dev/null; then
+              echo "::error::$service: set \`init: true\` — Node must not run as PID 1"
+              exit 1
+            fi
+          done
+          echo "Node services run under an init."
+
       - name: Lint
         run: npm run lint
 

@@ -383,6 +383,8 @@ flowchart LR
 | `caddy`                   | Reverse proxy; custom xcaddy build for DNS-01 ACME.                                                            |
 | `storage`, `storage-init` | MinIO and its bucket bootstrap — dev/CI only (`docker-compose.minio.yml`); deployments use B2 (ADR-0022).      |
 
+`app` and `backup` run Node under Docker's init (`init: true`): Node as PID 1 leaves orphaned processes as zombies (#1246).
+
 In `docker-compose.yml`, only `caddy` publishes a port, on the WireGuard address; `app` is reachable only through it. Every deployed environment runs the whole topology — a stack without the proxy or object storage is not a deployment.
 
 Overlays: `docker-compose.dev.yml` (DB + storage for `npm run dev`), `docker-compose.minio.yml` (MinIO for dev and CI).

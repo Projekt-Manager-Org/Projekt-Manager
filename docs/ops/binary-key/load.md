@@ -7,7 +7,7 @@ Concept map: [overview.md](overview.md). Backup drill identity sibling procedure
 ## When this fires
 
 - **After every VPS reboot.** Both identities (binary + backup drill) are wiped from tmpfs. App is down until the binary paste lands.
-- **After a container recreate** that touches `app` (deploy, manual `docker rm`, OOM-kill restart). The tmpfs is per-container and dies with the PID 1 process.
+- **After a container recreate** that touches `app` (deploy, manual `docker rm`, OOM-kill restart). The tmpfs is per-container and dies with the container's main process.
 - **After an explicit reload** — operator-initiated rotation, suspected key drift, ad-hoc verification.
 
 The **deploy auto-prompt** in `scripts/deploy.sh` is the intended trigger in normal operation (mirrors the backup-side auto-prompt). The standalone invocation documented below is the recovery path for ad-hoc reloads.
