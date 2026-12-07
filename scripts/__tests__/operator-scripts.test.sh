@@ -332,6 +332,23 @@ expect_rc 1 "refused"
 check "names the extra recipient" says "unlisted: $R2"
 check "never prints a key" not_says "AGE-SECRET-KEY"
 
+echo "Case: the backup identity pasted as the keyring"
+d="$(stage)"
+echo "$IDENTITY" | tr 'A-Z' 'a-z' >"$d/vps/env/AGE_RECIPIENT"
+echo "$IDENTITY" >"$d/keyring"
+keyring_check
+expect_rc 1 "refused"
+check "says which identity it was" says "holds the backup identity"
+
+echo "Case: a long recipient is shortened"
+d="$(stage)"
+printf 'AGE-SECRET-KEY-PQ-1%090d\n' 0 >"$d/keyring"
+keyring_check
+expect_rc 1 "refused"
+check "shows its start" says "unlisted: age-secret-key-pq-100000000000..."
+check "not the whole of it" not_says "$(printf '%090d' 0)"
+check "a short one stays whole" says "missing:  $R1"
+
 echo "Case: SSH fails while reading the deployed recipients"
 d="$(stage)"
 echo "$K1" >"$d/keyring"

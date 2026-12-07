@@ -98,7 +98,7 @@ op_app_env() {
 # each difference as load-binary-key does; recipients are public.
 op_check_keyring() {
   local have want
-  local active retired
+  local active retired backup
   have="$("$KEYGEN" -y "$1" | sort)" || op_die "the pasted keyring does not parse"
   # Explicit returns: callers may run this where errexit is off.
   active="$(op_app_env BINARY_AGE_RECIPIENT)" || return 1
@@ -107,10 +107,21 @@ op_check_keyring() {
   [ -n "$want" ] || op_die "cannot read the deployed recipients from $APP_CONTAINER on $SSH_TARGET"
   if [ "$have" != "$want" ]; then
     diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") |
-      sed -n 's/^< /missing:  /p; s/^> /unlisted: /p' >&2
+      sed -n 's/^< /missing:  /p; s/^> /unlisted: /p' | op_shorten >&2
+    # The two identities sit side by side in the password manager.
+    backup="$(op_app_env AGE_RECIPIENT)" || backup=""
+    if [ -n "$backup" ] && printf '%s\n' "$have" | grep -qxF -- "$backup"; then
+      echo "That paste holds the backup identity (AGE_RECIPIENT), not the binary keyring." >&2
+    fi
     op_die "the keyring does not match the deployed recipients"
   fi
   echo "Keyring matches the deployed recipients ($(printf '%s\n' "$have" | wc -l) keys)" >&2
+}
+
+# op_shorten: cuts lines past 80 characters; a post-quantum recipient is
+# 1959 and unreadable whole.
+op_shorten() {
+  awk '{ if (length($0) > 80) print substr($0, 1, 40) "..."; else print }'
 }
 
 # op_same_keys <a> <b>: both identity files hold the same keys.
