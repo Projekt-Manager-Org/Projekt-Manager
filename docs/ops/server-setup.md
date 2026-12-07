@@ -120,8 +120,9 @@ sudo adduser --system --group --shell /bin/bash --home /home/deploy deploy
 sudo mkdir -p /home/deploy/.ssh
 sudo chown deploy:deploy /home/deploy/.ssh
 sudo chmod 700 /home/deploy/.ssh
-# The operator's key, usable only from the WireGuard subnet:
-echo 'restrict,from="10.213.17.0/24" <operator public key>' |
+# The operator's key, usable only from the WireGuard subnet; no
+# forwarding, a pty for an interactive shell:
+echo 'restrict,pty,from="10.213.17.0/24" <operator public key>' |
   sudo -u deploy tee /home/deploy/.ssh/authorized_keys >/dev/null
 sudo chmod 600 /home/deploy/.ssh/authorized_keys
 ```

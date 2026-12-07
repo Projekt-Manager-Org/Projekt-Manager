@@ -28,15 +28,15 @@ Have the backup identity's password-manager entry at hand before invoking the de
 
 ## Preconditions
 
-| Requirement                                     | Verify                                                                        |
-| ----------------------------------------------- | ----------------------------------------------------------------------------- |
-| `/opt/projekt-manager` is a git clone           | `sudo -u deploy git -C /opt/projekt-manager remote -v`                        |
-| `age` installed                                 | `command -v age`                                                              |
-| `curl`, `jq`, `logger` installed                | `command -v curl jq logger`                                                   |
-| `deploy` can pull from GHCR                     | `sudo -u deploy docker pull ghcr.io/projekt-manager-org/projekt-manager:main` |
-| `secrets.env.age` exists, owned `deploy:deploy` | `ls -l /opt/projekt-manager/secrets.env.age`                                  |
-| `deploy` SSH limited to WireGuard               | `sudo grep -vc '^restrict,from=' /home/deploy/.ssh/authorized_keys` → `0`     |
-| `deploy` can fetch from origin                  | `sudo -u deploy git -C /opt/projekt-manager fetch --dry-run origin`           |
+| Requirement                                     | Verify                                                                            |
+| ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| `/opt/projekt-manager` is a git clone           | `sudo -u deploy git -C /opt/projekt-manager remote -v`                            |
+| `age` installed                                 | `command -v age`                                                                  |
+| `curl`, `jq`, `logger` installed                | `command -v curl jq logger`                                                       |
+| `deploy` can pull from GHCR                     | `sudo -u deploy docker pull ghcr.io/projekt-manager-org/projekt-manager:main`     |
+| `secrets.env.age` exists, owned `deploy:deploy` | `ls -l /opt/projekt-manager/secrets.env.age`                                      |
+| `deploy` SSH limited to WireGuard               | `sudo grep -vcE '^restrict,(pty,)?from=' /home/deploy/.ssh/authorized_keys` → `0` |
+| `deploy` can fetch from origin                  | `sudo -u deploy git -C /opt/projekt-manager fetch --dry-run origin`               |
 
 ## Deploy
 
