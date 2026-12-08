@@ -261,8 +261,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-753** `[vis]`: The Meine Projekte view lists the worker's assigned projects under `Heute` (a planned date is today, or the planned span covers today), `Demnächst` (planned start after today) and `Weitere` (the rest); each group by planned start, undated last.
 - **AC-754** `[crit]`: If a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
 - **AC-755** `[crit]`: If a user's change fails, the system shows a German error message.
-- **AC-756** `[crit]`: While a change submitted from a dialog is in flight, the system sends no second request for it — neither from a repeated submit nor from its confirmation dialog.
-- **AC-757** `[crit]`: While a change submitted from a dialog is in flight, the dialog's fields cannot be edited and the dialog cannot be closed.
+- **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
 - **AC-758** `[vis]`: When the user presses Escape, the system closes the topmost open dialog or side panel and discards its unsaved input.
 - **AC-759** `[vis]`: When the user presses Enter in a single-line field of a create or edit dialog, the system submits the dialog.
 - **AC-760** `[vis]`: If the user clicks outside a form or confirmation dialog, the system keeps it open.
