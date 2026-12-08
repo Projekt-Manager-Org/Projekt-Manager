@@ -6,8 +6,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 const userCreateMock = vi.fn();
 
@@ -54,5 +55,24 @@ describe('UserCreateForm', () => {
     expect(userCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({ username: 'neu', displayName: 'Neu', roles: ['worker'] }),
     );
+  });
+
+  it('AC-757: locks the form while the create is in flight', async () => {
+    const create = deferred<unknown>();
+    userCreateMock.mockReturnValue(create.promise);
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<UserCreateForm onClose={onClose} />);
+
+    await user.type(screen.getByTestId('user-username-input'), 'neu');
+    await user.type(screen.getByTestId('user-displayname-input'), 'Neu');
+    await user.type(screen.getByTestId('user-password-input'), 'geheim');
+    await user.type(screen.getByTestId('user-password-confirm-input'), 'geheim');
+    await user.click(screen.getByTestId('user-role-worker'));
+    await user.click(screen.getByTestId('user-submit'));
+
+    await expectDialogLocked(screen.getByTestId('user-submit').closest('form')!, onClose);
+
+    await act(async () => create.resolve({ ok: true, data: {} }));
   });
 });

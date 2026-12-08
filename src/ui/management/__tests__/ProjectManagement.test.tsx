@@ -9,6 +9,7 @@
  *   - The preflight does NOT block submission (server is authoritative).
  *   - An idempotency conflict closes the create form and shows the
  *     refreshed list with the message (AC-762).
+ *   - The create form is locked while its create is in flight (AC-757).
  *   - `Endgültig löschen` asks for confirmation naming the project and
  *     warning that its data is lost for good; only a confirmed dialog
  *     purges (AC-505).
@@ -26,6 +27,7 @@ import { MemoryRouter } from 'react-router';
 import type { ApiResult } from '@/api/client';
 import type { Customer, Project } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
+import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 type ProjectListResult = ApiResult<{ data: Project[]; total: number }>;
 type CustomerListResult = ApiResult<{ customers: Customer[]; total: number }>;
@@ -427,6 +429,31 @@ describe('ProjectManagement — idempotency conflict (AC-762)', () => {
     });
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(await screen.findByText('Bestand')).toBeInTheDocument();
+  });
+});
+
+describe('AC-757: ProjectManagement — the create form is locked while its create is in flight', () => {
+  it('locks the create form', async () => {
+    const create = deferred<ApiResult<Project>>();
+    projectCreateMock.mockReturnValue(create.promise);
+    customerListMock.mockResolvedValue(
+      ok({ customers: [{ id: 'c-1', name: 'Kunde Eins' } as Customer], total: 1 }),
+    );
+
+    renderWithRouter(<ProjectManagement />);
+    await userEvent.click(screen.getByTestId('project-create-button'));
+    await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
+    await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
+    await userEvent.click(
+      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
+    );
+    await userEvent.click(await screen.findByText('Kunde Eins'));
+    await userEvent.click(screen.getByTestId('project-submit'));
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
+
+    await expectDialogLocked(screen.getByTestId('project-submit').closest('form')!);
+
+    await act(async () => create.resolve(ok(mockProject({ id: 'p-7', number: 'P-7' }))));
   });
 });
 

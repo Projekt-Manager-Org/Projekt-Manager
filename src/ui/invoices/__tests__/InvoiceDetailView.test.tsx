@@ -14,6 +14,7 @@
  *     cancelled / storno rows do not.
  *   - A draft id redirects to `/projects/:projectId`.
  *   - A live refresh keeps an open Storno confirmation with its reason (AC-720).
+ *   - The Storno confirmation is locked while its cancel is in flight (AC-757).
  *   - A failed first load shows its error and the back-to-list link (#1158).
  *
  * Network surface is mocked at the API-client boundary; the
@@ -26,9 +27,10 @@ import { useTimezone } from '@/test/timezone';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
-import type { ApiResult } from '@/api/client';
+import type { ApiResult, InvoiceCancelResult } from '@/api/client';
 import type { Invoice } from '@/domain/invoice';
 import { STRINGS } from '@/config/strings';
+import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 type InvoiceResult = ApiResult<Invoice>;
 
@@ -54,6 +56,7 @@ vi.mock('@/api/client', async (importActual) => {
 });
 
 const { InvoiceDetailView } = await import('@/ui/invoices/InvoiceDetailView');
+const { invoicesApi } = await import('@/api/client');
 const { useAuthStore } = await import('@/state/authStore');
 const { useInvoiceDetailStore } = await import('@/state/invoiceDetailStore');
 
@@ -380,5 +383,24 @@ describe('InvoiceDetailView — live refresh (AC-720)', () => {
     await act(async () => answer({ ok: true, data: makeInvoice({ version: 2 }) }));
     expect(screen.getByTestId('invoice-cancel-dialog')).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Falscher Empfänger');
+  });
+});
+
+describe('AC-757: InvoiceDetailView — the Storno confirmation is locked while its cancel is in flight', () => {
+  it('locks the cancel dialog', async () => {
+    const cancel = deferred<ApiResult<InvoiceCancelResult>>();
+    vi.mocked(invoicesApi.cancel).mockReturnValue(cancel.promise);
+    setAuthUser(['owner']);
+    const issued = makeInvoice();
+    getByIdMock.mockResolvedValue({ ok: true, data: issued });
+    renderAt('/rechnungen/inv-1');
+    await userEvent.click(await screen.findByTestId('invoice-detail-cancel-button'));
+    await userEvent.type(screen.getByTestId('invoice-cancel-reason-input'), 'Falscher Betrag');
+    await userEvent.click(screen.getByTestId('invoice-cancel-confirm'));
+    await waitFor(() => expect(invoicesApi.cancel).toHaveBeenCalledTimes(1));
+
+    await expectDialogLocked(screen.getByTestId('invoice-cancel-dialog'));
+
+    await act(async () => cancel.resolve({ ok: true, data: { original: issued, storno: issued } }));
   });
 });

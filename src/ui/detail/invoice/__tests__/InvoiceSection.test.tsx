@@ -18,16 +18,20 @@
  * the version sent — and the server's conflict refusal reaches the user.
  * That the server refuses and changes nothing is pinned in
  * `src/server/__tests__/stale-write.test.ts`.
+ *
+ * AC-757: the draft form and the cancel dialog are locked while their
+ * request is in flight.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
-import type { ApiResult } from '@/api/client';
+import type { ApiResult, InvoiceCancelResult } from '@/api/client';
 import type { Customer, Project } from '@/domain/types';
 import type { Invoice } from '@/domain/invoice';
 import { STRINGS } from '@/config/strings';
+import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 type InvoiceListResult = ApiResult<{ data: Invoice[]; total: number }>;
 const listByProjectMock = vi.fn<(projectId: string) => Promise<InvoiceListResult>>();
@@ -550,5 +554,43 @@ describe('InvoiceSection — AC-729: the issue / discard confirmation acts on th
     await userEvent.click(screen.getByTestId('confirm-ok'));
     expect(send).toHaveBeenCalledExactlyOnceWith('draft-1', 1);
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
+  });
+});
+
+describe('AC-757: InvoiceSection — a dialog is locked while its request is in flight', () => {
+  it('locks the draft form while the create is in flight', async () => {
+    const create = deferred<ApiResult<Invoice>>();
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [], total: 0 } });
+    vi.mocked(invoicesApi.createDraft).mockReset();
+    vi.mocked(invoicesApi.createDraft).mockReturnValue(create.promise);
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-draft-create'));
+    await userEvent.type(await screen.findByTestId('invoice-line-description-input'), 'Anstrich');
+    await userEvent.type(screen.getByTestId('invoice-line-unit-price-input'), '100');
+    // A second line enables the per-line remove buttons.
+    await userEvent.click(screen.getByRole('button', { name: STRINGS.invoices.formAddLine }));
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+    await waitFor(() => expect(invoicesApi.createDraft).toHaveBeenCalledTimes(1));
+
+    await expectDialogLocked(screen.getByTestId('invoice-form'));
+
+    await act(async () => create.resolve({ ok: true, data: makeDraft() }));
+  });
+
+  it('locks the cancel dialog while the cancel is in flight', async () => {
+    const cancel = deferred<ApiResult<InvoiceCancelResult>>();
+    const issued = makeDraft({ id: 'inv-1', status: 'issued', number: 'RE-2026-0001' });
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [issued], total: 1 } });
+    vi.mocked(invoicesApi.cancel).mockReset();
+    vi.mocked(invoicesApi.cancel).mockReturnValue(cancel.promise);
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-cancel-button'));
+    await userEvent.type(screen.getByTestId('invoice-cancel-reason-input'), 'Falscher Betrag');
+    await userEvent.click(screen.getByTestId('invoice-cancel-confirm'));
+    await waitFor(() => expect(invoicesApi.cancel).toHaveBeenCalledTimes(1));
+
+    await expectDialogLocked(screen.getByTestId('invoice-cancel-dialog'));
+
+    await act(async () => cancel.resolve({ ok: true, data: { original: issued, storno: issued } }));
   });
 });

@@ -10,14 +10,16 @@
  *
  * Also covers AC-521: extraction often yields only part of an address, and
  * AC-735: each save path (new customer, selected customer, no title).
+ * AC-757: the review form is locked while its save is in flight.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult, ExtractionResult } from '@/api/client';
 import type { Customer, Project } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
+import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 type ExtractResult = ApiResult<ExtractionResult>;
 type CustomerCreateResult = ApiResult<Customer>;
@@ -152,6 +154,38 @@ describe('AC-736: EmailExtractModal — two-step save resilience', () => {
     // And the retry's project-create used the original customer id.
     const retryCalls = projectCreateMock.mock.calls as unknown as Array<[{ customerId: string }]>;
     expect(retryCalls[1][0].customerId).toBe('cust-1');
+  });
+});
+
+describe('AC-757: EmailExtractModal — the review form is locked while its save is in flight', () => {
+  it('locks the form', async () => {
+    extractMock.mockResolvedValue(
+      ok({
+        customer: {
+          name: 'Neue Firma',
+          phone: null,
+          email: null,
+          street: null,
+          zip: null,
+          city: null,
+        },
+        project: { title: 'Dachsanierung', description: null, siteAddress: null },
+      }),
+    );
+    const create = deferred<CustomerCreateResult>();
+    customerCreateMock.mockReturnValue(create.promise);
+    projectCreateMock.mockResolvedValue(ok({ id: 'proj-1' } as Project));
+    const onClose = vi.fn();
+
+    render(<EmailExtractModal onClose={onClose} />);
+    await userEvent.type(screen.getByTestId('extract-email-input'), 'Anfrage per E-Mail.');
+    await userEvent.click(screen.getByTestId('extract-submit'));
+    await userEvent.click(await screen.findByTestId('extract-save'));
+    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
+
+    await expectDialogLocked(screen.getByTestId('extract-save').closest('form')!, onClose);
+
+    await act(async () => create.resolve(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer)));
   });
 });
 

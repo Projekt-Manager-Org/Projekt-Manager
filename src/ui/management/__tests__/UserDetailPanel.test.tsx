@@ -2,13 +2,17 @@
  * AC-759: Enter in the reset-password sub-form submits the reset.
  * AC-758: Escape in the open reset closes the reset, not the panel.
  * AC-754: after a failed email save, the panel shows the stored email.
+ * AC-757: the reset dialog is locked while the reset is in flight, and the
+ * panel cannot be closed under it.
  * The API client is stubbed at the module boundary; real stores run.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 import type { User } from '@/domain/types';
+import { STRINGS } from '@/config/strings';
 
 const resetPasswordMock = vi.fn();
 const updateMock = vi.fn();
@@ -22,6 +26,7 @@ vi.mock('@/api/client', () => ({
 
 const { UserDetailPanel } = await import('@/ui/management/UserDetailPanel');
 const { useAuthStore } = await import('@/state/authStore');
+const { useConfirmStore } = await import('@/state/confirmStore');
 
 const target: User = {
   id: 'u-2',
@@ -100,5 +105,31 @@ describe('UserDetailPanel', () => {
     expect(updateMock).toHaveBeenCalledWith('u-2', { email: 'neu@firma.de' });
     expect(await screen.findByText('Speichern fehlgeschlagen')).toBeInTheDocument();
     expect(input).toHaveValue('alt@firma.de');
+  });
+
+  it('AC-757: locks the reset dialog while the reset is in flight', async () => {
+    const reset = deferred<unknown>();
+    resetPasswordMock.mockReturnValue(reset.promise);
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<UserDetailPanel user={target} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('user-reset-pw-button'));
+    await user.type(screen.getByTestId('user-reset-pw-input'), 'neu-geheim');
+    await user.type(screen.getByTestId('user-reset-pw-confirm'), 'neu-geheim{Enter}');
+
+    await expectDialogLocked(screen.getByTestId('user-reset-pw-input').closest('form')!, onClose);
+    // Closing the panel closes the reset with it: directly, or once a
+    // deactivation or deletion is confirmed.
+    const confirm = () => act(async () => useConfirmStore.getState().resolve(true));
+    await user.click(screen.getByRole('button', { name: STRINGS.ui.close }));
+    await user.click(screen.getByTestId('user-deactivate-button'));
+    await confirm();
+    await user.click(screen.getByTestId('user-delete-button'));
+    await confirm();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('user-reset-pw-input')).toBeInTheDocument();
+
+    await act(async () => reset.resolve({ ok: true, data: { success: true } }));
   });
 });
