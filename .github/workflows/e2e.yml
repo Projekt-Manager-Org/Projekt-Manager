@@ -54,7 +54,7 @@ jobs:
       postgres:
         # docker/db/Dockerfile's base: Renovate bumps both in one PR, so an
         # auto-merged `db` update is tested here first (#637).
-        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
+        image: postgres:17.12-alpine@sha256:a47ffc115cc828d446c940effea9911ff81d845434449b821e260fbeab6bbf11
         env:
           # POSTGRES_DB defaults to POSTGRES_USER, so omitting it yields
           # a `pm` database. Playwright overrides DATABASE_URL to
