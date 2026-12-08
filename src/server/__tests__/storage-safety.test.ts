@@ -1,9 +1,9 @@
 /**
  * Boot-time bucket-safety probe and capability self-test — unit tests for
  * the pure validator, the orchestrator and the storage client's reading of
- * the provider's answer to the capability probe (S3 `send` mocked), plus
- * one integration test confirming the real MinIO surface satisfies the
- * canonical shape that init-storage.sh produces.
+ * the provider's answers to the bucket-config reads and the capability
+ * probe (S3 `send` mocked), plus one integration test confirming the real
+ * MinIO surface satisfies the canonical shape that init-storage.sh produces.
  *
  * The validator is the load-bearing logic; the IO method on the storage
  * client just shapes SDK output into the snapshot shape. Table-driven
@@ -13,7 +13,13 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { S3Client } from '@aws-sdk/client-s3';
+import {
+  GetBucketLifecycleConfigurationCommand,
+  GetBucketVersioningCommand,
+  GetObjectLockConfigurationCommand,
+  S3Client,
+  type LifecycleRule,
+} from '@aws-sdk/client-s3';
 import {
   evaluateBucketSafety,
   assertStorageBucketSafe,
@@ -416,4 +422,85 @@ describe('AC-237: the capability probe reads only AccessDenied as proof', () => 
       await expect(probe()).resolves.toMatchObject({ kind: 'unexpected-error', errorName: name });
     },
   );
+});
+
+// The validator sees only what the client maps from the provider's answers;
+// an unsafe bucket must not read as the canonical shape (#1233).
+describe('AC-236: an unsafe bucket config read from the provider fails the validator', () => {
+  const RULE: LifecycleRule = {
+    ID: 'reap-hidden-versions',
+    Status: 'Enabled',
+    Filter: { Prefix: '' },
+    NoncurrentVersionExpiration: { NoncurrentDays: 2 },
+  };
+
+  /** A healthy bucket, except for the given lifecycle rules or a missing lock. */
+  function provider(answer: { rules?: LifecycleRule[]; lockMissing?: boolean }) {
+    vi.spyOn(S3Client.prototype, 'send').mockImplementation(async (command: unknown) => {
+      if (command instanceof GetBucketVersioningCommand) return { Status: 'Enabled' };
+      if (command instanceof GetObjectLockConfigurationCommand) {
+        if (answer.lockMissing) {
+          throw Object.assign(new Error('provider answer'), {
+            name: 'ObjectLockConfigurationNotFoundError',
+          });
+        }
+        return {
+          ObjectLockConfiguration: {
+            ObjectLockEnabled: 'Enabled',
+            Rule: { DefaultRetention: { Mode: 'COMPLIANCE', Days: 1 } },
+          },
+        };
+      }
+      if (command instanceof GetBucketLifecycleConfigurationCommand) {
+        return { Rules: answer.rules ?? [RULE] };
+      }
+      throw new Error(`unexpected command ${String(command)}`);
+    });
+  }
+
+  async function failures(): Promise<string[]> {
+    const config = await createStorageClientFromEnv(getEnv()).getBucketSafetyConfig();
+    const verdict = evaluateBucketSafety(config);
+    return verdict.ok ? [] : verdict.failures;
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each<[string, LifecycleRule]>([
+    ['Filter.Prefix', { ...RULE, Filter: { Prefix: 'photos/' } }],
+    [
+      'Filter.And.Prefix',
+      { ...RULE, Filter: { And: { Prefix: 'photos/', ObjectSizeGreaterThan: 0 } } },
+    ],
+    ['the legacy Prefix', { ...RULE, Filter: undefined, Prefix: 'photos/' }],
+  ])('a rule scoped by %s is not bucket-wide', async (_shape, rule) => {
+    provider({ rules: [rule] });
+    expect(await failures()).toContainEqual(expect.stringContaining('prefix filter "photos/"'));
+  });
+
+  it.each<[string, LifecycleRule]>([
+    ['Filter.Tag', { ...RULE, Filter: { Tag: { Key: 'kind', Value: 'photo' } } }],
+    [
+      'Filter.And.Tags',
+      {
+        ...RULE,
+        Filter: { And: { Tags: [{ Key: 'kind', Value: 'photo' }], ObjectSizeGreaterThan: 0 } },
+      },
+    ],
+  ])('a rule scoped by %s is not bucket-wide', async (_shape, rule) => {
+    provider({ rules: [rule] });
+    expect(await failures()).toContainEqual(expect.stringContaining('tag filter'));
+  });
+
+  it('a second rule is not dropped', async () => {
+    provider({ rules: [RULE, { ...RULE, ID: 'second' }] });
+    expect(await failures()).toContainEqual(expect.stringContaining('2 lifecycle rules'));
+  });
+
+  it('a missing lock configuration reads as no lock', async () => {
+    provider({ lockMissing: true });
+    expect(await failures()).toContainEqual(expect.stringContaining('Object Lock is not Enabled'));
+  });
 });
