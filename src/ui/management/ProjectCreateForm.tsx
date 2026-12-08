@@ -4,11 +4,13 @@
  * onClose when the user cancels or a successful/conflict create lands.
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useInFlight } from '@/hooks/useInFlight';
 import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
+import { LockFieldset } from '../common/LockFieldset';
 import { MenuBackdrop } from '../common/MenuBackdrop';
 import { ProjectNumberVerdict } from './ProjectNumberVerdict';
 import { SiteAddressGroup, type SiteAddressGroupHandle } from './SiteAddressGroup';
@@ -28,7 +30,7 @@ export function ProjectCreateForm({ onClose }: Props) {
   const [title, setTitle] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const { inFlight, run, whenIdle } = useInFlight();
   // Surfaces the AC-485 all-or-none Baustelle validation. Cleared on
   // every fresh submit attempt; only set when read() returns `partial`.
   const [siteAddressError, setSiteAddressError] = useState<string | null>(null);
@@ -44,7 +46,7 @@ export function ProjectCreateForm({ onClose }: Props) {
   const numberPreflight = useProjectNumberPreflight();
 
   const handleCreate = async () => {
-    if (submitting || !number.trim() || !title.trim() || !customerId) return;
+    if (!number.trim() || !title.trim() || !customerId) return;
 
     // AC-485: all-or-none on the Baustelle group. `read()` distinguishes
     // a valid value (null OR full triple) from a partial fill; partial
@@ -56,29 +58,26 @@ export function ProjectCreateForm({ onClose }: Props) {
     }
     setSiteAddressError(null);
 
-    setSubmitting(true);
+    const outcome = await run(() =>
+      createProject({
+        id: createIdRef.current,
+        number: number.trim(),
+        title: title.trim(),
+        customerId,
+        siteAddress: siteResult.value,
+      }),
+    );
 
-    const outcome = await createProject({
-      id: createIdRef.current,
-      number: number.trim(),
-      title: title.trim(),
-      customerId,
-      siteAddress: siteResult.value,
-    });
-
-    setSubmitting(false);
-
-    if (outcome.status === 'ok' || outcome.status === 'conflict') {
+    if (outcome?.status === 'ok' || outcome?.status === 'conflict') {
       onClose();
     }
   };
 
-  const close = useCallback(() => {
-    if (submitting) return;
+  const close = whenIdle(() => {
     // Cancelling dismisses a failed attempt; the list must not show it.
     clearError();
     onClose();
-  }, [submitting, clearError, onClose]);
+  });
 
   useEscapeKey(close);
 
@@ -91,108 +90,101 @@ export function ProjectCreateForm({ onClose }: Props) {
           void handleCreate();
         }}
       >
-        <h2 className={styles.formTitle}>
-          {STRINGS.entities.project} {STRINGS.ui.create}
-        </h2>
+        <LockFieldset locked={inFlight}>
+          <h2 className={styles.formTitle}>
+            {STRINGS.entities.project} {STRINGS.ui.create}
+          </h2>
 
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.number} *</label>
-          <input
-            className={styles.formInput}
-            value={number}
-            onChange={(e) => {
-              setNumber(e.target.value);
-              // The verdict re-runs on the next blur (AC-479).
-              numberPreflight.reset();
-            }}
-            onBlur={() => void numberPreflight.check(number)}
-            disabled={submitting}
-            data-testid="project-number-input"
-            autoFocus
-          />
-          <ProjectNumberVerdict status={numberPreflight.status} number={number.trim()} />
-        </div>
-
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.title} *</label>
-          <input
-            className={styles.formInput}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            disabled={submitting}
-            data-testid="project-title-input"
-          />
-        </div>
-
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.customer} *</label>
-          <div className={styles.selectWrapper} data-testid="project-customer-select">
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.number} *</label>
             <input
               className={styles.formInput}
-              value={customerId ? (customers.find((c) => c.id === customerId)?.name ?? '') : ''}
-              readOnly
-              onClick={() => !submitting && setCustomerDropdownOpen(!customerDropdownOpen)}
-              disabled={submitting}
-              placeholder={STRINGS.ui.search}
+              value={number}
+              onChange={(e) => {
+                setNumber(e.target.value);
+                // The verdict re-runs on the next blur (AC-479).
+                numberPreflight.reset();
+              }}
+              onBlur={() => void numberPreflight.check(number)}
+              data-testid="project-number-input"
+              autoFocus
             />
-            {customerDropdownOpen && (
-              <>
-                <MenuBackdrop onClose={() => setCustomerDropdownOpen(false)} />
-                <div className={styles.selectDropdown} data-testid="project-customer-options">
-                  {customers.map((c) => (
-                    <div
-                      key={c.id}
-                      className={styles.selectOption}
-                      onClick={() => {
-                        setCustomerId(c.id);
-                        setCustomerDropdownOpen(false);
-                      }}
-                    >
-                      {c.name}
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
+            <ProjectNumberVerdict status={numberPreflight.status} number={number.trim()} />
           </div>
-        </div>
 
-        <SiteAddressGroup
-          initial={null}
-          customerAddress={customers.find((c) => c.id === customerId)?.address ?? null}
-          disabled={submitting}
-          handleRef={siteAddressRef}
-        />
-        {siteAddressError && (
-          <div
-            className={styles.fieldHintError}
-            data-testid="project-site-address-error"
-            role="status"
-          >
-            {siteAddressError}
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.title} *</label>
+            <input
+              className={styles.formInput}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              data-testid="project-title-input"
+            />
           </div>
-        )}
 
-        {error && <div className={styles.error}>{error}</div>}
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.customer} *</label>
+            <div className={styles.selectWrapper} data-testid="project-customer-select">
+              <input
+                className={styles.formInput}
+                value={customerId ? (customers.find((c) => c.id === customerId)?.name ?? '') : ''}
+                readOnly
+                onClick={() => setCustomerDropdownOpen(!customerDropdownOpen)}
+                placeholder={STRINGS.ui.search}
+              />
+              {customerDropdownOpen && !inFlight && (
+                <>
+                  <MenuBackdrop onClose={() => setCustomerDropdownOpen(false)} />
+                  <div className={styles.selectDropdown} data-testid="project-customer-options">
+                    {customers.map((c) => (
+                      <div
+                        key={c.id}
+                        className={styles.selectOption}
+                        onClick={() => {
+                          setCustomerId(c.id);
+                          setCustomerDropdownOpen(false);
+                        }}
+                      >
+                        {c.name}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
 
-        <div className={styles.formActions}>
-          <button
-            type="button"
-            className={styles.cancelButton}
-            onClick={close}
-            disabled={submitting}
-          >
-            {STRINGS.ui.cancel}
-          </button>
-          <button
-            type="submit"
-            className={styles.submitButton}
-            disabled={submitting || !number.trim() || !title.trim() || !customerId}
-            data-testid="project-submit"
-          >
-            {STRINGS.ui.create}
-          </button>
-        </div>
+          <SiteAddressGroup
+            initial={null}
+            customerAddress={customers.find((c) => c.id === customerId)?.address ?? null}
+            handleRef={siteAddressRef}
+          />
+          {siteAddressError && (
+            <div
+              className={styles.fieldHintError}
+              data-testid="project-site-address-error"
+              role="status"
+            >
+              {siteAddressError}
+            </div>
+          )}
+
+          {error && <div className={styles.error}>{error}</div>}
+
+          <div className={styles.formActions}>
+            <button type="button" className={styles.cancelButton} onClick={close}>
+              {STRINGS.ui.cancel}
+            </button>
+            <button
+              type="submit"
+              className={styles.submitButton}
+              disabled={!number.trim() || !title.trim() || !customerId}
+              data-testid="project-submit"
+            >
+              {STRINGS.ui.create}
+            </button>
+          </div>
+        </LockFieldset>
       </form>
     </div>
   );

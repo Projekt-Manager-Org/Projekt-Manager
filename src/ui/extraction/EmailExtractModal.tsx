@@ -6,7 +6,7 @@
  * (customer first, then project with returned customerId). See ADR-0015/0016.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   extractFromEmail,
   searchCustomers,
@@ -17,10 +17,12 @@ import { useCustomerStore } from '@/state/customerStore';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { useProjectStore } from '@/state/projectStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useInFlight } from '@/hooks/useInFlight';
 import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
 import { STRINGS } from '@/config/strings';
 import type { Address, Customer } from '@/domain/types';
 import { readAddressDraft } from '@/domain/address';
+import { LockFieldset } from '../common/LockFieldset';
 import { MenuBackdrop } from '../common/MenuBackdrop';
 import { ProjectNumberVerdict } from '../management/ProjectNumberVerdict';
 import { SiteAddressGroup, type SiteAddressGroupHandle } from '../management/SiteAddressGroup';
@@ -33,8 +35,10 @@ interface Props {
 export function EmailExtractModal({ onClose }: Props) {
   // Extraction state
   const [emailText, setEmailText] = useState('');
-  const [extracting, setExtracting] = useState(false);
   const [extracted, setExtracted] = useState(false);
+  // One lock for both requests: the extraction, then the save (AC-757).
+  const { inFlight, run, whenIdle } = useInFlight();
+  const extracting = inFlight && !extracted;
 
   // Customer fields
   const [customerName, setCustomerName] = useState('');
@@ -68,7 +72,6 @@ export function EmailExtractModal({ onClose }: Props) {
   const [siteAddressError, setSiteAddressError] = useState<string | null>(null);
 
   // Save state
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Client-supplied UUIDs for idempotent create. Generated once per modal
@@ -93,10 +96,7 @@ export function EmailExtractModal({ onClose }: Props) {
   const fetchCustomers = useCustomerStore((s) => s.fetchCustomers);
   const fetchMgmtProjects = useProjectManagementStore((s) => s.fetchProjects);
 
-  const safeClose = useCallback(() => {
-    if (extracting || saving) return;
-    onClose();
-  }, [extracting, saving, onClose]);
+  const safeClose = whenIdle(onClose);
 
   useEscapeKey(safeClose);
 
@@ -122,14 +122,11 @@ export function EmailExtractModal({ onClose }: Props) {
   );
 
   const handleExtract = async () => {
-    if (extracting || !emailText.trim()) return;
+    if (!emailText.trim()) return;
     setError(null);
-    setExtracting(true);
 
-    const result = await extractFromEmail(emailText);
-
-    setExtracting(false);
-
+    const result = await run(() => extractFromEmail(emailText));
+    if (!result) return; // refused: a request is already in flight
     if (!result.ok) {
       setError(result.error.message);
       return;
@@ -164,7 +161,6 @@ export function EmailExtractModal({ onClose }: Props) {
   }, [selectedCustomerId, effectiveMatchResults, street, zip, city]);
 
   const handleSave = async () => {
-    if (saving) return;
     setError(null);
 
     // AC-485: all-or-none on the Baustelle group. Read the draft *before*
@@ -177,73 +173,67 @@ export function EmailExtractModal({ onClose }: Props) {
     }
     setSiteAddressError(null);
 
-    setSaving(true);
+    await run(async () => {
+      let custId = selectedCustomerId;
 
-    let custId = selectedCustomerId;
+      // Step 1: create customer if no existing match selected
+      if (!custId) {
+        if (!customerName.trim()) {
+          setError(STRINGS.customers.nameRequired);
+          return;
+        }
 
-    // Step 1: create customer if no existing match selected
-    if (!custId) {
-      if (!customerName.trim()) {
-        setError(STRINGS.customers.nameRequired);
-        setSaving(false);
-        return;
+        const addressDraft = readAddressDraft(street, zip, city);
+        if (addressDraft.kind === 'partial') {
+          setError(STRINGS.customers.addressPartial);
+          return;
+        }
+
+        const custResult = await createCustomerFromExtraction({
+          id: customerCreateIdRef.current,
+          name: customerName.trim(),
+          phone: phone.trim() || null,
+          email: email.trim() || null,
+          address: addressDraft.value,
+        });
+
+        if (!custResult.ok) {
+          setError(custResult.error.message);
+          return;
+        }
+
+        custId = custResult.data.id;
+        // Record the committed id so a subsequent retry (e.g. project step
+        // below failed transiently) skips the customer-create branch and
+        // uses the existing row instead of replaying the create — which
+        // would either waste an idempotent call or, if the user edited a
+        // field between attempts, provoke an IDEMPOTENCY_CONFLICT.
+        setSelectedCustomerId(custId);
       }
 
-      const addressDraft = readAddressDraft(street, zip, city);
-      if (addressDraft.kind === 'partial') {
-        setError(STRINGS.customers.addressPartial);
-        setSaving(false);
-        return;
+      // Step 2: create project if title is provided
+      if (projectTitle.trim()) {
+        const projResult = await createProjectFromExtraction({
+          id: projectCreateIdRef.current,
+          number: numberToSave,
+          title: projectTitle.trim(),
+          customerId: custId,
+          siteAddress: siteResult.value,
+        });
+
+        if (!projResult.ok) {
+          setError(projResult.error.message);
+          // Customer was already created — that's fine, it's a real customer
+          return;
+        }
       }
 
-      const custResult = await createCustomerFromExtraction({
-        id: customerCreateIdRef.current,
-        name: customerName.trim(),
-        phone: phone.trim() || null,
-        email: email.trim() || null,
-        address: addressDraft.value,
-      });
-
-      if (!custResult.ok) {
-        setError(custResult.error.message);
-        setSaving(false);
-        return;
-      }
-
-      custId = custResult.data.id;
-      // Record the committed id so a subsequent retry (e.g. project step
-      // below failed transiently) skips the customer-create branch and
-      // uses the existing row instead of replaying the create — which
-      // would either waste an idempotent call or, if the user edited a
-      // field between attempts, provoke an IDEMPOTENCY_CONFLICT.
-      setSelectedCustomerId(custId);
-    }
-
-    // Step 2: create project if title is provided
-    if (projectTitle.trim()) {
-      const projResult = await createProjectFromExtraction({
-        id: projectCreateIdRef.current,
-        number: numberToSave,
-        title: projectTitle.trim(),
-        customerId: custId,
-        siteAddress: siteResult.value,
-      });
-
-      if (!projResult.ok) {
-        setError(projResult.error.message);
-        setSaving(false);
-        // Customer was already created — that's fine, it's a real customer
-        return;
-      }
-    }
-
-    // Refresh stores
-    fetchCustomers();
-    fetchMgmtProjects();
-    useProjectStore.getState().fetchProjects();
-
-    setSaving(false);
-    onClose();
+      // Refresh stores
+      fetchCustomers();
+      fetchMgmtProjects();
+      useProjectStore.getState().fetchProjects();
+      onClose();
+    });
   };
 
   return (
@@ -253,260 +243,241 @@ export function EmailExtractModal({ onClose }: Props) {
         onSubmit={(e) => {
           e.preventDefault();
           if (!extracted) {
-            if (extracting || !emailText.trim()) return;
+            if (!emailText.trim()) return;
             void handleExtract();
           } else {
-            if (saving || (!selectedCustomerId && !customerName.trim())) return;
+            if (!selectedCustomerId && !customerName.trim()) return;
             void handleSave();
           }
         }}
       >
-        <h2 className={styles.formTitle}>{STRINGS.ui.extractEmail}</h2>
+        <LockFieldset locked={inFlight}>
+          <h2 className={styles.formTitle}>{STRINGS.ui.extractEmail}</h2>
 
-        {!extracted ? (
-          <>
-            <div className={styles.formGroup}>
-              <textarea
-                className={styles.formTextarea}
-                value={emailText}
-                onChange={(e) => setEmailText(e.target.value)}
-                placeholder={STRINGS.ui.extractPlaceholder}
-                rows={10}
-                autoFocus
-                disabled={extracting}
-                data-testid="extract-email-input"
-              />
-            </div>
+          {!extracted ? (
+            <>
+              <div className={styles.formGroup}>
+                <textarea
+                  className={styles.formTextarea}
+                  value={emailText}
+                  onChange={(e) => setEmailText(e.target.value)}
+                  placeholder={STRINGS.ui.extractPlaceholder}
+                  rows={10}
+                  autoFocus
+                  data-testid="extract-email-input"
+                />
+              </div>
 
-            {error && <div className={styles.error}>{error}</div>}
+              {error && <div className={styles.error}>{error}</div>}
 
-            <div className={styles.formActions}>
-              <button
-                type="button"
-                className={styles.cancelButton}
-                onClick={safeClose}
-                disabled={extracting}
-              >
-                {STRINGS.ui.cancel}
-              </button>
-              <button
-                type="submit"
-                className={styles.submitButton}
-                disabled={extracting || !emailText.trim()}
-                data-testid="extract-submit"
-              >
-                {extracting ? (
-                  <>
-                    <span className={styles.spinner} />
-                    {STRINGS.ui.extracting}
-                  </>
-                ) : (
-                  <>
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                      style={{ verticalAlign: 'middle', marginRight: 6 }}
-                    >
-                      <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z" />
-                      <path d="M5 3v4" />
-                      <path d="M19 17v4" />
-                      <path d="M3 5h4" />
-                      <path d="M17 19h4" />
-                    </svg>
-                    {STRINGS.ui.extractButton}
-                  </>
-                )}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            {/* Customer section */}
-            <h3>{STRINGS.ui.customerData}</h3>
+              <div className={styles.formActions}>
+                <button type="button" className={styles.cancelButton} onClick={safeClose}>
+                  {STRINGS.ui.cancel}
+                </button>
+                <button
+                  type="submit"
+                  className={styles.submitButton}
+                  disabled={!emailText.trim()}
+                  data-testid="extract-submit"
+                >
+                  {extracting ? (
+                    <>
+                      <span className={styles.spinner} />
+                      {STRINGS.ui.extracting}
+                    </>
+                  ) : (
+                    <>
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        style={{ verticalAlign: 'middle', marginRight: 6 }}
+                      >
+                        <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z" />
+                        <path d="M5 3v4" />
+                        <path d="M19 17v4" />
+                        <path d="M3 5h4" />
+                        <path d="M17 19h4" />
+                      </svg>
+                      {STRINGS.ui.extractButton}
+                    </>
+                  )}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Customer section */}
+              <h3>{STRINGS.ui.customerData}</h3>
 
-            {/* Existing customer search */}
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel}>{STRINGS.ui.existingCustomer}</label>
-              <div className={styles.selectWrapper}>
+              {/* Existing customer search */}
+              <div className={styles.formGroup}>
+                <label className={styles.formLabel}>{STRINGS.ui.existingCustomer}</label>
+                <div className={styles.selectWrapper}>
+                  <input
+                    className={styles.formInput}
+                    value={
+                      selectedCustomerId
+                        ? (effectiveMatchResults.find((c) => c.id === selectedCustomerId)?.name ??
+                          matchSearch)
+                        : matchSearch
+                    }
+                    onChange={(e) => {
+                      setMatchSearch(e.target.value);
+                      setSelectedCustomerId(null);
+                      setMatchDropdownOpen(true);
+                    }}
+                    onClick={() => effectiveMatchResults.length > 0 && setMatchDropdownOpen(true)}
+                    placeholder={STRINGS.ui.search}
+                    data-testid="extract-customer-search"
+                  />
+                  {matchDropdownOpen && !inFlight && effectiveMatchResults.length > 0 && (
+                    <>
+                      <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
+                      <div className={styles.selectDropdown}>
+                        {effectiveMatchResults.map((c) => (
+                          <div
+                            key={c.id}
+                            className={styles.selectOption}
+                            onClick={() => {
+                              setSelectedCustomerId(c.id);
+                              setMatchSearch(c.name);
+                              setMatchDropdownOpen(false);
+                            }}
+                          >
+                            {c.name}
+                            {c.phone ? ` — ${c.phone}` : ''}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {!selectedCustomerId && (
+                <>
+                  <div className={styles.formGroup}>
+                    <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
+                    <input
+                      className={styles.formInput}
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      data-testid="extract-customer-name"
+                    />
+                  </div>
+                  <div className={styles.formGroup}>
+                    <label className={styles.formLabel}>{STRINGS.ui.street}</label>
+                    <input
+                      className={styles.formInput}
+                      value={street}
+                      onChange={(e) => setStreet(e.target.value)}
+                    />
+                  </div>
+                  <div className={styles.formGroup}>
+                    <label className={styles.formLabel}>{STRINGS.ui.zip}</label>
+                    <input
+                      className={styles.formInput}
+                      value={zip}
+                      onChange={(e) => setZip(e.target.value)}
+                    />
+                  </div>
+                  <div className={styles.formGroup}>
+                    <label className={styles.formLabel}>{STRINGS.ui.city}</label>
+                    <input
+                      className={styles.formInput}
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                    />
+                  </div>
+                  <div className={styles.formGroup}>
+                    <label className={styles.formLabel}>{STRINGS.ui.phone}</label>
+                    <input
+                      className={styles.formInput}
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                  <div className={styles.formGroup}>
+                    <label className={styles.formLabel}>{STRINGS.ui.email}</label>
+                    <input
+                      className={styles.formInput}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
+
+              {/* Project section */}
+              <h3>{STRINGS.ui.projectData}</h3>
+
+              <div className={styles.formGroup}>
+                <label className={styles.formLabel}>{STRINGS.ui.number}</label>
                 <input
                   className={styles.formInput}
-                  value={
-                    selectedCustomerId
-                      ? (effectiveMatchResults.find((c) => c.id === selectedCustomerId)?.name ??
-                        matchSearch)
-                      : matchSearch
-                  }
+                  value={projectNumber}
                   onChange={(e) => {
-                    setMatchSearch(e.target.value);
-                    setSelectedCustomerId(null);
-                    setMatchDropdownOpen(true);
+                    setProjectNumber(e.target.value);
+                    // The verdict re-runs on the next blur (AC-479).
+                    numberPreflight.reset();
                   }}
-                  onClick={() => effectiveMatchResults.length > 0 && setMatchDropdownOpen(true)}
-                  placeholder={STRINGS.ui.search}
-                  disabled={saving}
-                  data-testid="extract-customer-search"
+                  onBlur={() => void numberPreflight.check(numberToSave)}
+                  placeholder={generatedNumber}
+                  data-testid="extract-project-number"
                 />
-                {matchDropdownOpen && effectiveMatchResults.length > 0 && (
-                  <>
-                    <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
-                    <div className={styles.selectDropdown}>
-                      {effectiveMatchResults.map((c) => (
-                        <div
-                          key={c.id}
-                          className={styles.selectOption}
-                          onClick={() => {
-                            setSelectedCustomerId(c.id);
-                            setMatchSearch(c.name);
-                            setMatchDropdownOpen(false);
-                          }}
-                        >
-                          {c.name}
-                          {c.phone ? ` — ${c.phone}` : ''}
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
+                <ProjectNumberVerdict status={numberPreflight.status} number={numberToSave} />
               </div>
-            </div>
 
-            {!selectedCustomerId && (
-              <>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
-                  <input
-                    className={styles.formInput}
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    disabled={saving}
-                    data-testid="extract-customer-name"
-                  />
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>{STRINGS.ui.street}</label>
-                  <input
-                    className={styles.formInput}
-                    value={street}
-                    onChange={(e) => setStreet(e.target.value)}
-                    disabled={saving}
-                  />
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>{STRINGS.ui.zip}</label>
-                  <input
-                    className={styles.formInput}
-                    value={zip}
-                    onChange={(e) => setZip(e.target.value)}
-                    disabled={saving}
-                  />
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>{STRINGS.ui.city}</label>
-                  <input
-                    className={styles.formInput}
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    disabled={saving}
-                  />
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>{STRINGS.ui.phone}</label>
-                  <input
-                    className={styles.formInput}
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    disabled={saving}
-                  />
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>{STRINGS.ui.email}</label>
-                  <input
-                    className={styles.formInput}
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    disabled={saving}
-                  />
-                </div>
-              </>
-            )}
-
-            {/* Project section */}
-            <h3>{STRINGS.ui.projectData}</h3>
-
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel}>{STRINGS.ui.number}</label>
-              <input
-                className={styles.formInput}
-                value={projectNumber}
-                onChange={(e) => {
-                  setProjectNumber(e.target.value);
-                  // The verdict re-runs on the next blur (AC-479).
-                  numberPreflight.reset();
-                }}
-                onBlur={() => void numberPreflight.check(numberToSave)}
-                placeholder={generatedNumber}
-                disabled={saving}
-                data-testid="extract-project-number"
-              />
-              <ProjectNumberVerdict status={numberPreflight.status} number={numberToSave} />
-            </div>
-
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel}>{STRINGS.ui.title}</label>
-              <input
-                className={styles.formInput}
-                value={projectTitle}
-                onChange={(e) => setProjectTitle(e.target.value)}
-                disabled={saving}
-                data-testid="extract-project-title"
-              />
-            </div>
-
-            <SiteAddressGroup
-              initial={extractedSiteAddress}
-              customerAddress={customerAddressPreview}
-              disabled={saving}
-              handleRef={siteAddressRef}
-            />
-            {siteAddressError && (
-              <div
-                className={styles.fieldHintError}
-                data-testid="extract-project-site-address-error"
-                role="status"
-              >
-                {siteAddressError}
+              <div className={styles.formGroup}>
+                <label className={styles.formLabel}>{STRINGS.ui.title}</label>
+                <input
+                  className={styles.formInput}
+                  value={projectTitle}
+                  onChange={(e) => setProjectTitle(e.target.value)}
+                  data-testid="extract-project-title"
+                />
               </div>
-            )}
 
-            {error && <div className={styles.error}>{error}</div>}
+              <SiteAddressGroup
+                initial={extractedSiteAddress}
+                customerAddress={customerAddressPreview}
+                handleRef={siteAddressRef}
+              />
+              {siteAddressError && (
+                <div
+                  className={styles.fieldHintError}
+                  data-testid="extract-project-site-address-error"
+                  role="status"
+                >
+                  {siteAddressError}
+                </div>
+              )}
 
-            <div className={styles.formActions}>
-              <button
-                type="button"
-                className={styles.cancelButton}
-                onClick={safeClose}
-                disabled={saving}
-              >
-                {STRINGS.ui.cancel}
-              </button>
-              <button
-                type="submit"
-                className={styles.submitButton}
-                disabled={saving || (!selectedCustomerId && !customerName.trim())}
-                data-testid="extract-save"
-              >
-                {STRINGS.ui.save}
-              </button>
-            </div>
-          </>
-        )}
+              {error && <div className={styles.error}>{error}</div>}
+
+              <div className={styles.formActions}>
+                <button type="button" className={styles.cancelButton} onClick={safeClose}>
+                  {STRINGS.ui.cancel}
+                </button>
+                <button
+                  type="submit"
+                  className={styles.submitButton}
+                  disabled={!selectedCustomerId && !customerName.trim()}
+                  data-testid="extract-save"
+                >
+                  {STRINGS.ui.save}
+                </button>
+              </div>
+            </>
+          )}
+        </LockFieldset>
       </form>
     </div>
   );

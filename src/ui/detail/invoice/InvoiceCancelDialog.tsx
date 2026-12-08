@@ -11,6 +11,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
+import { LockFieldset } from '@/ui/common/LockFieldset';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import styles from './InvoiceSection.module.css';
 
@@ -67,48 +68,43 @@ export function InvoiceCancelDialog({
         aria-labelledby={TITLE_ID}
         data-testid="invoice-cancel-dialog"
       >
-        <h2 id={TITLE_ID} className={styles.formTitle}>
-          {STRINGS.invoices.cancelDialogTitle}
-        </h2>
-        <p className={styles.cancelDialogWarning}>{STRINGS.invoices.cancelDialogWarning}</p>
-        <label className={styles.formLabel} htmlFor="invoice-cancel-reason">
-          {STRINGS.invoices.cancelReasonLabel}
-        </label>
-        <textarea
-          id="invoice-cancel-reason"
-          ref={textareaRef}
-          className={styles.cancelReasonInput}
-          placeholder={STRINGS.invoices.cancelReasonPlaceholder}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          disabled={submitting}
-          data-testid="invoice-cancel-reason-input"
-          required
-        />
-        {(localError ?? errorMessage) && (
-          <div className={styles.errorBanner} role="alert">
-            {localError ?? errorMessage}
+        <LockFieldset locked={submitting}>
+          <h2 id={TITLE_ID} className={styles.formTitle}>
+            {STRINGS.invoices.cancelDialogTitle}
+          </h2>
+          <p className={styles.cancelDialogWarning}>{STRINGS.invoices.cancelDialogWarning}</p>
+          <label className={styles.formLabel} htmlFor="invoice-cancel-reason">
+            {STRINGS.invoices.cancelReasonLabel}
+          </label>
+          <textarea
+            id="invoice-cancel-reason"
+            ref={textareaRef}
+            className={styles.cancelReasonInput}
+            placeholder={STRINGS.invoices.cancelReasonPlaceholder}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            data-testid="invoice-cancel-reason-input"
+            required
+          />
+          {(localError ?? errorMessage) && (
+            <div className={styles.errorBanner} role="alert">
+              {localError ?? errorMessage}
+            </div>
+          )}
+          <div className={styles.formActions}>
+            <button type="button" className={styles.secondaryButton} onClick={onClose}>
+              {STRINGS.ui.cancel}
+            </button>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={handleConfirm}
+              data-testid="invoice-cancel-confirm"
+            >
+              {STRINGS.invoices.cancelConfirm}
+            </button>
           </div>
-        )}
-        <div className={styles.formActions}>
-          <button
-            type="button"
-            className={styles.secondaryButton}
-            onClick={onClose}
-            disabled={submitting}
-          >
-            {STRINGS.ui.cancel}
-          </button>
-          <button
-            type="button"
-            className={styles.primaryButton}
-            onClick={handleConfirm}
-            disabled={submitting}
-            data-testid="invoice-cancel-confirm"
-          >
-            {STRINGS.invoices.cancelConfirm}
-          </button>
-        </div>
+        </LockFieldset>
       </div>
     </div>
   );

@@ -41,6 +41,7 @@ import { useInvoiceStore } from '@/state/invoiceStore';
 import { useProjectStore } from '@/state/projectStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useToastStore } from '@/state/toastStore';
+import { useInFlight } from '@/hooks/useInFlight';
 import { usePermission } from '@/hooks/usePermission';
 import { downloadAuthedFile } from '@/ui/utils/downloadFile';
 import { InvoiceDraftForm } from './InvoiceDraftForm';
@@ -102,7 +103,7 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   const [formOpen, setFormOpen] = useState(false);
   const [editingDraft, setEditingDraft] = useState<Invoice | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
-  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const cancelLock = useInFlight();
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   // F3 — dedicated banner state for COMPANY_PROFILE_REQUIRED. Separated
@@ -215,10 +216,9 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
 
   const handleCancelConfirm = async (reason: string) => {
     if (!cancelTarget) return;
-    setCancelSubmitting(true);
     setCancelError(null);
-    const outcome = await cancelInvoice(cancelTarget.id, projectId, reason);
-    setCancelSubmitting(false);
+    const outcome = await cancelLock.run(() => cancelInvoice(cancelTarget.id, projectId, reason));
+    if (!outcome) return; // refused: the cancel is already in flight
     if (outcome.status !== 'ok') {
       setCancelError(outcome.errorMessage);
       return;
@@ -382,11 +382,10 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
 
       <InvoiceCancelDialog
         isOpen={cancelTarget !== null}
-        submitting={cancelSubmitting}
+        submitting={cancelLock.inFlight}
         errorMessage={cancelError}
         onConfirm={(reason) => void handleCancelConfirm(reason)}
         onClose={() => {
-          if (cancelSubmitting) return;
           setCancelTarget(null);
           setCancelError(null);
         }}

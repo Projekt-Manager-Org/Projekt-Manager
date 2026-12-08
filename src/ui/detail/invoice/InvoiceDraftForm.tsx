@@ -40,6 +40,8 @@ import {
   type TaxMode,
 } from '@/domain/invoice';
 import { formatCurrencyDE } from '@/domain/dateFormat';
+import { useInFlight } from '@/hooks/useInFlight';
+import { LockFieldset } from '@/ui/common/LockFieldset';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import { useInvoiceStore } from '@/state/invoiceStore';
 import { dateInputValue } from '../dateInputValue';
@@ -184,7 +186,7 @@ export function InvoiceDraftForm({
   const [performanceDate, setPerformanceDate] = useState<string>(
     dateInputValue(draft?.performanceDate ?? defaultPerformanceDate),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const { inFlight, run, whenIdle } = useInFlight();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Track the server-assigned id so consecutive saves PATCH the same row
@@ -200,17 +202,12 @@ export function InvoiceDraftForm({
   );
 
   // Modal accessibility: focus trap, body scroll lock, Escape-to-close.
-  // Same hook the cancel dialog uses so the two surfaces match. Escape
-  // is suppressed while a save is in flight — the in-flight lock
-  // (AC-757) also covers the close affordance.
+  // Same hook the cancel dialog uses so the two surfaces match.
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstFieldRef = useRef<HTMLInputElement>(null);
-  const onEscape = useCallback(() => {
-    if (submitting) return;
-    onClose();
-  }, [submitting, onClose]);
+  const close = whenIdle(onClose);
   const onOpenedFocus = useCallback(() => firstFieldRef.current?.focus(), []);
-  useDialogA11y({ isOpen: true, dialogRef, onOpenedFocus, onEscape });
+  useDialogA11y({ isOpen: true, dialogRef, onOpenedFocus, onEscape: close });
 
   // Read-only totals preview, recomputed while typing (ui/invoices.md
   // §8.16.2). The server derives them on every write (AC-685) and
@@ -233,7 +230,6 @@ export function InvoiceDraftForm({
   ];
 
   const handleSave = async () => {
-    if (submitting) return;
     setErrorMessage(null);
 
     // A rate the mode does not allow (a 0 % line switched to Regulär)
@@ -258,24 +254,23 @@ export function InvoiceDraftForm({
       return;
     }
 
-    setSubmitting(true);
-
     const saved = savedDraftRef.current;
-    const outcome = saved
-      ? await updateDraft(saved.id, projectId, saved.version, {
-          lines: wireLines,
-          recipient: toWireRecipient(recipient),
-          taxMode,
-          performanceDate: wirePerformanceDate,
-        })
-      : await createDraft(projectId, {
-          lines: wireLines,
-          recipient: changedRecipientFields(recipient, prefilledRecipient.current),
-          taxMode,
-          performanceDate: wirePerformanceDate,
-        });
-
-    setSubmitting(false);
+    const outcome = await run(() =>
+      saved
+        ? updateDraft(saved.id, projectId, saved.version, {
+            lines: wireLines,
+            recipient: toWireRecipient(recipient),
+            taxMode,
+            performanceDate: wirePerformanceDate,
+          })
+        : createDraft(projectId, {
+            lines: wireLines,
+            recipient: changedRecipientFields(recipient, prefilledRecipient.current),
+            taxMode,
+            performanceDate: wirePerformanceDate,
+          }),
+    );
+    if (!outcome) return; // refused: a save is already in flight
 
     if (outcome.status === 'ok') {
       // Capture the server-assigned id so if the user somehow re-opens
@@ -322,293 +317,272 @@ export function InvoiceDraftForm({
             void handleSave();
           }}
         >
-          <h2 id={TITLE_ID} className={styles.formTitle}>
-            {draft ? STRINGS.invoices.editDraftTitle : STRINGS.invoices.newInvoice}
-          </h2>
+          <LockFieldset locked={inFlight}>
+            <h2 id={TITLE_ID} className={styles.formTitle}>
+              {draft ? STRINGS.invoices.editDraftTitle : STRINGS.invoices.newInvoice}
+            </h2>
 
-          <section className={styles.formSection}>
-            <h3 className={styles.formSectionHeading}>{STRINGS.invoices.formRecipientHeading}</h3>
-            <p className={styles.formHint}>{STRINGS.invoices.formRecipientFrozenHint}</p>
+            <section className={styles.formSection}>
+              <h3 className={styles.formSectionHeading}>{STRINGS.invoices.formRecipientHeading}</h3>
+              <p className={styles.formHint}>{STRINGS.invoices.formRecipientFrozenHint}</p>
+              <div className={styles.formGrid}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="invoice-recipient-name">
+                    {STRINGS.invoices.formRecipientName}
+                  </label>
+                  <input
+                    ref={firstFieldRef}
+                    id="invoice-recipient-name"
+                    className={styles.formInput}
+                    value={recipient.name}
+                    onChange={(e) => setRecipient((r) => ({ ...r, name: e.target.value }))}
+                    data-testid="invoice-recipient-name-input"
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="invoice-recipient-street">
+                    {STRINGS.invoices.formRecipientStreet}
+                  </label>
+                  <input
+                    id="invoice-recipient-street"
+                    className={styles.formInput}
+                    value={recipient.street}
+                    onChange={(e) => setRecipient((r) => ({ ...r, street: e.target.value }))}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="invoice-recipient-zip">
+                    {STRINGS.invoices.formRecipientZip}
+                  </label>
+                  <input
+                    id="invoice-recipient-zip"
+                    className={styles.formInput}
+                    value={recipient.zip}
+                    onChange={(e) => setRecipient((r) => ({ ...r, zip: e.target.value }))}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="invoice-recipient-city">
+                    {STRINGS.invoices.formRecipientCity}
+                  </label>
+                  <input
+                    id="invoice-recipient-city"
+                    className={styles.formInput}
+                    value={recipient.city}
+                    onChange={(e) => setRecipient((r) => ({ ...r, city: e.target.value }))}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="invoice-recipient-ustid">
+                    {STRINGS.invoices.formRecipientUstId}
+                  </label>
+                  <input
+                    id="invoice-recipient-ustid"
+                    className={styles.formInput}
+                    value={recipient.ustId}
+                    onChange={(e) => setRecipient((r) => ({ ...r, ustId: e.target.value }))}
+                    data-testid="invoice-recipient-ustid-input"
+                  />
+                </div>
+              </div>
+            </section>
+
+            <section className={styles.formSection}>
+              <h3 className={styles.formSectionHeading}>{STRINGS.invoices.formLinesHeading}</h3>
+              <div className={styles.lineTableScroll}>
+                <table className={styles.lineTable}>
+                  <thead>
+                    <tr>
+                      <th>{STRINGS.invoices.formLineDescription}</th>
+                      <th>{STRINGS.invoices.formLineQuantity}</th>
+                      <th>{STRINGS.invoices.formLineUnit}</th>
+                      <th>{STRINGS.invoices.formLineUnitPrice}</th>
+                      <th>{STRINGS.invoices.formLineTaxRate}</th>
+                      <th className={styles.lineActions} aria-hidden="true"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((line, idx) => {
+                      // Row 0 carries the un-suffixed testids the E2E pins
+                      // (`invoice-line-description-input`, etc.); subsequent
+                      // rows carry the `-${idx}` suffix.
+                      const suffix = idx === 0 ? '' : `-${idx}`;
+                      return (
+                        <tr key={idx}>
+                          <td>
+                            <input
+                              className={styles.formInput}
+                              value={line.description}
+                              onChange={(e) => updateLine(idx, { description: e.target.value })}
+                              data-testid={`invoice-line-description-input${suffix}`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className={styles.formInput}
+                              value={line.quantity}
+                              onChange={(e) => updateLine(idx, { quantity: e.target.value })}
+                              inputMode="decimal"
+                              data-testid={`invoice-line-quantity-input${suffix}`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className={styles.formInput}
+                              value={line.unit}
+                              onChange={(e) => updateLine(idx, { unit: e.target.value })}
+                              data-testid={`invoice-line-unit-input${suffix}`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className={styles.formInput}
+                              value={line.unitPrice}
+                              onChange={(e) => updateLine(idx, { unitPrice: e.target.value })}
+                              inputMode="decimal"
+                              data-testid={`invoice-line-unit-price-input${suffix}`}
+                            />
+                          </td>
+                          <td>
+                            <select
+                              className={styles.formSelect}
+                              value={line.taxRate}
+                              onChange={(e) => updateLine(idx, { taxRate: e.target.value })}
+                              id={`invoice-line-tax-rate-${idx}`}
+                              aria-label={STRINGS.invoices.formLineTaxRate}
+                              aria-invalid={rateInvalid(line) || undefined}
+                              aria-describedby={
+                                rateInvalid(line) ? `invoice-line-tax-rate-error-${idx}` : undefined
+                              }
+                              data-testid={`invoice-line-tax-rate-select${suffix}`}
+                            >
+                              {rateOptions(line).map((rate) => (
+                                <option key={rate} value={rate}>
+                                  {rate}
+                                </option>
+                              ))}
+                            </select>
+                            {rateInvalid(line) && (
+                              <div
+                                id={`invoice-line-tax-rate-error-${idx}`}
+                                className={styles.fieldError}
+                                data-testid={`invoice-line-tax-rate-error${suffix}`}
+                              >
+                                {STRINGS.invoices.formTaxRateInvalid}
+                              </div>
+                            )}
+                          </td>
+                          <td className={styles.lineActions}>
+                            <button
+                              type="button"
+                              className={styles.lineRemoveButton}
+                              onClick={() => removeLine(idx)}
+                              disabled={lines.length === 1}
+                              aria-label={STRINGS.invoices.formRemoveLine}
+                              title={STRINGS.invoices.formRemoveLine}
+                            >
+                              {'×'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <button type="button" className={styles.addLineButton} onClick={addLine}>
+                {STRINGS.invoices.formAddLine}
+              </button>
+            </section>
+
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label className={styles.formLabel} htmlFor="invoice-recipient-name">
-                  {STRINGS.invoices.formRecipientName}
+                <label className={styles.formLabel} htmlFor="invoice-tax-mode">
+                  {STRINGS.invoices.formTaxMode}
                 </label>
-                <input
-                  ref={firstFieldRef}
-                  id="invoice-recipient-name"
-                  className={styles.formInput}
-                  value={recipient.name}
-                  onChange={(e) => setRecipient((r) => ({ ...r, name: e.target.value }))}
-                  disabled={submitting}
-                  data-testid="invoice-recipient-name-input"
-                />
+                <select
+                  id="invoice-tax-mode"
+                  className={styles.formSelect}
+                  value={taxMode}
+                  onChange={(e) => setTaxMode(e.target.value as TaxMode)}
+                  data-testid="invoice-tax-mode-select"
+                >
+                  {TAX_MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {labelForTaxMode(mode, {
+                        standard: STRINGS.companyProfile.taxModeStandard,
+                        reverseCharge: STRINGS.companyProfile.taxModeReverseCharge,
+                      })}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className={styles.formField}>
-                <label className={styles.formLabel} htmlFor="invoice-recipient-street">
-                  {STRINGS.invoices.formRecipientStreet}
+                <label className={styles.formLabel} htmlFor="invoice-performance-date">
+                  {STRINGS.invoices.formPerformanceDate}
                 </label>
                 <input
-                  id="invoice-recipient-street"
+                  id="invoice-performance-date"
+                  type="date"
                   className={styles.formInput}
-                  value={recipient.street}
-                  onChange={(e) => setRecipient((r) => ({ ...r, street: e.target.value }))}
-                  disabled={submitting}
-                />
-              </div>
-              <div className={styles.formField}>
-                <label className={styles.formLabel} htmlFor="invoice-recipient-zip">
-                  {STRINGS.invoices.formRecipientZip}
-                </label>
-                <input
-                  id="invoice-recipient-zip"
-                  className={styles.formInput}
-                  value={recipient.zip}
-                  onChange={(e) => setRecipient((r) => ({ ...r, zip: e.target.value }))}
-                  disabled={submitting}
-                />
-              </div>
-              <div className={styles.formField}>
-                <label className={styles.formLabel} htmlFor="invoice-recipient-city">
-                  {STRINGS.invoices.formRecipientCity}
-                </label>
-                <input
-                  id="invoice-recipient-city"
-                  className={styles.formInput}
-                  value={recipient.city}
-                  onChange={(e) => setRecipient((r) => ({ ...r, city: e.target.value }))}
-                  disabled={submitting}
-                />
-              </div>
-              <div className={styles.formField}>
-                <label className={styles.formLabel} htmlFor="invoice-recipient-ustid">
-                  {STRINGS.invoices.formRecipientUstId}
-                </label>
-                <input
-                  id="invoice-recipient-ustid"
-                  className={styles.formInput}
-                  value={recipient.ustId}
-                  onChange={(e) => setRecipient((r) => ({ ...r, ustId: e.target.value }))}
-                  disabled={submitting}
-                  data-testid="invoice-recipient-ustid-input"
+                  value={performanceDate}
+                  onChange={(e) => setPerformanceDate(e.target.value)}
+                  data-testid="invoice-performance-date-input"
                 />
               </div>
             </div>
-          </section>
 
-          <section className={styles.formSection}>
-            <h3 className={styles.formSectionHeading}>{STRINGS.invoices.formLinesHeading}</h3>
-            <div className={styles.lineTableScroll}>
-              <table className={styles.lineTable}>
-                <thead>
-                  <tr>
-                    <th>{STRINGS.invoices.formLineDescription}</th>
-                    <th>{STRINGS.invoices.formLineQuantity}</th>
-                    <th>{STRINGS.invoices.formLineUnit}</th>
-                    <th>{STRINGS.invoices.formLineUnitPrice}</th>
-                    <th>{STRINGS.invoices.formLineTaxRate}</th>
-                    <th className={styles.lineActions} aria-hidden="true"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((line, idx) => {
-                    // Row 0 carries the un-suffixed testids the E2E pins
-                    // (`invoice-line-description-input`, etc.); subsequent
-                    // rows carry the `-${idx}` suffix.
-                    const suffix = idx === 0 ? '' : `-${idx}`;
-                    return (
-                      <tr key={idx}>
-                        <td>
-                          <input
-                            className={styles.formInput}
-                            value={line.description}
-                            onChange={(e) => updateLine(idx, { description: e.target.value })}
-                            disabled={submitting}
-                            data-testid={`invoice-line-description-input${suffix}`}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className={styles.formInput}
-                            value={line.quantity}
-                            onChange={(e) => updateLine(idx, { quantity: e.target.value })}
-                            disabled={submitting}
-                            inputMode="decimal"
-                            data-testid={`invoice-line-quantity-input${suffix}`}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className={styles.formInput}
-                            value={line.unit}
-                            onChange={(e) => updateLine(idx, { unit: e.target.value })}
-                            disabled={submitting}
-                            data-testid={`invoice-line-unit-input${suffix}`}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className={styles.formInput}
-                            value={line.unitPrice}
-                            onChange={(e) => updateLine(idx, { unitPrice: e.target.value })}
-                            disabled={submitting}
-                            inputMode="decimal"
-                            data-testid={`invoice-line-unit-price-input${suffix}`}
-                          />
-                        </td>
-                        <td>
-                          <select
-                            className={styles.formSelect}
-                            value={line.taxRate}
-                            onChange={(e) => updateLine(idx, { taxRate: e.target.value })}
-                            disabled={submitting}
-                            id={`invoice-line-tax-rate-${idx}`}
-                            aria-label={STRINGS.invoices.formLineTaxRate}
-                            aria-invalid={rateInvalid(line) || undefined}
-                            aria-describedby={
-                              rateInvalid(line) ? `invoice-line-tax-rate-error-${idx}` : undefined
-                            }
-                            data-testid={`invoice-line-tax-rate-select${suffix}`}
-                          >
-                            {rateOptions(line).map((rate) => (
-                              <option key={rate} value={rate}>
-                                {rate}
-                              </option>
-                            ))}
-                          </select>
-                          {rateInvalid(line) && (
-                            <div
-                              id={`invoice-line-tax-rate-error-${idx}`}
-                              className={styles.fieldError}
-                              data-testid={`invoice-line-tax-rate-error${suffix}`}
-                            >
-                              {STRINGS.invoices.formTaxRateInvalid}
-                            </div>
-                          )}
-                        </td>
-                        <td className={styles.lineActions}>
-                          <button
-                            type="button"
-                            className={styles.lineRemoveButton}
-                            onClick={() => removeLine(idx)}
-                            disabled={submitting || lines.length === 1}
-                            aria-label={STRINGS.invoices.formRemoveLine}
-                            title={STRINGS.invoices.formRemoveLine}
-                          >
-                            {'×'}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <button
-              type="button"
-              className={styles.addLineButton}
-              onClick={addLine}
-              disabled={submitting}
+            <section
+              className={styles.totalsBlock}
+              aria-labelledby="invoice-totals-heading"
+              data-testid="invoice-totals-preview"
             >
-              {STRINGS.invoices.formAddLine}
-            </button>
-          </section>
-
-          <div className={styles.formGrid}>
-            <div className={styles.formField}>
-              <label className={styles.formLabel} htmlFor="invoice-tax-mode">
-                {STRINGS.invoices.formTaxMode}
-              </label>
-              <select
-                id="invoice-tax-mode"
-                className={styles.formSelect}
-                value={taxMode}
-                onChange={(e) => setTaxMode(e.target.value as TaxMode)}
-                disabled={submitting}
-                data-testid="invoice-tax-mode-select"
-              >
-                {TAX_MODES.map((mode) => (
-                  <option key={mode} value={mode}>
-                    {labelForTaxMode(mode, {
-                      standard: STRINGS.companyProfile.taxModeStandard,
-                      reverseCharge: STRINGS.companyProfile.taxModeReverseCharge,
-                    })}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className={styles.formField}>
-              <label className={styles.formLabel} htmlFor="invoice-performance-date">
-                {STRINGS.invoices.formPerformanceDate}
-              </label>
-              <input
-                id="invoice-performance-date"
-                type="date"
-                className={styles.formInput}
-                value={performanceDate}
-                onChange={(e) => setPerformanceDate(e.target.value)}
-                disabled={submitting}
-                data-testid="invoice-performance-date-input"
-              />
-            </div>
-          </div>
-
-          <section
-            className={styles.totalsBlock}
-            aria-labelledby="invoice-totals-heading"
-            data-testid="invoice-totals-preview"
-          >
-            <h3 id="invoice-totals-heading" className={styles.formSectionHeading}>
-              {STRINGS.invoices.totalsHeading}
-            </h3>
-            <dl className={styles.totalsList}>
-              <div className={styles.totalsRow}>
-                <dt>{STRINGS.invoices.totalsNet}</dt>
-                <dd data-testid="invoice-totals-net">
-                  {formatCurrencyDE(previewTotals?.netGrandTotal)}
-                </dd>
-              </div>
-              {(previewTotals?.perRate ?? []).map((band) => (
-                <div className={styles.totalsRow} key={band.taxRate}>
-                  <dt>{STRINGS.invoices.totalsTaxAt(band.taxRate)}</dt>
-                  <dd data-testid={`invoice-totals-tax-${band.taxRate}`}>
-                    {formatCurrencyDE(band.taxAmount)}
+              <h3 id="invoice-totals-heading" className={styles.formSectionHeading}>
+                {STRINGS.invoices.totalsHeading}
+              </h3>
+              <dl className={styles.totalsList}>
+                <div className={styles.totalsRow}>
+                  <dt>{STRINGS.invoices.totalsNet}</dt>
+                  <dd data-testid="invoice-totals-net">
+                    {formatCurrencyDE(previewTotals?.netGrandTotal)}
                   </dd>
                 </div>
-              ))}
-              <div className={`${styles.totalsRow} ${styles.totalsGrossRow}`}>
-                <dt>{STRINGS.invoices.totalsGross}</dt>
-                <dd data-testid="invoice-totals-gross">
-                  {formatCurrencyDE(previewTotals?.grossGrandTotal)}
-                </dd>
+                {(previewTotals?.perRate ?? []).map((band) => (
+                  <div className={styles.totalsRow} key={band.taxRate}>
+                    <dt>{STRINGS.invoices.totalsTaxAt(band.taxRate)}</dt>
+                    <dd data-testid={`invoice-totals-tax-${band.taxRate}`}>
+                      {formatCurrencyDE(band.taxAmount)}
+                    </dd>
+                  </div>
+                ))}
+                <div className={`${styles.totalsRow} ${styles.totalsGrossRow}`}>
+                  <dt>{STRINGS.invoices.totalsGross}</dt>
+                  <dd data-testid="invoice-totals-gross">
+                    {formatCurrencyDE(previewTotals?.grossGrandTotal)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            {errorMessage && (
+              <div className={styles.errorBanner} role="alert" data-testid="invoice-form-error">
+                {errorMessage}
               </div>
-            </dl>
-          </section>
+            )}
 
-          {errorMessage && (
-            <div className={styles.errorBanner} role="alert" data-testid="invoice-form-error">
-              {errorMessage}
+            <div className={styles.formActions}>
+              <button type="button" className={styles.secondaryButton} onClick={close}>
+                {STRINGS.ui.cancel}
+              </button>
+              <button
+                type="submit"
+                className={styles.primaryButton}
+                data-testid="invoice-form-save"
+              >
+                {STRINGS.invoices.saveAction}
+              </button>
             </div>
-          )}
-
-          <div className={styles.formActions}>
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              onClick={onClose}
-              disabled={submitting}
-            >
-              {STRINGS.ui.cancel}
-            </button>
-            <button
-              type="submit"
-              className={styles.primaryButton}
-              disabled={submitting}
-              data-testid="invoice-form-save"
-            >
-              {STRINGS.invoices.saveAction}
-            </button>
-          </div>
+          </LockFieldset>
         </form>
       </div>
     </div>

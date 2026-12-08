@@ -67,18 +67,11 @@ interface Props {
    * the toggle remains ON.
    */
   customerAddress?: Address | null;
-  /** External lock (e.g. submit-in-flight). Independent of toggle ON. */
-  disabled?: boolean;
   /** Imperative handle so parent reads the draft at submit time. */
   handleRef?: Ref<SiteAddressGroupHandle>;
 }
 
-export function SiteAddressGroup({
-  initial,
-  customerAddress = null,
-  disabled = false,
-  handleRef,
-}: Props) {
+export function SiteAddressGroup({ initial, customerAddress = null, handleRef }: Props) {
   // Initial toggle state derives from the seed: null ↔ ON.
   const [identical, setIdentical] = useState<boolean>(initial === null);
   // Inputs always carry the most recent typed value, even when the
@@ -108,8 +101,6 @@ export function SiteAddressGroup({
     [identical, street, zip, city],
   );
 
-  const inputsDisabled = disabled || identical;
-
   // While the toggle is ON, the disabled inputs display the customer's
   // address as a read-only preview of what the project will inherit.
   // The underlying draft state is untouched so OFF reverts to whatever
@@ -138,7 +129,6 @@ export function SiteAddressGroup({
               setCity('');
             }
           }}
-          disabled={disabled}
         />
         {STRINGS.projects.siteAddressIdenticalToggle}
       </label>
@@ -152,7 +142,7 @@ export function SiteAddressGroup({
           className={styles.formInput}
           value={displayedStreet}
           onChange={(e) => setStreet(e.target.value)}
-          disabled={inputsDisabled}
+          disabled={identical}
           data-testid="project-site-street-input"
         />
       </div>
@@ -166,7 +156,7 @@ export function SiteAddressGroup({
           className={styles.formInput}
           value={displayedZip}
           onChange={(e) => setZip(e.target.value)}
-          disabled={inputsDisabled}
+          disabled={identical}
           data-testid="project-site-zip-input"
         />
       </div>
@@ -180,7 +170,7 @@ export function SiteAddressGroup({
           className={styles.formInput}
           value={displayedCity}
           onChange={(e) => setCity(e.target.value)}
-          disabled={inputsDisabled}
+          disabled={identical}
           data-testid="project-site-city-input"
         />
       </div>

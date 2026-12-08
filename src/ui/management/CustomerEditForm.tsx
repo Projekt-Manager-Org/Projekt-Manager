@@ -3,13 +3,15 @@
  * initialized from the passed-in customer.
  */
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useCustomerStore } from '@/state/customerStore';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useInFlight } from '@/hooks/useInFlight';
 import { STRINGS } from '@/config/strings';
 import type { Customer, CustomerSummary } from '@/domain/types';
 import { readAddressDraft } from '@/domain/address';
+import { LockFieldset } from '../common/LockFieldset';
 import { CustomerFields } from './CustomerCreateForm';
 import styles from './Management.module.css';
 
@@ -40,7 +42,7 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
   const [ustId, setUstId] = useState(customer.ustId ?? '');
   const [notes, setNotes] = useState(customer.notes ?? '');
   const [addressError, setAddressError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { inFlight, run, whenIdle } = useInFlight();
   // The version the form opened at — the edit's start version
   // (AC-379); replaced only by the refetch after a stale write.
   const [startVersion, setStartVersion] = useState(customer.version);
@@ -58,7 +60,7 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
   };
 
   const handleUpdate = async () => {
-    if (submitting || !name.trim()) return;
+    if (!name.trim()) return;
 
     const addressDraft = readAddressDraft(street, zip, city);
     if (addressDraft.kind === 'partial') {
@@ -66,35 +68,30 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
       return;
     }
     setAddressError(null);
-    setSubmitting(true);
 
-    const outcome = await updateCustomer(customer.id, startVersion, {
-      name: name.trim(),
-      phone: phone.trim() || null,
-      email: email.trim() || null,
-      address: addressDraft.value,
-      ustId: ustId.trim() || null,
-      notes: notes.trim() || null,
-    });
+    const outcome = await run(() =>
+      updateCustomer(customer.id, startVersion, {
+        name: name.trim(),
+        phone: phone.trim() || null,
+        email: email.trim() || null,
+        address: addressDraft.value,
+        ustId: ustId.trim() || null,
+        notes: notes.trim() || null,
+      }),
+    );
 
-    setSubmitting(false);
-    if (outcome.status === 'ok') {
+    if (outcome?.status === 'ok') {
       onSaved?.();
       onClose();
-    } else if (outcome.status === 'conflict') {
+    } else if (outcome?.status === 'conflict') {
       resetTo(outcome.customer);
       onConflict?.();
     }
   };
 
-  const close = useCallback(() => {
-    if (submitting) return;
-    onClose();
-  }, [submitting, onClose]);
+  const close = whenIdle(onClose);
 
   useEscapeKey(close);
-
-  const disabled = !canWrite || submitting;
 
   return (
     <div className={styles.formOverlay}>
@@ -106,63 +103,60 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
           void handleUpdate();
         }}
       >
-        <h2 className={styles.formTitle}>
-          {STRINGS.entities.customer} {canWrite ? STRINGS.ui.edit : STRINGS.ui.viewDetails}
-        </h2>
+        <LockFieldset locked={inFlight}>
+          <h2 className={styles.formTitle}>
+            {STRINGS.entities.customer} {canWrite ? STRINGS.ui.edit : STRINGS.ui.viewDetails}
+          </h2>
 
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
-          <input
-            className={styles.formInput}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            disabled={disabled}
-            data-testid="customer-name-input"
-            autoFocus
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
+            <input
+              className={styles.formInput}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={!canWrite}
+              data-testid="customer-name-input"
+              autoFocus
+            />
+          </div>
+
+          <CustomerFields
+            street={street}
+            setStreet={setStreet}
+            zip={zip}
+            setZip={setZip}
+            city={city}
+            setCity={setCity}
+            phone={phone}
+            setPhone={setPhone}
+            email={email}
+            setEmail={setEmail}
+            ustId={ustId}
+            setUstId={setUstId}
+            notes={notes}
+            setNotes={setNotes}
+            addressError={addressError}
+            disabled={!canWrite}
           />
-        </div>
 
-        <CustomerFields
-          street={street}
-          setStreet={setStreet}
-          zip={zip}
-          setZip={setZip}
-          city={city}
-          setCity={setCity}
-          phone={phone}
-          setPhone={setPhone}
-          email={email}
-          setEmail={setEmail}
-          ustId={ustId}
-          setUstId={setUstId}
-          notes={notes}
-          setNotes={setNotes}
-          addressError={addressError}
-          disabled={disabled}
-        />
+          {error && <div className={styles.error}>{error}</div>}
 
-        {error && <div className={styles.error}>{error}</div>}
-
-        <div className={styles.formActions}>
-          <button
-            type="button"
-            className={styles.cancelButton}
-            onClick={close}
-            disabled={submitting}
-          >
-            {STRINGS.ui.cancel}
-          </button>
-          {canWrite && (
-            <button
-              type="submit"
-              className={styles.submitButton}
-              disabled={submitting || !name.trim()}
-              data-testid="customer-save"
-            >
-              {STRINGS.ui.save}
+          <div className={styles.formActions}>
+            <button type="button" className={styles.cancelButton} onClick={close}>
+              {STRINGS.ui.cancel}
             </button>
-          )}
-        </div>
+            {canWrite && (
+              <button
+                type="submit"
+                className={styles.submitButton}
+                disabled={!name.trim()}
+                data-testid="customer-save"
+              >
+                {STRINGS.ui.save}
+              </button>
+            )}
+          </div>
+        </LockFieldset>
       </form>
     </div>
   );

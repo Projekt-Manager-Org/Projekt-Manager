@@ -1,0 +1,4 @@
+/* Layout-neutral: the fieldset only carries `disabled` to its controls. */
+.lock {
+  display: contents;
+}

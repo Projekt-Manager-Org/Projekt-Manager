@@ -26,16 +26,9 @@ interface Props {
   selectedIds: string[];
   onAdd: (id: string) => void;
   onRemove: (id: string) => void;
-  disabled?: boolean;
 }
 
-export function NotificationRuleUserPicker({
-  users,
-  selectedIds,
-  onAdd,
-  onRemove,
-  disabled = false,
-}: Props) {
+export function NotificationRuleUserPicker({ users, selectedIds, onAdd, onRemove }: Props) {
   const [search, setSearch] = useState('');
 
   // Full map lets us render a chip label for an already-selected user
@@ -74,7 +67,6 @@ export function NotificationRuleUserPicker({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={STRINGS.notifications.rules.userPickerPlaceholder}
-          disabled={disabled}
           data-testid="notification-rule-user-search"
         />
         {search.trim() !== '' && (
@@ -111,7 +103,6 @@ export function NotificationRuleUserPicker({
                   type="button"
                   className={styles.chipRemove}
                   onClick={() => onRemove(id)}
-                  disabled={disabled}
                   aria-label={STRINGS.notifications.rules.removeUser}
                   data-testid={`notification-rule-user-chip-remove-${id}`}
                 >

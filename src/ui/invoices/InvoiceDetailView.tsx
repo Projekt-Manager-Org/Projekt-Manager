@@ -38,6 +38,7 @@ import {
   UNIT_PRICE_MAX_DECIMALS,
 } from '@/domain/invoice';
 import { formatCurrencyDE, formatCalendarDateDE } from '@/domain/dateFormat';
+import { useInFlight } from '@/hooks/useInFlight';
 import { usePermission } from '@/hooks/usePermission';
 import { useInvoiceDetailStore } from '@/state/invoiceDetailStore';
 import { useInvoiceStore } from '@/state/invoiceStore';
@@ -96,7 +97,7 @@ export function InvoiceDetailView() {
   const showToast = useToastStore((s) => s.show);
 
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const cancelLock = useInFlight();
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -186,10 +187,11 @@ export function InvoiceDetailView() {
   };
 
   const handleCancelConfirm = async (reason: string) => {
-    setCancelSubmitting(true);
     setCancelError(null);
-    const outcome = await cancelInvoice(invoice.id, invoice.projectId, reason);
-    setCancelSubmitting(false);
+    const outcome = await cancelLock.run(() =>
+      cancelInvoice(invoice.id, invoice.projectId, reason),
+    );
+    if (!outcome) return; // refused: the cancel is already in flight
     if (outcome.status !== 'ok') {
       setCancelError(outcome.errorMessage);
       return;
@@ -416,11 +418,10 @@ export function InvoiceDetailView() {
 
       <InvoiceCancelDialog
         isOpen={cancelOpen}
-        submitting={cancelSubmitting}
+        submitting={cancelLock.inFlight}
         errorMessage={cancelError}
         onConfirm={(reason) => void handleCancelConfirm(reason)}
         onClose={() => {
-          if (cancelSubmitting) return;
           setCancelOpen(false);
           setCancelError(null);
         }}

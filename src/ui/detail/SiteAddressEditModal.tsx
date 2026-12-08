@@ -11,15 +11,17 @@
  *   - Save dispatches PATCH via the project store; on success the modal
  *     closes. On failure it stays open with the store's message (AC-755)
  *     so the user can retry.
- *   - Escape / overlay click cancels; both are no-ops while a save is
- *     in flight (mirrors CustomerEditForm).
+ *   - Escape / Cancel close it; neither works while a save is in flight
+ *     (AC-757).
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
 import type { Address } from '@/domain/types';
 import { useProjectStore } from '@/state/projectStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useInFlight } from '@/hooks/useInFlight';
+import { LockFieldset } from '@/ui/common/LockFieldset';
 import { SiteAddressGroup, type SiteAddressGroupHandle } from '@/ui/management/SiteAddressGroup';
 import managementStyles from '@/ui/management/Management.module.css';
 import styles from './ProjectDetail.module.css';
@@ -42,19 +44,17 @@ export function SiteAddressEditModal({ projectId, initial, customerAddress, onCl
 
   const handleRef = useRef<SiteAddressGroupHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { inFlight, run, whenIdle } = useInFlight();
 
   const handleSave = async () => {
-    if (submitting) return;
     const result = handleRef.current?.read() ?? { kind: 'valid', value: null };
     if (result.kind === 'partial') {
       setError(STRINGS.projects.siteAddressPartial);
       return;
     }
     setError(null);
-    setSubmitting(true);
-    const saved = await updateProject(projectId, { siteAddress: result.value });
-    setSubmitting(false);
+    const saved = await run(() => updateProject(projectId, { siteAddress: result.value }));
+    if (saved === undefined) return; // refused: a save is already in flight
     if (saved) {
       onClose();
       return;
@@ -65,10 +65,7 @@ export function SiteAddressEditModal({ projectId, initial, customerAddress, onCl
     clearMutationError();
   };
 
-  const close = useCallback(() => {
-    if (submitting) return;
-    onClose();
-  }, [submitting, onClose]);
+  const close = whenIdle(onClose);
 
   useEscapeKey(close);
 
@@ -81,43 +78,38 @@ export function SiteAddressEditModal({ projectId, initial, customerAddress, onCl
           void handleSave();
         }}
       >
-        <h2 className={managementStyles.formTitle}>{STRINGS.projects.siteAddressLabel}</h2>
+        <LockFieldset locked={inFlight}>
+          <h2 className={managementStyles.formTitle}>{STRINGS.projects.siteAddressLabel}</h2>
 
-        <SiteAddressGroup
-          initial={initial}
-          customerAddress={customerAddress}
-          disabled={submitting}
-          handleRef={handleRef}
-        />
+          <SiteAddressGroup
+            initial={initial}
+            customerAddress={customerAddress}
+            handleRef={handleRef}
+          />
 
-        {error && (
-          <div
-            className={styles.fieldHintError}
-            role="status"
-            data-testid="project-site-address-error"
-          >
-            {error}
+          {error && (
+            <div
+              className={styles.fieldHintError}
+              role="status"
+              data-testid="project-site-address-error"
+            >
+              {error}
+            </div>
+          )}
+
+          <div className={managementStyles.formActions}>
+            <button type="button" className={managementStyles.cancelButton} onClick={close}>
+              {STRINGS.ui.cancel}
+            </button>
+            <button
+              type="submit"
+              className={managementStyles.submitButton}
+              data-testid="project-site-save"
+            >
+              {STRINGS.ui.save}
+            </button>
           </div>
-        )}
-
-        <div className={managementStyles.formActions}>
-          <button
-            type="button"
-            className={managementStyles.cancelButton}
-            onClick={close}
-            disabled={submitting}
-          >
-            {STRINGS.ui.cancel}
-          </button>
-          <button
-            type="submit"
-            className={managementStyles.submitButton}
-            disabled={submitting}
-            data-testid="project-site-save"
-          >
-            {STRINGS.ui.save}
-          </button>
-        </div>
+        </LockFieldset>
       </form>
     </div>
   );

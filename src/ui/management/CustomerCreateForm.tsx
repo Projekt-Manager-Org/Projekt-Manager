@@ -6,14 +6,16 @@
  * duplicates are allowed, but the user must opt in.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomerStore } from '@/state/customerStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useInFlight } from '@/hooks/useInFlight';
 import { STRINGS } from '@/config/strings';
 import type { Customer } from '@/domain/types';
 import { normalizeName } from '@/domain/nameNormalize';
 import { readAddressDraft } from '@/domain/address';
+import { LockFieldset } from '../common/LockFieldset';
 import { MenuBackdrop } from '../common/MenuBackdrop';
 import styles from './Management.module.css';
 
@@ -39,7 +41,7 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
   const [ustId, setUstId] = useState('');
   const [notes, setNotes] = useState('');
   const [addressError, setAddressError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { inFlight, run, whenIdle } = useInFlight();
 
   // Client-supplied UUID for idempotent create. Stable across re-renders
   // so a retry after a transient failure replays rather than duplicating.
@@ -75,10 +77,11 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
     return matches.find((c) => normalizeName(c.name) === key) ?? null;
   }, [matches, name]);
   const effectiveMatches = name.trim() ? matches : [];
-  const effectiveDropdownOpen = matchDropdownOpen && effectiveMatches.length > 0;
+  // Picking a match closes this form — not while its create is in flight.
+  const effectiveDropdownOpen = matchDropdownOpen && effectiveMatches.length > 0 && !inFlight;
 
   const handleCreate = async () => {
-    if (submitting || !name.trim()) return;
+    if (!name.trim()) return;
 
     const addressDraft = readAddressDraft(street, zip, city);
     if (addressDraft.kind === 'partial') {
@@ -87,50 +90,39 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
     }
     setAddressError(null);
 
-    // Set submitting BEFORE any await so a second click cannot slip past
-    // the guard. `useConfirmStore.request` does not block pointer events
-    // on the underlying form and its preemption semantic silently
-    // cancels the first request if a second one opens — the combination
-    // would discard the user's first submit with no feedback.
-    setSubmitting(true);
-
-    // Soft-confirm on an exact case-insensitive duplicate — legitimate
-    // duplicates are allowed but the user must opt in.
-    if (exactMatch) {
-      const proceed = await requestConfirm(STRINGS.customers.duplicateNameConfirm(name.trim()), {
-        confirmLabel: STRINGS.ui.createAnyway,
-      });
-      if (!proceed) {
-        setSubmitting(false);
-        return;
+    // The lock spans the duplicate-name confirmation: the confirm store
+    // does not block the form behind it, and a second confirmation would
+    // preempt the first (resolving it `false`), discarding that submit.
+    await run(async () => {
+      // Soft-confirm on an exact case-insensitive duplicate — legitimate
+      // duplicates are allowed but the user must opt in.
+      if (exactMatch) {
+        const proceed = await requestConfirm(STRINGS.customers.duplicateNameConfirm(name.trim()), {
+          confirmLabel: STRINGS.ui.createAnyway,
+        });
+        if (!proceed) return;
       }
-    }
 
-    const outcome = await createCustomer({
-      id: createIdRef.current,
-      name: name.trim(),
-      phone: phone.trim() || null,
-      email: email.trim() || null,
-      address: addressDraft.value,
-      ustId: ustId.trim() || null,
-      notes: notes.trim() || null,
+      const outcome = await createCustomer({
+        id: createIdRef.current,
+        name: name.trim(),
+        phone: phone.trim() || null,
+        email: email.trim() || null,
+        address: addressDraft.value,
+        ustId: ustId.trim() || null,
+        notes: notes.trim() || null,
+      });
+
+      if (outcome.status === 'ok' || outcome.status === 'conflict') {
+        // Conflict path: the backing row already exists with different data.
+        // The form instance is unrecoverable — close it. The store has
+        // already refreshed the list and set its error message.
+        onClose();
+      }
     });
-
-    setSubmitting(false);
-
-    if (outcome.status === 'ok' || outcome.status === 'conflict') {
-      // Conflict path: the backing row already exists with different data.
-      // The form instance is unrecoverable — close it. The store has
-      // already refreshed the list and set its error message.
-      onClose();
-    }
   };
 
-  const close = useCallback(() => {
-    if (submitting) return;
-    onClose();
-  }, [submitting, onClose]);
-
+  const close = whenIdle(onClose);
   useEscapeKey(close);
 
   return (
@@ -142,103 +134,98 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
           void handleCreate();
         }}
       >
-        <h2 className={styles.formTitle}>
-          {STRINGS.entities.customer} {STRINGS.ui.create}
-        </h2>
+        <LockFieldset locked={inFlight}>
+          <h2 className={styles.formTitle}>
+            {STRINGS.entities.customer} {STRINGS.ui.create}
+          </h2>
 
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
-          <div className={styles.selectWrapper}>
-            <input
-              className={styles.formInput}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setMatchDropdownOpen(true);
-              }}
-              onFocus={() => {
-                if (effectiveMatches.length > 0) setMatchDropdownOpen(true);
-              }}
-              onBlur={() => {
-                // Tab-away path: closes the dropdown when keyboard focus
-                // leaves the input. Mouse outside-click is handled by
-                // MenuBackdrop instead. The 150 ms delay allows a click
-                // on an option (which prevent-defaults its mousedown to
-                // suppress this blur) to commit even if the order of
-                // events flips on some browsers.
-                window.setTimeout(() => setMatchDropdownOpen(false), 150);
-              }}
-              disabled={submitting}
-              data-testid="customer-name-input"
-              autoFocus
-              autoComplete="off"
-            />
-            {effectiveDropdownOpen && (
-              <>
-                <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
-                <div className={styles.selectDropdown} data-testid="customer-match-dropdown">
-                  {effectiveMatches.map((c) => (
-                    <div
-                      key={c.id}
-                      className={styles.selectOption}
-                      onMouseDown={(e) => {
-                        // Prevent the input's blur from firing before click.
-                        e.preventDefault();
-                      }}
-                      onClick={() => onSelectExisting(c)}
-                      data-testid={`customer-match-${c.id}`}
-                    >
-                      {c.name}
-                      {c.phone ? (
-                        <span className={styles.selectOptionSecondary}> — {c.phone}</span>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
+            <div className={styles.selectWrapper}>
+              <input
+                className={styles.formInput}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setMatchDropdownOpen(true);
+                }}
+                onFocus={() => {
+                  if (effectiveMatches.length > 0) setMatchDropdownOpen(true);
+                }}
+                onBlur={() => {
+                  // Tab-away path: closes the dropdown when keyboard focus
+                  // leaves the input. Mouse outside-click is handled by
+                  // MenuBackdrop instead. The 150 ms delay allows a click
+                  // on an option (which prevent-defaults its mousedown to
+                  // suppress this blur) to commit even if the order of
+                  // events flips on some browsers.
+                  window.setTimeout(() => setMatchDropdownOpen(false), 150);
+                }}
+                data-testid="customer-name-input"
+                autoFocus
+                autoComplete="off"
+              />
+              {effectiveDropdownOpen && (
+                <>
+                  <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
+                  <div className={styles.selectDropdown} data-testid="customer-match-dropdown">
+                    {effectiveMatches.map((c) => (
+                      <div
+                        key={c.id}
+                        className={styles.selectOption}
+                        onMouseDown={(e) => {
+                          // Prevent the input's blur from firing before click.
+                          e.preventDefault();
+                        }}
+                        onClick={() => onSelectExisting(c)}
+                        data-testid={`customer-match-${c.id}`}
+                      >
+                        {c.name}
+                        {c.phone ? (
+                          <span className={styles.selectOptionSecondary}> — {c.phone}</span>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
 
-        <CustomerFields
-          street={street}
-          setStreet={setStreet}
-          zip={zip}
-          setZip={setZip}
-          city={city}
-          setCity={setCity}
-          phone={phone}
-          setPhone={setPhone}
-          email={email}
-          setEmail={setEmail}
-          ustId={ustId}
-          setUstId={setUstId}
-          notes={notes}
-          setNotes={setNotes}
-          addressError={addressError}
-          disabled={submitting}
-        />
+          <CustomerFields
+            street={street}
+            setStreet={setStreet}
+            zip={zip}
+            setZip={setZip}
+            city={city}
+            setCity={setCity}
+            phone={phone}
+            setPhone={setPhone}
+            email={email}
+            setEmail={setEmail}
+            ustId={ustId}
+            setUstId={setUstId}
+            notes={notes}
+            setNotes={setNotes}
+            addressError={addressError}
+          />
 
-        {error && <div className={styles.error}>{error}</div>}
+          {error && <div className={styles.error}>{error}</div>}
 
-        <div className={styles.formActions}>
-          <button
-            type="button"
-            className={styles.cancelButton}
-            onClick={close}
-            disabled={submitting}
-          >
-            {STRINGS.ui.cancel}
-          </button>
-          <button
-            type="submit"
-            className={styles.submitButton}
-            disabled={submitting || !name.trim()}
-            data-testid="customer-submit"
-          >
-            {STRINGS.ui.create}
-          </button>
-        </div>
+          <div className={styles.formActions}>
+            <button type="button" className={styles.cancelButton} onClick={close}>
+              {STRINGS.ui.cancel}
+            </button>
+            <button
+              type="submit"
+              className={styles.submitButton}
+              disabled={!name.trim()}
+              data-testid="customer-submit"
+            >
+              {STRINGS.ui.create}
+            </button>
+          </div>
+        </LockFieldset>
       </form>
     </div>
   );
@@ -260,7 +247,8 @@ interface CustomerFieldsProps {
   notes: string;
   setNotes: (v: string) => void;
   addressError: string | null;
-  disabled: boolean;
+  /** Read-only view for a user without write permission. */
+  disabled?: boolean;
 }
 
 export function CustomerFields(props: CustomerFieldsProps) {

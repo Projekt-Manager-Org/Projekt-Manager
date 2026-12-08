@@ -3,15 +3,17 @@
  * reset password, deactivate, reactivate, delete.
  */
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useAuthStore } from '@/state/authStore';
 import { useUserStore } from '@/state/userStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useInFlight } from '@/hooks/useInFlight';
 import { STRINGS } from '@/config/strings';
 import { hasPermission } from '@/config/permissions';
 import type { User } from '@/domain/types';
+import { LockFieldset } from '../common/LockFieldset';
 import styles from './Management.module.css';
 
 const AVAILABLE_ROLES = Object.keys(STRINGS.roles);
@@ -35,7 +37,9 @@ export function UserDetailPanel({ user, onClose }: Props) {
   const error = useUserStore((s) => s.error);
   const requestConfirm = useConfirmStore((s) => s.request);
 
-  const [submitting, setSubmitting] = useState(false);
+  // The reset dialog's lock; it freezes the whole panel, whose close
+  // would close the reset with it (AC-757).
+  const { inFlight, run, whenIdle } = useInFlight();
   const [resetOpen, setResetOpen] = useState(false);
   const [resetPw, setResetPw] = useState('');
   const [resetPwConfirm, setResetPwConfirm] = useState('');
@@ -78,10 +82,7 @@ export function UserDetailPanel({ user, onClose }: Props) {
 
   const resetPwMatch = resetPw === resetPwConfirm;
 
-  const close = useCallback(() => {
-    if (submitting) return;
-    onClose();
-  }, [submitting, onClose]);
+  const close = whenIdle(onClose);
 
   useEscapeKey(close);
 
@@ -107,11 +108,9 @@ export function UserDetailPanel({ user, onClose }: Props) {
   };
 
   const handleResetPassword = async () => {
-    if (submitting || !resetPw.trim() || !resetPwMatch) return;
-    setSubmitting(true);
+    if (!resetPw.trim() || !resetPwMatch) return;
 
-    const ok = await resetUserPassword(user.id, resetPw);
-    setSubmitting(false);
+    const ok = await run(() => resetUserPassword(user.id, resetPw));
 
     if (ok) {
       setResetSuccess(true);
@@ -128,12 +127,11 @@ export function UserDetailPanel({ user, onClose }: Props) {
     clearError();
   };
 
-  const cancelResetForm = () => {
-    if (submitting) return;
+  const cancelResetForm = whenIdle(() => {
     setResetOpen(false);
     setResetPw('');
     setResetPwConfirm('');
-  };
+  });
 
   // The reset is a dialog on top of the panel: Escape closes it first (AC-758).
   useEscapeKey(cancelResetForm, resetOpen);
@@ -141,188 +139,181 @@ export function UserDetailPanel({ user, onClose }: Props) {
   return (
     <div className={styles.formOverlay}>
       <div className={styles.formPanel}>
-        <h2 className={styles.formTitle}>{user.displayName}</h2>
+        <LockFieldset locked={inFlight}>
+          <h2 className={styles.formTitle}>{user.displayName}</h2>
 
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.username}</label>
-          <div>{user.username}</div>
-        </div>
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.username}</label>
+            <div>{user.username}</div>
+          </div>
 
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.displayName}</label>
-          {canManage ? (
-            <input
-              className={styles.formInput}
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={saveDisplayName}
-              disabled={submitting}
-              data-testid="user-panel-displayname-input"
-            />
-          ) : (
-            <div>{user.displayName}</div>
-          )}
-        </div>
-
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.roles}</label>
-          {canManage ? (
-            <div className={styles.checkboxGroup}>
-              {AVAILABLE_ROLES.map((role) => (
-                <label key={role} className={styles.checkboxLabel}>
-                  <input
-                    type="checkbox"
-                    checked={rolesDraft.includes(role)}
-                    onChange={() => void toggleRole(role)}
-                    disabled={submitting || savingRoles || !canToggleRole(role)}
-                    data-testid={`user-panel-role-${role}`}
-                  />
-                  {STRINGS.roles[role]}
-                </label>
-              ))}
-            </div>
-          ) : (
-            <div>{user.roles.map((r) => STRINGS.roles[r] ?? r).join(', ')}</div>
-          )}
-        </div>
-
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.email}</label>
-          {canManage ? (
-            <input
-              className={styles.formInput}
-              type="email"
-              value={emailDraft}
-              onChange={(e) => setEmailDraft(e.target.value)}
-              onBlur={() => {
-                const trimmed = emailDraft.trim();
-                const next = trimmed ? trimmed : null;
-                if (next === (user.email ?? null)) return;
-                void updateUser(user.id, { email: next }).then((ok) => {
-                  if (!ok) setEmailDraft(user.email ?? '');
-                });
-              }}
-              disabled={submitting}
-              data-testid="user-email-input"
-              autoComplete="email"
-            />
-          ) : (
-            <div>{user.email ?? '—'}</div>
-          )}
-        </div>
-
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.ui.status}</label>
-          <span
-            className={`${styles.badge} ${user.active ? styles.badgeActive : styles.badgeInactive}`}
-          >
-            {user.active ? STRINGS.ui.active : STRINGS.ui.inactive}
-          </span>
-        </div>
-
-        {canManage && resetOpen && (
-          <div className={styles.sectionDivider}>
-            {resetSuccess ? (
-              <div className={styles.resultBox}>{STRINGS.password.resetSuccess}</div>
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.displayName}</label>
+            {canManage ? (
+              <input
+                className={styles.formInput}
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={saveDisplayName}
+                data-testid="user-panel-displayname-input"
+              />
             ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleResetPassword();
-                }}
-              >
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>{STRINGS.password.newPassword} *</label>
-                  <input
-                    className={styles.formInput}
-                    type="password"
-                    value={resetPw}
-                    onChange={(e) => setResetPw(e.target.value)}
-                    disabled={submitting}
-                    data-testid="user-reset-pw-input"
-                    autoFocus
-                  />
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>{STRINGS.password.confirm} *</label>
-                  <input
-                    className={styles.formInput}
-                    type="password"
-                    value={resetPwConfirm}
-                    onChange={(e) => setResetPwConfirm(e.target.value)}
-                    disabled={submitting}
-                    data-testid="user-reset-pw-confirm"
-                  />
-                  {resetPw && resetPwConfirm && !resetPwMatch && (
-                    <div className={styles.error}>{STRINGS.password.mismatch}</div>
-                  )}
-                </div>
-                <div className={styles.formActions}>
-                  <button
-                    type="button"
-                    className={styles.cancelButton}
-                    onClick={cancelResetForm}
-                    disabled={submitting}
-                  >
-                    {STRINGS.ui.cancel}
-                  </button>
-                  <button
-                    type="submit"
-                    className={styles.submitButton}
-                    disabled={submitting || !resetPw.trim() || !resetPwMatch}
-                    data-testid="user-reset-pw-submit"
-                  >
-                    {STRINGS.password.resetPassword}
-                  </button>
-                </div>
-              </form>
+              <div>{user.displayName}</div>
             )}
           </div>
-        )}
 
-        {error && <div className={styles.error}>{error}</div>}
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.roles}</label>
+            {canManage ? (
+              <div className={styles.checkboxGroup}>
+                {AVAILABLE_ROLES.map((role) => (
+                  <label key={role} className={styles.checkboxLabel}>
+                    <input
+                      type="checkbox"
+                      checked={rolesDraft.includes(role)}
+                      onChange={() => void toggleRole(role)}
+                      disabled={savingRoles || !canToggleRole(role)}
+                      data-testid={`user-panel-role-${role}`}
+                    />
+                    {STRINGS.roles[role]}
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <div>{user.roles.map((r) => STRINGS.roles[r] ?? r).join(', ')}</div>
+            )}
+          </div>
 
-        <div className={styles.formActions}>
-          <button className={styles.cancelButton} onClick={close} disabled={submitting}>
-            {STRINGS.ui.close}
-          </button>
-          {canManage && !resetOpen && (
-            <button
-              className={styles.actionButton}
-              onClick={openResetForm}
-              data-testid="user-reset-pw-button"
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.email}</label>
+            {canManage ? (
+              <input
+                className={styles.formInput}
+                type="email"
+                value={emailDraft}
+                onChange={(e) => setEmailDraft(e.target.value)}
+                onBlur={() => {
+                  const trimmed = emailDraft.trim();
+                  const next = trimmed ? trimmed : null;
+                  if (next === (user.email ?? null)) return;
+                  void updateUser(user.id, { email: next }).then((ok) => {
+                    if (!ok) setEmailDraft(user.email ?? '');
+                  });
+                }}
+                data-testid="user-email-input"
+                autoComplete="email"
+              />
+            ) : (
+              <div>{user.email ?? '—'}</div>
+            )}
+          </div>
+
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.ui.status}</label>
+            <span
+              className={`${styles.badge} ${user.active ? styles.badgeActive : styles.badgeInactive}`}
             >
-              {STRINGS.password.resetPassword}
-            </button>
+              {user.active ? STRINGS.ui.active : STRINGS.ui.inactive}
+            </span>
+          </div>
+
+          {canManage && resetOpen && (
+            <div className={styles.sectionDivider}>
+              {resetSuccess ? (
+                <div className={styles.resultBox}>{STRINGS.password.resetSuccess}</div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleResetPassword();
+                  }}
+                >
+                  <div className={styles.formGroup}>
+                    <label className={styles.formLabel}>{STRINGS.password.newPassword} *</label>
+                    <input
+                      className={styles.formInput}
+                      type="password"
+                      value={resetPw}
+                      onChange={(e) => setResetPw(e.target.value)}
+                      data-testid="user-reset-pw-input"
+                      autoFocus
+                    />
+                  </div>
+                  <div className={styles.formGroup}>
+                    <label className={styles.formLabel}>{STRINGS.password.confirm} *</label>
+                    <input
+                      className={styles.formInput}
+                      type="password"
+                      value={resetPwConfirm}
+                      onChange={(e) => setResetPwConfirm(e.target.value)}
+                      data-testid="user-reset-pw-confirm"
+                    />
+                    {resetPw && resetPwConfirm && !resetPwMatch && (
+                      <div className={styles.error}>{STRINGS.password.mismatch}</div>
+                    )}
+                  </div>
+                  <div className={styles.formActions}>
+                    <button type="button" className={styles.cancelButton} onClick={cancelResetForm}>
+                      {STRINGS.ui.cancel}
+                    </button>
+                    <button
+                      type="submit"
+                      className={styles.submitButton}
+                      disabled={!resetPw.trim() || !resetPwMatch}
+                      data-testid="user-reset-pw-submit"
+                    >
+                      {STRINGS.password.resetPassword}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
-          {canManage && user.active && (
-            <button
-              className={styles.dangerButton}
-              onClick={() => void handleDeactivate()}
-              data-testid="user-deactivate-button"
-            >
-              {STRINGS.ui.deactivate}
+
+          {error && <div className={styles.error}>{error}</div>}
+
+          <div className={styles.formActions}>
+            <button className={styles.cancelButton} onClick={close}>
+              {STRINGS.ui.close}
             </button>
-          )}
-          {canManage && !user.active && (
-            <button
-              className={styles.actionButton}
-              onClick={() => void handleReactivate()}
-              data-testid="user-reactivate-button"
-            >
-              {STRINGS.ui.reactivate}
-            </button>
-          )}
-          {canDelete && user.id !== authUser?.id && (
-            <button
-              className={styles.dangerButton}
-              onClick={() => void handleDelete()}
-              data-testid="user-delete-button"
-            >
-              {STRINGS.ui.delete}
-            </button>
-          )}
-        </div>
+            {canManage && !resetOpen && (
+              <button
+                className={styles.actionButton}
+                onClick={openResetForm}
+                data-testid="user-reset-pw-button"
+              >
+                {STRINGS.password.resetPassword}
+              </button>
+            )}
+            {canManage && user.active && (
+              <button
+                className={styles.dangerButton}
+                onClick={() => void handleDeactivate()}
+                data-testid="user-deactivate-button"
+              >
+                {STRINGS.ui.deactivate}
+              </button>
+            )}
+            {canManage && !user.active && (
+              <button
+                className={styles.actionButton}
+                onClick={() => void handleReactivate()}
+                data-testid="user-reactivate-button"
+              >
+                {STRINGS.ui.reactivate}
+              </button>
+            )}
+            {canDelete && user.id !== authUser?.id && (
+              <button
+                className={styles.dangerButton}
+                onClick={() => void handleDelete()}
+                data-testid="user-delete-button"
+              >
+                {STRINGS.ui.delete}
+              </button>
+            )}
+          </div>
+        </LockFieldset>
       </div>
     </div>
   );

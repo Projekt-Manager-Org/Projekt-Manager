@@ -49,7 +49,7 @@ export interface UseDialogA11yInput {
 }
 
 const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 export function useDialogA11y(input: UseDialogA11yInput): void {
   const { isOpen, dialogRef, onOpenedFocus, onEscape } = input;
