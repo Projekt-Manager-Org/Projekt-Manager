@@ -27,6 +27,7 @@
 
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { STRINGS } from '@/config/strings';
+import { useInFlight } from '@/hooks/useInFlight';
 import { useAuthStore } from '@/state/authStore';
 import {
   useCompanyProfileStore,
@@ -185,7 +186,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
   const isOwner = (authUser?.roles ?? []).includes('owner');
 
   const [values, setValues] = useState<FormValues>(() => profileToFormValues(profile));
-  const [submitting, setSubmitting] = useState(false);
+  const { inFlight, run } = useInFlight();
   // Show validation errors after a submit attempt — keeps the form
   // quiet on first paint while still surfacing field-level guidance
   // the moment the owner tries to save with an incomplete row. AC-724
@@ -203,7 +204,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
   const firstInvalid = firstInvalidFieldKey(values);
 
   const handleSubmit = async () => {
-    if (!isOwner || submitting) return;
+    if (!isOwner) return;
     if (firstInvalid !== null) {
       setShowErrors(true);
       // Focus + scroll the offending input so the error is obvious
@@ -217,7 +218,6 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
       return;
     }
 
-    setSubmitting(true);
     const payload: CompanyProfileSavePayload = {
       companyName: values.companyName.trim(),
       address: {
@@ -232,8 +232,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
       footerText: values.footerText.trim() || null,
       defaultTaxMode: values.defaultTaxMode,
     };
-    await saveProfile(profile.version, payload);
-    setSubmitting(false);
+    await run(() => saveProfile(profile.version, payload));
   };
 
   // For non-owner: inputs stay visible-but-frozen via `readOnly` so the
@@ -315,7 +314,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
             <button
               type="submit"
               className={styles.saveButton}
-              disabled={submitting}
+              disabled={inFlight}
               data-testid="company-profile-save"
             >
               {STRINGS.companyProfile.save}

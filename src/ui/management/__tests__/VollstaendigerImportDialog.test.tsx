@@ -188,12 +188,12 @@ describe('VollstaendigerImportDialog — confirm (AC-161)', () => {
 });
 
 /** Confirm a fresh import; `upload` is the store action the dialog then calls. */
-async function startImport(upload: () => Promise<void>): Promise<void> {
+async function startImport(upload: () => Promise<void>, onClose = vi.fn()): Promise<void> {
   const createSpy = vi.fn(async () => {
     useImportJobStore.setState({ job: makeJob({ status: 'pending', bytesTotal: 2048 }) });
   });
   useImportJobStore.setState({ create: createSpy, upload: vi.fn(upload) });
-  render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
+  render(<VollstaendigerImportDialog file={makeFile()} onClose={onClose} />);
   fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
     target: { value: RESTORE_CONFIRMATION_PHRASE },
   });
@@ -216,6 +216,20 @@ describe('VollstaendigerImportDialog — uploading (AC-602)', () => {
     const bytes = within(dialog).getByTestId('import-job-upload-bytes');
     expect(bytes).toHaveAttribute('data-bytes-done', '1536');
     expect(bytes).toHaveAttribute('data-bytes-total', '2048');
+  });
+});
+
+describe('VollstaendigerImportDialog — Escape while uploading (AC-758)', () => {
+  it('closes the dialog while this page uploads', async () => {
+    const onClose = vi.fn();
+    await startImport(() => {
+      useImportJobStore.setState({ uploading: true });
+      return new Promise<void>(() => {});
+    }, onClose);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

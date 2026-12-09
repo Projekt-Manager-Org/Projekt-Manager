@@ -20,7 +20,7 @@
  * fails on another branch.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { NotificationRule } from '@/domain/notifications';
 import {
   NOTIFICATION_EVENT_CLASSES,
@@ -33,8 +33,10 @@ import { ROLE_KEYS } from '@/config/roleKeys';
 import { STATE_CONFIGS } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useInFlight } from '@/hooks/useInFlight';
 import { useNotificationRuleStore } from '@/state/notificationRuleStore';
 import { useUserStore } from '@/state/userStore';
+import { LockFieldset } from '../common/LockFieldset';
 import { NotificationRuleUserPicker } from './NotificationRuleUserPicker';
 import styles from './Management.module.css';
 
@@ -70,7 +72,7 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
   );
   const [userIds, setUserIds] = useState<string[]>(rule?.recipientSpec.userIds ?? []);
   const [enabled, setEnabled] = useState<boolean>(rule?.enabled ?? true);
-  const [submitting, setSubmitting] = useState(false);
+  const { inFlight, run, whenIdle } = useInFlight();
 
   useEffect(() => {
     void fetchUsers();
@@ -89,10 +91,7 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
   const isTransition = TRANSITION_EVENT_CLASSES.has(eventClass);
   const isProjectScoped = PROJECT_SCOPED_EVENT_CLASSES.has(eventClass);
 
-  const close = useCallback(() => {
-    if (submitting) return;
-    onClose();
-  }, [submitting, onClose]);
+  const close = whenIdle(onClose);
 
   useEscapeKey(close);
 
@@ -118,11 +117,10 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
   const effectiveAssignedWorkers = isProjectScoped && includeAssignedWorkers;
 
   const hasRecipient = selectedRoles.length > 0 || effectiveAssignedWorkers || userIds.length > 0;
-  const canSubmit = !submitting && hasRecipient;
+  const canSubmit = hasRecipient;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
-    setSubmitting(true);
 
     const payload = {
       eventClass,
@@ -135,9 +133,7 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
       enabled,
     };
 
-    const ok = rule ? await updateRule(rule.id, payload) : await createRule(payload);
-
-    setSubmitting(false);
+    const ok = await run(() => (rule ? updateRule(rule.id, payload) : createRule(payload)));
     if (ok) onSaved();
   };
 
@@ -151,130 +147,122 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
           void handleSubmit();
         }}
       >
-        <h2 className={styles.formTitle}>
-          {rule ? STRINGS.notifications.rules.editTitle : STRINGS.notifications.rules.createTitle}
-        </h2>
+        <LockFieldset locked={inFlight}>
+          <h2 className={styles.formTitle}>
+            {rule ? STRINGS.notifications.rules.editTitle : STRINGS.notifications.rules.createTitle}
+          </h2>
 
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel} htmlFor="notification-rule-event-select">
-            {STRINGS.notifications.rules.event} *
-          </label>
-          <select
-            id="notification-rule-event-select"
-            className={styles.formSelect}
-            value={eventClass}
-            onChange={(e) => setEventClass(e.target.value as NotificationEventClass)}
-            disabled={submitting}
-            data-testid="notification-rule-event-select"
-          >
-            {NOTIFICATION_EVENT_CLASSES.map((ec) => (
-              <option key={ec} value={ec}>
-                {NOTIFICATION_EVENT_LABELS[ec]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {isTransition && (
           <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor="notification-rule-state-filter">
-              {STRINGS.notifications.rules.stateFilter}
+            <label className={styles.formLabel} htmlFor="notification-rule-event-select">
+              {STRINGS.notifications.rules.event} *
             </label>
             <select
-              id="notification-rule-state-filter"
+              id="notification-rule-event-select"
               className={styles.formSelect}
-              value={stateFilter}
-              onChange={(e) => setStateFilter(e.target.value)}
-              disabled={submitting}
-              data-testid="notification-rule-state-filter"
+              value={eventClass}
+              onChange={(e) => setEventClass(e.target.value as NotificationEventClass)}
+              data-testid="notification-rule-event-select"
             >
-              <option value="">{STRINGS.notifications.rules.stateFilterAny}</option>
-              {STATE_CONFIGS.map((cfg) => (
-                <option key={cfg.key} value={cfg.key}>
-                  {cfg.label}
+              {NOTIFICATION_EVENT_CLASSES.map((ec) => (
+                <option key={ec} value={ec}>
+                  {NOTIFICATION_EVENT_LABELS[ec]}
                 </option>
               ))}
             </select>
           </div>
-        )}
 
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel}>{STRINGS.notifications.rules.recipientRoles}</label>
-          <div className={styles.checkboxGroup}>
-            {ROLE_KEYS.map((role) => (
-              <label key={role} className={styles.checkboxLabel}>
-                <input
-                  type="checkbox"
-                  checked={selectedRoles.includes(role)}
-                  onChange={() => toggleRole(role)}
-                  disabled={submitting}
-                  data-testid={`notification-rule-role-${role}`}
-                />
-                {STRINGS.roles[role] ?? role}
+          {isTransition && (
+            <div className={styles.formGroup}>
+              <label className={styles.formLabel} htmlFor="notification-rule-state-filter">
+                {STRINGS.notifications.rules.stateFilter}
               </label>
-            ))}
+              <select
+                id="notification-rule-state-filter"
+                className={styles.formSelect}
+                value={stateFilter}
+                onChange={(e) => setStateFilter(e.target.value)}
+                data-testid="notification-rule-state-filter"
+              >
+                <option value="">{STRINGS.notifications.rules.stateFilterAny}</option>
+                {STATE_CONFIGS.map((cfg) => (
+                  <option key={cfg.key} value={cfg.key}>
+                    {cfg.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel}>{STRINGS.notifications.rules.recipientRoles}</label>
+            <div className={styles.checkboxGroup}>
+              {ROLE_KEYS.map((role) => (
+                <label key={role} className={styles.checkboxLabel}>
+                  <input
+                    type="checkbox"
+                    checked={selectedRoles.includes(role)}
+                    onChange={() => toggleRole(role)}
+                    data-testid={`notification-rule-role-${role}`}
+                  />
+                  {STRINGS.roles[role] ?? role}
+                </label>
+              ))}
+            </div>
           </div>
-        </div>
 
-        <div className={styles.formGroup}>
-          <label className={styles.checkboxLabel}>
-            <input
-              type="checkbox"
-              checked={effectiveAssignedWorkers}
-              onChange={(e) => setIncludeAssignedWorkers(e.target.checked)}
-              disabled={submitting || !isProjectScoped}
-              data-testid="notification-rule-assigned-workers-toggle"
+          <div className={styles.formGroup}>
+            <label className={styles.checkboxLabel}>
+              <input
+                type="checkbox"
+                checked={effectiveAssignedWorkers}
+                onChange={(e) => setIncludeAssignedWorkers(e.target.checked)}
+                disabled={!isProjectScoped}
+                data-testid="notification-rule-assigned-workers-toggle"
+              />
+              {STRINGS.notifications.rules.recipientAssignedWorkers}
+            </label>
+          </div>
+
+          <div className={styles.formGroup}>
+            <label className={styles.formLabel} htmlFor="notification-rule-user-search">
+              {STRINGS.notifications.rules.recipientUsers}
+            </label>
+            <NotificationRuleUserPicker
+              users={users}
+              selectedIds={userIds}
+              onAdd={addUser}
+              onRemove={removeUser}
             />
-            {STRINGS.notifications.rules.recipientAssignedWorkers}
-          </label>
-        </div>
+          </div>
 
-        <div className={styles.formGroup}>
-          <label className={styles.formLabel} htmlFor="notification-rule-user-search">
-            {STRINGS.notifications.rules.recipientUsers}
-          </label>
-          <NotificationRuleUserPicker
-            users={users}
-            selectedIds={userIds}
-            onAdd={addUser}
-            onRemove={removeUser}
-            disabled={submitting}
-          />
-        </div>
+          <div className={styles.formGroup}>
+            <label className={styles.checkboxLabel}>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+                data-testid="notification-rule-enabled-toggle"
+              />
+              {STRINGS.notifications.rules.enabled}
+            </label>
+          </div>
 
-        <div className={styles.formGroup}>
-          <label className={styles.checkboxLabel}>
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-              disabled={submitting}
-              data-testid="notification-rule-enabled-toggle"
-            />
-            {STRINGS.notifications.rules.enabled}
-          </label>
-        </div>
+          {storeError && <div className={styles.error}>{storeError}</div>}
 
-        {storeError && <div className={styles.error}>{storeError}</div>}
-
-        <div className={styles.formActions}>
-          <button
-            type="button"
-            className={styles.cancelButton}
-            onClick={close}
-            disabled={submitting}
-          >
-            {STRINGS.ui.cancel}
-          </button>
-          <button
-            type="submit"
-            className={styles.submitButton}
-            disabled={!canSubmit}
-            data-testid="notification-rule-submit"
-          >
-            {STRINGS.ui.save}
-          </button>
-        </div>
+          <div className={styles.formActions}>
+            <button type="button" className={styles.cancelButton} onClick={close}>
+              {STRINGS.ui.cancel}
+            </button>
+            <button
+              type="submit"
+              className={styles.submitButton}
+              disabled={!canSubmit}
+              data-testid="notification-rule-submit"
+            >
+              {STRINGS.ui.save}
+            </button>
+          </div>
+        </LockFieldset>
       </form>
     </div>
   );

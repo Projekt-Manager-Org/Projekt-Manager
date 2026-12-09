@@ -126,17 +126,16 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
       priorJob?.status === 'failed');
   const tracking = isResume || confirmClicked;
 
-  // Escape closes in every phase EXCEPT an active client upload: closing then
-  // would abandon bytes mid-stream. Confirm/processing/summary/
-  // failed are safe — the job is server-side or not yet started, and the
-  // resume probe re-attaches.
+  // Escape closes in every phase (AC-758). Closing never stops the import:
+  // an active upload continues in the store, the server-side job continues,
+  // and reopening the dialog re-attaches to the job.
   useDialogA11y({
     isOpen: true,
     dialogRef,
     onOpenedFocus: useCallback(() => {
       (inputFocusRef.current ?? buttonFocusRef.current)?.focus();
     }, []),
-    onEscape: uploading ? undefined : onClose,
+    onEscape: onClose,
   });
 
   // Confirm until we have a job to track: a fresh open (or the brief window

@@ -21,6 +21,7 @@ import userEvent from '@testing-library/user-event';
 import type { ApiResult } from '@/api/client';
 import type { Customer } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
+import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 type CustomerCreateResult = ApiResult<Customer>;
 type CustomerListResult = ApiResult<{ customers: Customer[]; total: number }>;
@@ -229,75 +230,42 @@ describe('CustomerManagement — name autocomplete', () => {
   });
 });
 
-describe('AC-756: CustomerManagement — a create in flight sends no second request', () => {
-  it('ignores a repeated submit and its duplicate-name confirmation', async () => {
-    // An existing customer with the same name: each submit asks for confirmation.
+describe('AC-757: CustomerManagement — a dialog is locked while its save is in flight', () => {
+  it('locks the create form, its name matches included', async () => {
+    const create = deferred<CustomerCreateResult>();
+    customerCreateMock.mockReturnValue(create.promise);
     customerListMock.mockResolvedValue(
-      ok({ customers: [{ id: 'c-1', name: 'Ada' } as Customer], total: 1 }),
+      ok({ customers: [{ id: 'c-1', name: 'Adalbert' } as Customer], total: 1 }),
     );
-    let resolveCreate!: (r: CustomerCreateResult) => void;
-    customerCreateMock.mockImplementation(
-      () => new Promise<CustomerCreateResult>((r) => (resolveCreate = r)),
-    );
-    const confirm = () =>
-      act(async () => {
-        useConfirmStore.getState().resolve(true);
-      });
 
     render(<CustomerManagement />);
     await userEvent.click(screen.getByTestId('customer-create-button'));
+    // Enter submits with the match list open; picking a match would close the form.
     await userEvent.type(screen.getByTestId('customer-name-input'), 'Ada');
-    // The exact match is known only once the autocomplete fetch settles.
-    await waitFor(() =>
-      expect(customerListMock).toHaveBeenCalledWith(expect.objectContaining({ search: 'Ada' })),
-    );
-    const submit = screen.getByTestId('customer-submit');
-    await userEvent.click(submit);
-    await confirm();
+    await screen.findByTestId('customer-match-c-1');
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
 
-    await userEvent.click(submit);
-    fireEvent.submit(submit.closest('form')!);
-    await confirm();
-    await act(async () => {
-      resolveCreate(ok({ id: 'srv-1', name: 'Ada' } as Customer));
-    });
+    await expectDialogLocked(screen.getByTestId('customer-name-input').closest('form')!);
+    expect(screen.queryByTestId('customer-match-c-1')).toBeNull();
 
-    expect(customerCreateMock).toHaveBeenCalledTimes(1);
+    await act(async () => create.resolve(ok({ id: 'srv-1', name: 'Neukunde' } as Customer)));
   });
-});
 
-describe('AC-757: CustomerManagement — the create form is frozen while its save is in flight', () => {
-  it('disables every input and ignores Escape until the request resolves', async () => {
-    let resolveCreate!: (r: CustomerCreateResult) => void;
-    customerCreateMock.mockImplementation(
-      () => new Promise<CustomerCreateResult>((r) => (resolveCreate = r)),
-    );
+  it('locks the edit form', async () => {
+    const stored = { id: 'c-1', name: 'Ada', address: null, version: 1 } as Customer;
+    const update = deferred<ApiResult<Customer>>();
+    vi.mocked(customerApi.update).mockReturnValue(update.promise);
+    customerListMock.mockResolvedValue(ok({ customers: [stored], total: 1 }));
 
     render(<CustomerManagement />);
-    await userEvent.click(screen.getByTestId('customer-create-button'));
-    await userEvent.type(screen.getByTestId('customer-name-input'), 'Neukunde');
-    await userEvent.click(screen.getByTestId('customer-submit'));
-    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
+    await userEvent.click(await screen.findByText('Ada'));
+    await userEvent.click(screen.getByTestId('customer-save'));
+    await waitFor(() => expect(customerApi.update).toHaveBeenCalledTimes(1));
 
-    for (const id of [
-      'customer-name-input',
-      'customer-street-input',
-      'customer-zip-input',
-      'customer-city-input',
-      'customer-ustid-input',
-      'customer-notes-input',
-    ]) {
-      expect(screen.getByTestId(id), id).toBeDisabled();
-    }
-    expect(screen.getByRole('button', { name: STRINGS.ui.cancel })).toBeDisabled();
-    await userEvent.keyboard('{Escape}');
-    expect(screen.getByTestId('customer-name-input')).toBeInTheDocument();
+    await expectDialogLocked(screen.getByTestId('customer-save').closest('form')!);
 
-    await act(async () => {
-      resolveCreate(ok({ id: 'srv-1', name: 'Neukunde' } as Customer));
-    });
-    await waitFor(() => expect(screen.queryByTestId('customer-name-input')).toBeNull());
+    await act(async () => update.resolve(ok(stored)));
   });
 });
 

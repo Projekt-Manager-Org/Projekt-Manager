@@ -5,9 +5,11 @@
  * Calls POST /api/auth/change-password (current + new + confirmation).
  */
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { changePassword } from '@/state/authStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useInFlight } from '@/hooks/useInFlight';
+import { LockFieldset } from '@/ui/common/LockFieldset';
 import { STRINGS } from '@/config/strings';
 import styles from '../management/Management.module.css';
 
@@ -19,7 +21,7 @@ export function PasswordChangeModal({ onClose }: Props) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { inFlight, run, whenIdle } = useInFlight();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
@@ -27,21 +29,16 @@ export function PasswordChangeModal({ onClose }: Props) {
   const canSubmit =
     currentPassword.trim() && newPassword.trim() && confirmPassword.trim() && passwordsMatch;
 
-  const safeClose = useCallback(() => {
-    if (submitting) return;
-    onClose();
-  }, [submitting, onClose]);
+  const safeClose = whenIdle(onClose);
 
   useEscapeKey(safeClose);
 
   const handleSubmit = async () => {
-    if (submitting || !canSubmit) return;
-    setSubmitting(true);
+    if (!canSubmit) return;
     setError(null);
 
-    const result = await changePassword(currentPassword, newPassword);
-
-    setSubmitting(false);
+    const result = await run(() => changePassword(currentPassword, newPassword));
+    if (!result) return; // refused: the change is already in flight
     if (!result.ok) {
       setError(result.error.message);
       return;
@@ -75,68 +72,62 @@ export function PasswordChangeModal({ onClose }: Props) {
             void handleSubmit();
           }}
         >
-          <h2 className={styles.formTitle}>{STRINGS.password.change}</h2>
+          <LockFieldset locked={inFlight}>
+            <h2 className={styles.formTitle}>{STRINGS.password.change}</h2>
 
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.password.currentPassword} *</label>
-            <input
-              className={styles.formInput}
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              disabled={submitting}
-              data-testid="pw-change-current"
-              autoFocus
-            />
-          </div>
+            <div className={styles.formGroup}>
+              <label className={styles.formLabel}>{STRINGS.password.currentPassword} *</label>
+              <input
+                className={styles.formInput}
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                data-testid="pw-change-current"
+                autoFocus
+              />
+            </div>
 
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.password.newPassword} *</label>
-            <input
-              className={styles.formInput}
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              disabled={submitting}
-              data-testid="pw-change-new"
-            />
-          </div>
+            <div className={styles.formGroup}>
+              <label className={styles.formLabel}>{STRINGS.password.newPassword} *</label>
+              <input
+                className={styles.formInput}
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                data-testid="pw-change-new"
+              />
+            </div>
 
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.password.confirm} *</label>
-            <input
-              className={styles.formInput}
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              disabled={submitting}
-              data-testid="pw-change-confirm"
-            />
-            {newPassword && confirmPassword && !passwordsMatch && (
-              <div className={styles.error}>{STRINGS.password.mismatch}</div>
-            )}
-          </div>
+            <div className={styles.formGroup}>
+              <label className={styles.formLabel}>{STRINGS.password.confirm} *</label>
+              <input
+                className={styles.formInput}
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                data-testid="pw-change-confirm"
+              />
+              {newPassword && confirmPassword && !passwordsMatch && (
+                <div className={styles.error}>{STRINGS.password.mismatch}</div>
+              )}
+            </div>
 
-          {error && <div className={styles.error}>{error}</div>}
+            {error && <div className={styles.error}>{error}</div>}
 
-          <div className={styles.formActions}>
-            <button
-              type="button"
-              className={styles.cancelButton}
-              onClick={safeClose}
-              disabled={submitting}
-            >
-              {STRINGS.ui.cancel}
-            </button>
-            <button
-              type="submit"
-              className={styles.submitButton}
-              disabled={submitting || !canSubmit}
-              data-testid="pw-change-submit"
-            >
-              {STRINGS.password.change}
-            </button>
-          </div>
+            <div className={styles.formActions}>
+              <button type="button" className={styles.cancelButton} onClick={safeClose}>
+                {STRINGS.ui.cancel}
+              </button>
+              <button
+                type="submit"
+                className={styles.submitButton}
+                disabled={!canSubmit}
+                data-testid="pw-change-submit"
+              >
+                {STRINGS.password.change}
+              </button>
+            </div>
+          </LockFieldset>
         </form>
       )}
     </div>
