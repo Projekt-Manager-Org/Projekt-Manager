@@ -190,7 +190,14 @@ export class AuthService {
 
     // Verify current password
     const valid = await verifyPassword(currentPassword, user.passwordHash);
-    if (!valid) throw invalidCredentials();
+    if (!valid) {
+      // A retry whose first attempt already applied the change (AC-794).
+      if (await verifyPassword(newPassword, user.passwordHash)) {
+        log.info({ userId, ip }, 'password_change_replayed');
+        return;
+      }
+      throw invalidCredentials();
+    }
 
     // Password policy — length + UTF-8 byte ceiling (bcrypt truncates at
     // 72 bytes, not 72 characters — see ADR-0006 and password-policy.ts).

@@ -78,7 +78,8 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-396** `[crit]`: If a login attempt fails — unknown username, wrong password, or deactivated account — the system returns the same error.
 - **AC-566** `[crit]`: When a user submits valid credentials, the system signs them in and shows the landing view of their role ([ui/index.md §8.7.1](ui/index.md#871-views)).
 - **AC-547** `[crit]`: When a user submits their correct current password and a new one, the system stores the new password.
-- **AC-548** `[crit]`: If the submitted current password is wrong, the system refuses the change and keeps the password.
+- **AC-793** `[crit]`: If the submitted current password is wrong and the new one is not the user's password, the system refuses the change as an authentication error ([api.md §14.4.1](api.md#1441-error-categories)) and keeps the password.
+- **AC-794** `[crit]`: If the submitted current password is wrong but the submitted new password is already the user's, the system reports the change as done and changes nothing.
 - **AC-549** `[crit]`: When a user changes their own password, the system ends that user's other sessions and keeps the current one.
 - **AC-550** `[crit]`: If a password set on create, change or reset violates the password policy ([data-model.md §5.3](data-model.md#53-user-entity)), the system refuses it as a validation error and stores nothing.
 - **AC-568** `[crit]`: The system applies a self-update only to the caller's own record and only to `themePreference` and `pushMuted`.

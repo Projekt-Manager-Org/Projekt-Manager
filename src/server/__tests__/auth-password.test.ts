@@ -171,10 +171,9 @@ describe('Password Change Operations', () => {
   });
 
   // ---------------------------------------------------------------
-  // AC-548: Change own password with incorrect current password is rejected
-  // AC-548 [crit]
+  // AC-793: Change own password with incorrect current password is rejected
   // ---------------------------------------------------------------
-  describe('AC-548: Change own password (wrong current password)', () => {
+  describe('AC-793: Change own password (wrong current password)', () => {
     it('rejects when current password is incorrect', async () => {
       // Uses owner — completely independent of AC-547's office-user flow.
       const ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
@@ -184,14 +183,8 @@ describe('Password Change Operations', () => {
         newPassword: 'newpassword123!',
       });
 
-      // Should not succeed
-      expect(res.statusCode).not.toBe(200);
-      // 401 or 422 are both reasonable; the spec says "rejected"
-      expect([401, 422]).toContain(res.statusCode);
-
-      const body = res.json();
-      expect(body.code).toBeDefined();
-      expect(typeof body.message).toBe('string');
+      expect(res.statusCode).toBe(401);
+      expect(res.json().code).toBe('INVALID_CREDENTIALS');
 
       // The original password still works after the refused attempt.
       const relogin = await getApp().inject({
@@ -227,6 +220,35 @@ describe('Password Change Operations', () => {
 
       expect((await authGet(current, '/api/auth/me')).statusCode).toBe(200);
       expect((await authGet(other, '/api/auth/me')).statusCode).toBe(401);
+    });
+  });
+
+  describe('AC-794: A password change retried after its response was lost', () => {
+    it('reports the change as done and changes nothing', async () => {
+      const username = 'pw_change_retry_user';
+      const password = 'TestPass123!';
+      const newPassword = 'nachDemVerlust789!';
+      const ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
+      const created = await authPost(ownerToken, '/api/users', {
+        username,
+        displayName: 'Password Retry',
+        password,
+        roles: ['worker'],
+      });
+      expect(created.statusCode).toBe(201);
+      const current = await login(username, password);
+      const body = { currentPassword: password, newPassword };
+      expect((await authPost(current, '/api/auth/change-password', body)).statusCode).toBe(200);
+      // A device signed in with the new password between the change and
+      // its retry: a retry that re-ran the change would end its session.
+      const other = await login(username, newPassword);
+      const { passwordHash } = await readUserAuditRowByUsername(username);
+
+      const retry = await authPost(current, '/api/auth/change-password', body);
+
+      expect(retry.statusCode).toBe(200);
+      expect((await authGet(other, '/api/auth/me')).statusCode).toBe(200);
+      expect((await readUserAuditRowByUsername(username)).passwordHash).toBe(passwordHash);
     });
   });
 
