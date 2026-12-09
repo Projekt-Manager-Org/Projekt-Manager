@@ -115,7 +115,7 @@
     "globals": "17.15.0",
     "husky": "9.1.7",
     "jsdom": "29.1.1",
-    "lint-staged": "17.6.3",
+    "lint-staged": "17.7.0",
     "prettier": "3.10.2",
     "saxon-js": "2.7.0",
     "semver": "7.8.6",
