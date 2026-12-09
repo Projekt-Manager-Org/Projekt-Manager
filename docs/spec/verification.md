@@ -267,6 +267,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-759** `[vis]`: When the user presses Enter in a single-line field of a create or edit dialog, the system submits the dialog.
 - **AC-760** `[vis]`: If the user clicks outside a form or confirmation dialog, the system keeps it open.
 - **AC-761** `[vis]`: When the user clicks outside the project panel, the system closes it.
+- **AC-795** `[vis]`: The system gives every form field an accessible name.
 
 ### 15.17 Data Integrity
 
