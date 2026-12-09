@@ -26,6 +26,8 @@ import { STATE_CONFIGS, STATE_FALLBACK_COLOR } from '../src/config/stateConfig';
  * store `system`, so `colorScheme` picks the theme.
  *
  * AC-742: each dark walk first checks that its screen's surfaces are dark.
+ *
+ * AC-795: the same walks run axe's form-field name rules (below).
  */
 
 type Scheme = 'light' | 'dark';
@@ -549,6 +551,25 @@ const OWNER_STATES: Walk[] = [
       await page.goto('/users');
       await page.locator('[data-testid="user-table"] tbody tr').first().click();
       await expect(page.getByTestId('user-panel-displayname-input')).toBeVisible();
+      return null;
+    },
+  },
+  {
+    name: 'user password reset',
+    open: async (page) => {
+      await page.goto('/users');
+      await page.locator('[data-testid="user-table"] tbody tr').first().click();
+      await page.getByTestId('user-reset-pw-button').click();
+      await expect(page.getByTestId('user-reset-pw-input')).toBeVisible();
+      return null;
+    },
+  },
+  {
+    name: 'customer edit',
+    open: async (page) => {
+      await page.goto('/customers');
+      await page.locator('[data-testid="customer-table"] tbody tr').first().click();
+      await expect(page.getByTestId('customer-name-input')).toBeVisible();
       return null;
     },
   },
@@ -1132,6 +1153,37 @@ for (const scheme of SCHEMES) {
     }
   });
 }
+
+/**
+ * AC-795: every form field has an accessible name. On each walk, axe's
+ * `label` rule checks inputs and textareas, `select-name` selects, the
+ * `aria-*-field-name` rules fields built from ARIA roles. Names carry no
+ * theme, so the default scheme decides.
+ */
+test.describe('AC-795: form field names', () => {
+  let blocked: string[] = [];
+  test.beforeEach(async ({ context }) => {
+    blocked = await blockWrites(context);
+  });
+  test.afterEach(() => {
+    expect(blocked, 'API writes no stub answered').toEqual([]);
+  });
+
+  for (const walk of WALKS) {
+    test.describe(() => {
+      test.use(walk.use ?? {});
+
+      test(`AC-795: ${walk.name}`, async ({ page }) => {
+        await walk.open(page);
+        const results = await new AxeBuilder({ page })
+          .withRules(['label', 'select-name', 'aria-input-field-name', 'aria-toggle-field-name'])
+          .analyze();
+        const unnamed = results.violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')));
+        expect(unnamed, unnamed.join('\n')).toEqual([]);
+      });
+    });
+  }
+});
 
 /**
  * Each walk skips the rules with no element in its state. A rule that
