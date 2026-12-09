@@ -1,5 +1,5 @@
 # Stage 1: Build
-FROM node:24.23.0-alpine@sha256:799beaca4211c16c8f7f2694f74cb730473e3eb1828521ffbd3cc618d3db7b22 AS build
+FROM node:24.24.0-alpine@sha256:f20c179292581ef2924be1cd1ccbde34a37d485fe5fa4abeca0cb703c3b20b53 AS build
 
 WORKDIR /app
 
@@ -25,7 +25,7 @@ RUN npm prune --omit=dev
 # Named so the build can exempt it from the layer cache (`no-cache-filters`
 # in .github/actions/build-scan-smoke) — the `apk upgrade` below is only
 # worth anything if it actually re-resolves.
-FROM node:24.23.0-alpine@sha256:799beaca4211c16c8f7f2694f74cb730473e3eb1828521ffbd3cc618d3db7b22 AS runtime
+FROM node:24.24.0-alpine@sha256:f20c179292581ef2924be1cd1ccbde34a37d485fe5fa4abeca0cb703c3b20b53 AS runtime
 
 WORKDIR /app
 
