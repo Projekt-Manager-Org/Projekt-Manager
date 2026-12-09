@@ -16,7 +16,7 @@
 # CI; majors wait for approval.
 # See ADR-0027 + docs/ops/dep-management.md.
 
-FROM caddy:2.11.9-builder@sha256:29f98311e17e583811355fa62cc080f71d6f3aa19cf09a9e1494d30579f8bebf AS builder
+FROM caddy:2.11.9-builder@sha256:69a8293c8033dcb916b134efb57d0092ebc9f6aa1535d2dda8bda4e1f3eef003 AS builder
 
 # The first three `--with` lines raise Go modules above what Caddy requires,
 # because only a Caddy release would otherwise move them: golang.org/x/net
