@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { STATE_CONFIG_MAP } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
@@ -18,6 +18,7 @@ interface ProjectDetailPanelProps {
 }
 
 export function ProjectDetailPanel({ project, onClose }: ProjectDetailPanelProps) {
+  const fieldId = useId();
   const updateDates = useProjectStore((s) => s.updateDates);
   const projects = useProjectStore((s) => s.projects);
   const navigate = useNavigate();
@@ -160,8 +161,11 @@ export function ProjectDetailPanel({ project, onClose }: ProjectDetailPanelProps
               <div className={styles.sectionLabel}>{STRINGS.ui.dates}</div>
               <div className={styles.dateInputs}>
                 <div className={styles.dateField}>
-                  <label className={styles.dateLabel}>{STRINGS.ui.dateStart}</label>
+                  <label className={styles.dateLabel} htmlFor={`${fieldId}-dateStart`}>
+                    {STRINGS.ui.dateStart}
+                  </label>
                   <input
+                    id={`${fieldId}-dateStart`}
                     type="date"
                     className={styles.dateInput}
                     value={startDraft}
@@ -171,8 +175,11 @@ export function ProjectDetailPanel({ project, onClose }: ProjectDetailPanelProps
                   />
                 </div>
                 <div className={styles.dateField}>
-                  <label className={styles.dateLabel}>{STRINGS.ui.dateEnd}</label>
+                  <label className={styles.dateLabel} htmlFor={`${fieldId}-dateEnd`}>
+                    {STRINGS.ui.dateEnd}
+                  </label>
                   <input
+                    id={`${fieldId}-dateEnd`}
                     type="date"
                     className={styles.dateInput}
                     value={endDraft}

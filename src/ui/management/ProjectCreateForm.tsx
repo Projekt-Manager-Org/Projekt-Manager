@@ -4,7 +4,7 @@
  * onClose when the user cancels or a successful/conflict create lands.
  */
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
@@ -21,6 +21,7 @@ interface Props {
 }
 
 export function ProjectCreateForm({ onClose }: Props) {
+  const fieldId = useId();
   const customers = useProjectManagementStore((s) => s.customers);
   const createProject = useProjectManagementStore((s) => s.createProject);
   const error = useProjectManagementStore((s) => s.error);
@@ -96,8 +97,11 @@ export function ProjectCreateForm({ onClose }: Props) {
           </h2>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.number} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-number`}>
+              {STRINGS.ui.number} *
+            </label>
             <input
+              id={`${fieldId}-number`}
               className={styles.formInput}
               value={number}
               onChange={(e) => {
@@ -113,8 +117,11 @@ export function ProjectCreateForm({ onClose }: Props) {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.title} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-title`}>
+              {STRINGS.ui.title} *
+            </label>
             <input
+              id={`${fieldId}-title`}
               className={styles.formInput}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -123,9 +130,12 @@ export function ProjectCreateForm({ onClose }: Props) {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.customer} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-customer`}>
+              {STRINGS.ui.customer} *
+            </label>
             <div className={styles.selectWrapper} data-testid="project-customer-select">
               <input
+                id={`${fieldId}-customer`}
                 className={styles.formInput}
                 value={customerId ? (customers.find((c) => c.id === customerId)?.name ?? '') : ''}
                 readOnly

@@ -6,7 +6,7 @@
  * duplicates are allowed, but the user must opt in.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useCustomerStore } from '@/state/customerStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
@@ -27,6 +27,7 @@ interface Props {
 }
 
 export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
+  const fieldId = useId();
   const searchCustomers = useCustomerStore((s) => s.searchCustomers);
   const createCustomer = useCustomerStore((s) => s.createCustomer);
   const error = useCustomerStore((s) => s.error);
@@ -140,9 +141,12 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
           </h2>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-name`}>
+              {STRINGS.ui.name} *
+            </label>
             <div className={styles.selectWrapper}>
               <input
+                id={`${fieldId}-name`}
                 className={styles.formInput}
                 value={name}
                 onChange={(e) => {
@@ -252,11 +256,15 @@ interface CustomerFieldsProps {
 }
 
 export function CustomerFields(props: CustomerFieldsProps) {
+  const fieldId = useId();
   return (
     <>
       <div className={styles.formGroup}>
-        <label className={styles.formLabel}>{STRINGS.ui.street}</label>
+        <label className={styles.formLabel} htmlFor={`${fieldId}-street`}>
+          {STRINGS.ui.street}
+        </label>
         <input
+          id={`${fieldId}-street`}
           className={styles.formInput}
           value={props.street}
           onChange={(e) => props.setStreet(e.target.value)}
@@ -266,8 +274,11 @@ export function CustomerFields(props: CustomerFieldsProps) {
       </div>
 
       <div className={styles.formGroup}>
-        <label className={styles.formLabel}>{STRINGS.ui.zip}</label>
+        <label className={styles.formLabel} htmlFor={`${fieldId}-zip`}>
+          {STRINGS.ui.zip}
+        </label>
         <input
+          id={`${fieldId}-zip`}
           className={styles.formInput}
           value={props.zip}
           onChange={(e) => props.setZip(e.target.value)}
@@ -277,8 +288,11 @@ export function CustomerFields(props: CustomerFieldsProps) {
       </div>
 
       <div className={styles.formGroup}>
-        <label className={styles.formLabel}>{STRINGS.ui.city}</label>
+        <label className={styles.formLabel} htmlFor={`${fieldId}-city`}>
+          {STRINGS.ui.city}
+        </label>
         <input
+          id={`${fieldId}-city`}
           className={styles.formInput}
           value={props.city}
           onChange={(e) => props.setCity(e.target.value)}
@@ -294,8 +308,11 @@ export function CustomerFields(props: CustomerFieldsProps) {
       )}
 
       <div className={styles.formGroup}>
-        <label className={styles.formLabel}>{STRINGS.ui.phone}</label>
+        <label className={styles.formLabel} htmlFor={`${fieldId}-phone`}>
+          {STRINGS.ui.phone}
+        </label>
         <input
+          id={`${fieldId}-phone`}
           className={styles.formInput}
           value={props.phone}
           onChange={(e) => props.setPhone(e.target.value)}
@@ -304,8 +321,11 @@ export function CustomerFields(props: CustomerFieldsProps) {
       </div>
 
       <div className={styles.formGroup}>
-        <label className={styles.formLabel}>{STRINGS.ui.email}</label>
+        <label className={styles.formLabel} htmlFor={`${fieldId}-email`}>
+          {STRINGS.ui.email}
+        </label>
         <input
+          id={`${fieldId}-email`}
           className={styles.formInput}
           value={props.email}
           onChange={(e) => props.setEmail(e.target.value)}
@@ -314,8 +334,11 @@ export function CustomerFields(props: CustomerFieldsProps) {
       </div>
 
       <div className={styles.formGroup}>
-        <label className={styles.formLabel}>{STRINGS.companyProfile.ustId}</label>
+        <label className={styles.formLabel} htmlFor={`${fieldId}-ustId`}>
+          {STRINGS.companyProfile.ustId}
+        </label>
         <input
+          id={`${fieldId}-ustId`}
           className={styles.formInput}
           value={props.ustId}
           onChange={(e) => props.setUstId(e.target.value)}
@@ -325,8 +348,11 @@ export function CustomerFields(props: CustomerFieldsProps) {
       </div>
 
       <div className={styles.formGroup}>
-        <label className={styles.formLabel}>{STRINGS.ui.notes}</label>
+        <label className={styles.formLabel} htmlFor={`${fieldId}-notes`}>
+          {STRINGS.ui.notes}
+        </label>
         <textarea
+          id={`${fieldId}-notes`}
           className={styles.formTextarea}
           value={props.notes}
           onChange={(e) => props.setNotes(e.target.value)}

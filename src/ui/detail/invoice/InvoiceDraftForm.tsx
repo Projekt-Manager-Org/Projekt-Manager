@@ -422,6 +422,7 @@ export function InvoiceDraftForm({
                               className={styles.formInput}
                               value={line.description}
                               onChange={(e) => updateLine(idx, { description: e.target.value })}
+                              aria-label={STRINGS.invoices.formLineDescription}
                               data-testid={`invoice-line-description-input${suffix}`}
                             />
                           </td>
@@ -431,6 +432,7 @@ export function InvoiceDraftForm({
                               value={line.quantity}
                               onChange={(e) => updateLine(idx, { quantity: e.target.value })}
                               inputMode="decimal"
+                              aria-label={STRINGS.invoices.formLineQuantity}
                               data-testid={`invoice-line-quantity-input${suffix}`}
                             />
                           </td>
@@ -439,6 +441,7 @@ export function InvoiceDraftForm({
                               className={styles.formInput}
                               value={line.unit}
                               onChange={(e) => updateLine(idx, { unit: e.target.value })}
+                              aria-label={STRINGS.invoices.formLineUnit}
                               data-testid={`invoice-line-unit-input${suffix}`}
                             />
                           </td>
@@ -448,6 +451,7 @@ export function InvoiceDraftForm({
                               value={line.unitPrice}
                               onChange={(e) => updateLine(idx, { unitPrice: e.target.value })}
                               inputMode="decimal"
+                              aria-label={STRINGS.invoices.formLineUnitPrice}
                               data-testid={`invoice-line-unit-price-input${suffix}`}
                             />
                           </td>

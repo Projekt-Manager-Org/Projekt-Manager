@@ -6,7 +6,7 @@
  * (customer first, then project with returned customerId). See ADR-0015/0016.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   extractFromEmail,
   searchCustomers,
@@ -33,6 +33,7 @@ interface Props {
 }
 
 export function EmailExtractModal({ onClose }: Props) {
+  const fieldId = useId();
   // Extraction state
   const [emailText, setEmailText] = useState('');
   const [extracted, setExtracted] = useState(false);
@@ -318,9 +319,12 @@ export function EmailExtractModal({ onClose }: Props) {
 
               {/* Existing customer search */}
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>{STRINGS.ui.existingCustomer}</label>
+                <label className={styles.formLabel} htmlFor={`${fieldId}-existingCustomer`}>
+                  {STRINGS.ui.existingCustomer}
+                </label>
                 <div className={styles.selectWrapper}>
                   <input
+                    id={`${fieldId}-existingCustomer`}
                     className={styles.formInput}
                     value={
                       selectedCustomerId
@@ -364,8 +368,11 @@ export function EmailExtractModal({ onClose }: Props) {
               {!selectedCustomerId && (
                 <>
                   <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
+                    <label className={styles.formLabel} htmlFor={`${fieldId}-name`}>
+                      {STRINGS.ui.name} *
+                    </label>
                     <input
+                      id={`${fieldId}-name`}
                       className={styles.formInput}
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
@@ -373,40 +380,55 @@ export function EmailExtractModal({ onClose }: Props) {
                     />
                   </div>
                   <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>{STRINGS.ui.street}</label>
+                    <label className={styles.formLabel} htmlFor={`${fieldId}-street`}>
+                      {STRINGS.ui.street}
+                    </label>
                     <input
+                      id={`${fieldId}-street`}
                       className={styles.formInput}
                       value={street}
                       onChange={(e) => setStreet(e.target.value)}
                     />
                   </div>
                   <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>{STRINGS.ui.zip}</label>
+                    <label className={styles.formLabel} htmlFor={`${fieldId}-zip`}>
+                      {STRINGS.ui.zip}
+                    </label>
                     <input
+                      id={`${fieldId}-zip`}
                       className={styles.formInput}
                       value={zip}
                       onChange={(e) => setZip(e.target.value)}
                     />
                   </div>
                   <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>{STRINGS.ui.city}</label>
+                    <label className={styles.formLabel} htmlFor={`${fieldId}-city`}>
+                      {STRINGS.ui.city}
+                    </label>
                     <input
+                      id={`${fieldId}-city`}
                       className={styles.formInput}
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                     />
                   </div>
                   <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>{STRINGS.ui.phone}</label>
+                    <label className={styles.formLabel} htmlFor={`${fieldId}-phone`}>
+                      {STRINGS.ui.phone}
+                    </label>
                     <input
+                      id={`${fieldId}-phone`}
                       className={styles.formInput}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                     />
                   </div>
                   <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>{STRINGS.ui.email}</label>
+                    <label className={styles.formLabel} htmlFor={`${fieldId}-email`}>
+                      {STRINGS.ui.email}
+                    </label>
                     <input
+                      id={`${fieldId}-email`}
                       className={styles.formInput}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -419,8 +441,11 @@ export function EmailExtractModal({ onClose }: Props) {
               <h3>{STRINGS.ui.projectData}</h3>
 
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>{STRINGS.ui.number}</label>
+                <label className={styles.formLabel} htmlFor={`${fieldId}-number`}>
+                  {STRINGS.ui.number}
+                </label>
                 <input
+                  id={`${fieldId}-number`}
                   className={styles.formInput}
                   value={projectNumber}
                   onChange={(e) => {
@@ -436,8 +461,11 @@ export function EmailExtractModal({ onClose }: Props) {
               </div>
 
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>{STRINGS.ui.title}</label>
+                <label className={styles.formLabel} htmlFor={`${fieldId}-title`}>
+                  {STRINGS.ui.title}
+                </label>
                 <input
+                  id={`${fieldId}-title`}
                   className={styles.formInput}
                   value={projectTitle}
                   onChange={(e) => setProjectTitle(e.target.value)}
