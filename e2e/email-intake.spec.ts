@@ -166,10 +166,13 @@ test('walks the email intake ACs', async ({ page }) => {
     await dialog.getByRole('button', { name: STRINGS.ui.cancel }).click();
     await expect(dialog).toHaveCount(0);
   };
-  // The customer inputs carry no test id and their labels no `for`: each
-  // sits beside its label. The Baustelle's like-named ones are in its fieldset.
+  // The other customer inputs carry no test id and their labels no `for`:
+  // each sits beside its label. The Baustelle's like-named ones are in its fieldset.
   const customerInput = (label: string) =>
-    dialog.locator(`xpath=./div[label[normalize-space()="${label}"]]/input`);
+    dialog.locator(
+      `xpath=.//div[label[normalize-space()="${label}"]]/input` +
+        `[not(ancestor::fieldset/legend[normalize-space()="${STRINGS.projects.siteAddressLabel}"])]`,
+    );
   const toggle = dialog.getByRole('checkbox', {
     name: STRINGS.projects.siteAddressIdenticalToggle,
   });
