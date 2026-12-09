@@ -247,6 +247,20 @@ export async function getInvoice(
   return toInvoiceResponse(rows[0]!.invoice, rows[0]!.projectArchived);
 }
 
+/** A raw invoice row with its project's archive state, unscoped; `null` on miss. */
+export async function getInvoiceRowById(
+  db: Database,
+  id: string,
+): Promise<{ invoice: InvoiceRow; projectArchived: boolean } | null> {
+  const rows = await db
+    .select(invoiceWithArchiveState)
+    .from(invoices)
+    .innerJoin(projects, eq(invoices.projectId, projects.id))
+    .where(eq(invoices.id, id))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
 /**
  * Fetch and row-lock a raw invoice row inside a transaction. Used by the
  * service layer to read `payload.before` and check `version` (data-model.md

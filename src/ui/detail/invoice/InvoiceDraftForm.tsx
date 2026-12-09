@@ -200,6 +200,8 @@ export function InvoiceDraftForm({
   const savedDraftRef = useRef<{ id: string; version: number } | null>(
     draft ? { id: draft.id, version: draft.version } : null,
   );
+  // Every create from this form instance carries the same id (AC-791).
+  const createIdRef = useRef(crypto.randomUUID());
 
   // Modal accessibility: focus trap, body scroll lock, Escape-to-close.
   // Same hook the cancel dialog uses so the two surfaces match.
@@ -264,6 +266,7 @@ export function InvoiceDraftForm({
             performanceDate: wirePerformanceDate,
           })
         : createDraft(projectId, {
+            id: createIdRef.current,
             lines: wireLines,
             recipient: changedRecipientFields(recipient, prefilledRecipient.current),
             taxMode,
@@ -273,13 +276,18 @@ export function InvoiceDraftForm({
     if (!outcome) return; // refused: a save is already in flight
 
     if (outcome.status === 'ok') {
-      // Capture the server-assigned id so if the user somehow re-opens
+      // Capture the draft's id so if the user somehow re-opens
       // the same form instance the next save PATCHes; in the current UI
       // the form closes immediately on success, but the ref hand-off
       // is correct either way.
       if (outcome.invoice) {
         savedDraftRef.current = { id: outcome.invoice.id, version: outcome.invoice.version };
       }
+      onClose();
+      return;
+    }
+    if (outcome.status === 'idempotencyConflict') {
+      // The store refreshed the invoices and shows the message (AC-762).
       onClose();
       return;
     }

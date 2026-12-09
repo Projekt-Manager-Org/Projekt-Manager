@@ -114,7 +114,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 
 - **AC-518** `[crit]`: When a user creates a customer with a name, the system stores it.
 - **AC-539** `[vis]`: When a user has created a customer, the customer list shows it, unless the active search excludes it.
-- **AC-124** `[crit]`: When a customer create is retried after its response was lost, the system stores the customer once.
+- **AC-124** `[crit]`: When a customer create is retried after its response was lost, the system stores the customer once and reports it as created.
 - **AC-519** `[crit]`: When a user saves the customer edit form, the system stores the entered values, an emptied phone, email, USt-IdNr. or notes as empty, and an address with all three fields emptied as no address.
 - **AC-520** `[crit]`: If a save would leave a customer without a name, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-537** `[crit]`: If a save would store a customer name of only whitespace, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
@@ -145,7 +145,7 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 
 - **AC-475** `[crit]`: When a user creates a project with a number, title and customer, the system stores it in the first workflow state.
 - **AC-476** `[crit]`: If a user creates a project with a number another project already has, archived ones included, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a German message naming the number, and creates nothing.
-- **AC-477** `[crit]`: When a project create is retried after its response was lost, the system stores the project once.
+- **AC-477** `[crit]`: When a project create is retried after its response was lost, the system stores the project once and reports it as created.
 - **AC-478** `[vis]`: When a user leaves the number field of the create form or of the email intake review form, or that review form opens, the system shows whether another project, archived ones included, already uses the number the form would save; if the check fails, it shows no verdict.
 - **AC-479** `[vis]`: The free / taken verdict of the number field always refers to the number the form would save.
 - **AC-480** `[crit]`: When a user edits the title, a planned date, the estimated value or the notes on the Project Detail Page, the system stores the change.
@@ -279,8 +279,8 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-96** `[crit]`: The system never holds a project whose status is not a workflow state, a database write bypassing the application included.
 - **AC-97** `[crit]`: The system never holds a project whose planned end precedes its planned start, a database write bypassing the application included.
 - **AC-99** `[crit]`: If assigning the workers fails while a project is created, the system creates no project.
-- **AC-127** `[crit]`: If a customer or project create carries the ID of an existing record but differs from it, the system refuses it as an idempotency conflict and changes nothing.
-- **AC-762** `[vis]`: If saving the Create Project ([ui/management.md §8.8.2](ui/management.md#882-create-project)) or Create Customer ([§8.9.2](ui/management.md#892-create-customer)) form is refused as an idempotency conflict, the system closes the form and shows the current list with a German message.
+- **AC-127** `[crit]`: If a customer, project, invoice draft or notification rule create carries the ID of an existing record that differs from what the create would store — values taken from another record aside — the system refuses it as an idempotency conflict and changes nothing.
+- **AC-762** `[vis]`: If saving the Create Project ([ui/management.md §8.8.2](ui/management.md#882-create-project)), Create Customer ([§8.9.2](ui/management.md#892-create-customer)), new invoice draft ([ui/invoices.md §8.16.2](ui/invoices.md#8162-draft-form)) or new notification rule ([ui/management.md §8.14](ui/management.md#814-notification-rules-view)) form is refused as an idempotency conflict, the system closes the form and shows the current list — for a draft, the project's invoices — with a German message.
 - **AC-516** `[crit]`: If a request body carries a field the operation does not define, at any depth, the system refuses it as a validation error and changes nothing.
 
 ### 15.18 Email Data Intake
@@ -403,6 +403,7 @@ Pushes to users' devices, by the notification rules; design in [ADR-0023](../adr
 Rules and recipients:
 
 - **AC-190** `[crit]`: If a rule save breaks a rule constraint ([data-model.md §5.11](data-model.md#511-notification-rule)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
+- **AC-792** `[crit]`: When a rule create is retried after its response was lost, the system stores the rule once and reports it as created.
 - **AC-643** `[crit]`: When the change a project event class names ([data-model.md §5.11](data-model.md#511-notification-rule)) takes effect, the system fires one event of that class.
 - **AC-192** `[crit]`: The recipients of an event are the active users named by an enabled rule for its class — a rule whose `Ziel-Status`, if set, is the project's new status — each user once.
 - **AC-644** `[crit]`: When a rule change takes effect, the system applies it to every event fired afterwards.
@@ -561,6 +562,7 @@ Drafts:
 - **AC-683** `[crit]`: When a user creates an invoice draft for a project, the system stores it without a number or issue date, with the tax mode the user chose or, failing that, the company profile's default tax mode.
 - **AC-523** `[crit]`: When a user creates an invoice draft, each recipient field the user did not set — name, address, USt-IdNr. — holds the project customer's current value.
 - **AC-545** `[crit]`: If a user creates an invoice draft while a customer edit is uncommitted, each recipient field the user did not set holds the customer's committed value: the edited one if the edit commits, the prior one if it rolls back.
+- **AC-791** `[crit]`: When an invoice draft create is retried after its response was lost, the system stores the draft once and reports it as created.
 - **AC-684** `[crit]`: When a user saves an invoice draft, the system stores its recipient, lines, tax mode and performance date as entered.
 - **AC-685** `[crit]`: The system derives each line total and the totals of an invoice from its lines and tax mode, as [data-model.md §5.15](data-model.md#515-invoice-entity) defines.
 - **AC-686** `[crit]`: If a draft save violates an invoice field constraint ([data-model.md §5.15](data-model.md#515-invoice-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.

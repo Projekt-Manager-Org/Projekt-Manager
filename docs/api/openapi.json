@@ -1501,7 +1501,11 @@
                       "userIds": {}
                     }
                   },
-                  "enabled": {}
+                  "enabled": {},
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
                 }
               }
             }
@@ -2094,6 +2098,10 @@
                 "required": ["projectId"],
                 "additionalProperties": false,
                 "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
                   "projectId": {
                     "type": "string",
                     "format": "uuid"

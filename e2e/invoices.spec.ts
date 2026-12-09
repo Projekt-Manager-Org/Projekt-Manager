@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { format } from 'date-fns';
 import { STORAGE_STATES } from './storage-states';
 import { STRINGS } from '../src/config/strings';
+import { loseNextCreateResponse } from './lost-response';
 import { createDatabase } from '../src/server/db/connection.js';
 import { companyProfile } from '../src/server/db/schema.js';
 import { countEmbeddedImages, drawnLogoSize } from '../src/test/pdfInspect.js';
@@ -487,6 +488,7 @@ interface ApiInvoice {
   issueDate: string | null;
   createdAt: string;
   recipient: { name: string };
+  lines: { description: string }[];
   version: number;
 }
 
@@ -957,6 +959,32 @@ test.describe('Invoice list and draft form', () => {
         await page.getByRole('button', { name: 'Speichern' }).click();
         await expect(form).toBeHidden();
         expect(saves).toHaveLength(1);
+      });
+
+      await test.step('AC-762 a draft create refused as an idempotency conflict closes the form and shows the invoices', async () => {
+        const description = page.getByTestId('invoice-line-description-input');
+        const save = page.getByRole('button', { name: 'Speichern' });
+        await openDraftForm();
+        await description.fill('Erste Fassung');
+        await page.getByTestId('invoice-line-unit-price-input').fill('100');
+        const createId = await loseNextCreateResponse(page, '/api/invoices', () => save.click());
+        const stored = await okJson<ApiInvoice>(api.get(`/api/invoices/${createId}`), 'GET');
+        expect(stored.lines[0]!.description).toBe('Erste Fassung');
+        await expect(description).toBeEnabled();
+
+        // The retry reuses the id with another description.
+        await description.fill('Zweite Fassung');
+        const [refused] = await Promise.all([
+          page.waitForResponse(
+            (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/invoices',
+          ),
+          save.click(),
+        ]);
+        expect(refused.status()).toBe(409);
+        expect((await refused.json()).code).toBe('IDEMPOTENCY_CONFLICT');
+        await expect(form).toBeHidden();
+        await expect(page.getByText(STRINGS.errors.idempotencyConflict)).toBeVisible();
+        await expect(page.getByTestId(`${ROW_PREFIX}${createId}`)).toBeVisible();
       });
 
       await test.step('AC-725 an incomplete company profile is named on issuing, with a link', async () => {

@@ -20,7 +20,7 @@
  * fails on another branch.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { NotificationRule } from '@/domain/notifications';
 import {
   NOTIFICATION_EVENT_CLASSES,
@@ -73,19 +73,18 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
   const [userIds, setUserIds] = useState<string[]>(rule?.recipientSpec.userIds ?? []);
   const [enabled, setEnabled] = useState<boolean>(rule?.enabled ?? true);
   const { inFlight, run, whenIdle } = useInFlight();
+  // Every create from this form instance carries the same id (AC-792).
+  const createIdRef = useRef(crypto.randomUUID());
 
   useEffect(() => {
     void fetchUsers();
   }, [fetchUsers]);
 
   // Clear any stale store error from a prior form cycle so the banner
-  // does not carry over between mounts. The cleanup clears it on exit
-  // too, so navigating back to the list view starts clean.
+  // does not carry over between mounts. Not on exit: a create refused as
+  // an idempotency conflict closes the form with its message (AC-762).
   useEffect(() => {
     clearStoreError();
-    return () => {
-      clearStoreError();
-    };
   }, [clearStoreError]);
 
   const isTransition = TRANSITION_EVENT_CLASSES.has(eventClass);
@@ -133,8 +132,12 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
       enabled,
     };
 
-    const ok = await run(() => (rule ? updateRule(rule.id, payload) : createRule(payload)));
-    if (ok) onSaved();
+    const saved = await run(async () =>
+      rule
+        ? updateRule(rule.id, payload)
+        : (await createRule({ ...payload, id: createIdRef.current })) !== 'error',
+    );
+    if (saved) onSaved();
   };
 
   return (

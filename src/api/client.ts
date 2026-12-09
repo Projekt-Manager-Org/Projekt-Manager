@@ -582,7 +582,8 @@ export const notificationRuleApi = {
 
   get: (id: string) => apiCall<NotificationRule>(`/api/notification-rules/${id}`),
 
-  create: (data: NotificationRuleInput) =>
+  /** `id`: one per form instance, so a retry after a lost response replays (AC-792). */
+  create: (data: NotificationRuleInput & { id: string }) =>
     apiCall<NotificationRule>('/api/notification-rules', { method: 'POST', body: data }),
 
   update: (id: string, data: Partial<NotificationRuleInput>) =>
@@ -801,6 +802,8 @@ export interface InvoiceListResponse {
 }
 
 export interface InvoiceCreateDraftInput {
+  /** One per form instance, so a retry after a lost response replays (AC-791). */
+  id: string;
   lines?: InvoiceLineInput[];
   recipient?: Partial<InvoiceRecipientSnapshot>;
   taxMode?: TaxMode;

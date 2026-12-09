@@ -11,8 +11,11 @@
  * from comparison: they are server-controlled.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import type { WorkflowState } from '../../config/stateConfig.js';
 import { formatDateOnly } from '../../domain/dateFormat.js';
+import type { InvoiceLine, InvoiceRecipientSnapshot, TaxMode } from '../../domain/invoice.js';
+import type { NotificationRecipientSpec } from '../../domain/notifications.js';
 import { extractSqlState, extractPgConstraint, idempotencyConflict } from '../errors.js';
 
 export interface CustomerIncoming {
@@ -154,9 +157,81 @@ export function projectMatches(incoming: ProjectIncoming, stored: ProjectStored)
   return true;
 }
 
+export interface InvoiceDraftIncoming {
+  projectId: string;
+  /** Derived lines (`lineTotal` included), as the create stores them. */
+  lines: InvoiceLine[];
+  recipient?: Partial<InvoiceRecipientSnapshot>;
+  taxMode?: TaxMode;
+  performanceDate: Date | null;
+}
+
+export interface InvoiceDraftStored {
+  status: string;
+  projectId: string;
+  lines: unknown;
+  recipient: unknown;
+  taxMode: string;
+  performanceDate: Date | null;
+}
+
+const RECIPIENT_FIELDS = ['name', 'address', 'ustId'] as const;
+
+/**
+ * A recipient field or tax mode the create leaves unset comes from the
+ * customer or the company profile, so it is not compared (AC-127).
+ */
+export function invoiceDraftMatches(
+  incoming: InvoiceDraftIncoming,
+  stored: InvoiceDraftStored,
+): boolean {
+  // A create stores a draft; one issued since is no longer what it stored.
+  if (stored.status !== 'draft') return false;
+  if (incoming.projectId !== stored.projectId) return false;
+  if (!isDeepStrictEqual(incoming.lines, stored.lines)) return false;
+  const storedRecipient = stored.recipient as InvoiceRecipientSnapshot;
+  for (const field of RECIPIENT_FIELDS) {
+    const value = incoming.recipient?.[field];
+    if (value !== undefined && !isDeepStrictEqual(value, storedRecipient[field])) return false;
+  }
+  if (incoming.taxMode !== undefined && incoming.taxMode !== stored.taxMode) return false;
+  return dateToIsoDay(incoming.performanceDate) === dateToIsoDay(stored.performanceDate);
+}
+
+export interface RuleFields {
+  eventClass: string;
+  stateFilter: string | null;
+  recipientSpec: NotificationRecipientSpec;
+  enabled: boolean;
+}
+
+export function ruleMatches(
+  incoming: RuleFields,
+  storedRow: Omit<RuleFields, 'recipientSpec'> & { recipientSpec: unknown },
+): boolean {
+  const stored = {
+    ...storedRow,
+    recipientSpec: storedRow.recipientSpec as NotificationRecipientSpec,
+  };
+  return (
+    incoming.eventClass === stored.eventClass &&
+    incoming.stateFilter === stored.stateFilter &&
+    incoming.enabled === stored.enabled &&
+    incoming.recipientSpec.includeAssignedWorkers === stored.recipientSpec.includeAssignedWorkers &&
+    isDeepStrictEqual(
+      sortedUnique(incoming.recipientSpec.roles),
+      sortedUnique(stored.recipientSpec.roles),
+    ) &&
+    isDeepStrictEqual(
+      sortedUnique(incoming.recipientSpec.userIds),
+      sortedUnique(stored.recipientSpec.userIds),
+    )
+  );
+}
+
 /**
  * Create-or-replay orchestrator for entities that support client-supplied
- * IDs (projects, customers). Pattern:
+ * IDs (projects, customers, invoice drafts, notification rules). Pattern:
  *
  *   1. Pre-SELECT by id. If the row exists, replay (or conflict on mismatch).
  *   2. Otherwise INSERT. On success, done.

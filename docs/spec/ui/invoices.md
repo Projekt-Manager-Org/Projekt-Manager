@@ -28,7 +28,7 @@ A modal, opened from a project's invoice block ([project-detail.md §8.15.11](pr
 - **Tax mode** — `Regulär`, `Reverse-Charge §13b` ([AC-683](../verification.md#1530-invoices)). A 0 % line under `Regulär`: [AC-726](../verification.md#1530-invoices).
 - **Performance date** — pre-filled with the project's planned end.
 - **Totals** — net, VAT per rate under `Regulär`, gross; recomputed while typing.
-- **Actions** — `Speichern` ([AC-731](../verification.md#1530-invoices), [AC-684](../verification.md#1530-invoices), [AC-686](../verification.md#1530-invoices), [AC-379](../verification.md#1517-data-integrity)), `Abbrechen`. A live refresh keeps the form ([AC-720](../verification.md#1530-invoices)).
+- **Actions** — `Speichern` ([AC-731](../verification.md#1530-invoices), [AC-684](../verification.md#1530-invoices), [AC-686](../verification.md#1530-invoices), [AC-379](../verification.md#1517-data-integrity), [AC-762](../verification.md#1517-data-integrity)), `Abbrechen`. A live refresh keeps the form ([AC-720](../verification.md#1530-invoices)).
 
 ### 8.16.3 Invoice Viewer
 

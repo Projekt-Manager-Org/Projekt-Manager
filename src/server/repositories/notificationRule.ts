@@ -78,6 +78,7 @@ export async function findRuleById(
 export async function insertRule(
   db: TransactionalDatabase,
   data: {
+    id?: string;
     eventClass: NotificationEventClass;
     stateFilter: string | null;
     recipientSpec: NotificationRecipientSpec;
@@ -89,6 +90,7 @@ export async function insertRule(
   const rows = await db
     .insert(notificationRule)
     .values({
+      id: data.id,
       eventClass: data.eventClass,
       stateFilter: data.stateFilter,
       recipientSpec: data.recipientSpec,

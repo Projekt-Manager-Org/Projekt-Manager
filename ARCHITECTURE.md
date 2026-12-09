@@ -459,7 +459,7 @@ Contract: [verification.md §15.28](docs/spec/verification.md#1528-realtime-even
 
 ## Edit Concurrency
 
-Contract: [data-model.md §6.4](docs/spec/data-model.md#64-concurrency), [AC-379](docs/spec/verification.md#1517-data-integrity). SSE refreshes views; `version` stops stale writes to customers, invoices and the company profile. Project edits stay last-write-wins ([AC-770](docs/spec/verification.md#1517-data-integrity)).
+Contract: [data-model.md §6.4](docs/spec/data-model.md#64-concurrency), [AC-379](docs/spec/verification.md#1517-data-integrity), [AC-127](docs/spec/verification.md#1517-data-integrity). SSE refreshes views; `version` stops stale writes to customers, invoices and the company profile. Project edits stay last-write-wins ([AC-770](docs/spec/verification.md#1517-data-integrity)).
 
 | Concern                                                                                                         | Where                                                                                                                                                      |
 | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -468,6 +468,7 @@ Contract: [data-model.md §6.4](docs/spec/data-model.md#64-concurrency), [AC-379
 | `expectedVersion` route schema                                                                                  | `src/server/routes/expected-version.ts`                                                                                                                    |
 | Every write route versioned or exempt, with a reason                                                            | `VERSION_CLASSIFICATION` in `src/test/versionClassificationGate.ts` — a new write route needs an entry; a planted unclassified route proves the gate fails |
 | Client: start version, one write at a time                                                                      | Captured on form / dialog open by the editing component; `src/hooks/useInFlight.ts` serializes a form dialog's writes                                      |
+| Create retried after a lost response: replay or `IDEMPOTENCY_CONFLICT`                                          | `createIdempotent` and the per-entity comparators in `src/server/services/idempotency.ts`; a create form holds its id in a ref for its lifetime            |
 
 ---
 
