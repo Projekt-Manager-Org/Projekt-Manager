@@ -5,7 +5,7 @@
  * Calls POST /api/auth/change-password (current + new + confirmation).
  */
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { changePassword } from '@/state/authStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
@@ -18,6 +18,7 @@ interface Props {
 }
 
 export function PasswordChangeModal({ onClose }: Props) {
+  const fieldId = useId();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -76,8 +77,11 @@ export function PasswordChangeModal({ onClose }: Props) {
             <h2 className={styles.formTitle}>{STRINGS.password.change}</h2>
 
             <div className={styles.formGroup}>
-              <label className={styles.formLabel}>{STRINGS.password.currentPassword} *</label>
+              <label className={styles.formLabel} htmlFor={`${fieldId}-currentPassword`}>
+                {STRINGS.password.currentPassword} *
+              </label>
               <input
+                id={`${fieldId}-currentPassword`}
                 className={styles.formInput}
                 type="password"
                 value={currentPassword}
@@ -88,8 +92,11 @@ export function PasswordChangeModal({ onClose }: Props) {
             </div>
 
             <div className={styles.formGroup}>
-              <label className={styles.formLabel}>{STRINGS.password.newPassword} *</label>
+              <label className={styles.formLabel} htmlFor={`${fieldId}-newPassword`}>
+                {STRINGS.password.newPassword} *
+              </label>
               <input
+                id={`${fieldId}-newPassword`}
                 className={styles.formInput}
                 type="password"
                 value={newPassword}
@@ -99,8 +106,11 @@ export function PasswordChangeModal({ onClose }: Props) {
             </div>
 
             <div className={styles.formGroup}>
-              <label className={styles.formLabel}>{STRINGS.password.confirm} *</label>
+              <label className={styles.formLabel} htmlFor={`${fieldId}-confirm`}>
+                {STRINGS.password.confirm} *
+              </label>
               <input
+                id={`${fieldId}-confirm`}
                 className={styles.formInput}
                 type="password"
                 value={confirmPassword}

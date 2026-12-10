@@ -70,7 +70,11 @@ export function NotificationRuleUserPicker({ users, selectedIds, onAdd, onRemove
           data-testid="notification-rule-user-search"
         />
         {search.trim() !== '' && (
-          <div className={styles.suggestionList} role="listbox">
+          <div
+            className={styles.suggestionList}
+            role="listbox"
+            aria-label={STRINGS.notifications.rules.recipientUsers}
+          >
             {suggestions.length === 0 ? (
               <div className={styles.suggestionEmpty}>
                 {STRINGS.notifications.rules.userPickerEmpty}

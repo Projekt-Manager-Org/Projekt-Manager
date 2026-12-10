@@ -3,7 +3,7 @@
  * reset password, deactivate, reactivate, delete.
  */
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useAuthStore } from '@/state/authStore';
 import { useUserStore } from '@/state/userStore';
 import { useConfirmStore } from '@/state/confirmStore';
@@ -24,6 +24,7 @@ interface Props {
 }
 
 export function UserDetailPanel({ user, onClose }: Props) {
+  const fieldId = useId();
   const authUser = useAuthStore((s) => s.authUser);
   const canManage = usePermission('user:manage');
   const canDelete = usePermission('user:delete');
@@ -148,9 +149,12 @@ export function UserDetailPanel({ user, onClose }: Props) {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.displayName}</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-displayName`}>
+              {STRINGS.ui.displayName}
+            </label>
             {canManage ? (
               <input
+                id={`${fieldId}-displayName`}
                 className={styles.formInput}
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
@@ -185,9 +189,12 @@ export function UserDetailPanel({ user, onClose }: Props) {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.email}</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-email`}>
+              {STRINGS.ui.email}
+            </label>
             {canManage ? (
               <input
+                id={`${fieldId}-email`}
                 className={styles.formInput}
                 type="email"
                 value={emailDraft}
@@ -229,8 +236,11 @@ export function UserDetailPanel({ user, onClose }: Props) {
                   }}
                 >
                   <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>{STRINGS.password.newPassword} *</label>
+                    <label className={styles.formLabel} htmlFor={`${fieldId}-newPassword`}>
+                      {STRINGS.password.newPassword} *
+                    </label>
                     <input
+                      id={`${fieldId}-newPassword`}
                       className={styles.formInput}
                       type="password"
                       value={resetPw}
@@ -240,8 +250,11 @@ export function UserDetailPanel({ user, onClose }: Props) {
                     />
                   </div>
                   <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>{STRINGS.password.confirm} *</label>
+                    <label className={styles.formLabel} htmlFor={`${fieldId}-confirm`}>
+                      {STRINGS.password.confirm} *
+                    </label>
                     <input
+                      id={`${fieldId}-confirm`}
                       className={styles.formInput}
                       type="password"
                       value={resetPwConfirm}

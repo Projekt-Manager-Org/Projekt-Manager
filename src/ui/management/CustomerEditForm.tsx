@@ -3,7 +3,7 @@
  * initialized from the passed-in customer.
  */
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useCustomerStore } from '@/state/customerStore';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
@@ -29,6 +29,7 @@ interface Props {
 }
 
 export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Props) {
+  const fieldId = useId();
   const updateCustomer = useCustomerStore((s) => s.updateCustomer);
   const error = useCustomerStore((s) => s.error);
   const canWrite = usePermission('customer:write');
@@ -109,8 +110,11 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
           </h2>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.name} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-name`}>
+              {STRINGS.ui.name} *
+            </label>
             <input
+              id={`${fieldId}-name`}
               className={styles.formInput}
               value={name}
               onChange={(e) => setName(e.target.value)}

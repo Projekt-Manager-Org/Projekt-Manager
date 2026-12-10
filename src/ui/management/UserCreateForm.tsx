@@ -3,7 +3,7 @@
  * password confirmation, and role selection.
  */
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useUserStore } from '@/state/userStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
@@ -18,6 +18,7 @@ interface Props {
 }
 
 export function UserCreateForm({ onClose }: Props) {
+  const fieldId = useId();
   const createUser = useUserStore((s) => s.createUser);
   const error = useUserStore((s) => s.error);
 
@@ -80,8 +81,11 @@ export function UserCreateForm({ onClose }: Props) {
           </h2>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.username} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-username`}>
+              {STRINGS.ui.username} *
+            </label>
             <input
+              id={`${fieldId}-username`}
               className={styles.formInput}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -91,8 +95,11 @@ export function UserCreateForm({ onClose }: Props) {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.displayName} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-displayName`}>
+              {STRINGS.ui.displayName} *
+            </label>
             <input
+              id={`${fieldId}-displayName`}
               className={styles.formInput}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -101,8 +108,11 @@ export function UserCreateForm({ onClose }: Props) {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.ui.email}</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-email`}>
+              {STRINGS.ui.email}
+            </label>
             <input
+              id={`${fieldId}-email`}
               className={styles.formInput}
               type="email"
               value={email}
@@ -113,8 +123,11 @@ export function UserCreateForm({ onClose }: Props) {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.auth.password} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-password`}>
+              {STRINGS.auth.password} *
+            </label>
             <input
+              id={`${fieldId}-password`}
               className={styles.formInput}
               type="password"
               value={password}
@@ -124,8 +137,11 @@ export function UserCreateForm({ onClose }: Props) {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.formLabel}>{STRINGS.password.confirm} *</label>
+            <label className={styles.formLabel} htmlFor={`${fieldId}-confirm`}>
+              {STRINGS.password.confirm} *
+            </label>
             <input
+              id={`${fieldId}-confirm`}
               className={styles.formInput}
               type="password"
               value={passwordConfirm}
