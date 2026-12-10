@@ -16,6 +16,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse, RouteOptions } from 'fastify';
 import {
@@ -226,6 +227,22 @@ describe('AC-516: a request body field the operation does not define is refused'
         recipientSpec: { ...RULE.recipientSpec, extra: 1 },
       });
       expectRefused(res, 'extra');
+      expect((await authGet(ownerToken, `/api/notification-rules/${id}`)).json().enabled).toBe(
+        true,
+      );
+    });
+
+    // Only a create may carry a client-supplied id (AC-792).
+    it('update refuses an id field and changes nothing', async () => {
+      const created = await authPost(ownerToken, '/api/notification-rules', RULE);
+      expect(created.statusCode).toBe(201);
+      const id = created.json().id as string;
+
+      const res = await authPatch(ownerToken, `/api/notification-rules/${id}`, {
+        id: randomUUID(),
+        enabled: false,
+      });
+      expectRefused(res, 'id');
       expect((await authGet(ownerToken, `/api/notification-rules/${id}`)).json().enabled).toBe(
         true,
       );

@@ -21,6 +21,10 @@
  *
  * AC-757: the draft form and the cancel dialog are locked while their
  * request is in flight.
+ *
+ * AC-791: a retry from the same draft form carries the same client-supplied
+ * id. AC-762: a create refused as an idempotency conflict refreshes the
+ * invoices; the form closing with the message is pinned in e2e/invoices.spec.ts.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -592,5 +596,56 @@ describe('AC-757: InvoiceSection — a dialog is locked while its request is in 
     await expectDialogLocked(screen.getByTestId('invoice-cancel-dialog'));
 
     await act(async () => cancel.resolve({ ok: true, data: { original: issued, storno: issued } }));
+  });
+});
+
+describe('InvoiceSection — retrying a new draft', () => {
+  const CONFLICT = 'Diese Anfrage-ID wurde bereits mit abweichenden Daten verwendet.';
+
+  async function openNewDraftWithLine() {
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-draft-create'));
+    await userEvent.type(await screen.findByTestId('invoice-line-description-input'), 'Anstrich');
+    await userEvent.type(screen.getByTestId('invoice-line-unit-price-input'), '100');
+  }
+
+  it('AC-791: a retry from the same form sends the same id', async () => {
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [], total: 0 } });
+    vi.mocked(invoicesApi.createDraft).mockReset();
+    vi.mocked(invoicesApi.createDraft)
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+        category: 'network',
+        sessionExpired: false,
+      })
+      .mockResolvedValueOnce({ ok: true, data: makeDraft() });
+
+    await openNewDraftWithLine();
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+    await waitFor(() => expect(invoicesApi.createDraft).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+    await waitFor(() => expect(invoicesApi.createDraft).toHaveBeenCalledTimes(2));
+
+    const [first, second] = vi.mocked(invoicesApi.createDraft).mock.calls.map((c) => c[1].id);
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+  });
+
+  it('AC-762: a create refused as an idempotency conflict refreshes the invoices', async () => {
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [], total: 0 } });
+    vi.mocked(invoicesApi.createDraft).mockReset();
+    vi.mocked(invoicesApi.createDraft).mockResolvedValue({
+      ok: false,
+      error: { code: 'IDEMPOTENCY_CONFLICT', message: CONFLICT },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+    await openNewDraftWithLine();
+    // The stored draft appears only through the refresh after the conflict.
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [makeDraft()], total: 1 } });
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+
+    expect(await screen.findByTestId('invoice-row-draft-1')).toBeInTheDocument();
   });
 });

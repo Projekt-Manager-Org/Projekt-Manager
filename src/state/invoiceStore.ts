@@ -46,6 +46,9 @@ export type InvoiceWriteOutcome =
   | { status: 'conflict'; errorMessage: string; invoice?: Invoice }
   | { status: 'error'; errorMessage: string };
 
+/** `idempotencyConflict`: the create's id was used with other values; the form cannot be retried (AC-762). */
+export type InvoiceCreateOutcome = InvoiceWriteOutcome | { status: 'idempotencyConflict' };
+
 interface InvoiceState {
   /** Per-project invoice cache. Empty array means "fetched, no rows". */
   byProject: Record<string, Invoice[]>;
@@ -58,7 +61,7 @@ interface InvoiceState {
   createDraft: (
     projectId: string,
     payload: InvoiceCreateDraftInput,
-  ) => Promise<InvoiceWriteOutcome>;
+  ) => Promise<InvoiceCreateOutcome>;
   /**
    * The versioned writes carry `startVersion`: the draft version the
    * form or the confirmation dialog opened with (AC-379).
@@ -171,6 +174,12 @@ export const useInvoiceStore = create<InvoiceState>((set, get) => {
           return { status: 'error', errorMessage: STRINGS.auth.sessionExpired };
         }
         const message = decodeErrorMessage(result.error.code, result.error.message);
+        if (result.error.code === 'IDEMPOTENCY_CONFLICT') {
+          // The refetch clears the project's error, so the message lands after it.
+          await get().fetchByProject(projectId);
+          set((s) => ({ errorByProject: { ...s.errorByProject, [projectId]: message } }));
+          return { status: 'idempotencyConflict' };
+        }
         if (result.category === 'validation') {
           const missing = extractMissingFields(result.details);
           return {

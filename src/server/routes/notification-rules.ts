@@ -30,6 +30,12 @@ const RULE_BODY_SCHEMA = {
   },
 } as const;
 
+/** A create may carry its own id, so a retry after a lost response replays (AC-792). */
+const RULE_CREATE_BODY_SCHEMA = {
+  ...RULE_BODY_SCHEMA,
+  properties: { ...RULE_BODY_SCHEMA.properties, id: { type: 'string', format: 'uuid' } },
+} as const;
+
 export function notificationRuleRoutes(db: Database) {
   return async function (app: FastifyInstance): Promise<void> {
     const service = new NotificationRuleService(db);
@@ -72,16 +78,13 @@ export function notificationRuleRoutes(db: Database) {
           // (AC-516) is refused before the service validator. Semantic
           // validation (eventClass, recipientSpec, etc.) lives in
           // NotificationRuleService.
-          body: RULE_BODY_SCHEMA,
+          body: RULE_CREATE_BODY_SCHEMA,
         },
         preHandler: requirePermission('notifications:manage'),
       },
       async (request, reply) => {
-        const rule = await service.create(
-          request.body as Record<string, unknown>,
-          request.user!.id,
-          request.id ?? null,
-        );
+        const { id, ...input } = request.body as Record<string, unknown> & { id?: string };
+        const rule = await service.create(input, request.user!.id, id);
         return reply.code(201).send(rule);
       },
     );
@@ -105,7 +108,6 @@ export function notificationRuleRoutes(db: Database) {
           id,
           request.body as Record<string, unknown>,
           request.user!.id,
-          request.id ?? null,
         );
         return reply.code(200).send(rule);
       },
@@ -125,7 +127,7 @@ export function notificationRuleRoutes(db: Database) {
       },
       async (request, reply) => {
         const { id } = request.params as { id: string };
-        await service.remove(id, request.user!.id, request.id ?? null);
+        await service.remove(id);
         return reply.code(204).send();
       },
     );

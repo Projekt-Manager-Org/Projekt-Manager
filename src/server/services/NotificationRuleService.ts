@@ -22,6 +22,8 @@ import {
 import { STRINGS } from '../../config/strings.js';
 import { notFound } from '../errors.js';
 import { validateRuleInput, type RuleInput } from './notificationRuleValidator.js';
+import { DB_CONSTRAINTS } from '../db/constraints.js';
+import { createIdempotent, ruleMatches } from './idempotency.js';
 
 export type { RuleInput } from './notificationRuleValidator.js';
 
@@ -39,32 +41,38 @@ export class NotificationRuleService {
     return toRuleResponse(row);
   }
 
-  // actorId / correlationId kept in the signature so the route layer
-  // (notification-rules.ts) needs no change; they are unused here —
-  // rule mutations are not audited (ADR-0023).
-  async create(
-    input: RuleInput,
-    actorId: string,
-    _correlationId?: string | null,
-  ): Promise<NotificationRuleResponse> {
+  async create(input: RuleInput, actorId: string, id?: string): Promise<NotificationRuleResponse> {
     const validated = await validateRuleInput(this.db, input);
-    const row = await insertRule(this.db, {
+    const fields = {
       eventClass: validated.eventClass,
       stateFilter: validated.stateFilter ?? null,
       recipientSpec: validated.recipientSpec,
       enabled: validated.enabled ?? true,
-      createdBy: actorId,
-      updatedBy: actorId,
+    };
+    const insert = async (ruleId?: string) =>
+      toRuleResponse(
+        await insertRule(this.db, {
+          id: ruleId,
+          ...fields,
+          createdBy: actorId,
+          updatedBy: actorId,
+        }),
+      );
+    if (id === undefined) return insert();
+    // A retry after a lost response replays the stored rule (AC-792, AC-127).
+    return createIdempotent({
+      preSelectRow: () => findRuleById(this.db, id),
+      replayFromRow: async (row) => (ruleMatches(fields, row) ? toRuleResponse(row) : null),
+      insert: () => insert(id),
+      isIdRaceConstraint: (c) => c === DB_CONSTRAINTS.notificationRule.pkey || c === null,
+      // Rules have no other unique key.
+      onNonIdRaceConstraint: (err) => {
+        throw err;
+      },
     });
-    return toRuleResponse(row);
   }
 
-  async update(
-    id: string,
-    input: RuleInput,
-    actorId: string,
-    _correlationId?: string | null,
-  ): Promise<NotificationRuleResponse> {
+  async update(id: string, input: RuleInput, actorId: string): Promise<NotificationRuleResponse> {
     // Read-then-write inside a transaction so the merge is consistent
     // and validation sees the committed prior state.
     return this.db.transaction(async (tx) => {
@@ -94,7 +102,7 @@ export class NotificationRuleService {
     });
   }
 
-  async remove(id: string, _actorId: string, _correlationId?: string | null): Promise<void> {
+  async remove(id: string): Promise<void> {
     const prior = await findRuleById(this.db, id);
     if (!prior) throw notFound(STRINGS.entities.notificationRule);
     const deleted = await deleteRuleRepo(this.db, id);

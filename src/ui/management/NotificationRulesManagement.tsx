@@ -77,13 +77,16 @@ export function NotificationRulesManagement() {
     setFormOpen(true);
   };
 
-  const closeForm = () => {
+  const hideForm = () => {
     setFormOpen(false);
     setEditing(null);
   };
 
-  const handleSaved = () => {
-    closeForm();
+  // A cancelled form leaves no error behind; a saved one may close with a
+  // conflict message for the list (AC-762).
+  const closeForm = () => {
+    clearError();
+    hideForm();
   };
 
   const handleDelete = async (rule: NotificationRule) => {
@@ -173,9 +176,7 @@ export function NotificationRulesManagement() {
         <div className={styles.noResults}>{STRINGS.notifications.rules.emptyList}</div>
       )}
 
-      {formOpen && (
-        <NotificationRuleForm rule={editing} onClose={closeForm} onSaved={handleSaved} />
-      )}
+      {formOpen && <NotificationRuleForm rule={editing} onClose={closeForm} onSaved={hideForm} />}
     </div>
   );
 }

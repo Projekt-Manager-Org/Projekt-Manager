@@ -1,6 +1,7 @@
 /**
  * AC-757: the notification rule form is locked while its save is in flight,
  * the user picker's suggestions and chips included.
+ * AC-792: a retry from the same form carries the same client-supplied id.
  * The API client is stubbed at the module boundary; real stores run.
  */
 
@@ -55,5 +56,31 @@ describe('NotificationRuleForm', () => {
     );
 
     await act(async () => create.resolve({ ok: true, data: {} }));
+  });
+
+  it('AC-792: a retry from the same form sends the same id', async () => {
+    ruleCreateMock.mockReset();
+    ruleCreateMock
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+        category: 'network',
+        sessionExpired: false,
+      })
+      .mockResolvedValueOnce({ ok: true, data: {} });
+    const user = userEvent.setup();
+    render(<NotificationRuleForm rule={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await user.type(screen.getByTestId('notification-rule-user-search'), 'an');
+    await user.click(await screen.findByTestId('notification-rule-user-suggestion-u-1'));
+    const submit = screen.getByTestId('notification-rule-submit');
+
+    await user.click(submit);
+    await waitFor(() => expect(ruleCreateMock).toHaveBeenCalledTimes(1));
+    await user.click(submit);
+    await waitFor(() => expect(ruleCreateMock).toHaveBeenCalledTimes(2));
+
+    const [[first], [second]] = ruleCreateMock.mock.calls as Array<[{ id?: string }]>;
+    expect(first.id).toBeTruthy();
+    expect(second.id).toBe(first.id);
   });
 });

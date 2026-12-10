@@ -117,4 +117,4 @@ Columns, in order, one row per rule; `Keine Regeln` when there is none:
 | Aktiv     | `Aktiv` or `Deaktiviert`                                                            |
 | Aktionen  | `Bearbeiten`; `Löschen`, which asks `Regel wirklich löschen?` first                 |
 
-`Regel erstellen` opens the rule form; `Bearbeiten` opens it on the rule. Fields: `Ereignis` (one class), `Ziel-Status` (one status, or `Beliebig`), `Rollen` (any number), `Zugewiesene Mitarbeiter benachrichtigen` (toggle), `Einzelne Benutzer` (search over active users; each pick a removable chip), `Aktiv` (toggle). Which fields a class admits: [AC-199](../verification.md#1524-notifications).
+`Regel erstellen` opens the rule form; `Bearbeiten` opens it on the rule. Fields: `Ereignis` (one class), `Ziel-Status` (one status, or `Beliebig`), `Rollen` (any number), `Zugewiesene Mitarbeiter benachrichtigen` (toggle), `Einzelne Benutzer` (search over active users; each pick a removable chip), `Aktiv` (toggle). Which fields a class admits: [AC-199](../verification.md#1524-notifications). A new rule refused as an idempotency conflict: [AC-762](../verification.md#1517-data-integrity).

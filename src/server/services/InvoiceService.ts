@@ -45,6 +45,7 @@ import {
   listInvoiceYears as listInvoiceYearsRepo,
   getInvoice as getInvoiceRepo,
   getInvoiceRowForMutation,
+  getInvoiceRowById,
   insertInvoiceDraft,
   updateInvoiceDraft,
   deleteInvoiceDraft,
@@ -70,6 +71,8 @@ import {
 } from './InvoiceCancelService.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { getEnv } from '../config/env.js';
+import { DB_CONSTRAINTS } from '../db/constraints.js';
+import { createIdempotent, invoiceDraftMatches } from './idempotency.js';
 import { getInvoiceObjectLockDays } from '../config/index.js';
 
 /** Re-export the read-side opts shape so routes don't import the repo. */
@@ -138,6 +141,8 @@ function deriveTotals(lines: InvoiceLine[], mode: TaxMode): InvoiceTotals {
 }
 
 export interface CreateDraftInput {
+  /** Client-supplied, so a retry after a lost response replays (AC-791). */
+  id?: string;
   projectId: string;
   lines?: InvoiceLineInput[];
   recipient?: Partial<InvoiceRecipientSnapshot>;
@@ -264,7 +269,38 @@ export class InvoiceService {
     if (input.taxMode !== undefined && !TAX_MODES.includes(input.taxMode)) {
       throw validationError(STRINGS.errors.invalidInput);
     }
+    const performanceDate = input.performanceDate ? parseCalendarDate(input.performanceDate) : null;
+    const insert = (id: string) =>
+      this.insertDraft(input, lines, performanceDate, id, userId, log, correlationId);
 
+    const clientId = input.id;
+    if (clientId === undefined) return insert(crypto.randomUUID());
+    // A retry after a lost response replays the stored draft (AC-791, AC-127).
+    return createIdempotent({
+      preSelectRow: () => getInvoiceRowById(this.db, clientId),
+      replayFromRow: async ({ invoice, projectArchived }) => {
+        if (!invoiceDraftMatches({ ...input, lines, performanceDate }, invoice)) return null;
+        log.info({ invoiceId: clientId }, 'invoice_draft_create_replayed');
+        return toInvoiceResponse(invoice, projectArchived);
+      },
+      insert: () => insert(clientId),
+      isIdRaceConstraint: (c) => c === DB_CONSTRAINTS.invoices.pkey || c === null,
+      // Invoices have no other unique key a draft insert can hit.
+      onNonIdRaceConstraint: (err) => {
+        throw err;
+      },
+    });
+  }
+
+  private async insertDraft(
+    input: CreateDraftInput,
+    lines: InvoiceLine[],
+    performanceDate: Date | null,
+    id: string,
+    userId: string,
+    log: ServiceLogger,
+    correlationId?: string | null,
+  ): Promise<Invoice> {
     const profileService = new CompanyProfileService(this.db);
     const profile = await profileService.get();
 
@@ -278,9 +314,6 @@ export class InvoiceService {
     };
 
     const profileLiteral: InvoiceProfile = 'zugferd-en16931';
-
-    const id = crypto.randomUUID();
-    const performanceDate = input.performanceDate ? parseCalendarDate(input.performanceDate) : null;
 
     const created = await mutate(
       this.db,

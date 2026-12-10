@@ -12,6 +12,12 @@ import { notificationRuleApi } from '@/api/client';
 import type { NotificationRule, NotificationRuleInput } from '@/domain/notifications';
 import { handleSessionExpired } from './sessionExpired';
 
+/**
+ * `conflict`: the create's id was used with other values. The list is
+ * refreshed and the message set; the form cannot be retried (AC-762).
+ */
+export type CreateRuleOutcome = 'ok' | 'error' | 'conflict';
+
 interface NotificationRuleState {
   rules: NotificationRule[];
   total: number;
@@ -19,7 +25,7 @@ interface NotificationRuleState {
   error: string | null;
 
   fetchRules: () => Promise<void>;
-  createRule: (data: NotificationRuleInput) => Promise<boolean>;
+  createRule: (data: NotificationRuleInput & { id: string }) => Promise<CreateRuleOutcome>;
   updateRule: (id: string, data: Partial<NotificationRuleInput>) => Promise<boolean>;
   deleteRule: (id: string) => Promise<boolean>;
   clearError: () => void;
@@ -58,14 +64,20 @@ export const useNotificationRuleStore = create<NotificationRuleState>((set, get)
     if (!result.ok) {
       if (result.sessionExpired) {
         handleSessionExpired();
-        return false;
+        return 'error';
+      }
+      if (result.error.code === 'IDEMPOTENCY_CONFLICT') {
+        // The refetch clears `error`, so the message lands after it.
+        await get().fetchRules();
+        set({ error: result.error.message });
+        return 'conflict';
       }
       set({ error: result.error.message });
-      return false;
+      return 'error';
     }
 
     await get().fetchRules();
-    return true;
+    return 'ok';
   },
 
   updateRule: async (id, data) => {

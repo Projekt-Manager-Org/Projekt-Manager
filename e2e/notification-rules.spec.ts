@@ -1,13 +1,15 @@
 import { test, expect } from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
 import { clickView } from './nav-helpers';
+import { loseNextCreateResponse } from './lost-response';
+import { STRINGS } from '../src/config/strings';
 
 /**
  * E2E — Notification Rules admin view.
  *
- * Pins AC-199 (form conditional fields) plus the basic create → list →
- * edit → delete flow tied to the admin surface defined in
- * `docs/spec/ui/management.md §8.14`.
+ * Pins AC-199 (form conditional fields), AC-762 (a create refused as an
+ * idempotency conflict) and the basic create → list → edit → delete flow
+ * tied to the admin surface defined in `docs/spec/ui/management.md §8.14`.
  *
  * Why `chromium-mutating`: the spec drives rule CRUD, which mutates DB
  * state. It must run in the mutating project so playwright.config.ts
@@ -147,5 +149,42 @@ test.describe('Notification Rules CRUD flow (owner)', () => {
     await expect
       .poll(async () => list.locator('[data-testid^="notification-rule-row-"]').count())
       .toBeLessThan(initialCount);
+  });
+});
+
+test.describe('AC-762: a rule create refused as an idempotency conflict', () => {
+  test.use({ storageState: STORAGE_STATES.owner });
+
+  test('closes the form and shows the list with the message', async ({ page }) => {
+    await page.goto('/');
+    await clickView(page, 'benachrichtigungen');
+    const submit = page.getByTestId('notification-rule-submit');
+    await page.getByTestId('notification-rule-create-button').click();
+    await page.getByTestId('notification-rule-event-select').selectOption('backup.failed');
+    await page.getByTestId('notification-rule-role-owner').check();
+    const createId = await loseNextCreateResponse(page, '/api/notification-rules', () =>
+      submit.click(),
+    );
+    try {
+      await expect(submit).toBeEnabled();
+
+      // The retry reuses the id with another recipient.
+      await page.getByTestId('notification-rule-role-office').check();
+      const [refused] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === 'POST' &&
+            new URL(r.url()).pathname === '/api/notification-rules',
+        ),
+        submit.click(),
+      ]);
+      expect(refused.status()).toBe(409);
+      expect((await refused.json()).code).toBe('IDEMPOTENCY_CONFLICT');
+      await expect(submit).toHaveCount(0);
+      await expect(page.getByText(STRINGS.errors.idempotencyConflict)).toBeVisible();
+      await expect(page.getByTestId(`notification-rule-row-${createId}`)).toBeVisible();
+    } finally {
+      await page.request.delete(`/api/notification-rules/${createId}`);
+    }
   });
 });

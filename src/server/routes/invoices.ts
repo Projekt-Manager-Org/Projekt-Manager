@@ -194,6 +194,7 @@ export function invoiceRoutes(db: Database) {
             required: ['projectId'],
             additionalProperties: false,
             properties: {
+              id: { type: 'string', format: 'uuid' },
               projectId: { type: 'string', format: 'uuid' },
               // `maxItems` caps renderer-CPU amplification on a single
               // accepted request. 500 is the practical upper bound on a
@@ -218,6 +219,7 @@ export function invoiceRoutes(db: Database) {
       },
       async (request, reply) => {
         const body = request.body as {
+          id?: string;
           projectId: string;
           lines?: InvoiceLineInput[];
           recipient?: Partial<InvoiceRecipientSnapshot>;
@@ -226,6 +228,7 @@ export function invoiceRoutes(db: Database) {
         };
         const invoice = await service.createDraft(
           {
+            ...(body.id !== undefined ? { id: body.id } : {}),
             projectId: body.projectId,
             ...(body.lines !== undefined ? { lines: body.lines } : {}),
             ...(body.recipient !== undefined ? { recipient: body.recipient } : {}),

@@ -9,6 +9,8 @@
 export const DB_CONSTRAINTS = {
   customers: { pkey: 'customers_pkey' },
   projects: { pkey: 'projects_pkey', numberUnique: 'projects_number_unique' },
+  invoices: { pkey: 'invoices_pkey' },
+  notificationRule: { pkey: 'notification_rule_pkey' },
   attachments: {
     pkey: 'attachments_pkey',
     projectFk: 'attachments_project_id_projects_id_fk',

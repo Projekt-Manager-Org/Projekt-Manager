@@ -4,7 +4,9 @@
  * Exercises POST /api/customers and POST /api/projects with the optional
  * `id` field: fresh insert, replay on identical body, IDEMPOTENCY_CONFLICT
  * on mismatched body, malformed id rejection, and the two race cases
- * (same id + same body, same id + different body).
+ * (same id + same body, same id + different body). POST /api/invoices
+ * (AC-791) and POST /api/notification-rules (AC-792) get the replay, the
+ * same-body race and the conflict (AC-127).
  *
  * The race cases mirror the shape of AC-94 (data-integrity.test.ts), using
  * Promise.all on two inject() calls and asserting on the resulting status
@@ -13,7 +15,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { startApp, stopApp, login, authGet, authPost } from '../../test/api-helpers.js';
+import { startApp, stopApp, login, authGet, authPost, authPatch } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 
 /**
@@ -430,5 +432,214 @@ describe('Idempotent create with client-supplied id', () => {
       expect(getRes.json().number).toBe(winner.number);
       expect(getRes.json().title).toBe(winner.title);
     });
+  });
+
+  // -----------------------------------------------------------------
+  // Invoice drafts
+  // -----------------------------------------------------------------
+  describe('POST /api/invoices', () => {
+    let projectId: string;
+    let otherProjectId: string;
+
+    beforeAll(async () => {
+      const res = await authGet(ownerToken, '/api/projects?limit=200');
+      [projectId, otherProjectId] = res.json().data.map((p: { id: string }) => p.id);
+    });
+
+    const draftLine = {
+      description: 'Fliesen verlegen',
+      quantity: 12.5,
+      unit: 'm²',
+      unitPrice: 48.9,
+      taxRate: 19,
+    };
+    const anfahrtLine = {
+      description: 'Anfahrt',
+      quantity: 1,
+      unit: 'pauschal',
+      unitPrice: 35,
+      taxRate: 7,
+    };
+
+    /** The body the draft form sends: a partial recipient, every other field set. */
+    function draftBody(id: string) {
+      return {
+        id,
+        projectId,
+        lines: [draftLine, anfahrtLine],
+        recipient: { name: 'Abweichender Empfänger' },
+        taxMode: 'standard',
+        performanceDate: '2026-07-14',
+      };
+    }
+
+    async function draftIds(): Promise<string[]> {
+      const res = await authGet(ownerToken, `/api/invoices?projectId=${projectId}`);
+      return res.json().data.map((i: { id: string }) => i.id);
+    }
+
+    it('AC-791: replays an identical body under the same id and stores the draft once', async () => {
+      const id = randomUUID();
+      const before = await draftIds();
+      const first = await authPost(ownerToken, '/api/invoices', draftBody(id));
+      expect(first.statusCode).toBe(201);
+      const second = await authPost(ownerToken, '/api/invoices', draftBody(id));
+      expect(second.statusCode).toBe(201);
+      expect(second.json().id).toBe(id);
+      expect(await draftIds()).toHaveLength(before.length + 1);
+    });
+
+    it('AC-791: replays a body that leaves recipient, tax mode and date to the server', async () => {
+      const id = randomUUID();
+      const body = { id, projectId };
+      expect((await authPost(ownerToken, '/api/invoices', body)).statusCode).toBe(201);
+      const second = await authPost(ownerToken, '/api/invoices', body);
+      expect(second.statusCode).toBe(201);
+      expect(second.json().id).toBe(id);
+    });
+
+    it('AC-791: two concurrent identical creates store the draft once', async () => {
+      const id = randomUUID();
+      const before = await draftIds();
+      const [a, b] = await Promise.all([
+        authPost(ownerToken, '/api/invoices', draftBody(id)),
+        authPost(ownerToken, '/api/invoices', draftBody(id)),
+      ]);
+      expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
+      expect(await draftIds()).toHaveLength(before.length + 1);
+    });
+
+    it('AC-791: replays after a change to the customer its recipient was taken from', async () => {
+      const id = randomUUID();
+      const body = { id, projectId };
+      expect((await authPost(ownerToken, '/api/invoices', body)).statusCode).toBe(201);
+      const project = (await authGet(ownerToken, `/api/projects/${projectId}`)).json();
+      const customer = (await authGet(ownerToken, `/api/customers/${project.customerId}`)).json();
+      const renamed = await authPatch(ownerToken, `/api/customers/${customer.id}`, {
+        expectedVersion: customer.version,
+        name: `${customer.name} (neu)`,
+      });
+      expect(renamed.statusCode).toBe(200);
+
+      const second = await authPost(ownerToken, '/api/invoices', body);
+      expect(second.statusCode).toBe(201);
+      expect(second.json().id).toBe(id);
+    });
+
+    it.each([
+      ['projectId', () => ({ projectId: otherProjectId })],
+      [
+        'lines',
+        () => ({ lines: [{ ...draftLine, description: 'Fliesen verfugen' }, anfahrtLine] }),
+      ],
+      ['recipient', () => ({ recipient: { name: 'Anderer Empfänger' } })],
+      ['taxMode', () => ({ taxMode: 'reverse_charge' })],
+      ['performanceDate', () => ({ performanceDate: '2026-07-15' })],
+    ])(
+      'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the draft',
+      async (_field, change) => {
+        const id = randomUUID();
+        expect((await authPost(ownerToken, '/api/invoices', draftBody(id))).statusCode).toBe(201);
+        const before = (await authGet(ownerToken, `/api/invoices/${id}`)).json();
+
+        const second = await authPost(ownerToken, '/api/invoices', {
+          ...draftBody(id),
+          ...change(),
+        });
+
+        expect(second.statusCode).toBe(409);
+        expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
+        expect((await authGet(ownerToken, `/api/invoices/${id}`)).json()).toEqual(before);
+      },
+    );
+    it('AC-127: rejects a retry once the draft has been issued and keeps the invoice', async () => {
+      const ready = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
+      const readyProjectId = ready.json().data[0].id as string;
+      const id = randomUUID();
+      const body = { ...draftBody(id), projectId: readyProjectId };
+      const created = await authPost(ownerToken, '/api/invoices', body);
+      expect(created.statusCode).toBe(201);
+      const issued = await authPost(ownerToken, `/api/invoices/${id}/issue`, {
+        expectedVersion: created.json().version,
+      });
+      expect(issued.statusCode).toBe(200);
+      const before = (await authGet(ownerToken, `/api/invoices/${id}`)).json();
+
+      const retry = await authPost(ownerToken, '/api/invoices', body);
+
+      expect(retry.statusCode).toBe(409);
+      expect(retry.json().code).toBe('IDEMPOTENCY_CONFLICT');
+      expect((await authGet(ownerToken, `/api/invoices/${id}`)).json()).toEqual(before);
+    });
+  });
+
+  // -----------------------------------------------------------------
+  // Notification rules
+  // -----------------------------------------------------------------
+  describe('POST /api/notification-rules', () => {
+    function ruleBody(id: string) {
+      return {
+        id,
+        eventClass: 'project.transition_forward',
+        stateFilter: 'abgerechnet',
+        recipientSpec: { roles: ['owner', 'office'], includeAssignedWorkers: true, userIds: [] },
+        enabled: true,
+      };
+    }
+
+    async function ruleIds(): Promise<string[]> {
+      const res = await authGet(ownerToken, '/api/notification-rules');
+      return res.json().data.map((r: { id: string }) => r.id);
+    }
+
+    it('AC-792: replays an identical body under the same id and stores the rule once', async () => {
+      const id = randomUUID();
+      const before = await ruleIds();
+      const first = await authPost(ownerToken, '/api/notification-rules', ruleBody(id));
+      expect(first.statusCode).toBe(201);
+      const second = await authPost(ownerToken, '/api/notification-rules', ruleBody(id));
+      expect(second.statusCode).toBe(201);
+      expect(second.json().id).toBe(id);
+      expect(await ruleIds()).toHaveLength(before.length + 1);
+    });
+
+    it('AC-792: two concurrent identical creates store the rule once', async () => {
+      const id = randomUUID();
+      const before = await ruleIds();
+      const [a, b] = await Promise.all([
+        authPost(ownerToken, '/api/notification-rules', ruleBody(id)),
+        authPost(ownerToken, '/api/notification-rules', ruleBody(id)),
+      ]);
+      expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
+      expect(await ruleIds()).toHaveLength(before.length + 1);
+    });
+
+    it.each([
+      ['eventClass', { eventClass: 'project.transition_backward' }],
+      ['stateFilter', { stateFilter: 'geplant' }],
+      [
+        'recipientSpec',
+        { recipientSpec: { roles: ['owner'], includeAssignedWorkers: true, userIds: [] } },
+      ],
+      ['enabled', { enabled: false }],
+    ])(
+      'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the rule',
+      async (_field, change) => {
+        const id = randomUUID();
+        expect(
+          (await authPost(ownerToken, '/api/notification-rules', ruleBody(id))).statusCode,
+        ).toBe(201);
+        const before = (await authGet(ownerToken, `/api/notification-rules/${id}`)).json();
+
+        const second = await authPost(ownerToken, '/api/notification-rules', {
+          ...ruleBody(id),
+          ...change,
+        });
+
+        expect(second.statusCode).toBe(409);
+        expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
+        expect((await authGet(ownerToken, `/api/notification-rules/${id}`)).json()).toEqual(before);
+      },
+    );
   });
 });
