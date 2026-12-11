@@ -24,16 +24,18 @@ ignore:
   - <<: *go-jose-v3
     vulnerability: GO-2026-6813
 
-  # BusyBox 1.38.0-r9 in Alpine 3.25 (app, backup; the node base moved
-  # off 3.24 in #1218): CVE-2026-38753 (use-after-free in awk's sub(),
-  # via a crafted awk program), -38754 and -38755 (ash heap overflows,
-  # via crafted shell input). DoS only; NVD lists 1.38.0 alone, so 3.24's
-  # 1.37.0 was not affected. No Alpine branch, edge included, has a fix
-  # (checked 2026-12-05). Unreached here: no input of ours reaches sh or
-  # awk. Both images start node in exec form; our code spawns argv with
-  # no shell; the only shell command lines (sharp's libvips probe) and
-  # awk programs (the bash key loaders) are fixed literals. One entry
-  # per package the busybox origin installs.
+  # BusyBox 1.38.0-r9 in Alpine 3.25 (app, backup, db; the node base
+  # moved off 3.24 in #1218, postgres in #1257): CVE-2026-38753
+  # (use-after-free in awk's sub(), via a crafted awk program), -38754
+  # and -38755 (ash heap overflows, via crafted shell input). DoS only;
+  # NVD lists 1.38.0 alone, so 3.24's 1.37.0 was not affected. No Alpine
+  # branch, edge included, has a fix (checked 2026-12-05). Unreached
+  # here: no input of ours reaches sh or awk. app and backup start node
+  # in exec form; our code spawns argv with no shell; the only shell
+  # command lines (sharp's libvips probe) and awk programs (the bash key
+  # loaders) are fixed literals. db's entrypoint is bash; its one awk
+  # program and its healthcheck's `CMD-SHELL pg_isready …` are fixed
+  # literals. One entry per package the busybox origin installs.
   # Drop when 3.25 ships the fix: `apk upgrade` takes it.
   - &busybox-3-25
     vulnerability: CVE-2026-38753
