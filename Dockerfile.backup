@@ -48,7 +48,7 @@ FROM node:24.24.0-alpine@sha256:f20c179292581ef2924be1cd1ccbde34a37d485fe5fa4abe
 #                          ephemeral Postgres over a unix socket inside
 #                          this container (ADR-0020 §Decision). Version
 #                          is pinned at the major in the package name —
-#                          Alpine 3.23 ships 17.x, which tracks the
+#                          Alpine ships 17.x, which tracks the
 #                          `db` service's postgres:17-alpine image.
 #                          Creates the `postgres` system user (UID 70)
 #                          we run the container as — see USER below.
@@ -100,12 +100,12 @@ FROM node:24.24.0-alpine@sha256:f20c179292581ef2924be1cd1ccbde34a37d485fe5fa4abe
 # No explicit version pins here: cross-environment compatibility is
 # governed by the postgresql17 major matching the `db` image's
 # postgres:17-alpine base (docker/db/Dockerfile) — pg_restore / pg_dump must
-# speak the same major as that server. Everything else tracks Alpine
-# 3.24.
+# speak the same major as that server. Everything else tracks the base
+# image's Alpine branch.
 #
 # `apk upgrade` first, for the reason spelled out at the same call site
 # in Dockerfile: this image shares that base digest, so it inherits the
-# same lag behind alpine v3.24/main and the same Trivy gate.
+# same lag behind its Alpine branch and the same Trivy gate.
 # `age-inspect` removed as in Dockerfile, for the same reason.
 RUN apk upgrade --no-cache \
  && apk add --no-cache \
