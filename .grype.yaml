@@ -6,15 +6,23 @@
 # exception.
 
 ignore:
-  # Same finding as .trivyignore.yaml's go-jose v3 entry — see its
-  # comment. Scoped to the v3 module inside the Caddy binary.
-  - vulnerability: GHSA-mgcc-cww5-fp2q
+  # go-jose v3 in Caddy, no v3 fix for either; scoped to the v3 module
+  # inside the Caddy binary.
+  #   GHSA-mgcc-cww5-fp2q  same finding as .trivyignore.yaml's go-jose v3
+  #                        entry — see its comment
+  #   GO-2026-6813         unrated, Grype only: JSON-parser stack
+  #                        exhaustion, CBC-HMAC decrypt panic. Same
+  #                        ACME-server/PKI paths, not enabled by our Caddyfile
+  - &go-jose-v3
+    vulnerability: GHSA-mgcc-cww5-fp2q
     package:
       name: github.com/go-jose/go-jose/v3
       location: /usr/bin/caddy
     owner: '@vlzware'
-    reason: JWK-parsing DoS on ACME-server/PKI paths our Caddyfile does not enable; no v3 fix
+    reason: JOSE parsing/decryption DoS on ACME-server/PKI paths our Caddyfile does not enable; no v3 fix
     expires: 2027-01-26
+  - <<: *go-jose-v3
+    vulnerability: GO-2026-6813
 
   # OpenSSL 3.5.9-r1 in Alpine 3.24 (app, backup, db): CVE-2026-124709
   # (QUIC server), -107494 (QUIC peer), -84786 (DANE client), -121482
