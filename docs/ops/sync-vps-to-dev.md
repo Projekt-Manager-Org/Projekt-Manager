@@ -19,7 +19,7 @@ VPS (over SSH)                                    operator workstation
     │                                    terminate stray backends
     │                                    psql < db.sql, drop hidden rows
     │                                    restore-bucket-objects.py → MinIO
-    │                                      (metadata from rows, version-id UPDATEs)
+    │                                      (header + metadata from rows, version-id UPDATEs)
 ```
 
 ## When to use
@@ -76,7 +76,7 @@ Overrides via env:
 
 ### Binaries
 
-The re-wrap runs inside the VPS app container, against the operator-loaded identity: the plaintext DEK never leaves that container, and only the dev public recipient crosses SSH. Object metadata and the invoice lock are rebuilt as in the forward direction ([sync-dev-to-vps.md](sync-dev-to-vps.md#what-the-script-does)), with dev's own `INVOICE_OBJECT_LOCK_DAYS` from `.env`. Afterwards dev decrypts every synced staging binary — acceptable for staging seed data; real data is unreachable from here ([CLAUDE.md § Data](../../CLAUDE.md#data)).
+The re-wrap runs inside the VPS app container, against the operator-loaded identity: the plaintext DEK never leaves that container, and only the dev public recipient crosses SSH. Objects and the invoice lock are rebuilt as in the forward direction ([sync-dev-to-vps.md](sync-dev-to-vps.md#what-the-script-does)), with dev's own `INVOICE_OBJECT_LOCK_DAYS` from `.env`. Afterwards dev decrypts every synced staging binary — acceptable for staging seed data; real data is unreachable from here ([CLAUDE.md § Data](../../CLAUDE.md#data)).
 
 Hidden (Papierkorb) rows are dropped: the dump holds no bytes for them.
 

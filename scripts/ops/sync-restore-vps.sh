@@ -138,11 +138,11 @@ docker exec "$DB_CONTAINER" \
   "DELETE FROM attachments WHERE status = 'hidden';" \
   >/dev/null
 
-# Write the bucket dump to B2, each object with its metadata rebuilt
-# from the restored row (#627). The dump is a plain directory and holds
-# no S3 user metadata, so `mc mirror` would land every object without its
-# wrapped envelope and invoice number — undecryptable by the recovery
-# tool (AC-439). The rows now carry the envelopes re-wrapped to this
+# Write the bucket dump to B2, each object rebuilt from the restored row
+# (#627, #1240). The dumped envelope headers are wrapped to the dev key
+# and the plain directory holds no S3 user metadata, so `mc mirror` would
+# land every object undecryptable here, without its format version and
+# invoice number (AC-439). The rows now carry the envelopes re-wrapped to this
 # host's recipient (rewrap-dek-envelopes.sh); the invoice number comes
 # from the invoice that renders the PDF, which also gets this app's
 # INVOICE_OBJECT_LOCK_DAYS lock, as on issuance. The helper writes new

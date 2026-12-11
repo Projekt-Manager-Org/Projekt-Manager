@@ -9,9 +9,10 @@
  * does, with a minimal env carrying only what the container provides.
  *
  * Pinned: the target must be tmpfs, the keyring check matches the boot
- * probe (exact set: active + retired), the retired list parses exactly
- * like the env schema, nothing is written until the paste is valid, and
- * no run prints private key material — the paste or a misconfigured env.
+ * probe (exact set: active + retired), the active key is post-quantum and
+ * the retired list parses exactly like the env schema, nothing is written
+ * until the paste is valid, and no run prints private key material — the
+ * paste or a misconfigured env.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -33,12 +34,12 @@ import { ageKeyPair, type AgeKeyPair } from '../../test/ageKeys.js';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const SCRIPT = path.join(repoRoot, 'scripts/binary-key/load-binary-key.sh');
 const BINARY_DIR_LINE = 'BINARY_DIR="/run/binary-key"';
-/** A private key body; the script's own hint text says only `AGE-SECRET-KEY-1...`. */
-const SECRET_KEY_MATERIAL = /AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]/;
+/** A private key body, X25519 or post-quantum; the script's own hint text says only `AGE-SECRET-KEY-…`. */
+const SECRET_KEY_MATERIAL = /AGE-SECRET-KEY-(PQ-)?1[02-9AC-HJ-NP-Z]/;
 
 /** A keyring entry: one identity line, newline-terminated. */
-function ageKey(): AgeKeyPair {
-  const { identity, recipient } = ageKeyPair('x25519');
+function ageKey(type: 'pq' | 'x25519' = 'pq'): AgeKeyPair {
+  const { identity, recipient } = ageKeyPair(type);
   return { identity: `${identity}\n`, recipient };
 }
 
@@ -47,6 +48,8 @@ describe('load-binary-key.sh', () => {
   let scriptCopy: string;
   let keyringFile: string;
   const [k1, k2, k3] = [ageKey(), ageKey(), ageKey()];
+  /** Retired X25519 key, as written before #1240. */
+  const k0 = ageKey('x25519');
 
   /** The real script with only its target directory changed. */
   function scriptTargeting(dir: string): string {
@@ -131,6 +134,26 @@ describe('load-binary-key.sh', () => {
     expect(loaded()).toBe(keyring);
   });
 
+  it('loads the cutover keyring: a post-quantum active key and a retired X25519 key', () => {
+    reset();
+    const keyring = k2.identity + k0.identity;
+    const res = load(keyring, {
+      BINARY_AGE_RECIPIENT: k2.recipient,
+      BINARY_AGE_RETIRED_RECIPIENTS: k0.recipient,
+    });
+    expect(res).toMatchObject({ status: 0 });
+    expect(loaded()).toBe(keyring);
+  });
+
+  it('AC-797: refuses an X25519 active recipient, like the env schema, and writes nothing', () => {
+    reset();
+    expect(envSchema.shape.BINARY_AGE_RECIPIENT.safeParse(k0.recipient).success).toBe(false);
+    const res = load(k0.identity, { BINARY_AGE_RECIPIENT: k0.recipient });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toMatch(/BINARY_AGE_RECIPIENT must be a post-quantum/);
+    expect(loaded()).toBeNull();
+  });
+
   it('rejects a keyring missing a retired key, naming it, and writes nothing', () => {
     reset();
     const res = load(k2.identity, {
@@ -173,7 +196,8 @@ describe('load-binary-key.sh', () => {
     reset();
     const env = { BINARY_AGE_RECIPIENT: k1.recipient };
     expect(load(k1.identity, env).status).toBe(0);
-    const truncatedKeyring = k1.identity + k2.identity.replace(/(AGE-SECRET-KEY-1\S{20})\S+/, '$1');
+    const truncatedKeyring =
+      k1.identity + k2.identity.replace(/(AGE-SECRET-KEY-(?:PQ-)?1\S{20})\S+/, '$1');
     for (const badPaste of [
       k2.identity,
       'not an identity\n',
@@ -188,7 +212,7 @@ describe('load-binary-key.sh', () => {
 
   it('never echoes a private key configured by mistake as a recipient', () => {
     reset();
-    const secret = k3.identity.match(/AGE-SECRET-KEY-1\S+/)![0];
+    const secret = k3.identity.match(/AGE-SECRET-KEY-\S+/)![0];
     for (const env of <Record<string, string>[]>[
       { BINARY_AGE_RECIPIENT: secret },
       { BINARY_AGE_RECIPIENT: k1.recipient, BINARY_AGE_RETIRED_RECIPIENTS: secret },
@@ -208,6 +232,8 @@ describe('load-binary-key.sh', () => {
       empty: '',
       'one entry': k1.recipient,
       'two entries': `${k1.recipient},${k3.recipient}`,
+      'X25519 entry': k0.recipient,
+      'mixed key types': `${k1.recipient},${k0.recipient}`,
       'whitespace around entries': ` ${k1.recipient} ,\t${k3.recipient} `,
       'trailing CR': `${k1.recipient}\r`,
       'duplicate entry': `${k1.recipient},${k1.recipient}`,
@@ -230,7 +256,7 @@ describe('load-binary-key.sh', () => {
         // set mismatch — the stderr assertion below pins the reason.
         const retired = parsed.success ? parsed.data : [];
         const keys = parsed.success
-          ? [k2, ...[k1, k3].filter((k) => retired.includes(k.recipient))]
+          ? [k2, ...[k1, k3, k0].filter((k) => retired.includes(k.recipient))]
           : [k1, k2, k3];
         const res = load(keys.map((k) => k.identity).join(''), {
           BINARY_AGE_RECIPIENT: k2.recipient,
