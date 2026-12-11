@@ -1,5 +1,5 @@
 /**
- * Attachment service — init / complete / hide / restore / list /
+ * Attachment service — init / sign / complete / hide / restore / list /
  * Papierkorb listing / download-url / bulk-fetch.
  *
  * The state machine is pinned by verification.md §15.26, data-model.md §5.13,
@@ -9,17 +9,22 @@
  *   init        → row created at `status = 'pending'`; the supplied DEK
  *                 material is wrapped against the operator-loaded
  *                 binary `age` recipient and persisted as `wrappedDek`
- *                 (and `wrappedThumbDek` for photos). Presigned PUT(s)
- *                 are signed against the *ciphertext* triplet —
- *                 sentinel `application/octet-stream` content-type,
- *                 `ciphertextSizeBytes` length, and
- *                 `ciphertextContentMd5` body hash. No audit row
- *                 (AC-407) — an upload abandoned before complete leaves
- *                 no `attachment:add` row (the `pending-upload` audit
- *                 exemption).
- *   complete    → HEAD verify both objects against the persisted
- *                 ciphertext sizes + sentinel content-type, flip to
- *                 `status = 'ready'`, persist version-ids (ADR-0022).
+ *                 (and `wrappedThumbDek` for photos). Answers each
+ *                 object's version-2 header (length + envelope) and
+ *                 stores the size the object must have (header plus
+ *                 ciphertext). No audit row (AC-407) — an upload
+ *                 abandoned before complete leaves no `attachment:add`
+ *                 row (the `pending-upload` audit exemption).
+ *   sign        → presigned PUT(s) for the caller's own pending row,
+ *                 signed for the sentinel `application/octet-stream`,
+ *                 the issued size and the body MD5; expiring before the
+ *                 orphan reaper may remove the row; once per row.
+ *                 Anything else is 404 (AC-798).
+ *   complete    → HEAD verify both objects against the issued sizes +
+ *                 sentinel content-type, then compare each object's
+ *                 header (ranged GET of that version) with the row's
+ *                 (AC-796); flip to `status = 'ready'`, persist
+ *                 version-ids (ADR-0022).
  *                 Writes the authoritative `attachment:add` audit row
  *                 via `mutate()` (AC-427) — the row co-commits with the
  *                 state flip.
@@ -36,7 +41,7 @@
  *   download-url → unwrap `wrappedDek` (or `wrappedThumbDek` for
  *                  variant=thumbnail) per request via
  *                  `KeyEnvelopeService`, return
- *                  `{ url, expiresAt, dekMaterial }`. Per-row unwrap
+ *                  `{ url, expiresAt, dekMaterial, wrappedDekVersion }`. Per-row unwrap
  *                  failure surfaces as 422 DEK_UNWRAP_FAILED — the SW
  *                  branch discriminator (AC-244).
  *   bulk-fetch  → batch download-url. Returns `{ data: BulkFetchEntry[] }`
@@ -93,12 +98,14 @@ import {
   listByIdsForProject,
   listHiddenByProject,
   markReady,
+  getPendingUploadForSign,
+  claimPendingUploadForSign,
   type AttachmentRow,
   type AttachmentRowWithUploader,
 } from '../repositories/attachment.js';
 import { getProjectRowById } from '../repositories/project.js';
 import { projectAuditLabel } from '../../domain/audit.js';
-import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
+import { buildObjectHeader, storedObjectSize } from '../../domain/objectBody.js';
 import { exemptFromAudit, mutate } from './mutate.js';
 import { emitAttachmentChanged, emitStorageUsageChanged } from '../sse/emitters.js';
 import {
@@ -130,10 +137,10 @@ const DEK_BYTE_LENGTH = 32;
 const MIME_WHITELIST = new Set<string>(ATTACHMENT_MIME_WHITELIST);
 
 /**
- * Wire shape returned by `POST /api/projects/:id/attachments/init` for
- * each upload (original + optional thumbnail). Identical to the storage
- * client's `PresignedPutDescriptor` — re-exported under a verb-neutral
- * name so the API contract reads naturally.
+ * Wire shape returned by `POST /api/projects/:id/attachments/:attId/sign`
+ * for each upload (original + optional thumbnail). Identical to the
+ * storage client's `PresignedPutDescriptor` — re-exported under a
+ * verb-neutral name so the API contract reads naturally.
  */
 export type PresignedUpload = PresignedPutDescriptor;
 
@@ -147,29 +154,53 @@ export interface InitUploadInput {
   hasThumbnail: boolean;
   /** Base64 of the 32-byte AES-256-GCM DEK for the original blob. */
   dekMaterial: string;
-  /** Ciphertext byte count for the original blob — what the server signs as Content-Length. */
-  ciphertextSizeBytes: number;
-  /** RFC 1864 base64 MD5 of the ciphertext bytes. */
-  ciphertextContentMd5: string;
   /** Base64 of the 32-byte DEK for the thumbnail — required when `hasThumbnail = true`. */
   thumbDekMaterial?: string;
-  /** Ciphertext byte count for the thumbnail — required when `hasThumbnail = true`. */
-  ciphertextThumbSizeBytes?: number;
-  /** RFC 1864 base64 MD5 of the thumbnail ciphertext — required when `hasThumbnail = true`. */
-  ciphertextThumbContentMd5?: string;
+  /** Plaintext byte count of the thumbnail — required when `hasThumbnail = true`. */
+  thumbSizeBytes?: number;
 }
 
+/**
+ * `init` answers each object's body header (ADR-0024 § Init flow): the
+ * browser builds `header || ciphertext` and sends its MD5 to `sign`.
+ */
 export interface InitUploadResult {
   attachment: Attachment;
+  /** Base64 of the original's header: length prefix, then its wrapped envelope. */
+  originalHeader: string;
+  /** Same for the thumbnail; photos with a thumbnail only. */
+  thumbnailHeader?: string;
+}
+
+export interface SignUploadInput {
+  /** RFC 1864 base64 MD5 of the original's body. */
+  contentMd5: string;
+  /** Same for the thumbnail — required exactly when the upload has one. */
+  thumbContentMd5?: string;
+}
+
+export interface SignUploadResult {
   originalUpload: PresignedUpload;
   thumbnailUpload?: PresignedUpload;
 }
+
+/** Lifetime of a signed upload PUT, before the sign-deadline cap. */
+const UPLOAD_PUT_EXPIRY_SECONDS = 60;
+
+/**
+ * Time a PUT started just before its URL expired gets to finish before
+ * the orphan reaper may delete its row: the provider checks expiry when
+ * the request starts, not when the body is in.
+ */
+const UPLOAD_PUT_REAP_MARGIN_SECONDS = 60;
 
 export interface DownloadUrlResult {
   url: string;
   expiresAt: string;
   /** Base64 of the unwrapped 32-byte DEK that decrypts the requested variant. */
   dekMaterial: string;
+  /** Envelope format of the stored object: 1 = ciphertext alone, 2 = header first. */
+  wrappedDekVersion: number;
   /**
    * Plaintext MIME type of the requested variant. The Service-Worker
    * decrypt path sets this as the `Content-Type` on the response it
@@ -195,6 +226,8 @@ export interface BulkFetchEntry {
   originalUrl: string;
   /** Base64 of the unwrapped 32-byte DEK for the original. */
   originalDekMaterial: string;
+  /** Envelope format of both stored objects: 1 = ciphertext alone, 2 = header first. */
+  wrappedDekVersion: number;
   ciphertextSizeBytes: number;
   thumbUrl?: string;
   /** Base64 of the unwrapped 32-byte DEK for the thumbnail; null for non-photo. */
@@ -210,8 +243,8 @@ export interface AttachmentServiceDeps {
   db: Database;
   storage: AttachmentStorageClient;
   /**
-   * Operator-loaded binary `age` recipient (public X25519 key). Used to
-   * wrap each DEK at init. Sourced from `BINARY_AGE_RECIPIENT` env at
+   * Operator-loaded binary `age` recipient (post-quantum public key,
+   * AC-797). Used to wrap each DEK at init. Sourced from `BINARY_AGE_RECIPIENT` env at
    * the route layer.
    */
   binaryAgeRecipient: string;
@@ -222,6 +255,8 @@ export interface AttachmentServiceDeps {
    * `BINARY_AGE_IDENTITY_PATH` env.
    */
   binaryAgeIdentityPath: string;
+  /** Orphan-reaper TTL: `sign` refuses after it and caps PUT URLs at it (AC-798). */
+  orphanReaperTtlMinutes: number;
 }
 
 function isOwnerOrOffice(user: AuthUser): boolean {
@@ -335,12 +370,14 @@ export class AttachmentService {
   private readonly storage: AttachmentStorageClient;
   private readonly binaryAgeRecipient: string;
   private readonly binaryAgeIdentityPath: string;
+  private readonly orphanReaperTtlMinutes: number;
 
   constructor(deps: AttachmentServiceDeps) {
     this.db = deps.db;
     this.storage = deps.storage;
     this.binaryAgeRecipient = deps.binaryAgeRecipient;
     this.binaryAgeIdentityPath = deps.binaryAgeIdentityPath;
+    this.orphanReaperTtlMinutes = deps.orphanReaperTtlMinutes;
   }
 
   /**
@@ -360,7 +397,9 @@ export class AttachmentService {
    * Init: validate inputs, ensure caller scope, wrap each supplied DEK
    * against the operator-loaded recipient, write a `pending` row (no
    * audit row — AC-407; the `attachment:add` row is written at
-   * `complete`), issue presigned PUT descriptors (one per blob).
+   * `complete`), answer each object's body header (ADR-0024 § Init
+   * flow). The PUTs are signed by `signUpload` once the browser has
+   * built the bodies.
    */
   async initUpload(
     caller: AuthUser,
@@ -411,16 +450,6 @@ export class AttachmentService {
     ) {
       throw validationError(STRINGS.attachments.uploadFileTooLarge);
     }
-    // The PUT is signed for the ciphertext size while the cap reads the
-    // plaintext size; pinning one to the other keeps the cap binding on
-    // what actually gets stored.
-    if (input.ciphertextSizeBytes !== input.sizeBytes + GCM_OVERHEAD_BYTES) {
-      throw validationError(STRINGS.errors.invalidInput);
-    }
-    // RFC 1864 base64 of 16-byte MD5 → 24 chars, last two `==`.
-    if (!isMd5Base64(input.ciphertextContentMd5)) {
-      throw validationError(STRINGS.errors.invalidInput);
-    }
     // 32-byte DEK after base64-decode. The validator throws on malformed input.
     const dekBytes = decodeDekMaterial(input.dekMaterial, 'dekMaterial');
 
@@ -429,31 +458,19 @@ export class AttachmentService {
     // legal (no gallery render), but a binary with a thumbnail is not.
     const hasThumbnail = kind === 'photo' ? input.hasThumbnail : false;
 
-    // Thumbnail triplet — required when a thumbnail is being signed.
-    let ciphertextThumbSizeBytes: number | undefined;
-    let ciphertextThumbContentMd5: string | undefined;
+    // Thumbnail pair — required when a thumbnail is being uploaded.
+    let thumbSizeBytes: number | undefined;
     let thumbDekBytes: Uint8Array | undefined;
     if (hasThumbnail) {
       if (
-        typeof input.ciphertextThumbSizeBytes !== 'number' ||
-        !Number.isInteger(input.ciphertextThumbSizeBytes) ||
-        input.ciphertextThumbSizeBytes <= 0
+        typeof input.thumbSizeBytes !== 'number' ||
+        !Number.isInteger(input.thumbSizeBytes) ||
+        input.thumbSizeBytes <= 0
       ) {
         throw validationError(STRINGS.errors.invalidInput);
       }
-      // Per-thumb cap (AC-398). Mirrors the original-side
-      // perFileCapBytes guard above; an oversized thumbnail
-      // ciphertext rejects with the same shape (uploadFileTooLarge),
-      // and persists no row.
-      if (input.ciphertextThumbSizeBytes > ATTACHMENT_CONFIG.perThumbCapBytes) {
-        throw validationError(STRINGS.attachments.uploadFileTooLarge);
-      }
-      if (!isMd5Base64(input.ciphertextThumbContentMd5)) {
-        throw validationError(STRINGS.errors.invalidInput);
-      }
       thumbDekBytes = decodeDekMaterial(input.thumbDekMaterial, 'thumbDekMaterial');
-      ciphertextThumbSizeBytes = input.ciphertextThumbSizeBytes;
-      ciphertextThumbContentMd5 = input.ciphertextThumbContentMd5;
+      thumbSizeBytes = input.thumbSizeBytes;
     }
 
     // Wrap each DEK against the operator-loaded recipient. The wrapping
@@ -466,10 +483,25 @@ export class AttachmentService {
     const envelope = this.envelopeService();
     const wrappedDekBytes = await envelope.wrap(dekBytes);
     const wrappedDekBase64 = Buffer.from(wrappedDekBytes).toString('base64');
+    // Each object's header (ADR-0024 § Self-describing objects). The
+    // stored size follows from it and the plaintext size, so the signed
+    // Content-Length and the per-file cap bind the same bytes (AC-402).
+    const originalHeader = buildObjectHeader(wrappedDekBytes);
+    const ciphertextSizeBytes = storedObjectSize(originalHeader.byteLength, input.sizeBytes);
     let wrappedThumbDekBase64: string | null = null;
-    if (thumbDekBytes !== undefined) {
+    let thumbnailHeader: Uint8Array | null = null;
+    let ciphertextThumbSizeBytes: number | null = null;
+    if (thumbDekBytes !== undefined && thumbSizeBytes !== undefined) {
       const wrappedThumbBytes = await envelope.wrap(thumbDekBytes);
       wrappedThumbDekBase64 = Buffer.from(wrappedThumbBytes).toString('base64');
+      thumbnailHeader = buildObjectHeader(wrappedThumbBytes);
+      ciphertextThumbSizeBytes = storedObjectSize(thumbnailHeader.byteLength, thumbSizeBytes);
+      // Per-thumb cap on the stored object (AC-398, data-model.md §5.13).
+      // Mirrors the original-side perFileCapBytes guard; an oversized
+      // thumbnail rejects with the same shape and persists no row.
+      if (ciphertextThumbSizeBytes > ATTACHMENT_CONFIG.perThumbCapBytes) {
+        throw validationError(STRINGS.attachments.uploadFileTooLarge);
+      }
     }
 
     const attachmentId = crypto.randomUUID();
@@ -494,15 +526,12 @@ export class AttachmentService {
         originalKey,
         thumbKey,
         hasThumbnail,
-        ciphertextSizeBytes: input.ciphertextSizeBytes,
-        ciphertextThumbSizeBytes: ciphertextThumbSizeBytes ?? null,
+        ciphertextSizeBytes,
+        ciphertextThumbSizeBytes,
         wrappedDek: wrappedDekBase64,
         wrappedThumbDek: wrappedThumbDekBase64,
-        // ADR-0024 envelope-format discriminator. Both wrapped
-        // envelopes on this row are produced by `envelope.wrap()`
-        // above (the same `age` X25519 KEM + ChaCha20-Poly1305
-        // shape) — the version pin is shared. A future v2 change
-        // updates the constant + this site simultaneously.
+        // ADR-0024 envelope-format discriminator, shared by both
+        // objects: each carries its envelope in its body header.
         wrappedDekVersion: WRAPPED_DEK_CURRENT_VERSION,
         createdBy: caller.id,
       }),
@@ -510,42 +539,113 @@ export class AttachmentService {
 
     log.info({ attachmentId: row.id, projectId }, 'attachment_init');
 
-    // Sign one presigned PUT per blob against the *ciphertext* triplet
-    // (sentinel content-type, ciphertext size, ciphertext MD5) plus the
-    // blob's own envelope as object metadata (AC-439) — each object then
-    // decrypts without this row. The SigV4 binding rejects any
-    // client-side divergence on these fields before the bytes reach the
-    // storage provider; the provider additionally verifies Content-MD5
-    // against received bytes (`BadDigest` on mismatch).
-    const originalUpload = await this.storage.createPresignedPut(
-      originalKey,
-      CIPHERTEXT_CONTENT_TYPE,
-      input.ciphertextSizeBytes,
-      input.ciphertextContentMd5,
-      { wrappedDek: wrappedDekBase64, wrappedDekVersion: WRAPPED_DEK_CURRENT_VERSION },
-    );
-    const thumbnailUpload =
-      thumbKey &&
-      wrappedThumbDekBase64 !== null &&
-      ciphertextThumbSizeBytes !== undefined &&
-      ciphertextThumbContentMd5 !== undefined
-        ? await this.storage.createPresignedPut(
-            thumbKey,
-            CIPHERTEXT_CONTENT_TYPE,
-            ciphertextThumbSizeBytes,
-            ciphertextThumbContentMd5,
-            { wrappedDek: wrappedThumbDekBase64, wrappedDekVersion: WRAPPED_DEK_CURRENT_VERSION },
-          )
-        : undefined;
-
     return {
       // Newly created row — uploader display name comes from the live
       // caller; saves a follow-up read since `createPending` returns the
       // base row and we already know who acted.
       attachment: toAttachment({ ...row, uploaderDisplayName: caller.displayName }),
-      originalUpload,
-      ...(thumbnailUpload ? { thumbnailUpload } : {}),
+      originalHeader: Buffer.from(originalHeader).toString('base64'),
+      ...(thumbnailHeader
+        ? { thumbnailHeader: Buffer.from(thumbnailHeader).toString('base64') }
+        : {}),
     };
+  }
+
+  /**
+   * Sign: one presigned PUT per object of a pending upload, against the
+   * MD5 of the body the browser built (ADR-0024 § Init flow). Only the
+   * caller's own pending upload, in a project in scope and not archived,
+   * before the orphan-reaper TTL, and only once per row — anything else
+   * is "not found", so a PUT can never overwrite a completed or someone
+   * else's object (AC-798). Each URL expires a margin before the TTL,
+   * so no PUT lands after the reaper deleted its row.
+   *
+   * The signed headers pin the sentinel content type, the size derived
+   * at init (AC-402) and the body MD5; the provider verifies the MD5
+   * against the received bytes (`BadDigest`). Whether the body starts
+   * with the right header is checked at `complete` (AC-796).
+   */
+  async signUpload(
+    caller: AuthUser,
+    projectId: string,
+    attachmentId: string,
+    input: SignUploadInput,
+    log: ServiceLogger,
+  ): Promise<SignUploadResult> {
+    const projectRow = await getProjectRowById(this.db, projectId);
+    if (!projectRow || projectRow.deleted) throw notFound(STRINGS.entities.resource);
+    if (!(await isProjectInScope(this.db, caller, projectId))) {
+      throw notFound(STRINGS.entities.resource);
+    }
+    const ids = { attachmentId, projectId, createdBy: caller.id };
+    const signDeadlineSeconds = this.orphanReaperTtlMinutes * 60 - UPLOAD_PUT_REAP_MARGIN_SECONDS;
+    const row = await getPendingUploadForSign(this.db, ids, signDeadlineSeconds);
+    if (!row || row.ciphertextSizeBytes === null) {
+      throw notFound(STRINGS.entities.resource);
+    }
+    const ciphertextSizeBytes = row.ciphertextSizeBytes;
+
+    if (!isMd5Base64(input.contentMd5)) {
+      throw validationError(STRINGS.errors.invalidInput);
+    }
+    const withThumbnail = row.hasThumbnail && row.thumbKey !== null;
+    if (withThumbnail !== (input.thumbContentMd5 !== undefined)) {
+      throw validationError(STRINGS.errors.invalidInput);
+    }
+    if (withThumbnail && !isMd5Base64(input.thumbContentMd5)) {
+      throw validationError(STRINGS.errors.invalidInput);
+    }
+
+    // Signed once (AC-798): a second URL could store other bytes over
+    // the object `complete` verifies. A pending row is unaudited (AC-407).
+    const remainingSeconds = await this.db.transaction((tx) =>
+      claimPendingUploadForSign(exemptFromAudit(tx, 'pending-upload'), ids, signDeadlineSeconds),
+    );
+    if (remainingSeconds === null) throw notFound(STRINGS.entities.resource);
+    const expirySeconds = Math.min(UPLOAD_PUT_EXPIRY_SECONDS, remainingSeconds);
+    const originalUpload = await this.storage.createPresignedPut(
+      row.originalKey,
+      CIPHERTEXT_CONTENT_TYPE,
+      ciphertextSizeBytes,
+      input.contentMd5,
+      expirySeconds,
+    );
+    const thumbnailUpload =
+      withThumbnail && row.ciphertextThumbSizeBytes !== null
+        ? await this.storage.createPresignedPut(
+            row.thumbKey!,
+            CIPHERTEXT_CONTENT_TYPE,
+            row.ciphertextThumbSizeBytes,
+            input.thumbContentMd5!,
+            expirySeconds,
+          )
+        : undefined;
+
+    log.info({ attachmentId, projectId, expirySeconds }, 'attachment_sign');
+    return { originalUpload, ...(thumbnailUpload ? { thumbnailUpload } : {}) };
+  }
+
+  /**
+   * The version `complete` HEADed must start with the header built from
+   * the row's envelope (AC-796): the browser builds the body, and
+   * recovery reads the envelope from it (AC-439). A ranged, version-
+   * pinned read compares exactly those bytes; a mismatch leaves the
+   * upload pending.
+   */
+  private async assertCarriesOwnHeader(
+    key: string,
+    versionId: string | undefined,
+    wrappedDek: string | null,
+    row: AttachmentRow,
+  ): Promise<void> {
+    if (row.wrappedDekVersion !== WRAPPED_DEK_CURRENT_VERSION || !wrappedDek) {
+      throw conflict(STRINGS.errors.invalidInput);
+    }
+    const expected = buildObjectHeader(Buffer.from(wrappedDek, 'base64'));
+    const stored = await this.storage.readPrefix(key, versionId, expected.byteLength);
+    if (!stored.equals(expected)) {
+      throw conflict(STRINGS.errors.invalidInput);
+    }
   }
 
   /**
@@ -621,6 +721,7 @@ export class AttachmentService {
       if (head.contentType !== CIPHERTEXT_CONTENT_TYPE) {
         throw conflict(STRINGS.errors.invalidInput);
       }
+      await this.assertCarriesOwnHeader(row.originalKey, head.versionId, row.wrappedDek, row);
       versionId = head.versionId ?? null;
     } catch (err) {
       if (err instanceof StorageObjectNotFoundError) {
@@ -650,6 +751,12 @@ export class AttachmentService {
         if (thumbHead.contentType !== CIPHERTEXT_CONTENT_TYPE) {
           throw conflict(STRINGS.errors.invalidInput);
         }
+        await this.assertCarriesOwnHeader(
+          row.thumbKey,
+          thumbHead.versionId,
+          row.wrappedThumbDek,
+          row,
+        );
         thumbVersionId = thumbHead.versionId ?? null;
       } catch (err) {
         if (err instanceof StorageObjectNotFoundError) {
@@ -1149,8 +1256,8 @@ export class AttachmentService {
     // ADR-0024 envelope-format guard. The column says which wrapping
     // format the bytes were written under; the unwrap path validates
     // and refuses anything outside the known set BEFORE invoking
-    // `age`. A row on a legacy / future format must not be silently
-    // fed to the v1 parser. Surfaced as the same DEK_UNWRAP_FAILED
+    // `age`. A row on an unknown format must not be silently
+    // fed to either parser. Surfaced as the same DEK_UNWRAP_FAILED
     // code as a corrupted envelope: from the SW's point of view both
     // are "this row cannot be rendered today", and the operator
     // diagnoses by reading the column directly.
@@ -1189,6 +1296,7 @@ export class AttachmentService {
       url: presigned.url,
       expiresAt: presigned.expiresAt,
       dekMaterial,
+      wrappedDekVersion: row.wrappedDekVersion,
       mimeType: variantMime,
     };
   }
@@ -1312,6 +1420,7 @@ export class AttachmentService {
         attachmentId: row.id,
         originalUrl: originalUpload.url,
         originalDekMaterial: Buffer.from(originalDekBytes).toString('base64'),
+        wrappedDekVersion: row.wrappedDekVersion,
         ciphertextSizeBytes: row.ciphertextSizeBytes ?? row.sizeBytes,
       };
       // Photos with a thumbKey MUST carry a `wrappedThumbDek` envelope

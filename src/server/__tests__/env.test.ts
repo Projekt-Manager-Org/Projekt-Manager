@@ -22,9 +22,8 @@ import {
 import type { Env } from '../config/env.js';
 import { ageKeyPair } from '../../test/ageKeys.js';
 
-/** A well-formed recipient for fixtures that don't exercise the binary key. */
-const PLACEHOLDER_BINARY_RECIPIENT =
-  'age15nf2qq4znfwup9khgjk0rdgp5wg9vx33fngc727m3zdkctq29djqyr9su6';
+/** A well-formed post-quantum recipient for fixtures that don't exercise the binary key. */
+const PLACEHOLDER_BINARY_RECIPIENT = ageKeyPair('pq').recipient;
 
 /** A post-quantum backup recipient, as `age-keygen` produces it (#1228). */
 const BACKUP_RECIPIENT = ageKeyPair('pq').recipient;
@@ -273,10 +272,49 @@ describe('envSchema BACKUP_AGE_RECIPIENT handling (#199)', () => {
   });
 });
 
+describe('envSchema BINARY_AGE_RECIPIENT key type (AC-797)', () => {
+  const minimal = { DATABASE_URL: 'postgres://unused' };
+  const PQ = ageKeyPair('pq').recipient;
+  const MESSAGE = /BINARY_AGE_RECIPIENT must be a post-quantum public age recipient/;
+
+  it('accepts a post-quantum recipient', () => {
+    expect(envSchema.parse({ ...minimal, BINARY_AGE_RECIPIENT: PQ }).BINARY_AGE_RECIPIENT).toBe(PQ);
+  });
+
+  it('rejects a legacy X25519 recipient at boot and at the deploy pre-flight', () => {
+    const X25519 = ageKeyPair('x25519').recipient;
+    expect(() => envSchema.parse({ ...minimal, BINARY_AGE_RECIPIENT: X25519 })).toThrow(MESSAGE);
+    expect(() =>
+      validateEnvAggregated(baseAggregatedInput({ BINARY_AGE_RECIPIENT: X25519 })),
+    ).toThrow(MESSAGE);
+  });
+
+  it('rejects a truncated post-quantum recipient', () => {
+    expect(() => envSchema.parse({ ...minimal, BINARY_AGE_RECIPIENT: PQ.slice(0, -1) })).toThrow(
+      MESSAGE,
+    );
+  });
+});
+
+describe('envSchema ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES (AC-798)', () => {
+  const minimal = { DATABASE_URL: 'postgres://unused' };
+
+  it('refuses a TTL that leaves no time to sign an upload', () => {
+    expect(() =>
+      envSchema.parse({ ...minimal, ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES: '1' }),
+    ).toThrow('must be at least 2 minutes');
+    expect(
+      envSchema.parse({ ...minimal, ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES: '2' })
+        .ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES,
+    ).toBe(2);
+  });
+});
+
 describe('envSchema BINARY_AGE_RETIRED_RECIPIENTS handling (#554)', () => {
   const minimal = { DATABASE_URL: 'postgres://unused' };
   const R1 = 'age15nf2qq4znfwup9khgjk0rdgp5wg9vx33fngc727m3zdkctq29djqyr9su6';
   const R2 = 'age1u9nz02vl6zkushsq0e8lrg24ak8285whxdeu4fffu8m3wzzdmq2s6w3mn5';
+  const PQ_RETIRED = ageKeyPair('pq').recipient;
 
   it('parses unset and "" (compose `${VAR:-}`) as no retired keys', () => {
     expect(envSchema.parse(minimal).BINARY_AGE_RETIRED_RECIPIENTS).toEqual([]);
@@ -289,6 +327,14 @@ describe('envSchema BINARY_AGE_RETIRED_RECIPIENTS handling (#554)', () => {
   it('parses a comma-separated list, trimming whitespace around entries', () => {
     const parsed = envSchema.parse({ ...minimal, BINARY_AGE_RETIRED_RECIPIENTS: ` ${R1} , ${R2}` });
     expect(parsed.BINARY_AGE_RETIRED_RECIPIENTS).toEqual([R1, R2]);
+  });
+
+  it('AC-438: accepts retired recipients of either key type', () => {
+    const parsed = envSchema.parse({
+      ...minimal,
+      BINARY_AGE_RETIRED_RECIPIENTS: `${R1},${PQ_RETIRED}`,
+    });
+    expect(parsed.BINARY_AGE_RETIRED_RECIPIENTS).toEqual([R1, PQ_RETIRED]);
   });
 
   it('rejects a private identity pasted by mistake', () => {
@@ -313,7 +359,7 @@ describe('envSchema BINARY_AGE_RETIRED_RECIPIENTS handling (#554)', () => {
         BINARY_AGE_RECIPIENT:
           'AGE-SECRET-KEY-1QQPQQS4M3Q4HMNAWPV4TXMFQ8YUL9G6X5RKTZ8KLZ9TYUZZTJVHWQRYR9SU',
       }),
-    ).toThrow(/BINARY_AGE_RECIPIENT must be a public age recipient/);
+    ).toThrow(/BINARY_AGE_RECIPIENT must be a post-quantum public age recipient/);
   });
 
   it('rejects an empty entry (stray comma)', () => {

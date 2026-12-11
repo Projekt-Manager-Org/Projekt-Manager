@@ -40,6 +40,7 @@ import type { Readable } from 'node:stream';
 import { createDatabase, type Database } from '../db/connection.js';
 import { seed } from '../seed.js';
 import { validateEnvRuntime, getEnv } from '../config/env.js';
+import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import { AttachmentService } from '../services/AttachmentService.js';
 import { StorageObjectNotFoundError, type AttachmentStorageClient } from '../storage/client.js';
 import { AppError } from '../errors.js';
@@ -190,6 +191,7 @@ describe('AttachmentService.restoreAttachment — bytes-gone race (AC-424)', () 
       storage: stubStorageBytesGone(),
       binaryAgeRecipient: env.BINARY_AGE_RECIPIENT ?? 'age1stub',
       binaryAgeIdentityPath: env.BINARY_AGE_IDENTITY_PATH,
+      orphanReaperTtlMinutes: ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
     });
 
     await expect(
@@ -208,6 +210,7 @@ describe('AttachmentService.restoreAttachment — bytes-gone race (AC-424)', () 
       storage: stubStorageBytesGone(),
       binaryAgeRecipient: env.BINARY_AGE_RECIPIENT ?? 'age1stub',
       binaryAgeIdentityPath: env.BINARY_AGE_IDENTITY_PATH,
+      orphanReaperTtlMinutes: ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
     });
 
     await expect(
@@ -292,6 +295,7 @@ describe('AttachmentService.restoreAttachment — storage copy fails (AC-423)', 
       storage,
       binaryAgeRecipient: env.BINARY_AGE_RECIPIENT ?? 'age1stub',
       binaryAgeIdentityPath: env.BINARY_AGE_IDENTITY_PATH,
+      orphanReaperTtlMinutes: ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
     });
 
     // The raw error, not an AppError: the global handler collapses it to

@@ -46,7 +46,7 @@ import {
   routeKeys,
   withoutAutoHeadRoutes,
 } from '../../scripts/lib/route-introspection.js';
-import { binaryInitBody } from './fixtures/attachmentInit.js';
+import { binaryInitBody, STUB_MD5_BASE64 } from './fixtures/attachmentInit.js';
 
 export type Entity = 'project' | 'customer' | 'attachment' | 'invoice';
 export type EntityIds = Record<Entity, string>;
@@ -88,6 +88,10 @@ export const WORKER_ROUTE_SCOPE: Record<string, RouteScope> = {
   'POST /api/projects/:id/attachments/init': {
     probe: 'by-id',
     body: () => binaryInitBody({ fileName: 'probe.pdf', sizeBytes: 100, label: 'sonstiges' }),
+  },
+  'POST /api/projects/:id/attachments/:attId/sign': {
+    probe: 'by-id',
+    body: () => ({ contentMd5: STUB_MD5_BASE64 }),
   },
   'POST /api/projects/:id/attachments/:attId/complete': { probe: 'by-id' },
   'DELETE /api/projects/:id/attachments/:attId': { probe: 'by-id' },

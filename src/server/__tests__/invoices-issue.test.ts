@@ -76,6 +76,7 @@ import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
 import { getEnv } from '../config/env.js';
 import { getInvoiceObjectLockDays } from '../config/index.js';
 import type { ServiceLogger } from '../services/Logger.js';
+import { parseObjectBody } from '../../domain/objectBody.js';
 
 const year = new Date().getFullYear();
 
@@ -1835,7 +1836,9 @@ describe('Invoice issuance — the stored document is encrypted (AC-401)', () =>
     const stored: Buffer[] = [];
     try {
       for (const row of rows) {
-        stored.push(Buffer.from((await storage.download(row.original_key)).data));
+        // Version-2 body: strip the envelope header, keep nonce || ct || tag.
+        const body = (await storage.download(row.original_key)).data;
+        stored.push(Buffer.from(parseObjectBody(body).ciphertext));
         deks.push(Buffer.from(await envelope.unwrap(Buffer.from(row.wrapped_dek, 'base64'))));
       }
     } finally {

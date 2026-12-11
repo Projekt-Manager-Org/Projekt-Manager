@@ -37,7 +37,18 @@ import { STRINGS } from '../../config/strings.js';
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import { getEnv } from '../config/env.js';
 import type { Attachment } from '../../domain/types.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
+import type { ObjectEnvelope } from '../storage/objectMetadata.js';
+import {
+  initAttachment,
+  objectBody,
+  signAttachment,
+  stageObjects,
+  uploadAttachment,
+  type SignedUpload,
+} from '../../test/fixtures/attachmentUpload.js';
+import { md5Base64 } from '../../test/fixtures/presignedPut.js';
+import { expectedHeader } from '../../test/storageObjectMetadata.js';
 
 const year = new Date().getFullYear();
 
@@ -102,38 +113,26 @@ async function wrapFreshDek(): Promise<{ dek: Buffer; wrappedBase64: string }> {
 }
 
 /**
- * Minimal photo-mime init payload used by every happy-path test. The
- * server fixes `originalKey` / `thumbKey` — clients never send them.
- *
- * Under ADR-0024 the init body carries:
- *   - plaintext `mimeType`, `fileName`, `sizeBytes`, `label`,
- *     `hasThumbnail` (the row metadata; storage never sees these on
- *     the wire),
- *   - per-blob `dekMaterial` (base64 of 32 random bytes),
- *   - per-blob `ciphertextSizeBytes` + `ciphertextContentMd5` — the
- *     server signs these into the presigned PUT.
- *
- * The plaintext `contentMd5` field from the pre-e2e shape is GONE —
- * what the client computes and the server signs is the *ciphertext*
- * MD5, not the plaintext one.
+ * Minimal photo-mime init payload used by every happy-path test
+ * (ADR-0024 § Init flow): plaintext row metadata, sizes and one DEK per
+ * blob. The server fixes the keys and derives every stored size.
  */
 function photoInit() {
   return {
     fileName: `test-${crypto.randomUUID().slice(0, 8)}.jpg`,
     mimeType: 'image/jpeg',
-    sizeBytes: 120_000, // plaintext — for the per-file cap + export envelope
+    sizeBytes: 120_000,
     label: 'foto' as const,
     hasThumbnail: true,
-    // Ciphertext shape: the per-blob DEK + ciphertext size/MD5. The
-    // server wraps the DEK and signs the PUT against the ciphertext
-    // size / MD5 / sentinel content-type.
     dekMaterial: freshDekMaterial(),
-    ciphertextSizeBytes: 120_000 + GCM_OVERHEAD_BYTES,
-    ciphertextContentMd5: STUB_MD5_BASE64,
     thumbDekMaterial: freshDekMaterial(),
-    ciphertextThumbSizeBytes: 8_064,
-    ciphertextThumbContentMd5: STUB_MD5_BASE64,
+    thumbSizeBytes: 8_036,
   };
+}
+
+/** The base64 envelope inside a version-2 header — what `upload` takes to rebuild it. */
+function envelopeOf(header: Buffer): ObjectEnvelope {
+  return { wrappedDek: header.subarray(4).toString('base64') };
 }
 
 /**
@@ -197,9 +196,12 @@ describe('Attachment routes — integration (issue #108)', () => {
   // -------------------------------------------------------------------
   describe('init validation + presigned-PUT signature', () => {
     // AC-397
-    it('returns 201 with a pending row and two presigned PUT descriptors for a photo', async () => {
-      const init = photoInit();
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, init);
+    it('returns 201 with a pending row and the header each object must open with', async () => {
+      const res = await authPost(
+        ownerToken,
+        `/api/projects/${projectId}/attachments/init`,
+        photoInit(),
+      );
       expect(res.statusCode).toBe(201);
       const body = res.json();
       expect(body.attachment).toBeDefined();
@@ -216,9 +218,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(typeof body.attachment.originalKey).toBe('string');
       expect(body.attachment.originalKey.length).toBeGreaterThan(0);
       expect(typeof body.attachment.thumbKey).toBe('string');
-      // Wrapped envelopes are never returned in a response surface.
-      // The wrapping happened server-side; the column is on the row
-      // but is stripped from every response.
+      // The row's envelopes never appear as row fields in a response.
       expect(body.attachment.wrappedDek).toBeUndefined();
       expect(body.attachment.wrappedThumbDek).toBeUndefined();
       // Uploader expansion: createdBy is `{ id, displayName }` so the
@@ -228,57 +228,82 @@ describe('Attachment routes — integration (issue #108)', () => {
         displayName: expect.any(String),
       });
 
-      expect(body.originalUpload).toBeDefined();
-      expect(typeof body.originalUpload.url).toBe('string');
-      expect(typeof body.originalUpload.headers).toBe('object');
-      expect(body.originalUpload.headers).not.toBeNull();
-      expect(typeof body.originalUpload.expiresAt).toBe('string');
-      // Three signed headers — Content-Type, Content-Length, Content-MD5
-      // — every PUT must echo verbatim. Under e2e:
-      //   Content-Type   == application/octet-stream (sentinel; the
-      //                     row's plaintext mimeType is NOT signed)
-      //   Content-Length == ciphertextSizeBytes (NOT plaintext sizeBytes)
-      //   Content-MD5    == ciphertextContentMd5 (NOT a plaintext MD5)
-      expect(body.originalUpload.headers['Content-Type']).toBe('application/octet-stream');
-      expect(body.originalUpload.headers['Content-Length']).toBe(String(init.ciphertextSizeBytes));
-      expect(body.originalUpload.headers['Content-MD5']).toBe(init.ciphertextContentMd5);
-      expect(body.thumbnailUpload).toBeDefined();
-      expect(body.thumbnailUpload.headers['Content-Type']).toBe('application/octet-stream');
-      expect(body.thumbnailUpload.headers['Content-Length']).toBe(
-        String(init.ciphertextThumbSizeBytes),
+      // Each header is the row's own envelope behind its length; init
+      // signs no PUT — `sign` does, against the body's MD5.
+      const row = (await fetchAttachmentRow(body.attachment.id)) as {
+        wrapped_dek: string;
+        wrapped_thumb_dek: string;
+      };
+      expect(Buffer.from(body.originalHeader, 'base64')).toEqual(expectedHeader(row.wrapped_dek));
+      expect(Buffer.from(body.thumbnailHeader, 'base64')).toEqual(
+        expectedHeader(row.wrapped_thumb_dek),
       );
-      expect(body.thumbnailUpload.headers['Content-MD5']).toBe(init.ciphertextThumbContentMd5);
+      expect(body.originalUpload).toBeUndefined();
+      expect(body.thumbnailUpload).toBeUndefined();
     });
 
-    it('returns exactly one descriptor (no thumbnail) for a non-photo MIME', async () => {
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
+    it('sign returns descriptors signed for the sentinel type, the issued size and the body MD5', async () => {
+      const initBody = photoInit();
+      const init = await initAttachment(ownerToken, projectId, initBody);
+      const original = objectBody(init.originalHeader, initBody.sizeBytes);
+      const thumbnail = objectBody(init.thumbnailHeader!, initBody.thumbSizeBytes);
+      const res = await signAttachment(
+        ownerToken,
+        projectId,
+        init.attachment.id,
+        original,
+        thumbnail,
+      );
+      expect(res.statusCode).toBe(200);
+      const signed = res.json() as SignedUpload;
+      for (const [descriptor, bodyBytes] of [
+        [signed.originalUpload, original],
+        [signed.thumbnailUpload!, thumbnail],
+      ] as const) {
+        expect(typeof descriptor.url).toBe('string');
+        expect(typeof descriptor.expiresAt).toBe('string');
+        // Three signed headers every PUT must echo verbatim: the
+        // sentinel (the row's plaintext mimeType is NOT signed), the
+        // size the system issued, the MD5 of the body the client built.
+        expect(descriptor.headers['Content-Type']).toBe('application/octet-stream');
+        expect(descriptor.headers['Content-Length']).toBe(String(bodyBytes.length));
+        expect(descriptor.headers['Content-MD5']).toBe(md5Base64(bodyBytes));
+      }
+    });
+
+    it('returns one header (no thumbnail) for a non-photo MIME; sign returns one descriptor', async () => {
+      const initBody = {
         fileName: 'vertrag.pdf',
         mimeType: 'application/pdf',
         sizeBytes: 50_000,
         label: 'rechnung',
         hasThumbnail: false,
         dekMaterial: freshDekMaterial(),
-        ciphertextSizeBytes: 50_000 + GCM_OVERHEAD_BYTES,
-        ciphertextContentMd5: STUB_MD5_BASE64,
-      });
-      expect(res.statusCode).toBe(201);
-      const body = res.json();
-      expect(body.attachment.kind).toBe('binary');
-      expect(body.attachment.thumbKey).toBeNull();
-      expect(body.thumbnailUpload).toBeUndefined();
-      // Sentinel content-type still — even on a non-photo init.
-      expect(body.originalUpload.headers['Content-Type']).toBe('application/octet-stream');
-      expect(body.originalUpload.headers['Content-Length']).toBe('50028');
+      };
+      const init = await initAttachment(ownerToken, projectId, initBody);
+      expect(init.attachment.thumbKey).toBeNull();
+      expect(init.thumbnailHeader).toBeUndefined();
+      const original = objectBody(init.originalHeader, initBody.sizeBytes);
+      const res = await signAttachment(ownerToken, projectId, init.attachment.id, original);
+      expect(res.statusCode).toBe(200);
+      const signed = res.json() as SignedUpload;
+      expect(signed.thumbnailUpload).toBeUndefined();
+      expect(signed.originalUpload.headers['Content-Type']).toBe('application/octet-stream');
+      expect(signed.originalUpload.headers['Content-Length']).toBe(String(original.length));
     });
 
     it('pins the presigned PUT URL to the issued key inside the fork prefix', async () => {
-      const res = await authPost(
+      const initBody = photoInit();
+      const init = await initAttachment(ownerToken, projectId, initBody);
+      const res = await signAttachment(
         ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        photoInit(),
+        projectId,
+        init.attachment.id,
+        objectBody(init.originalHeader, initBody.sizeBytes),
+        objectBody(init.thumbnailHeader!, initBody.thumbSizeBytes),
       );
-      expect(res.statusCode).toBe(201);
-      const body = res.json();
+      expect(res.statusCode).toBe(200);
+      const signed = res.json() as SignedUpload;
       // The browser PUTs to exactly this URL (S3 path-style:
       // `<endpoint>/<bucket>/<key>?X-Amz-…`), so its path is where the
       // object lands. A client that swaps the key would hit a different
@@ -288,14 +313,12 @@ describe('Attachment routes — integration (issue #108)', () => {
       const env = getEnv();
       expect(env.STORAGE_KEY_PREFIX).toBeTruthy();
       const objectPath = (key: string) => `/${env.STORAGE_BUCKET}/${env.STORAGE_KEY_PREFIX}${key}`;
-      expect(new URL(body.originalUpload.url).pathname).toBe(
-        objectPath(body.attachment.originalKey),
+      expect(new URL(signed.originalUpload.url).pathname).toBe(
+        objectPath(init.attachment.originalKey),
       );
-      if (body.thumbnailUpload) {
-        expect(new URL(body.thumbnailUpload.url).pathname).toBe(
-          objectPath(body.attachment.thumbKey),
-        );
-      }
+      expect(new URL(signed.thumbnailUpload!.url).pathname).toBe(
+        objectPath(init.attachment.thumbKey!),
+      );
     });
 
     it('persists wrappedDek (and wrappedThumbDek) on the row but NEVER returns it', async () => {
@@ -336,9 +359,9 @@ describe('Attachment routes — integration (issue #108)', () => {
       }
     });
 
-    it('persists wrappedDekVersion = 1 alongside the wrapped envelopes (ADR-0024 envelope-format discriminator)', async () => {
-      // The current iteration writes envelope-format version 1 on
-      // every init. The column is NOT NULL with no DB default; the
+    it('persists wrappedDekVersion = 2 alongside the wrapped envelopes (ADR-0024 envelope-format discriminator)', async () => {
+      // Every init writes envelope-format version 2 (envelope in the
+      // object's body header). The column is NOT NULL with no DB default; the
       // service layer is the single writer. A regression that omitted
       // the version, defaulted it at the DB level, or wrote a
       // different value would either fail the insert outright (NOT NULL
@@ -358,50 +381,49 @@ describe('Attachment routes — integration (issue #108)', () => {
           sql`SELECT wrapped_dek_version FROM attachments WHERE id = ${attId}`,
         );
         const row = rows.rows[0] as { wrapped_dek_version: number };
-        expect(row.wrapped_dek_version).toBe(1);
+        expect(row.wrapped_dek_version).toBe(2);
       } finally {
         await pool.end();
       }
     });
 
-    it('rejects a missing/malformed ciphertextContentMd5 with 422 VALIDATION_ERROR (no row)', async () => {
-      const before = await countAttachmentRows();
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
-        ...photoInit(),
-        ciphertextContentMd5: 'not-a-base64-md5',
+    describe('sign refuses a malformed digest set with 422 and signs nothing', () => {
+      async function signRaw(attachmentId: string, body: Record<string, unknown>) {
+        return authPost(
+          ownerToken,
+          `/api/projects/${projectId}/attachments/${attachmentId}/sign`,
+          body,
+        );
+      }
+
+      it('a contentMd5 that is not a base64 MD5', async () => {
+        const init = await initAttachment(ownerToken, projectId, photoInit());
+        const res = await signRaw(init.attachment.id, {
+          contentMd5: 'not-a-base64-md5',
+          thumbContentMd5: STUB_MD5_BASE64,
+        });
+        expect(res.statusCode).toBe(422);
       });
-      // JSON-schema pattern fires before service-level checks; the gate
-      // produces 422 either way.
-      expect(res.statusCode).toBe(422);
-      expect(await countAttachmentRows()).toBe(before);
-    });
 
-    it('rejects hasThumbnail=true with no ciphertextThumbContentMd5 with 422 (no row)', async () => {
-      const before = await countAttachmentRows();
-      const { ciphertextThumbContentMd5: _omit, ...payload } = photoInit();
-      const res = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        payload,
-      );
-      expect(res.statusCode).toBe(422);
-      expect(await countAttachmentRows()).toBe(before);
-    });
-
-    it('rejects ciphertextSizeBytes that is non-positive with 422 (no row)', async () => {
-      const before = await countAttachmentRows();
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
-        ...photoInit(),
-        ciphertextSizeBytes: 0,
+      it('a photo without thumbContentMd5', async () => {
+        const init = await initAttachment(ownerToken, projectId, photoInit());
+        const res = await signRaw(init.attachment.id, { contentMd5: STUB_MD5_BASE64 });
+        expect(res.statusCode).toBe(422);
       });
-      expect(res.statusCode).toBe(422);
-      expect(await countAttachmentRows()).toBe(before);
+
+      it('a thumbContentMd5 for an upload without a thumbnail', async () => {
+        const init = await initAttachment(ownerToken, projectId, binaryInitBody());
+        const res = await signRaw(init.attachment.id, {
+          contentMd5: STUB_MD5_BASE64,
+          thumbContentMd5: STUB_MD5_BASE64,
+        });
+        expect(res.statusCode).toBe(422);
+      });
     });
 
-    it('rejects a ciphertextSizeBytes that is not the encrypted size of sizeBytes with 422 (no row) — AC-398', async () => {
-      // The PUT is signed for the declared ciphertext size, the cap reads
-      // the declared plaintext size: a tiny `sizeBytes` must not buy a
-      // presigned PUT for an arbitrarily large object (#575).
+    it('rejects a client-supplied stored size — the server derives it (AC-398)', async () => {
+      // A declared ciphertext size once bought a presigned PUT for an
+      // object of any size (#575); the server now computes it.
       const before = await countAttachmentRows();
       const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
         ...photoInit(),
@@ -413,17 +435,17 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(await countAttachmentRows()).toBe(before);
     });
 
-    it('rejects ciphertextThumbSizeBytes that is non-positive with 422 (no row)', async () => {
+    it('rejects thumbSizeBytes that is non-positive with 422 (no row)', async () => {
       const before = await countAttachmentRows();
       const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
         ...photoInit(),
-        ciphertextThumbSizeBytes: 0,
+        thumbSizeBytes: 0,
       });
       expect(res.statusCode).toBe(422);
       expect(await countAttachmentRows()).toBe(before);
     });
 
-    it('rejects ciphertextThumbSizeBytes one byte over the per-thumb cap with 422 VALIDATION_ERROR (no row)', async () => {
+    it('rejects thumbSizeBytes one byte over the per-thumb cap with 422 VALIDATION_ERROR (no row)', async () => {
       // AC-398: per-thumb cap. Mirrors the per-file cap arm below — the rejection source is
       // the cap validator, surfaced as the same German message
       // (uploadFileTooLarge) so the UI can render the
@@ -433,10 +455,24 @@ describe('Attachment routes — integration (issue #108)', () => {
       const before = await countAttachmentRows();
       const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
         ...photoInit(),
-        ciphertextThumbSizeBytes: cap + 1,
+        thumbSizeBytes: cap + 1,
       });
       expect(res.statusCode).toBe(422);
       expect(res.json().code).toBe('VALIDATION_ERROR');
+      expect(res.json().message).toBe(STRINGS.attachments.uploadFileTooLarge);
+      expect(await countAttachmentRows()).toBe(before);
+    });
+
+    it('rejects a thumbnail whose stored object exceeds the per-thumb cap with 422 (no row)', async () => {
+      // data-model.md §5.13 caps the stored thumbnail: a plaintext that
+      // fits the cap with the GCM tag alone still overflows it once the
+      // object header is added.
+      const before = await countAttachmentRows();
+      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
+        ...photoInit(),
+        thumbSizeBytes: ATTACHMENT_CONFIG.perThumbCapBytes - GCM_OVERHEAD_BYTES,
+      });
+      expect(res.statusCode).toBe(422);
       expect(res.json().message).toBe(STRINGS.attachments.uploadFileTooLarge);
       expect(await countAttachmentRows()).toBe(before);
     });
@@ -634,39 +670,15 @@ describe('Attachment routes — integration (issue #108)', () => {
   // -------------------------------------------------------------------
   describe('complete state machine — pending → ready with HEAD verify against ciphertext metadata', () => {
     /**
-     * Seed a pending row and put matching ciphertext bytes under its
-     * storage keys so a complete() call's HEAD verification succeeds.
+     * Seed a pending row and PUT well-formed bodies through `sign`, so a
+     * complete() call's checks (size, sentinel type, header) pass.
      * Returns the attachment id.
-     *
-     * Uploads carry `application/octet-stream` (the sentinel) so HEAD
-     * reports it back. A regression that uploaded with a real MIME
-     * (image/jpeg, image/webp, etc.) would still trip the size match
-     * but fail the content-type assertion at complete-time.
      */
     async function seedPendingWithBackingBytes(): Promise<string> {
-      const init = photoInit();
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, init);
-      expect(res.statusCode).toBe(201);
-      const body = res.json();
-      const s = storage();
-      // Bytes match the row's persisted `ciphertextSizeBytes` /
-      // `ciphertextThumbSizeBytes` so HEAD passes the size check.
-      // Both blobs carry the sentinel content-type so HEAD passes
-      // the content-type check (no `startsWith('image/')` carve-out
-      // under e2e).
-      await s.upload(
-        body.attachment.originalKey,
-        ciphertextBuffer(init.ciphertextSizeBytes),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      await s.upload(
-        body.attachment.thumbKey,
-        ciphertextBuffer(init.ciphertextThumbSizeBytes),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      return body.attachment.id;
+      const initBody = photoInit();
+      const init = await initAttachment(ownerToken, projectId, initBody);
+      await stageObjects(ownerToken, projectId, init, initBody);
+      return init.attachment.id;
     }
 
     it('flips pending → ready when both objects exist and sizes match', async () => {
@@ -725,44 +737,36 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(status).toBe('pending');
     });
 
-    it('AC-402: returns 409 CONFLICT and leaves the row pending when the stored size differs from the declared ciphertextSizeBytes', async () => {
-      // complete verifies the HEAD-reported size against the row's
-      // DECLARED `ciphertextSizeBytes`, NOT plaintext sizeBytes. A ciphertext-size-substitution upload
-      // — bytes under a key whose row claims 1KB but the actual stored
-      // ciphertext is 2 MB — must land as 409.
-      const initRes = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
-        ...photoInit(),
-        sizeBytes: 1024 - GCM_OVERHEAD_BYTES,
-        ciphertextSizeBytes: 1024,
-      });
-      expect(initRes.statusCode).toBe(201);
-      const body = initRes.json();
+    it('AC-402: returns 409 CONFLICT and leaves the row pending when the stored size differs from the issued one', async () => {
+      // complete verifies the HEAD-reported size against the size the
+      // system issued at init (header plus ciphertext), NOT plaintext
+      // sizeBytes. A row issued for ~1 KB holding a 2 MB object — with
+      // its own header, so only the size is wrong — must land as 409.
+      const initBody = { ...photoInit(), sizeBytes: 1024 };
+      const init = await initAttachment(ownerToken, projectId, initBody);
       const s = storage();
-      // Upload 2 MB under the issued key (note: the presigned PUT
-      // would reject this via the signed `Content-Length` header; we
-      // bypass that by direct-storage upload to exercise the
-      // complete-side guard). HEAD reports 2 MB, row says 1024 →
-      // declared-ciphertext-size mismatch → 409.
+      // Direct-storage upload: the presigned PUT would reject this via
+      // its signed `Content-Length`; this exercises the complete-side guard.
       await s.upload(
-        body.attachment.originalKey,
+        init.attachment.originalKey,
         ciphertextBuffer(2 * 1024 * 1024),
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        envelopeOf(init.originalHeader),
       );
       await s.upload(
-        body.attachment.thumbKey,
-        ciphertextBuffer(8064),
+        init.attachment.thumbKey!,
+        ciphertextBuffer(initBody.thumbSizeBytes + GCM_OVERHEAD_BYTES),
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        envelopeOf(init.thumbnailHeader!),
       );
 
       const res = await authPost(
         ownerToken,
-        `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
+        `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
       );
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('CONFLICT');
-      expect(await fetchAttachmentStatus(body.attachment.id)).toBe('pending');
+      expect(await fetchAttachmentStatus(init.attachment.id)).toBe('pending');
     });
 
     it('returns 409 CONFLICT when the stored ciphertext size matches the row but the plaintext exceeds the global cap (defence in depth)', async () => {
@@ -777,11 +781,22 @@ describe('Attachment routes — integration (issue #108)', () => {
       const originalKey = `attachments/${projectId}/${attId}.orig`;
       const thumbKey = `attachments/${projectId}/${attId}.thumb`;
       const plaintextOversize = 2 * 1024 * 1024;
-      const ciphertextOversize = 2 * 1024 * 1024 + 64;
-      // Synthetic envelopes — `complete` rejects on the per-file plaintext
-      // cap before the unwrap pipeline ever runs on this row.
-      const wrappedDek = Buffer.alloc(192, 0).toString('base64');
-      const wrappedThumb = Buffer.alloc(192, 1).toString('base64');
+      // The objects carry the row's (placeholder) envelope and its sizes,
+      // so only the plaintext cap is wrong.
+      const s = storage();
+      const original = await s.upload(
+        originalKey,
+        ciphertextBuffer(plaintextOversize + GCM_OVERHEAD_BYTES),
+        'application/octet-stream',
+        TEST_OBJECT_ENVELOPE,
+      );
+      const thumb = await s.upload(
+        thumbKey,
+        ciphertextBuffer(1024),
+        'application/octet-stream',
+        TEST_OBJECT_ENVELOPE,
+      );
+      const wrappedDek = TEST_OBJECT_ENVELOPE.wrappedDek;
       const { db, pool } = createDatabase();
       try {
         await db.execute(sql`
@@ -792,26 +807,13 @@ describe('Attachment routes — integration (issue #108)', () => {
              wrapped_dek, wrapped_thumb_dek, wrapped_dek_version)
           VALUES (${attId}, ${projectId}, 'pending', 'photo', 'foto',
                   'oversize.jpg', 'image/jpeg', ${plaintextOversize},
-                  ${ciphertextOversize}, 1024,
+                  ${original.sizeBytes}, ${thumb.sizeBytes},
                   ${originalKey}, ${thumbKey}, TRUE,
-                  ${wrappedDek}, ${wrappedThumb}, 1)
+                  ${wrappedDek}, ${wrappedDek}, 2)
         `);
       } finally {
         await pool.end();
       }
-      const s = storage();
-      await s.upload(
-        originalKey,
-        ciphertextBuffer(ciphertextOversize),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      await s.upload(
-        thumbKey,
-        ciphertextBuffer(1024),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
 
       const res = await authPost(
         ownerToken,
@@ -826,34 +828,28 @@ describe('Attachment routes — integration (issue #108)', () => {
       // ANY non-sentinel value fails at HEAD. The pre-e2e
       // `startsWith('image/')` carve-out for thumbnails is GONE; both
       // blobs must be `application/octet-stream`.
-      const init = photoInit();
-      const initRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        init,
-      );
-      expect(initRes.statusCode).toBe(201);
-      const body = initRes.json();
+      const initBody = photoInit();
+      const init = await initAttachment(ownerToken, projectId, initBody);
       const s = storage();
       // Upload with the *plaintext* MIME (image/jpeg) — HEAD reports
       // it back, complete must reject because the sentinel is what
-      // the row's contract expects under e2e.
+      // the row's contract expects under e2e. Header and size are right.
       await s.upload(
-        body.attachment.originalKey,
-        ciphertextBuffer(init.ciphertextSizeBytes),
+        init.attachment.originalKey,
+        ciphertextBuffer(initBody.sizeBytes + GCM_OVERHEAD_BYTES),
         'image/jpeg',
-        TEST_OBJECT_METADATA,
+        envelopeOf(init.originalHeader),
       );
       await s.upload(
-        body.attachment.thumbKey,
-        ciphertextBuffer(init.ciphertextThumbSizeBytes),
+        init.attachment.thumbKey!,
+        ciphertextBuffer(initBody.thumbSizeBytes + GCM_OVERHEAD_BYTES),
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        envelopeOf(init.thumbnailHeader!),
       );
 
       const res = await authPost(
         ownerToken,
-        `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
+        `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
       );
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('CONFLICT');
@@ -866,32 +862,26 @@ describe('Attachment routes — integration (issue #108)', () => {
       // Pin the absence of the carve-out: thumbnail with image/webp
       // must fail at complete-time, just like the original-side arm
       // above.
-      const init = photoInit();
-      const initRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        init,
-      );
-      expect(initRes.statusCode).toBe(201);
-      const body = initRes.json();
+      const initBody = photoInit();
+      const init = await initAttachment(ownerToken, projectId, initBody);
       const s = storage();
       await s.upload(
-        body.attachment.originalKey,
-        ciphertextBuffer(init.ciphertextSizeBytes),
+        init.attachment.originalKey,
+        ciphertextBuffer(initBody.sizeBytes + GCM_OVERHEAD_BYTES),
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        envelopeOf(init.originalHeader),
       );
       // Pre-e2e legitimate; under e2e a regression smell.
       await s.upload(
-        body.attachment.thumbKey,
-        ciphertextBuffer(init.ciphertextThumbSizeBytes),
+        init.attachment.thumbKey!,
+        ciphertextBuffer(initBody.thumbSizeBytes + GCM_OVERHEAD_BYTES),
         'image/webp',
-        TEST_OBJECT_METADATA,
+        envelopeOf(init.thumbnailHeader!),
       );
 
       const res = await authPost(
         ownerToken,
-        `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
+        `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
       );
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('CONFLICT');
@@ -968,33 +958,12 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(createRes.statusCode).toBe(201);
       const raceProjectId = createRes.json().id;
 
-      const initRes = await authPost(
-        ownerToken,
-        `/api/projects/${raceProjectId}/attachments/init`,
-        photoInit(),
-      );
-      expect(initRes.statusCode).toBe(201);
-      const body = initRes.json();
-      const attId = body.attachment.id;
-
-      // Ciphertext lands in storage with the sentinel content-type
-      // (HEAD would otherwise miss and surface 409 before the archive
-      // gate fires). The actual bytes are irrelevant — the archive
-      // gate kills the request before HEAD verification anyway.
-      const s = storage();
-      const init = photoInit(); // re-derive the ciphertext sizes
-      await s.upload(
-        body.attachment.originalKey,
-        ciphertextBuffer(init.ciphertextSizeBytes),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      await s.upload(
-        body.attachment.thumbKey,
-        ciphertextBuffer(init.ciphertextThumbSizeBytes),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
+      // Well-formed objects land first (a missing one would surface 409
+      // before the archive gate fires).
+      const initBody = photoInit();
+      const init = await initAttachment(ownerToken, raceProjectId, initBody);
+      const attId = init.attachment.id;
+      await stageObjects(ownerToken, raceProjectId, init, initBody);
 
       // Archive lands between init and complete.
       const archiveRes = await authDelete(ownerToken, `/api/projects/${raceProjectId}`);
@@ -1207,11 +1176,19 @@ describe('Attachment routes — integration (issue #108)', () => {
       });
       expect(res.statusCode).toBe(200);
       const text = res.body; // raw text body — covers both top-level
-      // and nested-under-data shapes
-      expect(text).not.toContain('wrappedDek');
-      expect(text).not.toContain('wrappedThumbDek');
-      expect(text).not.toContain('wrapped_dek');
-      expect(text).not.toContain('wrapped_thumb_dek');
+      // and nested-under-data shapes. Keys are matched quoted: the
+      // format discriminator `wrappedDekVersion` is not an envelope.
+      expect(text).not.toContain('"wrappedDek"');
+      expect(text).not.toContain('"wrappedThumbDek"');
+      expect(text).not.toContain('"wrapped_dek"');
+      expect(text).not.toContain('"wrapped_thumb_dek"');
+      // Nor the envelopes' bytes, under any key.
+      const row = (await fetchAttachmentRow(ids[0]!)) as {
+        wrapped_dek: string;
+        wrapped_thumb_dek: string;
+      };
+      expect(text).not.toContain(row.wrapped_dek);
+      expect(text).not.toContain(row.wrapped_thumb_dek);
     });
 
     it('rejects duplicate ids in the request body with 422 VALIDATION_ERROR (no partial-serve)', async () => {
@@ -1263,10 +1240,10 @@ describe('Attachment routes — integration (issue #108)', () => {
     });
 
     it('returns 500 SERVER_ERROR on a row whose wrappedDekVersion is unknown (envelope-format guard)', async () => {
-      // Bulk-fetch counterpart to the download-url v=2 test below.
+      // Bulk-fetch counterpart to the download-url v=3 test below.
       // The unwrap-time format-discriminator gate (ADR-0024)
       // must fire BEFORE `age` is invoked so a future format never
-      // silently decodes under the v1 parser. The route surfaces
+      // silently decodes under a known parser. The route surfaces
       // any bulk-fetch unwrap failure as 500 SERVER_ERROR; the per-row
       // 422 surface is `download-url` only. Direct DB seed so the
       // synthetic version travels exactly as a corrupted import row would.
@@ -1294,7 +1271,7 @@ describe('Attachment routes — integration (issue #108)', () => {
                   'future-format-bulk.pdf', 'application/pdf', 1000,
                   1064,
                   ${`attachments/${projectId}/${attId}.orig`}, NULL, FALSE,
-                  ${wrappedBase64}, NULL, 2)
+                  ${wrappedBase64}, NULL, 3)
         `);
       } finally {
         await pool.end();
@@ -1366,35 +1343,8 @@ describe('Attachment routes — integration (issue #108)', () => {
   // -------------------------------------------------------------------
   describe('Papierkorb — soft-hide round-trip', () => {
     async function seedReadyAttachment(): Promise<string> {
-      const init = photoInit();
-      const initRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        init,
-      );
-      expect(initRes.statusCode).toBe(201);
-      const body = initRes.json();
-      const s = storage();
-      // Ciphertext-shaped uploads under the sentinel content-type
-      // so HEAD verification at complete-time passes (AC-402).
-      await s.upload(
-        body.attachment.originalKey,
-        ciphertextBuffer(init.ciphertextSizeBytes),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      await s.upload(
-        body.attachment.thumbKey,
-        ciphertextBuffer(init.ciphertextThumbSizeBytes),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      const completeRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
-      );
-      expect(completeRes.statusCode).toBe(200);
-      return body.attachment.id;
+      const { init } = await uploadAttachment(ownerToken, projectId, photoInit());
+      return init.attachment.id;
     }
 
     it('AC-419: hiding moves the attachment to the Papierkorb and hides its stored objects', async () => {
@@ -1651,11 +1601,10 @@ describe('Attachment routes — integration (issue #108)', () => {
       // Seed a hidden row directly on the soon-to-be-archived project
       // so we don't depend on the upload pipeline's archive race.
       // version_id matches a real storage version we put in the bucket.
-      // The bytes here are opaque ciphertext under the sentinel
-      // content-type so the row's persisted `ciphertextSizeBytes`
-      // matches what HEAD would observe (defensive — restore today
-      // does not re-HEAD, but a future regression that did would not
-      // be caught by a 'application/pdf'-shaped object).
+      // The object is a well-formed version-2 body under the sentinel
+      // content-type, and the row records its envelope and stored size
+      // (defensive — restore today does not re-HEAD, but a future
+      // regression that did would not be caught by a mismatched object).
       const archAttId = crypto.randomUUID();
       const originalKey = `attachments/${archProjectId}/${archAttId}.orig`;
       const s = storage();
@@ -1664,17 +1613,17 @@ describe('Attachment routes — integration (issue #108)', () => {
         originalKey,
         ciphertext,
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
       expect(putRes).toBeDefined();
       // Read back the version-id of what we just put — this becomes the
       // source for copyFromVersion.
       const head = await s.headObject(originalKey);
       expect(head.versionId).toBeDefined();
-      // Synthetic envelope — restore copyFromVersion does not unwrap; the
+      // Placeholder envelope — restore copyFromVersion does not unwrap; the
       // archive-restore arm verifies the row flips back to ready, not
       // that the bytes can be decrypted afterwards.
-      const wrappedDek = Buffer.alloc(192, 0x42).toString('base64');
+      const wrappedDek = TEST_OBJECT_ENVELOPE.wrappedDek;
       const { db, pool } = createDatabase();
       try {
         await db.execute(sql`
@@ -1686,9 +1635,9 @@ describe('Attachment routes — integration (issue #108)', () => {
              version_id, thumb_version_id, hidden_at)
           VALUES (${archAttId}, ${archProjectId}, 'hidden', 'binary', 'sonstiges',
                   'arch-doc.pdf', 'application/pdf', 10,
-                  ${ciphertext.length},
+                  ${putRes.sizeBytes},
                   ${originalKey}, NULL, FALSE,
-                  ${wrappedDek}, NULL, 1,
+                  ${wrappedDek}, NULL, 2,
                   ${head.versionId!}, NULL, NOW())
         `);
       } finally {
@@ -1936,6 +1885,7 @@ describe('Attachment routes — integration (issue #108)', () => {
           storage: flakyStorage,
           binaryAgeRecipient: process.env.BINARY_AGE_RECIPIENT ?? '',
           binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH ?? '',
+          orphanReaperTtlMinutes: ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
         });
         const owner: AuthUser = {
           id: ownerId,
@@ -2035,36 +1985,8 @@ describe('Attachment routes — integration (issue #108)', () => {
         dekMaterial: originalDek.toString('base64'),
         thumbDekMaterial: thumbDek.toString('base64'),
       };
-      const initRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        initBody,
-      );
-      expect(initRes.statusCode).toBe(201);
-      const body = initRes.json();
-      const attId = body.attachment.id as string;
-
-      // PUT ciphertext bytes under the issued keys so complete()'s HEAD
-      // verify passes. Sentinel content-type per the e2e contract.
-      const s = storage();
-      await s.upload(
-        body.attachment.originalKey,
-        ciphertextBuffer(initBody.ciphertextSizeBytes),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      await s.upload(
-        body.attachment.thumbKey,
-        ciphertextBuffer(initBody.ciphertextThumbSizeBytes),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-
-      const completeRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/${attId}/complete`,
-      );
-      expect(completeRes.statusCode).toBe(200);
+      const { init } = await uploadAttachment(ownerToken, projectId, initBody);
+      const attId = init.attachment.id;
 
       const original = await authGet(
         ownerToken,
@@ -2303,7 +2225,7 @@ describe('Attachment routes — integration (issue #108)', () => {
     it('returns 422 with code DEK_UNWRAP_FAILED on a row whose wrappedDekVersion is unknown (envelope-format guard)', async () => {
       // Pin the unwrap-time format-discriminator gate (ADR-0024).
       // A row with a real-shaped envelope but a wrapped_dek_version other
-      // than 1 must NOT silently unwrap with the current parser — the
+      // than 1 or 2 must NOT silently unwrap with a known parser — the
       // service must refuse before invoking `age` so the operator can
       // identify rows on a legacy or future format. Direct DB seed so the
       // synthetic version travels exactly as a corrupted bulk-import row
@@ -2322,10 +2244,10 @@ describe('Attachment routes — integration (issue #108)', () => {
       const attId = crypto.randomUUID();
       const { db, pool } = createDatabase();
       try {
-        // Seed a v=2 row — the envelope itself is a valid `age` envelope
-        // for the loaded recipient, but the column says "format 2" and
-        // the unwrap path must refuse to interpret its bytes under the
-        // v1 parser. A regression that ignored the version column would
+        // Seed a v=3 row — the envelope itself is a valid `age` envelope
+        // for the loaded recipient, but the column says "format 3" and
+        // the unwrap path must refuse to interpret its bytes under a
+        // known parser. A regression that ignored the version column would
         // happily decrypt and surface the DEK.
         await db.execute(sql`
           INSERT INTO attachments
@@ -2337,7 +2259,7 @@ describe('Attachment routes — integration (issue #108)', () => {
                   'future-format.pdf', 'application/pdf', 1000,
                   1064,
                   ${`attachments/${projectId}/${attId}.orig`}, NULL, FALSE,
-                  ${wrappedBase64}, NULL, 2)
+                  ${wrappedBase64}, NULL, 3)
         `);
       } finally {
         await pool.end();
@@ -2484,8 +2406,6 @@ describe('Attachment routes — integration (issue #108)', () => {
         label: 'angebot',
         hasThumbnail: false,
         dekMaterial: freshDekMaterial(),
-        ciphertextSizeBytes: 100 + GCM_OVERHEAD_BYTES,
-        ciphertextContentMd5: STUB_MD5_BASE64,
       });
       expect(initRes.statusCode).toBe(201);
       expect(initRes.json().attachment.fileName).toBe('Angebot Müller.pdf');
@@ -2770,15 +2690,17 @@ async function seedReadyAttachmentsWithBytes(
       const label = spec.label ?? 'sonstiges';
       const originalKey = `attachments/${projectId}/${id}.orig`;
       const thumbKey = kind === 'photo' ? `attachments/${projectId}/${id}.thumb` : null;
-      // Storage object carries the sentinel content-type per ADR-0024
-      // — the row's plaintext MIME stays in the row metadata only.
-      await s.upload(originalKey, spec.bytes, 'application/octet-stream', TEST_OBJECT_METADATA);
       // Real wraps — `download-url` (the umlaut Content-Disposition
       // arm) goes through the unwrap pipeline. Synthetic envelopes
       // would surface as DEK_UNWRAP_FAILED instead of the URL the
       // arm asserts on.
       const orig = await wrapFreshDek();
       const thumb = kind === 'photo' ? await wrapFreshDek() : null;
+      // Storage object carries the sentinel content-type per ADR-0024
+      // — the row's plaintext MIME stays in the row metadata only.
+      const stored = await s.upload(originalKey, spec.bytes, 'application/octet-stream', {
+        wrappedDek: orig.wrappedBase64,
+      });
       await db.execute(sql`
         INSERT INTO attachments
           (id, project_id, status, kind, label, filename, mime_type, size_bytes,
@@ -2787,9 +2709,9 @@ async function seedReadyAttachmentsWithBytes(
            wrapped_dek, wrapped_thumb_dek, wrapped_dek_version)
         VALUES (${id}, ${projectId}, 'ready', ${kind}, ${label},
                 ${spec.filename}, ${spec.mimeType}, ${spec.bytes.length},
-                ${spec.bytes.length}, ${kind === 'photo' ? spec.bytes.length : null},
+                ${stored.sizeBytes}, ${kind === 'photo' ? spec.bytes.length : null},
                 ${originalKey}, ${thumbKey}, ${kind === 'photo'},
-                ${orig.wrappedBase64}, ${thumb?.wrappedBase64 ?? null}, 1)
+                ${orig.wrappedBase64}, ${thumb?.wrappedBase64 ?? null}, 2)
       `);
       ids.push(id);
     }

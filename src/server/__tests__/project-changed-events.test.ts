@@ -90,9 +90,7 @@ import { createDatabase } from '../db/connection.js';
 import { seed } from '../seed.js';
 import type { Database } from '../db/connection.js';
 import { SCHEMA_VERSION, type Envelope } from '../../domain/dataExchange.js';
-import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { ProjectCrudService } from '../services/ProjectCrudService.js';
-import { getEnv } from '../config/env.js';
 import type { ServiceLogger } from '../services/Logger.js';
 // Wire-string pin — the literal `project_changed` on the SSE `event:`
 // line. The
@@ -101,8 +99,9 @@ import type { ServiceLogger } from '../services/Logger.js';
 // `PROJECT_CHANGED` next to `STORAGE_USAGE_CHANGED`, this import
 // resolves and the runtime arms run.
 import { PROJECT_CHANGED, STORAGE_USAGE_CHANGED } from '../../config/sseEvents.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
-import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
+import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
+import { freshDekMaterial } from '../../test/fixtures/presignedPut.js';
+import { uploadAttachment } from '../../test/fixtures/attachmentUpload.js';
 
 // ---------------------------------------------------------------------
 // Bus module surface — same shape the storage-usage test uses.
@@ -163,91 +162,23 @@ function countStorageUsageChanged(conn: SubscribedFake): number {
 // Fixtures.
 // ---------------------------------------------------------------------
 
-const STUB_MD5_BASE64 = '1B2M2Y8AsgTpgAmY7PhCfg==';
-
-function freshDekMaterial(): string {
-  return crypto.randomBytes(32).toString('base64');
-}
-
-function ciphertextBuffer(length: number): Buffer {
-  return crypto.randomBytes(length);
-}
-
-function storageClient() {
-  const env = getEnv();
-  return createStorageClientFromEnv(env);
-}
-
-interface PhotoInitBody {
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-  label: 'foto';
-  hasThumbnail: true;
-  dekMaterial: string;
-  ciphertextSizeBytes: number;
-  ciphertextContentMd5: string;
-  thumbDekMaterial: string;
-  ciphertextThumbSizeBytes: number;
-  ciphertextThumbContentMd5: string;
-}
-
-function photoInit(): PhotoInitBody {
-  return {
-    fileName: `att-${crypto.randomUUID().slice(0, 8)}.jpg`,
-    mimeType: 'image/jpeg',
-    sizeBytes: 4096,
-    label: 'foto',
-    hasThumbnail: true,
-    dekMaterial: freshDekMaterial(),
-    ciphertextSizeBytes: 4096 + GCM_OVERHEAD_BYTES,
-    ciphertextContentMd5: STUB_MD5_BASE64,
-    thumbDekMaterial: freshDekMaterial(),
-    ciphertextThumbSizeBytes: 320,
-    ciphertextThumbContentMd5: STUB_MD5_BASE64,
-  };
-}
-
 /**
- * Init + storage upload + complete. Returns the ready attachment id.
- * Mirrors `seedReadyAttachment` in `attachments-storage-usage-events.test.ts`.
- * Each step writes through the route layer so production wiring is
- * exercised; the only thing tests stub is the actor (the seeded owner).
+ * init + sign + PUT + complete through the route layer. Returns the
+ * ready attachment id.
  */
 async function seedReadyAttachment(ownerToken: string, projectId: string): Promise<string> {
-  const init = photoInit();
-  const initRes = await authPost(
+  const { init } = await uploadAttachment(
     ownerToken,
-    `/api/projects/${projectId}/attachments/init`,
-    init as unknown as Record<string, unknown>,
+    projectId,
+    photoInitBody({
+      fileName: `att-${crypto.randomUUID().slice(0, 8)}.jpg`,
+      sizeBytes: 4096,
+      thumbSizeBytes: 292,
+      dekMaterial: freshDekMaterial(),
+      thumbDekMaterial: freshDekMaterial(),
+    }),
   );
-  if (initRes.statusCode !== 201) {
-    throw new Error(`init failed ${initRes.statusCode} ${initRes.body}`);
-  }
-  const body = initRes.json() as {
-    attachment: { id: string; originalKey: string; thumbKey: string };
-  };
-  const s = storageClient();
-  await s.upload(
-    body.attachment.originalKey,
-    ciphertextBuffer(init.ciphertextSizeBytes),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-  await s.upload(
-    body.attachment.thumbKey,
-    ciphertextBuffer(init.ciphertextThumbSizeBytes!),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-  const completeRes = await authPost(
-    ownerToken,
-    `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
-  );
-  if (completeRes.statusCode !== 200) {
-    throw new Error(`complete failed ${completeRes.statusCode} ${completeRes.body}`);
-  }
-  return body.attachment.id;
+  return init.attachment.id;
 }
 
 async function seededCustomerIdAny(ownerToken: string): Promise<string> {

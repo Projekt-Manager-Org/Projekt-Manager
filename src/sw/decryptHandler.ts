@@ -8,11 +8,13 @@
  * {original, thumbnail}). The handler:
  *
  *   1. Calls `GET /api/projects/<projectId>/attachments/<attachmentId>/download-url?variant=<variant>`
- *      to obtain `{ url, expiresAt, dekMaterial }`.
- *   2. Fetches `url` to obtain the ciphertext bytes from object storage.
- *   3. AES-256-GCM-decrypts with `dekMaterial` (per-blob nonce is the
- *      ciphertext's leading 12 bytes — same convention `clientEncryption.ts`
- *      writes on upload).
+ *      to obtain `{ url, expiresAt, dekMaterial, wrappedDekVersion }`.
+ *   2. Fetches `url` to obtain the object's bytes from object storage.
+ *   3. Takes the ciphertext out of the body by its envelope format
+ *      version (`domain/objectBody.ts`: 2 = after the header, 1 = the
+ *      whole body) and AES-256-GCM-decrypts it with `dekMaterial`
+ *      (per-blob nonce is the ciphertext's leading 12 bytes — same
+ *      convention `clientEncryption.ts` writes on upload).
  *   4. Returns the plaintext bytes via the Fetch response so
  *      `<img src="/encrypted-storage/...">` and friends keep working.
  *
@@ -57,6 +59,8 @@
 
 import { SYNTHETIC_ORIGIN_PREFIX } from '@/config/syntheticOrigin';
 import { decryptBlob, decodeDekMaterial } from '@/domain/clientEncryption';
+import { isKnownWrappedDekVersion } from '@/domain/attachments';
+import { ciphertextOf } from '@/domain/objectBody';
 
 const VALID_VARIANTS = new Set(['original', 'thumbnail']);
 
@@ -80,6 +84,8 @@ interface DownloadUrlResponse {
   url: string;
   expiresAt: string;
   dekMaterial: string;
+  /** Envelope format of the stored object: 1 = ciphertext alone, 2 = header first. */
+  wrappedDekVersion: number;
   /**
    * Plaintext MIME of the requested variant — set as `Content-Type` on
    * the decrypted response so `<iframe src>` previews of PDFs render
@@ -272,6 +278,15 @@ export async function handleEncryptedStorageRequest(request: Request): Promise<R
   ) {
     return genericFailureResponse(502, 'download-url body missing url/dekMaterial fields');
   }
+  // A missing or unknown format version is refused, never defaulted
+  // (ADR-0024 § Envelope format version, AC-418).
+  if (
+    typeof descriptor.wrappedDekVersion !== 'number' ||
+    !isKnownWrappedDekVersion(descriptor.wrappedDekVersion)
+  ) {
+    return genericFailureResponse(502, 'download-url body carries no known envelope version');
+  }
+  const wrappedDekVersion = descriptor.wrappedDekVersion;
 
   let dek: Uint8Array;
   try {
@@ -325,17 +340,19 @@ export async function handleEncryptedStorageRequest(request: Request): Promise<R
   // the consumer cannot tell envelope-unwrap-fail from cipher-mismatch
   // from the outside, so both collapse to DEK_UNWRAP_FAILED (AC-244);
   // the bytes are refused either way (AC-418).
-  let ciphertext: Uint8Array;
+  let body: Uint8Array;
   try {
     const buf = await ciphertextResponse.arrayBuffer();
-    ciphertext = new Uint8Array(buf);
+    body = new Uint8Array(buf);
   } catch {
     return genericFailureResponse(502, 'failed to read ciphertext bytes');
   }
 
+  // A malformed header is altered content like a failed tag: refused
+  // the same way.
   let plaintext: Uint8Array;
   try {
-    plaintext = await decryptBlob(ciphertext, dek);
+    plaintext = await decryptBlob(ciphertextOf(body, wrappedDekVersion), dek);
   } catch {
     return failureResponse(
       request.url,

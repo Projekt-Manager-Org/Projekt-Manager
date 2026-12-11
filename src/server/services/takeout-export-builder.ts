@@ -82,6 +82,7 @@ import type { ServiceLogger } from './Logger.js';
 import { ExportService } from './ExportService.js';
 import { KeyEnvelopeService } from './KeyEnvelopeService.js';
 import { decryptInvoicePayload } from './invoice/payloadCrypto.js';
+import { ciphertextOf } from '../../domain/objectBody.js';
 import { stagedArtifactPath } from './takeout-staging.js';
 import type { AuthUser } from '../middleware/auth.js';
 
@@ -129,7 +130,7 @@ export interface BuildExportArchiveDeps {
   logger: ServiceLogger;
   /** Unscoped caller — threaded to ExportService's scope tripwire (ADR-0019). */
   caller: AuthUser;
-  /** Operator-loaded binary `age` recipient (public X25519 key). */
+  /** Operator-loaded binary `age` recipient (post-quantum public key). */
   binaryAgeRecipient: string;
   /** Tmpfs-resident path to the operator-loaded binary `age` private identity. */
   binaryAgeIdentityPath: string;
@@ -174,6 +175,8 @@ export interface BuildExportArchiveResult {
 interface AttachmentKeys {
   originalKey: string;
   wrappedDek: string | null;
+  /** Envelope format of the stored object (ADR-0024): 1 = ciphertext alone, 2 = header first. */
+  wrappedDekVersion: number;
 }
 
 /** Throttle window for progress emissions — one frame per second at most. */
@@ -375,7 +378,16 @@ async function loadAttachmentKeys(
 ): Promise<Map<string, AttachmentKeys>> {
   if (ids.length === 0) return new Map();
   const rows = await listKeysByIds(db, ids);
-  return new Map(rows.map((r) => [r.id, { originalKey: r.originalKey, wrappedDek: r.wrappedDek }]));
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        originalKey: r.originalKey,
+        wrappedDek: r.wrappedDek,
+        wrappedDekVersion: r.wrappedDekVersion,
+      },
+    ]),
+  );
 }
 
 /**
@@ -401,8 +413,8 @@ async function decryptAttachment(
     }
     const dek = await envelopeService.unwrap(Buffer.from(keys.wrappedDek, 'base64'));
     const { data } = await storage.download(keys.originalKey);
-    const ciphertext = data instanceof Buffer ? data : Buffer.from(data);
-    const plaintext = decryptInvoicePayload(ciphertext, dek);
+    const body = data instanceof Buffer ? data : Buffer.from(data);
+    const plaintext = decryptInvoicePayload(ciphertextOf(body, keys.wrappedDekVersion), dek);
     return Buffer.from(plaintext);
   } catch (err) {
     const hint = err instanceof Error ? err.message : String(err);

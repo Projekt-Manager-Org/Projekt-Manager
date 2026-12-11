@@ -1,24 +1,12 @@
 /**
- * API integration tests — thumbnail ciphertext-size persistence + complete-side HEAD
- * re-assertion under ADR-0024 (AC-399 / AC-402 thumb defence in depth).
+ * Thumbnail stored size under ADR-0024 § Init flow (AC-402): the server
+ * derives the thumbnail object's size from its plaintext size and the
+ * header it issues, persists it on the row, and re-asserts it against
+ * HEAD at `complete()`. Without the complete-side check the SigV4
+ * `Content-Length` pin would be the sole defence for the thumb key.
  *
- * Two regression surfaces are pinned here:
- *
- *   1. `ciphertextThumbSizeBytes` is signed into the presigned PUT and
- *      re-asserted at HEAD time. Under e2e the size on the wire IS
- *      the ciphertext size; the row's persisted column reflects that.
- *
- *   2. The ciphertext-thumb size is persisted on the row at init and
- *      re-asserted against HEAD at `complete()`. Mirrors the
- *      original-side `ciphertextSizeBytes` re-assertion — without this
- *      branch, the SigV4 `Content-Length` pin is the sole defence; a
- *      signature bypass could land arbitrary bytes under the thumb key.
- *
- * Direct-storage uploads bypass the SigV4 path so the complete-side
- * HEAD check can be exercised in isolation. Same pattern the existing
- * AC-402 arms in `attachments-routes.test.ts` use for the original-
- * side size-mismatch case. Storage objects carry the sentinel
- * `application/octet-stream` content type per ADR-0024.
+ * The mismatch arm seeds storage directly, bypassing SigV4, so the
+ * complete-side check is exercised in isolation.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -29,7 +17,9 @@ import { createDatabase } from '../db/connection.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { getEnv } from '../config/env.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
+import { initAttachment, objectBody } from '../../test/fixtures/attachmentUpload.js';
+import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
 
 const year = new Date().getFullYear();
 
@@ -63,9 +53,6 @@ async function fetchAttachmentStatus(id: string): Promise<string | null> {
 async function fetchPersistedThumbSize(id: string): Promise<number | null> {
   const { db, pool } = createDatabase();
   try {
-    // ADR-0024: the route persists the init payload's thumb size as
-    // `ciphertext_thumb_size_bytes` — the column the HEAD-time check
-    // re-asserts against.
     const res = await db.execute(
       sql`SELECT ciphertext_thumb_size_bytes FROM attachments WHERE id = ${id} LIMIT 1`,
     );
@@ -80,7 +67,7 @@ async function fetchPersistedThumbSize(id: string): Promise<number | null> {
   }
 }
 
-describe('Attachment thumbnail-size persistence + HEAD re-assertion', () => {
+describe('Attachment thumbnail stored size', () => {
   let ownerToken: string;
   let projectId: string;
 
@@ -94,119 +81,49 @@ describe('Attachment thumbnail-size persistence + HEAD re-assertion', () => {
     await stopApp();
   });
 
-  // -------------------------------------------------------------------
-  // Init validation — `ciphertextThumbSizeBytes` is the on-the-wire
-  // value the server signs into the PUT's Content-Length; init rejects
-  // it above the per-thumb cap (AC-398). The tests here pin its
-  // persistence and the complete-side HEAD re-assertion.
-  // -------------------------------------------------------------------
-  describe('init: thumbnail ciphertext-size persistence', () => {
-    it('persists ciphertextThumbSizeBytes on the row + signs Content-Length on the presigned PUT', async () => {
-      const res = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        photoInitBody({ ciphertextThumbSizeBytes: 8000 }),
-      );
-      expect(res.statusCode).toBe(201);
-      const body = res.json();
-      expect(body.attachment.id).toBeDefined();
-      expect(body.attachment.status).toBe('pending');
+  it('AC-402: persists the thumbnail size the system issues — header plus ciphertext', async () => {
+    const init = await initAttachment(
+      ownerToken,
+      projectId,
+      photoInitBody({ thumbSizeBytes: 8000 }),
+    );
+    if (!init.thumbnailHeader) throw new Error('photo init returned no thumbnail header');
 
-      // The row must carry the declared ciphertext-thumb size — that's
-      // the data the complete-side HEAD check re-asserts against.
-      const persisted = await fetchPersistedThumbSize(body.attachment.id);
-      expect(persisted).toBe(8000);
-
-      // The presigned PUT pins the same value into Content-Length —
-      // the SigV4 layer is the first defence; the persisted row + HEAD
-      // re-assertion is the second.
-      expect(body.thumbnailUpload.headers['Content-Length']).toBe('8000');
-    });
+    expect(await fetchPersistedThumbSize(init.attachment.id)).toBe(
+      init.thumbnailHeader.length + 8000 + GCM_OVERHEAD_BYTES,
+    );
   });
 
-  // -------------------------------------------------------------------
-  // complete() — HEAD re-assertion against the persisted ciphertext
-  // thumb size.
-  //
-  // Direct-storage upload bypasses the SigV4 Content-Length pin so the
-  // service-layer guard is the only thing standing between a thumb-size
-  // mismatch and a `ready` row. Mirrors the existing original-side
-  // mismatch arm in attachments-routes.test.ts. Storage objects carry
-  // the sentinel `application/octet-stream` content type per ADR-0024.
-  // -------------------------------------------------------------------
-  describe('complete: thumbnail HEAD re-assertion', () => {
-    it('AC-402: returns 409 CONFLICT and leaves the row pending when stored thumb size differs from declared ciphertextThumbSizeBytes', async () => {
-      const initRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        photoInitBody({ ciphertextThumbSizeBytes: 8000 }),
-      );
-      expect(initRes.statusCode).toBe(201);
-      const body = initRes.json();
-      const s = storage();
+  it('AC-402: returns 409 CONFLICT and leaves the row pending when the stored thumbnail size differs', async () => {
+    const init = await initAttachment(
+      ownerToken,
+      projectId,
+      photoInitBody({ thumbSizeBytes: 8000 }),
+    );
+    if (!init.thumbnailHeader || !init.attachment.thumbKey) {
+      throw new Error('photo init returned no thumbnail');
+    }
+    const s = storage();
+    // The original is well-formed, so the failure comes from the thumbnail alone.
+    await s.upload(
+      init.attachment.originalKey,
+      objectBody(init.originalHeader, 120_000),
+      'application/octet-stream',
+      TEST_OBJECT_ENVELOPE,
+    );
+    await s.upload(
+      init.attachment.thumbKey,
+      objectBody(init.thumbnailHeader, 7999),
+      'application/octet-stream',
+      TEST_OBJECT_ENVELOPE,
+    );
 
-      // Original matches the row's declared ciphertextSizeBytes (120028
-      // by fixture default) so the original-side HEAD passes — the
-      // failure must come from the thumb branch alone.
-      await s.upload(
-        body.attachment.originalKey,
-        Buffer.alloc(120_028, 0xff),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      // Upload a thumb of WRONG size (1 byte vs the row's 8000). HEAD
-      // reports 1, the row says 8000 → declared-size mismatch.
-      await s.upload(
-        body.attachment.thumbKey,
-        Buffer.from('x'),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-
-      const res = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
-      );
-      expect(res.statusCode).toBe(409);
-      expect(res.json().code).toBe('CONFLICT');
-
-      // Row stays pending; the reaper is the only remover.
-      const status = await fetchAttachmentStatus(body.attachment.id);
-      expect(status).toBe('pending');
-    });
-
-    it('flips pending → ready when stored thumb size matches declared ciphertextThumbSizeBytes', async () => {
-      // Sanity arm — confirms the new HEAD assertion does not over-reject
-      // the happy path.
-      const initRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        photoInitBody({ ciphertextThumbSizeBytes: 12 }),
-      );
-      expect(initRes.statusCode).toBe(201);
-      const body = initRes.json();
-      const s = storage();
-
-      await s.upload(
-        body.attachment.originalKey,
-        Buffer.alloc(120_028, 0xff),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-      // 12 bytes — matches the declared ciphertextThumbSizeBytes exactly.
-      await s.upload(
-        body.attachment.thumbKey,
-        Buffer.from('octet-thmb12'),
-        'application/octet-stream',
-        TEST_OBJECT_METADATA,
-      );
-
-      const res = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
-      );
-      expect(res.statusCode).toBe(200);
-      expect(res.json().status).toBe('ready');
-    });
+    const res = await authPost(
+      ownerToken,
+      `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('CONFLICT');
+    expect(await fetchAttachmentStatus(init.attachment.id)).toBe('pending');
   });
 });

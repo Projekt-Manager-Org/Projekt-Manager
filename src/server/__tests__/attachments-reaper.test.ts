@@ -47,7 +47,7 @@ import { seed } from '../seed.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import type { StorageClient } from '../storage/client.js';
 import { getEnv, validateEnvRuntime } from '../config/env.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 
 /**
  * Contract surface — resolved lazily via dynamic import so the test
@@ -157,7 +157,7 @@ async function seedStorageObject(storage: StorageClient, key: string): Promise<v
     key,
     Buffer.from('pending-orphan-bytes'),
     'application/octet-stream',
-    TEST_OBJECT_METADATA,
+    TEST_OBJECT_ENVELOPE,
   );
 }
 

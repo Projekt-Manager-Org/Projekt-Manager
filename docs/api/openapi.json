@@ -1734,15 +1734,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "fileName",
-                  "mimeType",
-                  "sizeBytes",
-                  "label",
-                  "dekMaterial",
-                  "ciphertextSizeBytes",
-                  "ciphertextContentMd5"
-                ],
+                "required": ["fileName", "mimeType", "sizeBytes", "label", "dekMaterial"],
                 "additionalProperties": false,
                 "properties": {
                   "fileName": {
@@ -1767,23 +1759,53 @@
                     "type": "string",
                     "minLength": 1
                   },
-                  "ciphertextSizeBytes": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "ciphertextContentMd5": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z0-9+/]{21}[AQgw]==$"
-                  },
                   "thumbDekMaterial": {
                     "type": "string",
                     "minLength": 1
                   },
-                  "ciphertextThumbSizeBytes": {
+                  "thumbSizeBytes": {
                     "type": "integer",
                     "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{id}/attachments/{attId}/sign": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["contentMd5"],
+                "additionalProperties": false,
+                "properties": {
+                  "contentMd5": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9+/]{21}[AQgw]==$"
                   },
-                  "ciphertextThumbContentMd5": {
+                  "thumbContentMd5": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9+/]{21}[AQgw]==$"
                   }
@@ -1800,6 +1822,15 @@
             },
             "in": "path",
             "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "attId",
             "required": true
           }
         ],

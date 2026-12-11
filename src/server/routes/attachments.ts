@@ -3,13 +3,13 @@
  * app; uploads and downloads go directly to object storage via
  * presigned URLs (ADR-0024).
  *
- * Under ADR-0024 the wire shape carries ciphertext sizes + DEK material
- * and the bulk path returns per-file presigned-GETs + DEK material for
- * browser-side streaming-zip assembly (the legacy server-zip
- * `bulk-download` route retires).
+ * Under ADR-0024 an upload is init (DEK material in, body headers out),
+ * sign (body MD5s in, presigned PUTs out), PUT, complete; the bulk path
+ * returns per-file presigned-GETs + DEK material for browser-side
+ * streaming-zip assembly.
  *
  * The route shape is pinned by the structural check in
- * `attachments-architecture.test.ts` — do not add a 9th route on
+ * `attachments-architecture.test.ts` — do not add a 10th route on
  * `/api/projects/:id/attachments/**` without updating that check first.
  *
  * Every route requires a valid session cookie and the listed permission.
@@ -23,6 +23,7 @@ import { createAuthMiddleware, requirePermission } from '../middleware/auth.js';
 import { AttachmentService, type DownloadVariant } from '../services/AttachmentService.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { getEnv } from '../config/env.js';
+import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 
 export function attachmentRoutes(db: Database) {
   return async function (app: FastifyInstance): Promise<void> {
@@ -39,6 +40,9 @@ export function attachmentRoutes(db: Database) {
       // itself rejects empty inputs in its constructor.
       binaryAgeRecipient: env.BINARY_AGE_RECIPIENT ?? '',
       binaryAgeIdentityPath: env.BINARY_AGE_IDENTITY_PATH,
+      // Same value the orphan reaper runs with (start.ts).
+      orphanReaperTtlMinutes:
+        env.ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES ?? ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
     });
 
     // ---------------------------------------------------------------
@@ -66,14 +70,11 @@ export function attachmentRoutes(db: Database) {
     // ---------------------------------------------------------------
     // POST /api/projects/:id/attachments/init — create pending row
     //
-    // ADR-0024: the body carries the ciphertext-bound triplet
-    // (`dekMaterial`, `ciphertextSizeBytes`, `ciphertextContentMd5`)
-    // plus optional thumbnail equivalents; plaintext `mimeType` /
-    // `sizeBytes` / `fileName` / `label` stay on the row for cap checks
-    // and download Content-Disposition. `additionalProperties: false`
-    // is load-bearing — a stray client-supplied `originalKey` /
-    // `wrappedDek` / `versionId` must not bypass the server's owned
-    // fields.
+    // ADR-0024 § Init flow: the body carries plaintext metadata (cap
+    // checks, download Content-Disposition) and each blob's DEK; the
+    // answer carries each object's body header. `additionalProperties:
+    // false` is load-bearing — a stray client-supplied `originalKey` /
+    // `wrappedDek` / size must not bypass the server's owned fields.
     // ---------------------------------------------------------------
     app.post(
       '/api/projects/:id/attachments/init',
@@ -86,15 +87,7 @@ export function attachmentRoutes(db: Database) {
           },
           body: {
             type: 'object',
-            required: [
-              'fileName',
-              'mimeType',
-              'sizeBytes',
-              'label',
-              'dekMaterial',
-              'ciphertextSizeBytes',
-              'ciphertextContentMd5',
-            ],
+            required: ['fileName', 'mimeType', 'sizeBytes', 'label', 'dekMaterial'],
             additionalProperties: false,
             properties: {
               fileName: { type: 'string', minLength: 1 },
@@ -102,22 +95,12 @@ export function attachmentRoutes(db: Database) {
               sizeBytes: { type: 'integer', minimum: 1 },
               label: { type: 'string' },
               hasThumbnail: { type: 'boolean' },
-              // ADR-0024 ciphertext fields. The server signs
-              // `ciphertextSizeBytes` into Content-Length and
-              // `ciphertextContentMd5` into Content-MD5 of the presigned
-              // PUT (AC-399).
               dekMaterial: { type: 'string', minLength: 1 },
-              ciphertextSizeBytes: { type: 'integer', minimum: 1 },
-              ciphertextContentMd5: { type: 'string', pattern: '^[A-Za-z0-9+/]{21}[AQgw]==$' },
-              // Photo-only thumbnail triplet — schema-optional so binaries
+              // Photo-only thumbnail pair — schema-optional so binaries
               // do not have to send the fields. Service layer enforces
               // the photos-with-thumbnail invariant after MIME classification.
               thumbDekMaterial: { type: 'string', minLength: 1 },
-              ciphertextThumbSizeBytes: { type: 'integer', minimum: 1 },
-              ciphertextThumbContentMd5: {
-                type: 'string',
-                pattern: '^[A-Za-z0-9+/]{21}[AQgw]==$',
-              },
+              thumbSizeBytes: { type: 'integer', minimum: 1 },
             },
           },
         },
@@ -132,11 +115,8 @@ export function attachmentRoutes(db: Database) {
           label: string;
           hasThumbnail?: boolean;
           dekMaterial: string;
-          ciphertextSizeBytes: number;
-          ciphertextContentMd5: string;
           thumbDekMaterial?: string;
-          ciphertextThumbSizeBytes?: number;
-          ciphertextThumbContentMd5?: string;
+          thumbSizeBytes?: number;
         };
         const result = await service.initUpload(
           request.user!,
@@ -149,15 +129,58 @@ export function attachmentRoutes(db: Database) {
             label: body.label,
             hasThumbnail: Boolean(body.hasThumbnail),
             dekMaterial: body.dekMaterial,
-            ciphertextSizeBytes: body.ciphertextSizeBytes,
-            ciphertextContentMd5: body.ciphertextContentMd5,
             thumbDekMaterial: body.thumbDekMaterial,
-            ciphertextThumbSizeBytes: body.ciphertextThumbSizeBytes,
-            ciphertextThumbContentMd5: body.ciphertextThumbContentMd5,
+            thumbSizeBytes: body.thumbSizeBytes,
           },
           request.log,
         );
         return reply.code(201).send(result);
+      },
+    );
+
+    // ---------------------------------------------------------------
+    // POST /api/projects/:id/attachments/:attId/sign — presigned PUTs
+    //
+    // ADR-0024 § Init flow: signs each PUT against the MD5 of the body
+    // the browser built. Only the caller's own pending upload, once, at
+    // least a minute before the orphan-reaper TTL; anything else is 404
+    // (AC-798).
+    // ---------------------------------------------------------------
+    app.post(
+      '/api/projects/:id/attachments/:attId/sign',
+      {
+        schema: {
+          params: {
+            type: 'object',
+            required: ['id', 'attId'],
+            properties: {
+              id: { type: 'string', format: 'uuid' },
+              attId: { type: 'string', format: 'uuid' },
+            },
+          },
+          body: {
+            type: 'object',
+            required: ['contentMd5'],
+            additionalProperties: false,
+            properties: {
+              contentMd5: { type: 'string', pattern: '^[A-Za-z0-9+/]{21}[AQgw]==$' },
+              thumbContentMd5: { type: 'string', pattern: '^[A-Za-z0-9+/]{21}[AQgw]==$' },
+            },
+          },
+        },
+        preHandler: [authenticate, requirePermission('attachment:write')],
+      },
+      async (request, reply) => {
+        const { id, attId } = request.params as { id: string; attId: string };
+        const body = request.body as { contentMd5: string; thumbContentMd5?: string };
+        const result = await service.signUpload(
+          request.user!,
+          id,
+          attId,
+          { contentMd5: body.contentMd5, thumbContentMd5: body.thumbContentMd5 },
+          request.log,
+        );
+        return reply.code(200).send(result);
       },
     );
 

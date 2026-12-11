@@ -48,10 +48,8 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
-import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import { getEnv } from '../config/env.js';
 import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { uploadAttachment } from '../../test/fixtures/attachmentUpload.js';
 
 /**
  * Shape of the dispatch-observation event the publisher emits to
@@ -104,39 +102,14 @@ describe('AC-643: project.attachment_added dispatch on completed upload', () => 
     return id;
   }
 
-  /**
-   * Init a binary attachment, stage its backing ciphertext object, and
-   * POST complete. Returns the attachment id. Copies the upload pattern
-   * from `attachments-audit.test.ts` ("complete writes zero audit rows"):
-   * the staged bytes must match the persisted `ciphertextSizeBytes`
-   * (binary fixture default: 50_028) and carry the `application/octet-stream`
-   * sentinel content-type (ADR-0024), or the complete-time HEAD verify
-   * fails before the audit row is written.
-   */
+  /** Upload a binary attachment through to `ready`; returns its id. */
   async function stageAndComplete(projectId: string): Promise<string> {
-    const initRes = await authPost(
+    const { init } = await uploadAttachment(
       ownerToken,
-      `/api/projects/${projectId}/attachments/init`,
+      projectId,
       binaryInitBody({ fileName: 'ac316-upload.pdf' }),
     );
-    expect(initRes.statusCode).toBe(201);
-    const body = initRes.json() as { attachment: { id: string; originalKey: string } };
-
-    const env = getEnv();
-    const s = createStorageClientFromEnv(env);
-    await s.upload(
-      body.attachment.originalKey,
-      Buffer.alloc(50_028, 0xff),
-      'application/octet-stream',
-      TEST_OBJECT_METADATA,
-    );
-
-    const completeRes = await authPost(
-      ownerToken,
-      `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
-    );
-    expect(completeRes.statusCode).toBe(200);
-    return body.attachment.id;
+    return init.attachment.id;
   }
 
   /** Init a binary attachment WITHOUT completing — leaves a `pending` row. */

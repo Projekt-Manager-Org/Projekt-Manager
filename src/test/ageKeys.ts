@@ -3,8 +3,8 @@
  *
  * The key type is always explicit: `age-keygen`'s default changed to
  * post-quantum in v1.4.0, so relying on it ties a test to the installed
- * version. Backup keys are post-quantum (#1228); binary keys stay X25519
- * until their envelope leaves object metadata (#1240).
+ * version. Backup and active binary keys are post-quantum (#1228, #1240);
+ * X25519 stays for retired binary keys written before #1240.
  *
  * Needs the system `age-keygen` (CONTRIBUTING.md § Runtime Requirements);
  * a missing binary fails the caller, never skips it.
