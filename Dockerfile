@@ -72,8 +72,14 @@ COPY --from=build /app/src/server/services/invoice/xsd ./dist/server/xsd
 # Alpine publishes in between — accepted, because a stale-but-identical
 # image with a known-fixed HIGH is the worse of the two failure modes
 # (ADR-0027 §Decision.2, refuse-or-block-never-downgrade).
+#
+# `age` also ships `age-inspect`, which nothing here runs: removed, so its
+# Go stdlib stops being scan surface (GO-2026-7038; the only `age` binary
+# linking encoding/json). No `-f`: if a package update drops or moves it,
+# the build fails and this line goes.
 RUN apk upgrade --no-cache \
- && apk add --no-cache age findmnt bash
+ && apk add --no-cache age findmnt bash \
+ && rm /usr/bin/age-inspect
 
 # Remove npm + npx from the production image. The runtime invokes only
 # `node dist/server/start.js` — npm is build-time tooling that, once

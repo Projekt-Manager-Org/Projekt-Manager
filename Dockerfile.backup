@@ -106,6 +106,7 @@ FROM node:24.24.0-alpine@sha256:f20c179292581ef2924be1cd1ccbde34a37d485fe5fa4abe
 # `apk upgrade` first, for the reason spelled out at the same call site
 # in Dockerfile: this image shares that base digest, so it inherits the
 # same lag behind alpine v3.24/main and the same Trivy gate.
+# `age-inspect` removed as in Dockerfile, for the same reason.
 RUN apk upgrade --no-cache \
  && apk add --no-cache \
       postgresql17 \
@@ -114,7 +115,8 @@ RUN apk upgrade --no-cache \
       age \
       bash \
       findmnt \
-      libxml2
+      libxml2 \
+ && rm /usr/bin/age-inspect
 
 # Remove npm + npx from the production image. The runtime invokes only
 # `node /app/dist/server/backup-runner.js` — npm is build-time tooling
