@@ -60,11 +60,12 @@
 #   - Older B2 versions of any object — the restore writes new versions
 #     and delete markers only; nothing is destroyed.
 #
-# Object metadata (#627): the bucket dump is a plain directory, which
-# holds no S3 user metadata. The VPS side rebuilds each object's metadata
-# (re-wrapped envelope, invoice number) from its restored row while
-# writing it to B2 (scripts/ops/restore-bucket-objects.py), so synced
-# objects stay decryptable by the recovery tool (AC-439).
+# Objects (#627, #1240): the bucket dump is a plain directory, which
+# holds no S3 user metadata, and its envelope headers are wrapped to the
+# dev key. The VPS side rebuilds each object (re-wrapped envelope header,
+# format version, invoice number) from its restored row while writing it
+# to B2 (scripts/ops/restore-bucket-objects.py), so synced objects stay
+# decryptable by the recovery tool (AC-439).
 
 set -euo pipefail
 
@@ -273,8 +274,8 @@ ERR
 fi
 
 echo "[5/10] VPS KEK recipient check..."
-# Fetch the VPS app container's binary `age` recipient — the public X25519
-# string used to wrap DEKs into per-row envelopes. We need it later (step
+# Fetch the VPS app container's binary `age` recipient — the public
+# post-quantum string used to wrap DEKs into per-row envelopes. We need it later (step
 # [6/10]) to re-encrypt every wrapped_dek under the VPS's identity so the
 # VPS app can unwrap after restore. The recipient itself is public, so
 # transmitting it across SSH is fine; the matching private identity stays

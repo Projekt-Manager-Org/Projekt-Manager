@@ -57,9 +57,9 @@ else
   # uses 0400 with a privileged loader; the dev account is its own
   # loader so the writable bit on the owner is fine.
   umask 0077
-  # X25519 until the envelope leaves object metadata (#1240); explicit,
-  # because age >= 1.4 defaults to post-quantum.
-  age-keygen -pq=false -o "$IDENTITY_PATH" >/dev/null 2>&1
+  # Post-quantum, as BINARY_AGE_RECIPIENT requires; explicit, so an
+  # older age-keygen fails here instead of minting an X25519 key.
+  age-keygen -pq -o "$IDENTITY_PATH" >/dev/null 2>&1
   chmod 0600 "$IDENTITY_PATH"
   echo "Generated dev identity at $IDENTITY_PATH (mode 0600)."
 fi
@@ -68,6 +68,14 @@ fi
 # from the private file — same call shape `load-binary-key.sh` uses
 # for its round-trip validation.
 RECIPIENT="$(age-keygen -y "$IDENTITY_PATH")"
+
+# An identity minted before the post-quantum switch (#1240): the app
+# refuses its recipient (AC-797), and keeping it is this script's default.
+if [[ "$RECIPIENT" != age1pq1* ]]; then
+  echo "ERROR: $IDENTITY_PATH is an X25519 identity; the app requires a post-quantum one." >&2
+  echo "       It protects test data only — delete it and rerun this script." >&2
+  exit 1
+fi
 
 CURRENT_RECIPIENT="$(grep -m1 '^BINARY_AGE_RECIPIENT=' "$ENV_FILE" | cut -d= -f2- || true)"
 CURRENT_IDENTITY_PATH="$(grep -m1 '^BINARY_AGE_IDENTITY_PATH=' "$ENV_FILE" | cut -d= -f2- || true)"

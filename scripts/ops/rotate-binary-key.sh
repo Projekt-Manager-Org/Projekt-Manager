@@ -9,8 +9,7 @@
 # saved, then writes both recipient variables through edit-secrets.sh.
 # The deploy, its keyring paste and the verification stay manual.
 #
-# The new key is X25519 (`-pq=false`) until the envelope leaves object
-# metadata (#1240).
+# The new key is post-quantum (`-pq`), as BINARY_AGE_RECIPIENT requires.
 
 set -euo pipefail
 
@@ -24,7 +23,7 @@ op_workdir
 op_paste_identity "$OP_WORK/current.txt" "the current binary keyring (password-manager entry)"
 op_check_keyring "$OP_WORK/current.txt"
 
-(umask 077 && "$KEYGEN" -pq=false -o "$OP_WORK/new.txt" 2>/dev/null)
+(umask 077 && "$KEYGEN" -pq -o "$OP_WORK/new.txt" 2>/dev/null)
 (umask 077 && cat "$OP_WORK/new.txt" "$OP_WORK/current.txt" >"$OP_WORK/next.txt")
 
 cat >&2 <<TEXT

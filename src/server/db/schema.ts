@@ -607,15 +607,16 @@ export const attachments = pgTable(
      */
     wrappedThumbDek: text('wrapped_thumb_dek'),
     /**
-     * Monotonic envelope-format discriminator (ADR-0024). Shared between
-     * `wrappedDek` and `wrappedThumbDek` on a row — both envelopes are
-     * written at the same init and so share the same wrapping format.
-     * Current value is `1` (age X25519 KEM + ChaCha20-Poly1305).
+     * Monotonic envelope-format discriminator (ADR-0024 § Envelope format
+     * version). Shared between `wrappedDek` and `wrappedThumbDek` on a
+     * row — both objects are written at the same init in the same format.
+     * 2 = envelope in the object's body header (every write since #1240);
+     * 1 = envelope in object metadata (written before).
      *
      * No DB DEFAULT and NOT NULL: every insert site sets the value
-     * explicitly so a future v2 introduction is a code change at the
-     * relevant init paths, not a silent column default flip. The unwrap
-     * path validates `version === 1` and throws on any other value
+     * explicitly so a format change is a code change at the relevant
+     * write paths, not a silent column default flip. Readers accept
+     * {1, 2} and refuse any other value
      * (`envelope format unknown: <N>`); the export envelope carries the
      * field so post-import rows preserve the discriminator and the
      * import path refuses unknown versions before insertion.
@@ -635,6 +636,13 @@ export const attachments = pgTable(
      * outlives recoverability.
      */
     hiddenAt: timestamp('hidden_at', { withTimezone: true }),
+    /**
+     * When `sign` issued the upload's presigned PUTs (ADR-0024 § Init
+     * flow). Null until then; a row is signed once (AC-798), so no
+     * second URL can store other bytes over the object `complete`
+     * verifies.
+     */
+    signedAt: timestamp('signed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   },

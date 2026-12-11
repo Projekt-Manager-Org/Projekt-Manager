@@ -21,7 +21,7 @@ import { createDatabase } from '../db/connection.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import type { AttachmentStorageClient, StorageClient } from '../storage/client.js';
 import { getEnv } from '../config/env.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 import { ProjectCrudService } from '../services/ProjectCrudService.js';
 import type { ServiceLogger } from '../services/Logger.js';
 
@@ -104,10 +104,10 @@ async function seedReadyAttachment(
     originalKey,
     Buffer.from('primary'),
     'application/octet-stream',
-    TEST_OBJECT_METADATA,
+    TEST_OBJECT_ENVELOPE,
   );
   if (thumbKey) {
-    await storage.upload(thumbKey, Buffer.from('thumb'), 'image/webp', TEST_OBJECT_METADATA);
+    await storage.upload(thumbKey, Buffer.from('thumb'), 'image/webp', TEST_OBJECT_ENVELOPE);
   }
   return { id, originalKey, thumbKey };
 }

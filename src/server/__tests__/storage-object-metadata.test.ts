@@ -1,26 +1,25 @@
 /**
  * AC-439, AC-440 — self-describing objects (ADR-0024).
  *
- * Every object the app writes carries, as object metadata set by the same
- * PUT, the wrapped envelope of its own DEK and `wrappedDekVersion`; a
- * rendered invoice PDF also carries its number. The values equal the
- * row's, so the object decrypts with the binary identity even when the
- * row is lost to a Layer 2 restore.
+ * Every object the app writes starts with the version-2 header of its
+ * own DEK's wrapped envelope and carries the format version as object
+ * metadata — no `wrapped-dek` metadata; a rendered invoice PDF also
+ * carries its number. The header equals the row's envelope, so the
+ * object decrypts with the binary keyring even when the row is lost to a
+ * Layer 2 restore.
  *
- * Writers covered here: the browser's presigned PUT (original + thumbnail,
- * including the rejection of a PUT that omits or alters the metadata),
- * invoice issuance and cancellation, and the Papierkorb restore
- * (`copyFromVersion`) keeping the metadata. The import job's writes are
- * pinned in `data-exchange-import-archive.test.ts`, next to the archive
- * round-trip helpers they need.
+ * Writers covered here: the browser's presigned PUT (original +
+ * thumbnail, including the rejection of a PUT that omits or alters the
+ * metadata), invoice issuance and cancellation, and the Papierkorb
+ * restore (`copyFromVersion`). The import job's writes are pinned in
+ * `data-exchange-import-archive.test.ts`.
  *
- * Metadata is read with a raw HEAD (`storageObjectMetadata.ts`), not the
- * app's storage client, so the assertion is independent of the code under
- * test. Runs against MinIO like the other presigned-PUT tests.
+ * Objects are read with raw S3 commands (`storageObjectMetadata.ts`), not
+ * the app's storage client, so the assertions are independent of the
+ * code under test. Runs against MinIO.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import crypto from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import {
   startApp,
@@ -33,17 +32,21 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
-import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
 import {
   freshDekMaterial,
-  md5Base64,
   presignedPut,
   type PresignedUpload,
 } from '../../test/fixtures/presignedPut.js';
 import {
-  headObjectMetadata,
+  initAttachment,
+  objectBody,
+  signAttachment,
+  uploadAttachment,
+  type SignedUpload,
+} from '../../test/fixtures/attachmentUpload.js';
+import {
+  expectSelfDescribing,
   META_INVOICE_NUMBER,
-  META_WRAPPED_DEK,
   META_WRAPPED_DEK_VERSION,
 } from '../../test/storageObjectMetadata.js';
 import { attachments } from '../db/schema.js';
@@ -93,7 +96,7 @@ async function readRow(id: string) {
   return row;
 }
 
-describe('AC-439: every written object carries its own wrapped envelope', () => {
+describe('AC-439: every written object starts with its own wrapped envelope', () => {
   let ownerToken: string;
   let projectId: string;
 
@@ -112,70 +115,30 @@ describe('AC-439: every written object carries its own wrapped envelope', () => 
     await stopApp();
   });
 
-  /** init a photo; returns the init body plus the ciphertexts to PUT. */
-  async function initPhoto() {
-    const original = crypto.randomBytes(180);
-    const thumb = crypto.randomBytes(120);
-    const res = await authPost(
-      ownerToken,
-      `/api/projects/${projectId}/attachments/init`,
-      photoInitBody({
-        sizeBytes: original.length - GCM_OVERHEAD_BYTES,
-        ciphertextSizeBytes: original.length,
-        ciphertextContentMd5: md5Base64(original),
-        ciphertextThumbSizeBytes: thumb.length,
-        ciphertextThumbContentMd5: md5Base64(thumb),
-        dekMaterial: freshDekMaterial(),
-        thumbDekMaterial: freshDekMaterial(),
-      }),
-    );
-    expect(res.statusCode).toBe(201);
-    const body = res.json() as {
-      attachment: { id: string };
-      originalUpload: PresignedUpload;
-      thumbnailUpload: PresignedUpload;
-    };
-    return { body, original, thumb };
+  const PHOTO = { sizeBytes: 152, thumbSizeBytes: 92 };
+
+  function photoBody() {
+    return photoInitBody({
+      ...PHOTO,
+      dekMaterial: freshDekMaterial(),
+      thumbDekMaterial: freshDekMaterial(),
+    });
   }
 
-  async function uploadReadyPhoto(): Promise<string> {
-    const { body, original, thumb } = await initPhoto();
-    for (const [descriptor, bytes] of [
-      [body.originalUpload, original],
-      [body.thumbnailUpload, thumb],
-    ] as const) {
-      const put = await presignedPut(descriptor, bytes);
-      expect(put.status).toBeLessThan(300);
-      await put.arrayBuffer();
-    }
-    const complete = await authPost(
-      ownerToken,
-      `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
-    );
-    expect(complete.statusCode).toBe(200);
-    return body.attachment.id;
-  }
+  it('presigned PUT: original and thumbnail each start with their own envelope header', async () => {
+    const { init } = await uploadAttachment(ownerToken, projectId, photoBody());
+    const row = await readRow(init.attachment.id);
 
-  it('presigned PUT: original and thumbnail each carry their own envelope and the version', async () => {
-    const id = await uploadReadyPhoto();
-    const row = await readRow(id);
-
-    expect(await headObjectMetadata(row.originalKey)).toMatchObject({
-      [META_WRAPPED_DEK]: row.wrappedDek,
-      [META_WRAPPED_DEK_VERSION]: String(row.wrappedDekVersion),
-    });
-    expect(await headObjectMetadata(row.thumbKey!)).toMatchObject({
-      [META_WRAPPED_DEK]: row.wrappedThumbDek,
-      [META_WRAPPED_DEK_VERSION]: String(row.wrappedDekVersion),
-    });
+    expect(row.wrappedDekVersion).toBe(2);
+    await expectSelfDescribing(row.originalKey, row.wrappedDek);
+    await expectSelfDescribing(row.thumbKey!, row.wrappedThumbDek);
   });
 
   // The other blob is PUT validly, so `complete` returning 409 can only
   // mean storage refused the tampered PUT.
   const tampers = [
     ['omits the metadata', withoutMetadata],
-    ['alters the wrapped envelope', withAltered(META_WRAPPED_DEK, 'Zm9yZ2Vk')],
-    ['alters the envelope version', withAltered(META_WRAPPED_DEK_VERSION, '2')],
+    ['alters the envelope version', withAltered(META_WRAPPED_DEK_VERSION, '1')],
   ] as const;
   const blobs = ['originalUpload', 'thumbnailUpload'] as const;
   it.each(
@@ -183,10 +146,23 @@ describe('AC-439: every written object carries its own wrapped envelope', () => 
   )(
     'AC-399: %s: a presigned PUT that %s is rejected; the row stays pending',
     async (blob, _label, tamper) => {
-      const { body, original, thumb } = await initPhoto();
-      const bytes = { originalUpload: original, thumbnailUpload: thumb };
+      const init = await initAttachment(ownerToken, projectId, photoBody());
+      if (!init.thumbnailHeader) throw new Error('photo init returned no thumbnail header');
+      const bytes = {
+        originalUpload: objectBody(init.originalHeader, PHOTO.sizeBytes),
+        thumbnailUpload: objectBody(init.thumbnailHeader, PHOTO.thumbSizeBytes),
+      };
+      const signRes = await signAttachment(
+        ownerToken,
+        projectId,
+        init.attachment.id,
+        bytes.originalUpload,
+        bytes.thumbnailUpload,
+      );
+      expect(signRes.statusCode).toBe(200);
+      const signed = signRes.json() as Required<SignedUpload>;
       for (const which of blobs) {
-        const descriptor = which === blob ? tamper(body[which]) : body[which];
+        const descriptor: PresignedUpload = which === blob ? tamper(signed[which]) : signed[which];
         const put = await presignedPut(descriptor, bytes[which]);
         const responseBody = await put.text();
         // Signature-layer refusal. The status is provider-specific (MinIO:
@@ -199,15 +175,16 @@ describe('AC-439: every written object carries its own wrapped envelope', () => 
 
       const complete = await authPost(
         ownerToken,
-        `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
+        `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
       );
       expect(complete.statusCode).toBe(409);
-      expect((await readRow(body.attachment.id)).status).toBe('pending');
+      expect((await readRow(init.attachment.id)).status).toBe('pending');
     },
   );
 
-  it('Papierkorb restore keeps the metadata on the new current version', async () => {
-    const id = await uploadReadyPhoto();
+  it('Papierkorb restore keeps the header on the new current version', async () => {
+    const { init } = await uploadAttachment(ownerToken, projectId, photoBody());
+    const id = init.attachment.id;
     const before = await readRow(id);
 
     const hide = await authDelete(ownerToken, `/api/projects/${projectId}/attachments/${id}`);
@@ -220,16 +197,11 @@ describe('AC-439: every written object carries its own wrapped envelope', () => 
 
     const after = await readRow(id);
     expect(after.versionId).not.toBe(before.versionId);
-    expect(await headObjectMetadata(after.originalKey, after.versionId!)).toMatchObject({
-      [META_WRAPPED_DEK]: before.wrappedDek,
-      [META_WRAPPED_DEK_VERSION]: String(before.wrappedDekVersion),
-    });
-    expect(await headObjectMetadata(after.thumbKey!, after.thumbVersionId!)).toMatchObject({
-      [META_WRAPPED_DEK]: before.wrappedThumbDek,
-    });
+    await expectSelfDescribing(after.originalKey, before.wrappedDek, after.versionId!);
+    await expectSelfDescribing(after.thumbKey!, before.wrappedThumbDek, after.thumbVersionId!);
   });
 
-  it('AC-440: invoice issuance and cancellation: each PDF carries its envelope, version and number', async () => {
+  it('AC-440: invoice issuance and cancellation: each PDF carries its envelope header and number', async () => {
     const pr = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
     const project = (pr.json() as { data: { id: string }[] }).data[0];
     if (!project) throw new Error('seed missing a project in rechnung_faellig');
@@ -269,11 +241,8 @@ describe('AC-439: every written object carries its own wrapped envelope', () => 
 
     for (const { number, renderedPdfBinaryDescriptorId } of [invoice, storno]) {
       const row = await readRow(renderedPdfBinaryDescriptorId);
-      expect(await headObjectMetadata(row.originalKey)).toMatchObject({
-        [META_WRAPPED_DEK]: row.wrappedDek,
-        [META_WRAPPED_DEK_VERSION]: String(row.wrappedDekVersion),
-        [META_INVOICE_NUMBER]: number,
-      });
+      const metadata = await expectSelfDescribing(row.originalKey, row.wrappedDek);
+      expect(metadata[META_INVOICE_NUMBER]).toBe(number);
     }
   });
 });

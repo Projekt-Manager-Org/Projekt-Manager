@@ -70,6 +70,7 @@ Both read the routes through `scripts/lib/route-introspection.ts`. An access gat
 | DELETE  | `/api/push-subscriptions/:id`                       | session | —                      | 20 / 1 minute |
 | GET     | `/api/projects/:id/attachments`                     | session | `attachment:read`      | none          |
 | POST    | `/api/projects/:id/attachments/init`                | session | `attachment:write`     | none          |
+| POST    | `/api/projects/:id/attachments/:attId/sign`         | session | `attachment:write`     | none          |
 | POST    | `/api/projects/:id/attachments/:attId/complete`     | session | `attachment:write`     | none          |
 | DELETE  | `/api/projects/:id/attachments/:attId`              | session | `attachment:hide`      | none          |
 | GET     | `/api/projects/:id/attachments/trash`               | session | `attachment:trash`     | none          |

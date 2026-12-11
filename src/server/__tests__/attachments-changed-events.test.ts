@@ -41,11 +41,10 @@ import { startApp, stopApp, login, authGet, authPost, authDelete } from '../../t
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
 import type { Database } from '../db/connection.js';
-import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import { getEnv } from '../config/env.js';
 import type { ServiceLogger } from '../services/Logger.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
-import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
+import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
+import { freshDekMaterial } from '../../test/fixtures/presignedPut.js';
+import { initAttachment, stageObjects } from '../../test/fixtures/attachmentUpload.js';
 
 interface SseConnection {
   write(chunk: string): void;
@@ -77,64 +76,20 @@ function countAttachmentChangedEvents(conn: SubscribedFake): number {
   return matches ? matches.length : 0;
 }
 
-const STUB_MD5_BASE64 = '1B2M2Y8AsgTpgAmY7PhCfg==';
-function freshDekMaterial(): string {
-  return crypto.randomBytes(32).toString('base64');
-}
-function ciphertextBuffer(length: number): Buffer {
-  return crypto.randomBytes(length);
-}
-function storageClient() {
-  const env = getEnv();
-  return createStorageClientFromEnv(env);
-}
-
-function photoInit() {
-  return {
-    fileName: `att-${crypto.randomUUID().slice(0, 8)}.jpg`,
-    mimeType: 'image/jpeg',
-    sizeBytes: 4096,
-    label: 'foto' as const,
-    hasThumbnail: true as const,
-    dekMaterial: freshDekMaterial(),
-    ciphertextSizeBytes: 4096 + GCM_OVERHEAD_BYTES,
-    ciphertextContentMd5: STUB_MD5_BASE64,
-    thumbDekMaterial: freshDekMaterial(),
-    ciphertextThumbSizeBytes: 320,
-    ciphertextThumbContentMd5: STUB_MD5_BASE64,
-  };
-}
-
 async function initAndUploadPending(
   ownerToken: string,
   projectId: string,
 ): Promise<{ attachmentId: string }> {
-  const init = photoInit();
-  const initRes = await authPost(
-    ownerToken,
-    `/api/projects/${projectId}/attachments/init`,
-    init as unknown as Record<string, unknown>,
-  );
-  if (initRes.statusCode !== 201) {
-    throw new Error(`init failed ${initRes.statusCode} ${initRes.body}`);
-  }
-  const body = initRes.json() as {
-    attachment: { id: string; originalKey: string; thumbKey: string };
-  };
-  const s = storageClient();
-  await s.upload(
-    body.attachment.originalKey,
-    ciphertextBuffer(init.ciphertextSizeBytes),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-  await s.upload(
-    body.attachment.thumbKey,
-    ciphertextBuffer(init.ciphertextThumbSizeBytes),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-  return { attachmentId: body.attachment.id };
+  const initBody = photoInitBody({
+    fileName: `att-${crypto.randomUUID().slice(0, 8)}.jpg`,
+    sizeBytes: 4096,
+    thumbSizeBytes: 292,
+    dekMaterial: freshDekMaterial(),
+    thumbDekMaterial: freshDekMaterial(),
+  });
+  const init = await initAttachment(ownerToken, projectId, initBody);
+  await stageObjects(ownerToken, projectId, init, initBody);
+  return { attachmentId: init.attachment.id };
 }
 
 async function seedReadyAttachment(ownerToken: string, projectId: string): Promise<string> {

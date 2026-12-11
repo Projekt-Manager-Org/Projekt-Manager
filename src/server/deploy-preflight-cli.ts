@@ -26,8 +26,9 @@
  *      has recreated the app container — at which point the previous
  *      good replica is gone and rolling back means another deploy.
  *   4. Upload-verb probe — signs a presigned PUT to a sentinel key,
- *      executes it with a 1-byte body + matching Content-MD5, asserts
- *      2xx. Catches the class of provider gaps the listing probe in
+ *      executes it with a version-2-shaped body + matching Content-MD5,
+ *      asserts 2xx, the version metadata, and a ranged, version-pinned
+ *      read of the body header. Catches the class of provider gaps the listing probe in
  *      step 3 cannot see — most concretely, the B2 cutover uncovered
  *      that `POST /<bucket>` returns `501 NotImplemented` (the
  *      previous flow used presigned POST; ADR-0022 § Upload protocol).
@@ -80,6 +81,8 @@ import { type AttachmentStorageClient } from './storage/client.js';
 import { createStorageClientFromEnv } from './storage/fromEnv.js';
 import { assertStorageBucketSafe } from './storage/safety.js';
 import { fromObjectMetadata } from './storage/objectMetadata.js';
+import { AGE_HEADER, buildObjectHeader } from '../domain/objectBody.js';
+import { WRAPPED_DEK_CURRENT_VERSION } from '../domain/attachments.js';
 
 async function main(): Promise<void> {
   // Snapshot process.env into a record so the aggregated path runs
@@ -156,26 +159,31 @@ async function probeBucketSafety(storage: AttachmentStorageClient): Promise<void
 }
 
 /**
- * Envelope-shaped probe metadata. The probe namespace carries no real
- * envelope (`storage/keyNamespaces.ts`); this only proves the round-trip.
+ * A version-2-shaped probe body: header around a stub envelope, then one
+ * byte. The probe namespace carries no real envelope
+ * (`storage/keyNamespaces.ts`); this only proves the round-trip.
  */
-const PROBE_METADATA = { wrappedDek: 'cHJvYmU=', wrappedDekVersion: 1 } as const;
+const PROBE_HEADER = Buffer.from(
+  buildObjectHeader(new TextEncoder().encode(`${AGE_HEADER}-> probe\n`)),
+);
 
 /**
  * Sign a presigned PUT against a sentinel key and execute it with a
- * 1-byte body. Asserts the storage provider implements the verb the
- * browser upload flow depends on (ADR-0022 § Upload protocol), including
- * the signed `x-amz-meta-*` envelope headers, which a HEAD must read back
- * unchanged (AC-439 — objects carry their own wrapped DEK).
+ * version-2-shaped body. Asserts the storage provider implements what
+ * the browser upload flow depends on (ADR-0022 § Upload protocol): the
+ * PUT verb with the signed `x-amz-meta-*` version header, which a HEAD
+ * must read back unchanged, and the ranged, version-pinned read
+ * `complete` uses to check the body header (ADR-0024 § Complete() flow
+ * rework).
  *
  * The sentinel key is fixed (`__probe/upload`) so each deploy
  * overwrites the prior probe — Object Lock retention ages out on the
  * default `R` window and the lifecycle reaper handles the noncurrent
- * versions. Storage cost is one byte per deploy.
+ * versions. Storage cost is a few dozen bytes per deploy.
  */
 async function probeUploadVerb(storage: AttachmentStorageClient, bucket: string): Promise<void> {
   const PROBE_KEY = '__probe/upload';
-  const body = Buffer.from([0]);
+  const body = Buffer.concat([PROBE_HEADER, Buffer.from([0])]);
   const md5Base64 = crypto.createHash('md5').update(body).digest('base64');
   let descriptor;
   try {
@@ -184,7 +192,6 @@ async function probeUploadVerb(storage: AttachmentStorageClient, bucket: string)
       'application/octet-stream',
       body.byteLength,
       md5Base64,
-      PROBE_METADATA,
       60,
     );
   } catch (err) {
@@ -228,15 +235,21 @@ async function probeUploadVerb(storage: AttachmentStorageClient, bucket: string)
         `bucket CORS rule rejects the call. See ADR-0022 § Upload protocol.`,
     );
   }
-  const stored = fromObjectMetadata((await storage.headObject(PROBE_KEY)).metadata);
-  if (
-    stored.envelope?.wrappedDek !== PROBE_METADATA.wrappedDek ||
-    stored.envelope.wrappedDekVersion !== PROBE_METADATA.wrappedDekVersion
-  ) {
+  const head = await storage.headObject(PROBE_KEY);
+  const stored = fromObjectMetadata(head.metadata);
+  if (stored.wrappedDekVersion !== WRAPPED_DEK_CURRENT_VERSION) {
     throw new Error(
       `probe-upload: FAILED bucket=${bucket} — the signed object metadata did not survive ` +
-        `the PUT (read back: ${JSON.stringify(stored)}). Objects would not be decryptable ` +
+        `the PUT (read back: ${JSON.stringify(head.metadata)}). Objects would not be decryptable ` +
         `without their DB row. See ADR-0024 § Self-describing objects.`,
+    );
+  }
+  const prefix = await storage.readPrefix(PROBE_KEY, head.versionId, PROBE_HEADER.length);
+  if (!prefix.equals(PROBE_HEADER)) {
+    throw new Error(
+      `probe-upload: FAILED bucket=${bucket} — a ranged, version-pinned read did not return ` +
+        `the object's first ${PROBE_HEADER.length} bytes (got ${prefix.length}). Upload ` +
+        `completion could not check body headers. See ADR-0024 § Complete() flow rework.`,
     );
   }
   console.error(`probe-upload: OK bucket=${bucket} key=${PROBE_KEY}`);

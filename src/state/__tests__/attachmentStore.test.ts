@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import type {
   ApiResult,
   AttachmentInitResponse,
+  AttachmentSignResponse,
   AttachmentDownloadUrlResponse,
   BulkFetchResponse,
 } from '@/api/client';
@@ -29,6 +30,7 @@ import { useAuthStore } from '@/state/authStore';
 
 type ListResult = ApiResult<{ data: Attachment[] }>;
 type InitResult = ApiResult<AttachmentInitResponse>;
+type SignResult = ApiResult<AttachmentSignResponse>;
 type CompleteResult = ApiResult<Attachment>;
 type DownloadUrlResult = ApiResult<AttachmentDownloadUrlResponse>;
 type BulkFetchResult = ApiResult<BulkFetchResponse>;
@@ -41,16 +43,24 @@ type InitInput = {
   label: AttachmentLabel;
   hasThumbnail: boolean;
   dekMaterial: string;
-  ciphertextSizeBytes: number;
-  ciphertextContentMd5: string;
   thumbDekMaterial?: string;
-  ciphertextThumbSizeBytes?: number;
-  ciphertextThumbContentMd5?: string;
+  thumbSizeBytes?: number;
 };
+
+type SignInput = { contentMd5: string; thumbContentMd5?: string };
 
 const listMock = vi.fn<(projectId: string) => Promise<ListResult>>();
 const initMock =
   vi.fn<(projectId: string, input: InitInput, signal?: AbortSignal) => Promise<InitResult>>();
+const signMock =
+  vi.fn<
+    (
+      projectId: string,
+      attachmentId: string,
+      input: SignInput,
+      signal?: AbortSignal,
+    ) => Promise<SignResult>
+  >();
 const completeMock = vi.fn<(projectId: string, attachmentId: string) => Promise<CompleteResult>>();
 const deleteMock = vi.fn<(projectId: string, attachmentId: string) => Promise<DeleteResult>>();
 const downloadUrlMock =
@@ -89,6 +99,7 @@ vi.mock('@/api/client', async (importActual) => {
     attachmentApi: {
       list: (...args: unknown[]) => listMock(...(args as Parameters<typeof listMock>)),
       initUpload: (...args: unknown[]) => initMock(...(args as Parameters<typeof initMock>)),
+      signUpload: (...args: unknown[]) => signMock(...(args as Parameters<typeof signMock>)),
       completeUpload: (...args: unknown[]) =>
         completeMock(...(args as Parameters<typeof completeMock>)),
       delete: (...args: unknown[]) => deleteMock(...(args as Parameters<typeof deleteMock>)),
@@ -111,6 +122,27 @@ const { useAttachmentStore, __hasPendingFileForTests } = await import('@/state/a
 function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
 }
+
+/** A version-2 header (ADR-0024 § Self-describing objects), built by hand: u32 BE length, envelope. */
+function stubHeader(label: string): Buffer {
+  const envelope = Buffer.from(`age-encryption.org/v1\n-> mlkem768x25519 ${label}\n`);
+  const prefix = Buffer.alloc(4);
+  prefix.writeUInt32BE(envelope.length, 0);
+  return Buffer.concat([prefix, envelope]);
+}
+const ORIGINAL_HEADER = stubHeader('original');
+const THUMBNAIL_HEADER = stubHeader('thumbnail');
+
+/** A successful init: the row plus each object's header. */
+function initOk(id: string, withThumbnail = false): InitResult {
+  return ok({
+    attachment: makeAttachment({ id, projectId: 'proj-1' }),
+    originalHeader: ORIGINAL_HEADER.toString('base64'),
+    ...(withThumbnail ? { thumbnailHeader: THUMBNAIL_HEADER.toString('base64') } : {}),
+  });
+}
+
+const descriptor = (url: string) => ({ url, headers: {}, expiresAt: '2026-04-23T10:05:00Z' });
 
 function makeAttachment(overrides: Partial<Attachment>): Attachment {
   return {
@@ -135,6 +167,14 @@ function makeAttachment(overrides: Partial<Attachment>): Attachment {
 beforeEach(() => {
   listMock.mockReset();
   initMock.mockReset();
+  signMock.mockReset();
+  // Default: sign answers one descriptor per body it is given.
+  signMock.mockImplementation(async (_projectId, _attachmentId, input) =>
+    ok({
+      originalUpload: descriptor('https://storage/orig'),
+      ...(input.thumbContentMd5 ? { thumbnailUpload: descriptor('https://storage/thumb') } : {}),
+    }),
+  );
   completeMock.mockReset();
   deleteMock.mockReset();
   downloadUrlMock.mockReset();
@@ -191,8 +231,8 @@ describe('attachmentStore — per-project list cache', () => {
   });
 });
 
-describe('attachmentStore — upload encrypts every object (AC-401)', () => {
-  it('PUTs the original and the thumbnail as AES-256-GCM ciphertext, each under its own key', async () => {
+describe('attachmentStore — upload encrypts every object (AC-401, AC-439)', () => {
+  it('PUTs each object as its header, then AES-256-GCM ciphertext under its own key', async () => {
     const original = crypto.randomBytes(256);
     const thumbnail = crypto.randomBytes(64);
     runImagePipelineMock.mockImplementationOnce(async () => ({
@@ -201,14 +241,7 @@ describe('attachmentStore — upload encrypts every object (AC-401)', () => {
       mimeType: 'image/jpeg',
       sizeBytes: original.length,
     }));
-    const descriptor = (url: string) => ({ url, headers: {}, expiresAt: '2026-04-23T10:05:00Z' });
-    initMock.mockResolvedValueOnce(
-      ok({
-        attachment: makeAttachment({ id: 'att-enc', projectId: 'proj-1' }),
-        originalUpload: descriptor('https://storage/orig'),
-        thumbnailUpload: descriptor('https://storage/thumb'),
-      }),
-    );
+    initMock.mockResolvedValueOnce(initOk('att-enc', true));
     completeMock.mockResolvedValueOnce(ok(makeAttachment({ id: 'att-enc', projectId: 'proj-1' })));
     listMock.mockResolvedValue(ok({ data: [] }));
     const bodies = new Map<string, Buffer>();
@@ -224,6 +257,7 @@ describe('attachmentStore — upload encrypts every object (AC-401)', () => {
     });
 
     const [, sent] = initMock.mock.calls[0]!;
+    expect(sent).toMatchObject({ sizeBytes: original.length, thumbSizeBytes: thumbnail.length });
     const dek = Buffer.from(sent.dekMaterial, 'base64');
     const thumbDek = Buffer.from(sent.thumbDekMaterial!, 'base64');
     const decrypt = (ct: Buffer, key: Buffer): Buffer => {
@@ -234,11 +268,25 @@ describe('attachmentStore — upload encrypts every object (AC-401)', () => {
     const putOriginal = bodies.get('https://storage/orig')!;
     const putThumb = bodies.get('https://storage/thumb')!;
 
+    // Each body starts with the header init returned for it.
+    expect(putOriginal.subarray(0, ORIGINAL_HEADER.length).equals(ORIGINAL_HEADER)).toBe(true);
+    expect(putThumb.subarray(0, THUMBNAIL_HEADER.length).equals(THUMBNAIL_HEADER)).toBe(true);
+    // sign was given the MD5 of exactly the bytes PUT.
+    const md5 = (b: Buffer) => crypto.createHash('md5').update(b).digest('base64');
+    expect(signMock).toHaveBeenCalledWith(
+      'proj-1',
+      'att-enc',
+      { contentMd5: md5(putOriginal), thumbContentMd5: md5(putThumb) },
+      expect.anything(),
+    );
+
     expect(dek.equals(thumbDek)).toBe(false);
     expect(putOriginal.includes(original)).toBe(false);
     expect(putThumb.includes(thumbnail)).toBe(false);
-    expect(decrypt(putOriginal, dek).equals(original)).toBe(true);
-    expect(decrypt(putThumb, thumbDek).equals(thumbnail)).toBe(true);
+    expect(decrypt(putOriginal.subarray(ORIGINAL_HEADER.length), dek).equals(original)).toBe(true);
+    expect(decrypt(putThumb.subarray(THUMBNAIL_HEADER.length), thumbDek).equals(thumbnail)).toBe(
+      true,
+    );
   });
 });
 
@@ -475,15 +523,8 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
 });
 
 describe('attachmentStore — a failed storage transfer names its cause (AC-225)', () => {
-  const descriptor = (url: string) => ({ url, headers: {}, expiresAt: '2026-04-23T10:05:00Z' });
-
   async function uploadWithPut(put: () => Promise<Response>): Promise<string | null> {
-    initMock.mockResolvedValueOnce(
-      ok({
-        attachment: makeAttachment({ id: 'att-put', projectId: 'proj-1' }),
-        originalUpload: descriptor('https://storage/orig'),
-      }),
-    );
+    initMock.mockResolvedValueOnce(initOk('att-put'));
     vi.spyOn(globalThis, 'fetch').mockImplementation(put);
     const file = new File([new Uint8Array([1, 2, 3])], 'plan.pdf', { type: 'application/pdf' });
     await useAttachmentStore
@@ -582,6 +623,7 @@ describe('attachmentStore — retry and download URL plumbing', () => {
         url: 'https://storage/thumb',
         expiresAt: '2026-04-20T10:05:00Z',
         dekMaterial,
+        wrappedDekVersion: 2,
       }),
     );
     const okResult = await useAttachmentStore
@@ -887,20 +929,7 @@ describe('attachmentStore — image processing failures and stale-row sweep', ()
     // Drive a real success through the full orchestrator: init → POST
     // original → complete. postPresignedForm is stubbed via fetch so
     // the store sees a 2xx and completes cleanly.
-    initMock.mockResolvedValueOnce(
-      ok({
-        attachment: makeAttachment({ id: 'att-new', projectId: 'proj-1' }),
-        originalUpload: {
-          url: 'https://storage/orig',
-          headers: {
-            'Content-Type': 'image/jpeg',
-            'Content-Length': '3',
-            'Content-MD5': '1B2M2Y8AsgTpgAmY7PhCfg==',
-          },
-          expiresAt: '2026-04-23T10:05:00Z',
-        },
-      }),
-    );
+    initMock.mockResolvedValueOnce(initOk('att-new'));
     completeMock.mockResolvedValueOnce(ok(makeAttachment({ id: 'att-new', projectId: 'proj-1' })));
     listMock.mockResolvedValueOnce(ok({ data: [] }));
     const fetchSpy = vi
@@ -985,6 +1014,7 @@ describe('attachmentStore — requestBulkZipBlob', () => {
             attachmentId: 'att-A',
             originalUrl: 'https://storage/att-A.ct',
             originalDekMaterial: dekMaterial,
+            wrappedDekVersion: 1,
             ciphertextSizeBytes: ciphertext.byteLength,
           },
         ],
@@ -1033,12 +1063,14 @@ describe('attachmentStore — requestBulkZipBlob', () => {
             attachmentId: 'att-Z',
             originalUrl: 'https://storage/Z.ct',
             originalDekMaterial: encodeDekMaterial(dek1),
+            wrappedDekVersion: 1,
             ciphertextSizeBytes: ct1.byteLength,
           },
           {
             attachmentId: 'att-A',
             originalUrl: 'https://storage/A.ct',
             originalDekMaterial: encodeDekMaterial(dek2),
+            wrappedDekVersion: 1,
             ciphertextSizeBytes: ct2.byteLength,
           },
         ],
@@ -1100,6 +1132,7 @@ describe('attachmentStore — requestBulkZipBlob', () => {
           attachmentId: f.id,
           originalUrl: `https://storage/${f.id}.ct`,
           originalDekMaterial: f.dekMaterial,
+          wrappedDekVersion: 1,
           ciphertextSizeBytes: f.ct.byteLength,
         })),
       }),
@@ -1183,6 +1216,7 @@ describe('attachmentStore — requestBulkZipBlob', () => {
             attachmentId: 'att-1',
             originalUrl: 'https://storage/wrong.ct',
             originalDekMaterial: encodeDekMaterial(lyingDek),
+            wrappedDekVersion: 1,
             ciphertextSizeBytes: ciphertext.byteLength,
           },
         ],
@@ -1218,6 +1252,7 @@ describe('attachmentStore — requestBulkZipBlob', () => {
             attachmentId: 'att-1',
             originalUrl: 'https://storage/expired.ct',
             originalDekMaterial: encodeDekMaterial(dek),
+            wrappedDekVersion: 1,
             ciphertextSizeBytes: ciphertext.byteLength,
           },
         ],
@@ -1236,5 +1271,88 @@ describe('attachmentStore — requestBulkZipBlob', () => {
       'Änderung fehlgeschlagen. Bitte erneut versuchen.',
     );
     expect(warn).toHaveBeenCalled();
+  });
+
+  /** A version-2 body (ADR-0024 § Self-describing objects), built by hand: u32 BE length, envelope, ciphertext. */
+  function versionTwoBody(ciphertext: Uint8Array): Uint8Array {
+    const envelope = new TextEncoder().encode('age-encryption.org/v1\n-> mlkem768x25519 stub\n');
+    const body = new Uint8Array(4 + envelope.byteLength + ciphertext.byteLength);
+    new DataView(body.buffer).setUint32(0, envelope.byteLength, false);
+    body.set(envelope, 4);
+    body.set(ciphertext, 4 + envelope.byteLength);
+    return body;
+  }
+
+  it('AC-416: decrypts a version-2 body: the ciphertext after its envelope header', async () => {
+    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
+    const { unzipSync } = await import('fflate');
+    const dek = generateDek();
+    const body = versionTwoBody(await encryptBlob(new TextEncoder().encode('v2 cargo'), dek));
+
+    useAttachmentStore.setState({
+      byProject: {
+        'proj-1': [makeAttachment({ id: 'att-1', fileName: 'v2.txt', kind: 'binary' })],
+      },
+    });
+    bulkFetchMock.mockResolvedValueOnce(
+      ok({
+        data: [
+          {
+            attachmentId: 'att-1',
+            originalUrl: 'https://storage/v2.ct',
+            originalDekMaterial: encodeDekMaterial(dek),
+            wrappedDekVersion: 2,
+            ciphertextSizeBytes: body.byteLength,
+          },
+        ],
+      }),
+    );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(body.slice(0).buffer, { status: 200 }));
+
+    const blob = await useAttachmentStore.getState().requestBulkZipBlob('proj-1', ['att-1']);
+    fetchSpy.mockRestore();
+
+    const unzipped = unzipSync(new Uint8Array(await (blob as Blob).arrayBuffer()));
+    expect(Object.values(unzipped).map((bytes) => new TextDecoder().decode(bytes))).toEqual([
+      'v2 cargo',
+    ]);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['unknown', 3],
+  ])('AC-418: refuses a body whose format version is %s', async (_name, wrappedDekVersion) => {
+    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
+    const dek = generateDek();
+    const ciphertext = await encryptBlob(new TextEncoder().encode('x'), dek);
+
+    bulkFetchMock.mockResolvedValueOnce(
+      ok({
+        data: [
+          {
+            attachmentId: 'att-1',
+            originalUrl: 'https://storage/unknown.ct',
+            originalDekMaterial: encodeDekMaterial(dek),
+            // The server never answers without one; the guard is what is tested.
+            wrappedDekVersion: wrappedDekVersion as number,
+            ciphertextSizeBytes: ciphertext.byteLength,
+          },
+        ],
+      }),
+    );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(ciphertext.slice(0).buffer, { status: 200 }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const blob = await useAttachmentStore.getState().requestBulkZipBlob('proj-1', ['att-1']);
+    fetchSpy.mockRestore();
+
+    expect(blob).toBeNull();
+    expect(useAttachmentStore.getState().error).toBe(
+      'Änderung fehlgeschlagen. Bitte erneut versuchen.',
+    );
   });
 });

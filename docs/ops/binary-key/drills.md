@@ -6,7 +6,7 @@ Concept map: [overview.md](overview.md). Design rationale: [ADR-0024 §Decision 
 
 ## Why this exists
 
-Every upload exercises the wrap path on the VPS, never a custody copy — and a reboot paste proves only that the entry parses and matches the recipient. A corrupted USB, a faded printout or a forgotten vault password stays invisible until a recovery needs the identity. The drill also proves the recovery tool, the read-only recovery key and the object metadata it reads — the path a Layer 2 restore depends on ([backup/recovery.md § 3](../backup/recovery.md#3-restore-into-production)).
+Every upload exercises the wrap path on the VPS, never a custody copy — and a reboot paste proves only that the entry parses and matches the recipient. A corrupted USB, a faded printout or a forgotten vault password stays invisible until a recovery needs the identity. The drill also proves the recovery tool, the read-only recovery key and the self-describing objects it reads — the path a Layer 2 restore depends on ([backup/recovery.md § 3](../backup/recovery.md#3-restore-into-production)).
 
 A failed drill is a custody emergency — escalate per [recovery.md § Drill-failure escalation](recovery.md#3-drill-failure-escalation).
 

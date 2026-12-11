@@ -32,6 +32,28 @@ type InitInput = {
 
 const initMock = vi.fn<(projectId: string, input: InitInput) => Promise<InitResult>>();
 const completeMock = vi.fn();
+function put(url: string, contentType: string) {
+  return {
+    url,
+    headers: {
+      'Content-Type': contentType,
+      'Content-Length': '3',
+      'Content-MD5': '1B2M2Y8AsgTpgAmY7PhCfg==',
+    },
+    expiresAt: '2026-04-20T10:05:00Z',
+  };
+}
+const signMock = vi.fn(
+  async (_projectId: string, _attachmentId: string, input: { thumbContentMd5?: string }) => ({
+    ok: true as const,
+    data: {
+      originalUpload: put('https://storage/put', 'image/jpeg'),
+      ...(input.thumbContentMd5
+        ? { thumbnailUpload: put('https://storage/put-thumb', 'image/webp') }
+        : {}),
+    },
+  }),
+);
 const listMock = vi.fn().mockResolvedValue({ ok: true, data: { data: [] } });
 
 vi.mock('@/api/client', async (importActual) => {
@@ -41,6 +63,7 @@ vi.mock('@/api/client', async (importActual) => {
     attachmentApi: {
       list: (...args: unknown[]) => listMock(...args),
       initUpload: (...args: unknown[]) => initMock(...(args as Parameters<typeof initMock>)),
+      signUpload: (...args: unknown[]) => signMock(...(args as Parameters<typeof signMock>)),
       completeUpload: (...args: unknown[]) => completeMock(...args),
       delete: vi.fn(),
       downloadUrl: vi.fn(),
@@ -109,22 +132,22 @@ async function pickFile(name = 'photo.jpg'): Promise<void> {
 }
 
 /** An init that succeeds, with presigned PUTs for the original and thumbnail. */
+/** A version-2 header (ADR-0024 § Self-describing objects): u32 BE length, envelope. */
+function stubHeader(): string {
+  const envelope = new TextEncoder().encode('age-encryption.org/v1\n-> stub\n');
+  const header = new Uint8Array(4 + envelope.byteLength);
+  new DataView(header.buffer).setUint32(0, envelope.byteLength, false);
+  header.set(envelope, 4);
+  return btoa(String.fromCharCode(...header));
+}
+
 function initOk() {
-  const put = (url: string, contentType: string) => ({
-    url,
-    headers: {
-      'Content-Type': contentType,
-      'Content-Length': '3',
-      'Content-MD5': '1B2M2Y8AsgTpgAmY7PhCfg==',
-    },
-    expiresAt: '2026-04-20T10:05:00Z',
-  });
   return {
     ok: true as const,
     data: {
       attachment: makeAttachment(),
-      originalUpload: put('https://storage/put', 'image/jpeg'),
-      thumbnailUpload: put('https://storage/put-thumb', 'image/webp'),
+      originalHeader: stubHeader(),
+      thumbnailHeader: stubHeader(),
     },
   };
 }

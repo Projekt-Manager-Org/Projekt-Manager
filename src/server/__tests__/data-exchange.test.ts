@@ -50,7 +50,7 @@ import type { AttachmentStorageClient } from '../storage/client.js';
 import { getEnv } from '../config/env.js';
 import { AppError } from '../errors.js';
 import type { Envelope, ImportOptions, ValidationIssue } from '../../domain/dataExchange.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
@@ -1522,7 +1522,7 @@ describe('Unified Data Exchange', () => {
         originalKey,
         Buffer.from('orig-bytes'),
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
 
       // Pre-state sanity: the seeded object is retrievable.
@@ -1578,7 +1578,7 @@ describe('Unified Data Exchange', () => {
         originalKey,
         Buffer.from('rollback'),
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
 
       try {

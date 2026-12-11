@@ -38,7 +38,7 @@ export interface RunExportBuildDeps {
   caller: AuthUser;
   jobId: string;
   logger: ServiceLogger;
-  /** Operator-loaded binary `age` recipient (public X25519 key). */
+  /** Operator-loaded binary `age` recipient (post-quantum public key). */
   binaryAgeRecipient: string;
   /** Tmpfs-resident path to the operator-loaded binary `age` private identity. */
   binaryAgeIdentityPath: string;

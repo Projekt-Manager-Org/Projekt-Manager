@@ -48,8 +48,7 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
-import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import { getEnv } from '../config/env.js';
+import { uploadAttachment } from '../../test/fixtures/attachmentUpload.js';
 import { createDatabase } from '../db/connection.js';
 import { bootstrapAdminIfEmpty } from '../bootstrap.js';
 import {
@@ -60,7 +59,6 @@ import {
   sessions as sessionsTable,
 } from '../db/schema.js';
 import type { Database } from '../db/connection.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
 import { withAuditLogRemoval } from '../db/auditLogRemoval.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1185,33 +1183,12 @@ describe('Ancestor-scoped filter unions project + nested entities (AC-631)', () 
     // covering the production `AttachmentService` mutation rather than a
     // raw-insert stand-in. (`attachment` is allowlisted under __tests__/
     // by the architecture check.)
-    const initRes = await authPost(
+    const { init } = await uploadAttachment(
       ownerToken,
-      `/api/projects/${projectId}/attachments/init`,
+      projectId,
       binaryInitBody({ fileName: 'ancestor.pdf' }),
     );
-    expect(initRes.statusCode).toBe(201);
-    const initBody = initRes.json() as { attachment: { id: string; originalKey: string } };
-    attachmentId = initBody.attachment.id;
-
-    // Stage the backing ciphertext object so the complete-time HEAD verify
-    // passes. Size matches the binary fixture's ciphertext default
-    // (50_028); content-type is the `application/octet-stream` sentinel
-    // (ADR-0024).
-    const env = getEnv();
-    const storage = createStorageClientFromEnv(env);
-    await storage.upload(
-      initBody.attachment.originalKey,
-      Buffer.alloc(50_028, 0xff),
-      'application/octet-stream',
-      TEST_OBJECT_METADATA,
-    );
-
-    const completeRes = await authPost(
-      ownerToken,
-      `/api/projects/${projectId}/attachments/${attachmentId}/complete`,
-    );
-    expect(completeRes.statusCode).toBe(200);
+    attachmentId = init.attachment.id;
   });
 
   afterAll(async () => {

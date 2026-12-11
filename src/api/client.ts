@@ -634,7 +634,7 @@ export const pushApi = {
  * Presigned PUT descriptor returned by the init endpoint for each blob.
  * The client must PUT the body to `url` with these exact `headers`;
  * SigV4 binds Content-Type, Content-Length, Content-MD5 and the
- * `x-amz-meta-*` envelope metadata into the signature, so any divergence is rejected by the storage provider.
+ * `x-amz-meta-*` envelope-version metadata into the signature, so any divergence is rejected by the storage provider.
  */
 export interface PresignedUpload {
   url: string;
@@ -642,8 +642,20 @@ export interface PresignedUpload {
   expiresAt: string;
 }
 
+/**
+ * Init response — ADR-0024 § Init flow. Each header (base64) is the
+ * length-prefixed wrapped envelope the object's body must start with;
+ * the browser appends the ciphertext and sends the body's MD5 to `sign`.
+ */
 export interface AttachmentInitResponse {
   attachment: Attachment;
+  originalHeader: string;
+  /** Photos with a thumbnail only. */
+  thumbnailHeader?: string;
+}
+
+/** Sign response: one presigned PUT per body. */
+export interface AttachmentSignResponse {
   originalUpload: PresignedUpload;
   thumbnailUpload?: PresignedUpload;
 }
@@ -659,6 +671,8 @@ export interface AttachmentDownloadUrlResponse {
   url: string;
   expiresAt: string;
   dekMaterial: string;
+  /** Envelope format of the stored object: 1 = ciphertext alone, 2 = header first. */
+  wrappedDekVersion: number;
 }
 
 /**
@@ -671,6 +685,8 @@ export interface BulkFetchEntry {
   attachmentId: string;
   originalUrl: string;
   originalDekMaterial: string;
+  /** Envelope format of both stored objects: 1 = ciphertext alone, 2 = header first. */
+  wrappedDekVersion: number;
   ciphertextSizeBytes: number;
   thumbUrl?: string;
   thumbDekMaterial?: string;
@@ -698,15 +714,24 @@ export const attachmentApi = {
       label: AttachmentLabel;
       hasThumbnail: boolean;
       dekMaterial: string;
-      ciphertextSizeBytes: number;
-      ciphertextContentMd5: string;
       thumbDekMaterial?: string;
-      ciphertextThumbSizeBytes?: number;
-      ciphertextThumbContentMd5?: string;
+      thumbSizeBytes?: number;
     },
     signal?: AbortSignal,
   ) =>
     apiCall<AttachmentInitResponse>(`/api/projects/${projectId}/attachments/init`, {
+      method: 'POST',
+      body: input,
+      signal,
+    }),
+
+  signUpload: (
+    projectId: string,
+    attachmentId: string,
+    input: { contentMd5: string; thumbContentMd5?: string },
+    signal?: AbortSignal,
+  ) =>
+    apiCall<AttachmentSignResponse>(`/api/projects/${projectId}/attachments/${attachmentId}/sign`, {
       method: 'POST',
       body: input,
       signal,

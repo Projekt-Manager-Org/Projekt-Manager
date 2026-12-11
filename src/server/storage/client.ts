@@ -34,7 +34,12 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Readable } from 'node:stream';
-import { toObjectMetadata, type ObjectEnvelopeMetadata } from './objectMetadata.js';
+import { toObjectMetadata, type ObjectEnvelope } from './objectMetadata.js';
+import {
+  buildObjectHeader,
+  MAX_OBJECT_ENVELOPE_BYTES,
+  OBJECT_LENGTH_PREFIX_BYTES,
+} from '../../domain/objectBody.js';
 import { STORAGE_CONFIG } from '../config/index.js';
 import {
   CAPABILITY_PROBE_KEY,
@@ -43,6 +48,9 @@ import {
   type CapabilityProbeResult,
   type LifecycleRuleSnapshot,
 } from './safety.js';
+
+/** The longest version-2 header: length prefix plus the largest envelope. */
+const MAX_OBJECT_HEADER_BYTES = OBJECT_LENGTH_PREFIX_BYTES + MAX_OBJECT_ENVELOPE_BYTES;
 
 export interface StorageConfig {
   endpoint: string;
@@ -97,6 +105,8 @@ export interface UploadResult {
    * source for browser-uploaded blobs).
    */
   versionId?: string;
+  /** Bytes stored: the body header plus the ciphertext (ADR-0024 § Self-describing objects). */
+  sizeBytes: number;
 }
 
 /**
@@ -166,8 +176,9 @@ export interface PresignedPutDescriptor {
    *   bytes and reject with `BadDigest` on mismatch, so a presigned URL
    *   is usable only for an upload of bytes that hash to this exact
    *   MD5.
-   * - `x-amz-meta-*` — the object's envelope metadata (`objectMetadata.ts`,
-   *   AC-439). Signed, so a PUT that omits or alters it is rejected.
+   * - `x-amz-meta-*` — the object's format-version metadata
+   *   (`objectMetadata.ts`, AC-439). Signed, so a PUT that omits or
+   *   alters it is rejected.
    */
   headers: Record<string, string>;
   /** ISO 8601 — after this the descriptor is useless. */
@@ -193,11 +204,17 @@ export class StorageObjectNotFoundError extends Error {
 }
 
 export interface StorageClient {
+  /**
+   * Store `ciphertext` as a version-2 object: the client prepends the
+   * header built from `envelope.wrappedDek` and stamps the version, so no
+   * writer can store an object that does not carry its own envelope
+   * (AC-439).
+   */
   upload(
     key: string,
-    data: Buffer | Uint8Array,
+    ciphertext: Buffer | Uint8Array,
     contentType: string,
-    metadata: ObjectEnvelopeMetadata,
+    envelope: ObjectEnvelope,
     lock?: ObjectLock,
   ): Promise<UploadResult>;
   download(key: string): Promise<DownloadResult>;
@@ -234,7 +251,8 @@ export interface StorageClient {
    * it). See ADR-0022 § "Upload protocol".
    *
    * Signed headers: the object metadata (`x-amz-meta-*`, AC-439 — the
-   * object carries its own wrapped DEK) plus the three below.
+   * envelope format version; the browser puts the envelope itself in the
+   * body header) plus the three below.
    * `Content-Type` and `Content-Length`
    * pin what the POST policy used to pin (`starts-with` on type,
    * `content-length-range` collapsed to a single value); `Content-MD5`
@@ -249,7 +267,6 @@ export interface StorageClient {
     contentType: string,
     sizeBytes: number,
     contentMd5Base64: string,
-    metadata: ObjectEnvelopeMetadata,
     expirySeconds?: number,
   ) => Promise<PresignedPutDescriptor>;
 
@@ -322,17 +339,26 @@ export interface StorageClient {
   getObject?: (key: string) => Promise<Readable>;
 
   /**
-   * Server-side PUT of an in-memory body under a server-issued key,
-   * carrying the object's envelope metadata (AC-439) and an optional
-   * per-object Compliance lock. Used for rendered invoice PDFs.
+   * Read bytes `[0, length)` of one version of an object — a ranged,
+   * version-pinned GET, so `complete` compares the header of exactly the
+   * version it HEADed (ADR-0024 § Complete() flow rework). `length` is at
+   * most one header: never ciphertext. Throws `StorageObjectNotFoundError`
+   * on a 404.
+   */
+  readPrefix?: (key: string, versionId: string | undefined, length: number) => Promise<Buffer>;
+
+  /**
+   * Server-side PUT of a version-2 object under a server-issued key, as
+   * `upload`, with an optional per-object Compliance lock. Used for
+   * rendered invoice PDFs.
    */
   putObject?: (
     key: string,
-    body: Buffer | Uint8Array,
+    ciphertext: Buffer | Uint8Array,
     contentType: string,
-    metadata: ObjectEnvelopeMetadata,
+    envelope: ObjectEnvelope,
     lock?: ObjectLock,
-  ) => Promise<void>;
+  ) => Promise<UploadResult>;
 
   /**
    * List keys under the given prefix. `olderThan`, when supplied, filters
@@ -375,7 +401,6 @@ export interface AttachmentStorageClient extends StorageClient {
     contentType: string,
     sizeBytes: number,
     contentMd5Base64: string,
-    metadata: ObjectEnvelopeMetadata,
     expirySeconds?: number,
   ) => Promise<PresignedPutDescriptor>;
   createPresignedGet: (
@@ -387,13 +412,14 @@ export interface AttachmentStorageClient extends StorageClient {
   hide: (key: string) => Promise<void>;
   copyFromVersion: (key: string, sourceVersionId: string) => Promise<string | undefined>;
   getObject: (key: string) => Promise<Readable>;
+  readPrefix: (key: string, versionId: string | undefined, length: number) => Promise<Buffer>;
   putObject: (
     key: string,
-    body: Buffer | Uint8Array,
+    ciphertext: Buffer | Uint8Array,
     contentType: string,
-    metadata: ObjectEnvelopeMetadata,
+    envelope: ObjectEnvelope,
     lock?: ObjectLock,
-  ) => Promise<void>;
+  ) => Promise<UploadResult>;
   listObjects: (prefix: string, olderThan?: Date) => Promise<string[]>;
   getBucketSafetyConfig: () => Promise<BucketSafetyConfig>;
   probeDeleteVersionCapability: () => Promise<CapabilityProbeResult>;
@@ -580,29 +606,42 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
   const stripPrefix = (full: string): string =>
     keyPrefix && full.startsWith(keyPrefix) ? full.slice(keyPrefix.length) : full;
 
+  /** One version-2 PUT: header built from the envelope, then the ciphertext. */
+  async function putVersionTwo(
+    key: string,
+    ciphertext: Buffer | Uint8Array,
+    contentType: string,
+    envelope: ObjectEnvelope,
+    lock?: ObjectLock,
+  ): Promise<UploadResult> {
+    validateKey(key);
+    const header = buildObjectHeader(Buffer.from(envelope.wrappedDek, 'base64'));
+    const body = Buffer.concat([header, ciphertext]);
+    const res = await s3.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: wireKey(key),
+        Body: body,
+        ContentType: contentType,
+        Metadata: toObjectMetadata(envelope.invoiceNumber),
+        ...objectLockParams(lock),
+      }),
+    );
+    // On a versioned bucket the PUT response carries the new VersionId;
+    // surface it so server-side writers can persist version_id without a
+    // follow-up HEAD round-trip.
+    return { key, versionId: res.VersionId, sizeBytes: body.byteLength };
+  }
+
   return {
     async upload(
       key: string,
-      data: Buffer | Uint8Array,
+      ciphertext: Buffer | Uint8Array,
       contentType: string,
-      metadata: ObjectEnvelopeMetadata,
+      envelope: ObjectEnvelope,
       lock?: ObjectLock,
     ): Promise<UploadResult> {
-      validateKey(key);
-      const res = await s3.send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: wireKey(key),
-          Body: data,
-          ContentType: contentType,
-          Metadata: toObjectMetadata(metadata),
-          ...objectLockParams(lock),
-        }),
-      );
-      // On a versioned bucket the PUT response carries the new VersionId;
-      // surface it so server-side writers (the takeout import runner) can
-      // persist version_id without a follow-up HEAD round-trip.
-      return { key, versionId: res.VersionId };
+      return putVersionTwo(key, ciphertext, contentType, envelope, lock);
     },
 
     async download(key: string): Promise<DownloadResult> {
@@ -673,7 +712,6 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
       contentType: string,
       sizeBytes: number,
       contentMd5Base64: string,
-      metadata: ObjectEnvelopeMetadata,
       expirySeconds: number = 60,
     ): Promise<PresignedPutDescriptor> {
       validateKey(key);
@@ -710,7 +748,7 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
         throw new Error('createPresignedPut: contentMd5Base64 must be RFC 1864 base64 of MD5');
       }
       const expiresIn = Math.max(1, expirySeconds);
-      const objectMetadata = toObjectMetadata(metadata);
+      const objectMetadata = toObjectMetadata();
       const metadataHeaders = Object.fromEntries(
         Object.entries(objectMetadata).map(([name, value]) => [`x-amz-meta-${name}`, value]),
       );
@@ -726,7 +764,7 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
       // (which marks `content-type` as unsignable) so `Content-Type`,
       // `Content-Length` and `Content-MD5` land in `X-Amz-SignedHeaders`
       // and are bound by the signature; the `x-amz-meta-*` envelope
-      // headers are listed for explicitness (they are signed anyway).
+      // header is listed for explicitness (it is signed anyway).
       // `unhoistableHeaders` is the load-bearing part for them: by
       // default the presigner hoists `x-amz-*` into the query string; kept
       // as headers, the browser sends them like the other three.
@@ -920,22 +958,46 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
 
     async putObject(
       key: string,
-      body: Buffer | Uint8Array,
+      ciphertext: Buffer | Uint8Array,
       contentType: string,
-      metadata: ObjectEnvelopeMetadata,
+      envelope: ObjectEnvelope,
       lock?: ObjectLock,
-    ): Promise<void> {
+    ): Promise<UploadResult> {
+      return putVersionTwo(key, ciphertext, contentType, envelope, lock);
+    },
+
+    async readPrefix(key: string, versionId: string | undefined, length: number): Promise<Buffer> {
       validateKey(key);
-      await s3.send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: wireKey(key),
-          Body: body,
-          ContentType: contentType,
-          Metadata: toObjectMetadata(metadata),
-          ...objectLockParams(lock),
-        }),
-      );
+      // Bounded to one header, so it can never bring ciphertext into the
+      // app (ADR-0024: the server never handles object bodies).
+      if (!Number.isInteger(length) || length <= 0 || length > MAX_OBJECT_HEADER_BYTES) {
+        throw new Error(
+          `readPrefix: length must be an integer in 1..${MAX_OBJECT_HEADER_BYTES}, got ${length}`,
+        );
+      }
+      try {
+        const res = await s3.send(
+          new GetObjectCommand({
+            Bucket: bucket,
+            Key: wireKey(key),
+            Range: `bytes=0-${length - 1}`,
+            ...(versionId ? { VersionId: versionId } : {}),
+          }),
+        );
+        if (!res.Body) throw new Error(`Empty response body for key: ${key}`);
+        return Buffer.from(await res.Body.transformToByteArray());
+      } catch (err) {
+        const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+        if (
+          e.name === 'NoSuchKey' ||
+          e.name === 'NoSuchVersion' ||
+          e.name === 'NotFound' ||
+          e.$metadata?.httpStatusCode === 404
+        ) {
+          throw new StorageObjectNotFoundError(key);
+        }
+        throw err;
+      }
     },
 
     async getBucketSafetyConfig(): Promise<BucketSafetyConfig> {

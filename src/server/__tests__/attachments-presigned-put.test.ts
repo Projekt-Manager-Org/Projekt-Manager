@@ -1,38 +1,20 @@
 /**
- * End-to-end coverage of the actual presigned PUT flow against MinIO.
+ * End-to-end coverage of the presigned PUT flow against MinIO.
  *
- * Every other integration test in this repo seeds bytes via direct
- * `storage.upload()` (the non-presigned SDK path), so the SigV4 /
- * signed-headers / Content-MD5 binding path that backs the production
- * upload protocol was never exercised. A bug in `signableHeaders` /
- * `requestChecksumCalculation` / `unhoistableHeaders` propagation
- * would have shipped silently.
+ * Most integration tests seed bytes via `storage.upload()`; this file
+ * fires real `fetch()` PUTs with exactly the URL + headers `sign`
+ * returns, so the SigV4 / signed-headers / Content-MD5 binding is
+ * exercised. The signed triplet pins the stored body (ADR-0024 § Init
+ * flow): sentinel `application/octet-stream`, the size the server
+ * derives (header + ciphertext), the body's MD5.
  *
- * Under ADR-0024 (e2e binary attachments) the bytes the browser PUTs
- * are *ciphertext*, not plaintext — so the signed PUT pins the
- * ciphertext-shaped triplet:
- *   - Content-Type:   `application/octet-stream` (sentinel — the row's
- *                     plaintext `mimeType` stays in the row metadata
- *                     and never goes on the wire to storage)
- *   - Content-Length: `ciphertextSizeBytes` from the init payload
- *   - Content-MD5:    RFC 1864 base64 of the ciphertext body's MD5
+ *   1. Happy path — original and thumbnail PUT through their signed
+ *      URLs, `complete()` flips the row to `ready`.
+ *   2. AC-399 — a PUT whose digest, size or key differs from the signed
+ *      descriptor is rejected by storage. The metadata arm lives in
+ *      `storage-object-metadata.test.ts`.
  *
- * This file fires real `fetch()` PUTs against MinIO using exactly the
- * URL + headers the server returns from `init`. It pins:
- *
- *   1. The happy path — presigned PUT for the original ciphertext
- *      blob succeeds with 2xx, ditto for the thumbnail ciphertext,
- *      and `complete()` flips the row to `ready` after HEAD verifies
- *      the sentinel content-type + ciphertext sizes.
- *   2. The negative path — a PUT whose body digest, size or key differs
- *      from the signed descriptor is rejected by storage. The metadata
- *      arm lives in `storage-object-metadata.test.ts`.
- *
- * Storage env: `startApp()` calls `validateEnvRuntime()` which loads the
- * STORAGE_* vars (see api-helpers.ts). MinIO must be running locally
- * (docker-compose up storage). The `STORAGE_PUBLIC_ENDPOINT` is unset
- * in dev, so signed URLs collapse to `STORAGE_ENDPOINT` (the same host
- * the test process can reach via fetch).
+ * MinIO must be running locally (docker compose up storage).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -40,32 +22,24 @@ import crypto from 'node:crypto';
 import { startApp, stopApp, login, authGet, authPost } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
-import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
 import {
   freshDekMaterial,
   md5Base64,
   presignedPut,
   type PresignedUpload,
 } from '../../test/fixtures/presignedPut.js';
+import {
+  initAttachment,
+  objectBody,
+  putSigned,
+  signAttachment,
+  type SignedUpload,
+} from '../../test/fixtures/attachmentUpload.js';
 import { getEnv } from '../config/env.js';
 import { StorageObjectNotFoundError } from '../storage/client.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 
 const year = new Date().getFullYear();
-
-/**
- * Synthesize an opaque ciphertext-shaped Buffer of `length` bytes.
- * Under ADR-0024 the bytes the browser PUTs are AES-256-GCM ciphertext
- * with a leading nonce — there is no JPEG / WebP / PDF magic on the
- * wire. The buffer is filled with random bytes so the MD5 differs
- * across runs (a regression that hardcoded a digest somewhere would
- * trip on a stable-fill test surfacing the same MD5). The leading 12
- * bytes mimic the AES-GCM nonce convention; the remainder is the
- * synthetic ciphertext + 16-byte tag region.
- */
-function ciphertextBuffer(length: number): Buffer {
-  return crypto.randomBytes(length);
-}
 
 function storage() {
   return createStorageClientFromEnv(getEnv());
@@ -99,73 +73,54 @@ describe('Attachment presigned PUT — real upload against MinIO', () => {
   // The whole point of the file: no `storage.upload()` shortcut, the
   // signed URL + headers are what the browser would actually send.
   //
-  // Under e2e (ADR-0024) the bytes are ciphertext and the signed
-  // headers pin the *ciphertext* triplet:
+  // Under e2e (ADR-0024) the body is header || ciphertext, and the
+  // headers `sign` returns pin it:
   //   Content-Type   == application/octet-stream (sentinel)
-  //   Content-Length == ciphertextSizeBytes from init
-  //   Content-MD5    == ciphertextContentMd5 from init
+  //   Content-Length == the body length the server derives
+  //   Content-MD5    == the MD5 sent to `sign`
   // ---------------------------------------------------------------
-  it('PUTs original + thumbnail ciphertext through the signed URL and completes the row', async () => {
-    const originalCiphertext = ciphertextBuffer(180);
-    const thumbCiphertext = ciphertextBuffer(120);
-    const originalCiphertextMd5 = md5Base64(originalCiphertext);
-    const thumbCiphertextMd5 = md5Base64(thumbCiphertext);
-
-    const initRes = await authPost(
+  it('PUTs original + thumbnail through the signed URLs and completes the row', async () => {
+    const init = await initAttachment(
       ownerToken,
-      `/api/projects/${projectId}/attachments/init`,
+      projectId,
       photoInitBody({
-        // Plaintext sizes on the row — the per-file cap and the export
-        // envelope read these. Storage never sees them.
-        sizeBytes: originalCiphertext.length - GCM_OVERHEAD_BYTES,
-        // Ciphertext sizes drive the signed Content-Length.
-        ciphertextSizeBytes: originalCiphertext.length,
-        ciphertextContentMd5: originalCiphertextMd5,
-        ciphertextThumbSizeBytes: thumbCiphertext.length,
-        ciphertextThumbContentMd5: thumbCiphertextMd5,
+        sizeBytes: 152,
+        thumbSizeBytes: 92,
         dekMaterial: freshDekMaterial(),
         thumbDekMaterial: freshDekMaterial(),
       }),
     );
-    expect(initRes.statusCode).toBe(201);
-    const body = initRes.json();
-    expect(body.attachment.status).toBe('pending');
+    expect(init.attachment.status).toBe('pending');
+    if (!init.thumbnailHeader) throw new Error('photo init returned no thumbnail header');
+    const original = objectBody(init.originalHeader, 152);
+    const thumbnail = objectBody(init.thumbnailHeader, 92);
 
-    // Sentinel content-type — the row's plaintext mimeType never
-    // reaches storage on the wire. Pin both PUT descriptors to the
-    // sentinel so a regression that signs the plaintext MIME would
-    // trip here (and the storage provider would also accept the
-    // mismatching content-type at PUT time, which is exactly the
-    // smell this assertion catches before `complete` does).
-    expect(body.originalUpload.headers['Content-Type']).toBe('application/octet-stream');
-    expect(body.thumbnailUpload.headers['Content-Type']).toBe('application/octet-stream');
-    // Ciphertext sizes — Content-Length matches the ciphertext, not
-    // the row's plaintext sizeBytes.
-    expect(body.originalUpload.headers['Content-Length']).toBe(String(originalCiphertext.length));
-    expect(body.thumbnailUpload.headers['Content-Length']).toBe(String(thumbCiphertext.length));
-    // Ciphertext MD5 — RFC 1864 base64 of the ciphertext body.
-    expect(body.originalUpload.headers['Content-MD5']).toBe(originalCiphertextMd5);
-    expect(body.thumbnailUpload.headers['Content-MD5']).toBe(thumbCiphertextMd5);
+    const signRes = await signAttachment(
+      ownerToken,
+      projectId,
+      init.attachment.id,
+      original,
+      thumbnail,
+    );
+    expect(signRes.statusCode).toBe(200);
+    const signed = signRes.json() as SignedUpload;
+    if (!signed.thumbnailUpload) throw new Error('sign returned no thumbnail descriptor');
 
-    // PUT the original ciphertext.
-    const originalPut = await presignedPut(body.originalUpload, originalCiphertext);
-    expect(originalPut.status).toBeGreaterThanOrEqual(200);
-    expect(originalPut.status).toBeLessThan(300);
-    // Drain to keep the keep-alive socket clean (some Node fetch
-    // configurations leak a half-read body into the agent pool).
-    await originalPut.arrayBuffer();
+    // The signed triplet pins the stored body: sentinel type, the size
+    // the server derived (header + ciphertext), the body's own MD5.
+    expect(signed.originalUpload.headers['Content-Type']).toBe('application/octet-stream');
+    expect(signed.thumbnailUpload.headers['Content-Type']).toBe('application/octet-stream');
+    expect(signed.originalUpload.headers['Content-Length']).toBe(String(original.length));
+    expect(signed.thumbnailUpload.headers['Content-Length']).toBe(String(thumbnail.length));
+    expect(signed.originalUpload.headers['Content-MD5']).toBe(md5Base64(original));
+    expect(signed.thumbnailUpload.headers['Content-MD5']).toBe(md5Base64(thumbnail));
 
-    // PUT the thumbnail ciphertext.
-    const thumbPut = await presignedPut(body.thumbnailUpload, thumbCiphertext);
-    expect(thumbPut.status).toBeGreaterThanOrEqual(200);
-    expect(thumbPut.status).toBeLessThan(300);
-    await thumbPut.arrayBuffer();
+    await putSigned(signed.originalUpload, original);
+    await putSigned(signed.thumbnailUpload, thumbnail);
 
-    // Flip pending → ready. complete() HEADs the ciphertext and
-    // verifies size (AC-402) + sentinel content-type.
     const completeRes = await authPost(
       ownerToken,
-      `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
+      `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
     );
     expect(completeRes.statusCode).toBe(200);
     expect(completeRes.json().status).toBe('ready');
@@ -178,22 +133,21 @@ describe('Attachment presigned PUT — real upload against MinIO', () => {
   // it; nothing lands under either key.
   // ---------------------------------------------------------------
   describe('AC-399: object storage rejects a PUT that differs from the issued descriptor', () => {
-    /** init a single-blob upload for `ciphertext`; returns the response body. */
-    async function initFor(ciphertext: Buffer) {
-      const initRes = await authPost(
+    /** init + sign a single-blob upload; returns the issued key, its body and descriptor. */
+    async function signedFor() {
+      const init = await initAttachment(
         ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        photoInitBody({
-          sizeBytes: ciphertext.length - GCM_OVERHEAD_BYTES,
-          ciphertextSizeBytes: ciphertext.length,
-          ciphertextContentMd5: md5Base64(ciphertext),
-          dekMaterial: freshDekMaterial(),
-          // No thumbnail — keeps the test focused on a single PUT.
-          hasThumbnail: false,
-        }),
+        projectId,
+        photoInitBody({ sizeBytes: 132, dekMaterial: freshDekMaterial(), hasThumbnail: false }),
       );
-      expect(initRes.statusCode).toBe(201);
-      return initRes.json();
+      const declared = objectBody(init.originalHeader, 132);
+      const res = await signAttachment(ownerToken, projectId, init.attachment.id, declared);
+      expect(res.statusCode).toBe(200);
+      return {
+        key: init.attachment.originalKey,
+        declared,
+        descriptor: (res.json() as SignedUpload).originalUpload,
+      };
     }
 
     /** PUT `body` under the descriptor, with a Content-MD5 that matches `body`. */
@@ -210,43 +164,32 @@ describe('Attachment presigned PUT — real upload against MinIO', () => {
     }
 
     it('rejects a body whose digest differs from the declared one', async () => {
-      const declared = ciphertextBuffer(160);
+      const { key, declared, descriptor } = await signedFor();
       const tampered = Buffer.from(declared);
-      tampered[100] ^= 0xff; // same size, different digest
-      const body = await initFor(declared);
+      tampered[declared.length - 1] ^= 0xff; // same size, different digest
 
-      await expectSignatureRefusal(await putWithOwnDigest(body.originalUpload, tampered));
-      await expect(storage().headObject(body.attachment.originalKey)).rejects.toBeInstanceOf(
-        StorageObjectNotFoundError,
-      );
+      await expectSignatureRefusal(await putWithOwnDigest(descriptor, tampered));
+      await expect(storage().headObject(key)).rejects.toBeInstanceOf(StorageObjectNotFoundError);
     });
 
     it('rejects a body whose size differs from the declared size', async () => {
-      const declared = ciphertextBuffer(160);
-      const body = await initFor(declared);
+      const { key, declared, descriptor } = await signedFor();
 
       await expectSignatureRefusal(
-        await putWithOwnDigest(body.originalUpload, Buffer.concat([declared, Buffer.from([0])])),
+        await putWithOwnDigest(descriptor, Buffer.concat([declared, Buffer.from([0])])),
       );
-      await expect(storage().headObject(body.attachment.originalKey)).rejects.toBeInstanceOf(
-        StorageObjectNotFoundError,
-      );
+      await expect(storage().headObject(key)).rejects.toBeInstanceOf(StorageObjectNotFoundError);
     });
 
     it('rejects a PUT to a key other than the issued one', async () => {
-      const ciphertext = ciphertextBuffer(160);
-      const body = await initFor(ciphertext);
-      const issuedKey: string = body.attachment.originalKey;
+      const { key: issuedKey, declared, descriptor } = await signedFor();
       const forgedKey = issuedKey.replace(/[^/]+\.orig$/, `${crypto.randomUUID()}.orig`);
       expect(forgedKey).not.toBe(issuedKey);
 
-      const url = new URL(body.originalUpload.url);
+      const url = new URL(descriptor.url);
       expect(url.pathname.endsWith(issuedKey)).toBe(true);
       url.pathname = url.pathname.slice(0, -issuedKey.length) + forgedKey;
-      const putRes = await presignedPut(
-        { ...body.originalUpload, url: url.toString() },
-        ciphertext,
-      );
+      const putRes = await presignedPut({ ...descriptor, url: url.toString() }, declared);
       await expectSignatureRefusal(putRes);
       await expect(storage().headObject(forgedKey)).rejects.toBeInstanceOf(
         StorageObjectNotFoundError,

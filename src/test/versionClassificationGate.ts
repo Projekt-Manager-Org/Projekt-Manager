@@ -68,6 +68,7 @@ export const VERSION_CLASSIFICATION: Record<string, Classification> = {
   'DELETE /api/push-subscriptions': { exempt: 'noSharedRow' },
   'DELETE /api/push-subscriptions/:id': { exempt: 'noSharedRow' },
   'POST /api/projects/:id/attachments/init': { exempt: 'create' },
+  'POST /api/projects/:id/attachments/:attId/sign': { exempt: 'ownStateCheck' },
   'POST /api/projects/:id/attachments/:attId/complete': { exempt: 'ownStateCheck' },
   'DELETE /api/projects/:id/attachments/:attId': { exempt: 'ownStateCheck' },
   'POST /api/projects/:id/attachments/:attId/restore': { exempt: 'ownStateCheck' },
