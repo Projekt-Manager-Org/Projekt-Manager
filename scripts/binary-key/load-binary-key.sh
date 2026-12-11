@@ -85,9 +85,13 @@ fi
 # private key put there by mistake must never be echoed. Same shapes as
 # the env schema: the active key is post-quantum (AC-797); a retired one
 # may be X25519, as every key retired before #1240 is.
-PQ_RECIPIENT_RE='^age1pq1[02-9ac-hj-np-z]{1952}$'
+# A post-quantum recipient is `age1pq1` + 1952 characters. Length is
+# checked apart: musl (the Alpine image) caps a regex `{n}` at 255.
+is_pq_recipient() {
+  [[ "$1" =~ ^age1pq1[02-9ac-hj-np-z]+$ && ${#1} -eq 1959 ]]
+}
 X25519_RECIPIENT_RE='^age1[02-9ac-hj-np-z]{58}$'
-if [[ ! "$BINARY_AGE_RECIPIENT" =~ $PQ_RECIPIENT_RE ]]; then
+if ! is_pq_recipient "$BINARY_AGE_RECIPIENT"; then
   echo "ERROR: BINARY_AGE_RECIPIENT must be a post-quantum public age recipient (age1pq1…)," >&2
   echo "       not a legacy X25519 key or a private identity. Fix the deploy's secrets.env.age." >&2
   exit 1
@@ -143,7 +147,7 @@ if [[ -n "${BINARY_AGE_RETIRED_RECIPIENTS:-}" ]]; then
   IFS=',' read -r -a retired_entries <<<"${BINARY_AGE_RETIRED_RECIPIENTS},"
   for entry in "${retired_entries[@]}"; do
     entry="$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<<"$entry")"
-    if [[ ! "$entry" =~ $PQ_RECIPIENT_RE && ! "$entry" =~ $X25519_RECIPIENT_RE ]]; then
+    if ! is_pq_recipient "$entry" && [[ ! "$entry" =~ $X25519_RECIPIENT_RE ]]; then
       unset IDENTITY derived
       echo "ERROR: BINARY_AGE_RETIRED_RECIPIENTS holds an entry that is not a public age recipient." >&2
       echo "       Fix the deploy's secrets.env.age. Nothing persisted." >&2

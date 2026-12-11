@@ -177,7 +177,9 @@ fi
 # envelope would be validly wrapped to a key dev does not hold. Values are
 # not echoed: a pasted private key is the mistake these checks catch.
 DEV_AGE_RECIPIENT=$(grep -E '^BINARY_AGE_RECIPIENT=' "$REPO_DIR/.env" | cut -d= -f2- || true)
-if ! [[ "$DEV_AGE_RECIPIENT" =~ ^age1pq1[02-9ac-hj-np-z]{1952}$ ]]; then
+# `age1pq1` + 1952 characters; length apart, as a regex `{n}` over 255
+# is not portable.
+if ! [[ "$DEV_AGE_RECIPIENT" =~ ^age1pq1[02-9ac-hj-np-z]+$ && ${#DEV_AGE_RECIPIENT} -eq 1959 ]]; then
   echo "ERROR: BINARY_AGE_RECIPIENT in .env is missing or not a post-quantum age recipient (age1pq1…)." >&2
   exit 1
 fi
