@@ -23,19 +23,19 @@ Add a `ca` line inside the `tls` block:
 
 ### 2. Reload Caddy
 
-SSH to the VPS as the admin user, then:
+On the VPS, as `deploy`:
 
 ```bash
-sudo -u deploy docker exec projekt-manager-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+docker exec projekt-manager-caddy-1 caddy reload --config /etc/caddy/Caddyfile
 ```
 
-Caddy's admin API (listens on `localhost:2019` inside the container) re-reads the bind-mounted `/etc/caddy/Caddyfile` and diff-applies the new config — new CA directive, re-provision via the new issuer, no container restart. Prefer this over `docker compose up -d --force-recreate caddy`: `docker compose` re-parses `docker-compose.yml` on every invocation, which requires `CLOUDFLARE_API_TOKEN`, `POSTGRES_PASSWORD`, `STORAGE_SECRET_KEY`, and friends in shell env. Those live only in `secrets.env.age`; a bare sudo shell doesn't have them sourced, so parse aborts with `CLOUDFLARE_API_TOKEN must be declared`. Same class of problem fixed in `server-setup.md` Phase 8.1 (commit 5484903).
+Caddy's admin API (listens on `localhost:2019` inside the container) re-reads the bind-mounted `/etc/caddy/Caddyfile` and diff-applies the new config — new CA directive, re-provision via the new issuer, no container restart. Prefer this over `docker compose up -d --force-recreate caddy`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`.
 
 ### 3. Verify staging cert
 
 ```bash
 # Watch logs for success
-sudo -u deploy docker logs projekt-manager-caddy-1 --since 1m -f
+docker logs projekt-manager-caddy-1 --since 1m -f
 # Look for: "certificate obtained successfully","issuer":"acme-staging-v02..."
 
 # Test TLS from a WireGuard client (-k required for staging certs)
@@ -59,14 +59,14 @@ tls {
 ### 5. Reload Caddy again
 
 ```bash
-sudo -u deploy docker exec projekt-manager-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+docker exec projekt-manager-caddy-1 caddy reload --config /etc/caddy/Caddyfile
 ```
 
 ### 6. Verify production cert
 
 ```bash
 # Watch logs -- success line should show acme-v02 (no "staging")
-sudo -u deploy docker logs projekt-manager-caddy-1 --since 1m -f
+docker logs projekt-manager-caddy-1 --since 1m -f
 
 # Test WITHOUT -k (production cert validates against standard CA bundle)
 curl -v --resolve "<domain>:443:10.213.17.1" "https://<domain>/api/health"
@@ -75,22 +75,22 @@ curl -v --resolve "<domain>:443:10.213.17.1" "https://<domain>/api/health"
 
 ## Config change reference
 
-| Command                                                        | Behavior                                                                                                                                                                |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker exec caddy caddy reload --config /etc/caddy/Caddyfile` | **Canonical path.** Caddy's admin API diff-applies the new config, re-provisioning certs as needed. No compose parse, no secrets required in shell env.                 |
-| `docker compose restart caddy`                                 | SIGTERM only. `.env` changes **ignored** (compose file not re-parsed). Bind-mount changes ARE re-read on process restart, but `caddy reload` is cleaner.                |
-| `docker compose up -d --force-recreate caddy`                  | Always recreates the container. Requires the full set of compose interpolation vars in shell env; from a bare sudo shell, hits `CLOUDFLARE_API_TOKEN must be declared`. |
+| Command                                                        | Behavior                                                                                                                                                 |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker exec caddy caddy reload --config /etc/caddy/Caddyfile` | **Canonical path.** Caddy's admin API diff-applies the new config, re-provisioning certs as needed. No compose parse, no secrets required in shell env.  |
+| `docker compose restart caddy`                                 | SIGTERM only. `.env` changes **ignored** (compose file not re-parsed). Bind-mount changes ARE re-read on process restart, but `caddy reload` is cleaner. |
+| `docker compose up -d --force-recreate caddy`                  | Always recreates the container. Requires every secret in shell env; without them, hits `CLOUDFLARE_API_TOKEN must be declared`.                          |
 
 ## Force re-issuance
 
 If a cert is broken or compromised (the scratch image has no `rm`, so the delete runs in a throwaway container on the `db` image with Caddy's volumes attached; the restart drops Caddy's in-memory cert cache, which a reload keeps):
 
 ```bash
-img=$(sudo -u deploy docker inspect -f '{{.Image}}' projekt-manager-db-1)
-sudo -u deploy docker run --rm --volumes-from projekt-manager-caddy-1 --entrypoint rm "$img" \
+img=$(docker inspect -f '{{.Image}}' projekt-manager-db-1)
+docker run --rm --volumes-from projekt-manager-caddy-1 --entrypoint rm "$img" \
   -rf /data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/<domain>
 
-sudo -u deploy docker restart projekt-manager-caddy-1
+docker restart projekt-manager-caddy-1
 ```
 
 **Beware rate limits** -- 5 failed validations per identifier per account per hour.

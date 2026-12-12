@@ -141,7 +141,7 @@ fi
 
 echo
 echo "Fresh Docker state, in sync with the pins. Next:"
-echo "  VPS:             sudo -u deploy /opt/projekt-manager/scripts/deploy.sh <target>"
+echo "  VPS, as deploy:  /opt/projekt-manager/scripts/deploy.sh <target>"
 echo "  dev workstation: docker compose up -d"
 echo "Run the acceptance. Only after it passes:"
 echo "  sudo rm -rf $moved"

@@ -166,7 +166,7 @@ After updating `.env` and `secrets.env.age`:
 # probe + upload-verb probe inside a one-shot container BEFORE
 # `docker compose up` recreates anything. Aborts the deploy on the first
 # failure.
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+/opt/projekt-manager/scripts/deploy.sh
 ```
 
 The preflight CLI runs five checks against the deploy environment inside an ephemeral one-shot container before any service container is recreated:

@@ -4,7 +4,7 @@
 # container's tmpfs for Tier 2 drills (docs/ops/backup/drills.md § Loading the backup key).
 #
 # Invoked from the VPS as:
-#   sudo -u deploy docker compose exec backup load-backup-key
+#   docker exec -it projekt-manager-backup-1 load-backup-key
 #
 # Safety invariants enforced here (AC-175):
 #   1. The destination directory MUST be a tmpfs mount. If a prior

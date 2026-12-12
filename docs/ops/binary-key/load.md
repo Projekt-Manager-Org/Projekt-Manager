@@ -21,10 +21,10 @@ The **deploy auto-prompt** in `scripts/deploy.sh` is the intended trigger in nor
 You are about to write private key material into RAM on the VPS; this is cleared on reboot or on container recreation, and can be overwritten by rerunning the script.
 
 1. Copy the binary keyring's password-manager entry ([Key custody](../index.md#key-custody)) to the clipboard — full text: the comment lines and every `AGE-SECRET-KEY-…` line (one per key after a rotation).
-2. SSH to the VPS as the admin user. Use `docker exec` directly, not `docker compose exec` — the compose path re-parses `docker-compose.yml`, which requires the full set of interpolation vars in shell env; a bare sudo shell doesn't have them sourced, so parse aborts. Same class of problem fixed in `server-setup.md` Phase 8.1 (commit 5484903). `-it` allocates a pseudo-TTY so the script's `read -s` actually suppresses echo during the paste:
+2. On the VPS, as `deploy`. Use `docker` directly, not `docker compose`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`. `-it` allocates a pseudo-TTY so the script's `read -s` actually suppresses echo during the paste:
 
    ```bash
-   sudo -u deploy docker exec -it projekt-manager-app-1 load-binary-key
+   docker exec -it projekt-manager-app-1 load-binary-key
    ```
 
 3. The script prompts with `read -s` ("Paste the binary keyring (active + retired identities), finish with Ctrl-D:"). Paste the clipboard contents (keys kept in separate fields: each in turn, per [Key custody](../index.md#key-custody)), press Enter, then Ctrl-D. The script:
@@ -37,14 +37,14 @@ You are about to write private key material into RAM on the VPS; this is cleared
 4. Verify the key is loaded without exposing it:
 
    ```bash
-   sudo -u deploy docker exec projekt-manager-app-1 \
+   docker exec projekt-manager-app-1 \
      test -s /run/binary-key/identity && echo "binary identity loaded"
    ```
 
 5. The boot probe polls for the identity and resumes startup once it appears. It gives up after `DEFAULT_WAIT_TIMEOUT_MS` ([binaryIdentity.ts](../../../src/server/storage/binaryIdentity.ts)); the container then restarts with an empty tmpfs — paste again. `app` has no Docker healthcheck (`docker ps` shows only `Up`), so confirm readiness via `/api/health`:
 
    ```bash
-   sudo -u deploy /opt/projekt-manager/scripts/smoke-app-health.sh projekt-manager-app-1
+   /opt/projekt-manager/scripts/smoke-app-health.sh projekt-manager-app-1
    curl -fsS https://${DOMAIN}/api/health    # from a WireGuard client
    ```
 
@@ -55,7 +55,7 @@ You are about to write private key material into RAM on the VPS; this is cleared
 If `scripts/deploy.sh` did not auto-prompt (or the operator chose to reload outside a deploy), invoke the loader directly per the steps above. Same script, same invariants, same output:
 
 ```bash
-sudo -u deploy docker exec -it projekt-manager-app-1 load-binary-key
+docker exec -it projekt-manager-app-1 load-binary-key
 ```
 
 ## Two-paste workflow
@@ -73,10 +73,10 @@ Practical sequence after a reboot:
 
 ```bash
 # binary first (because it unblocks the app)
-sudo -u deploy docker exec -it projekt-manager-app-1 load-binary-key
+docker exec -it projekt-manager-app-1 load-binary-key
 
 # then backup (so the next drill tick exercises Tier 2)
-sudo -u deploy docker exec -it projekt-manager-backup-1 load-backup-key
+docker exec -it projekt-manager-backup-1 load-backup-key
 ```
 
 Or in either reverse — both pastes are required, both are independent. The deploy script's auto-prompts cover this in the post-deploy case; manual reboots without a deploy need both loaders run by hand.

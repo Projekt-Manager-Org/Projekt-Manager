@@ -50,10 +50,10 @@ The deploy picks up the new env values and starts the `app` service with the boo
 
 You are about to cycle the running stack; `db`, `storage`, `caddy`, and `backup` survive the pull, the `app` container is recreated.
 
-SSH to the VPS as the admin user:
+On the VPS, as `deploy`:
 
 ```bash
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+/opt/projekt-manager/scripts/deploy.sh
 ```
 
 `scripts/deploy.sh` decrypts `secrets.env.age`, exports all keys (including the new `BINARY_AGE_RECIPIENT`) into the compose env, pulls the pinned image, `docker compose up -d`, and polls `/api/health` ([manual-deploy.md](../manual-deploy.md)).

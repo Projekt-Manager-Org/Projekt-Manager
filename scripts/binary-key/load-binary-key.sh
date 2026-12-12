@@ -5,7 +5,7 @@
 # tmpfs (docs/ops/binary-key/load.md § The paste).
 #
 # Invoked from the VPS as:
-#   sudo -u deploy docker exec -it projekt-manager-app-1 load-binary-key
+#   docker exec -it projekt-manager-app-1 load-binary-key
 #
 # Safety invariants enforced here (ADR-0024 §Operator workflow):
 #   1. The destination directory MUST be a tmpfs mount. If a prior

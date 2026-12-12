@@ -10,7 +10,7 @@ C lands on main          -> CI promote        -> GHCR (main -> sha-<C>)
                          -> CI scan           -> every deployed image at C (Trivy + Grype)
                                                   |
 operator (over WireGuard):                        v
-  ssh vps -> sudo -u deploy /opt/projekt-manager/scripts/deploy.sh [ref]
+  ssh hetzner -> /opt/projekt-manager/scripts/deploy.sh [ref]
     -> git fetch
     -> refuse unless the SHA's push run is green (scripts/ops/deploy-ci-gate.sh)
     -> checkout SHA
@@ -29,15 +29,15 @@ Have the backup identity's password-manager entry at hand before invoking the de
 
 ## Preconditions
 
-| Requirement                                     | Verify                                                                            |
-| ----------------------------------------------- | --------------------------------------------------------------------------------- |
-| `/opt/projekt-manager` is a git clone           | `sudo -u deploy git -C /opt/projekt-manager remote -v`                            |
-| `age` installed                                 | `command -v age`                                                                  |
-| `curl`, `jq`, `logger` installed                | `command -v curl jq logger`                                                       |
-| `deploy` can pull from GHCR                     | `sudo -u deploy docker pull ghcr.io/projekt-manager-org/projekt-manager:main`     |
-| `secrets.env.age` exists, owned `deploy:deploy` | `ls -l /opt/projekt-manager/secrets.env.age`                                      |
-| `deploy` SSH limited to WireGuard               | `sudo grep -vcE '^restrict,(pty,)?from=' /home/deploy/.ssh/authorized_keys` → `0` |
-| `deploy` can fetch from origin                  | `sudo -u deploy git -C /opt/projekt-manager fetch --dry-run origin`               |
+| Requirement                                     | Verify                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------- |
+| `/opt/projekt-manager` is a git clone           | `git -C /opt/projekt-manager remote -v`                           |
+| `age` installed                                 | `command -v age`                                                  |
+| `curl`, `jq`, `logger` installed                | `command -v curl jq logger`                                       |
+| `deploy` can pull from GHCR                     | `docker pull ghcr.io/projekt-manager-org/projekt-manager:main`    |
+| `secrets.env.age` exists, owned `deploy:deploy` | `ls -l /opt/projekt-manager/secrets.env.age`                      |
+| `deploy` SSH limited to WireGuard               | `grep -vcE '^restrict,(pty,)?from=' ~/.ssh/authorized_keys` → `0` |
+| `deploy` can fetch from origin                  | `git -C /opt/projekt-manager fetch --dry-run origin`              |
 
 ## Deploy
 
@@ -45,17 +45,17 @@ Have the backup identity's password-manager entry at hand before invoking the de
 
 ```bash
 # Deploy origin/main (default)
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+/opt/projekt-manager/scripts/deploy.sh
 
 # Deploy a topic branch built via the operator's manual CI dispatch
 # (gh workflow run ci.yml --ref <branch> — escape hatch; a PR publishes the same tags)
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh origin/fix/some-slug
+/opt/projekt-manager/scripts/deploy.sh origin/fix/some-slug
 
 # Deploy a specific SHA (rollback)
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh <sha>
+/opt/projekt-manager/scripts/deploy.sh <sha>
 
 # Past the CI check (§ CI check)
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" <ref>
+/opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" <ref>
 
 # From the workstation, as deploy (Operator scripts in index.md): quote the
 # whole remote command — the VPS shell parses it again, and a "#" in the
@@ -73,7 +73,7 @@ Finally — only after the stack is verified healthy — it garbage-collects sup
 
 `deploy.sh` requires the target SHA's `push` run on `main` to be green: that run scanned every image this deploy would run, at that commit. A red, unfinished or missing run refuses, and so does an API that does not answer.
 
-`--accept-red-ci "<reason>"` overrides and logs to the journal: `sudo journalctl -t projekt-manager-deploy`. It is needed for:
+`--accept-red-ci "<reason>"` overrides and logs to the journal, readable by the admin user: `sudo journalctl -t projekt-manager-deploy`. It is needed for:
 
 - **Commits with no push run of their own:** batch-intermediate, evicted and feature-branch SHAs.
 - **`docker-bump.sh`:** a PR branch has no push run, so it always passes the flag.
@@ -100,8 +100,8 @@ The check runs from the script already on the host, before the checkout: a refus
 Same as forward-deploy with an older SHA:
 
 ```bash
-sudo -u deploy git -C /opt/projekt-manager log --oneline -20   # find good SHA
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh <sha>
+git -C /opt/projekt-manager log --oneline -20   # find good SHA
+/opt/projekt-manager/scripts/deploy.sh <sha>
 ```
 
 The image must still exist, and **both** copies are now bounded:
@@ -118,24 +118,24 @@ Beyond the host window, `compose pull` re-fetches from GHCR. Beyond the GHCR win
 **A reaped tag does not block a rollback the host can already serve.** `deploy.sh` pulls `--policy missing`, so an image still in the host cache is used as-is and the registry is never consulted. Measured 2026-09-04: of the three image-sets the host kept, two were already gone from GHCR and unusable under an unconditional pull; the third held only on a `GHCR_KEEP_EXTRA` pin, since removed. List what is actually available to roll back to:
 
 ```bash
-sudo -u deploy docker images --format '{{.Tag}}' ghcr.io/projekt-manager-org/projekt-manager
+docker images --format '{{.Tag}}' ghcr.io/projekt-manager-org/projekt-manager
 ```
 
-**A failure at or after `docker compose up -d`** (the `up -d` itself, the keyring paste, a health smoke, the Caddy reload) can leave the new version, or part of it, running: some or all old containers are already replaced. Roll back as above, to the last SHA that deployed healthy (`sudo -u deploy git -C /opt/projekt-manager reflog -5` lists the recent targets), or fix forward. For a missed keyring paste: `sudo -u deploy docker exec -it projekt-manager-app-1 load-binary-key`.
+**A failure at or after `docker compose up -d`** (the `up -d` itself, the keyring paste, a health smoke, the Caddy reload) can leave the new version, or part of it, running: some or all old containers are already replaced. Roll back as above, to the last SHA that deployed healthy (`git -C /opt/projekt-manager reflog -5` lists the recent targets), or fix forward. For a missed keyring paste: `docker exec -it projekt-manager-app-1 load-binary-key`.
 
 ## Verify a deploy
 
-Reads use `docker` directly rather than `docker compose`. The compose path re-parses `docker-compose.yml` on every invocation, which requires every interpolation var (`POSTGRES_PASSWORD`, `STORAGE_SECRET_KEY`, `CLOUDFLARE_API_TOKEN`, …) in shell env; a bare sudo shell doesn't have them sourced, so parse aborts with `CLOUDFLARE_API_TOKEN must be declared`. `docker ps` / `docker inspect` / `docker exec` / `docker logs` don't parse compose, so they work directly. Same class of problem fixed in `server-setup.md` Phase 8.1 (commit 5484903).
+On the VPS, as `deploy`. Use `docker` directly, not `docker compose`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`.
 
 ```bash
 # Running commit: the app image tag (HEAD is the last deploy target, even a refused one)
-sudo -u deploy docker inspect --format '{{.Config.Image}}' projekt-manager-app-1
+docker inspect --format '{{.Config.Image}}' projekt-manager-app-1
 
 # Container status
-sudo -u deploy docker ps --filter name=projekt-manager-
+docker ps --filter name=projekt-manager-
 
 # Direct health check (bypasses Caddy)
-sudo -u deploy docker exec projekt-manager-app-1 \
+docker exec projekt-manager-app-1 \
   node -e "fetch('http://'+require('os').hostname()+':3000/api/health').then(r=>process.exit(r.ok?0:1))"
 
 # From WireGuard client (end-to-end with TLS)
@@ -182,14 +182,14 @@ It asks for the passphrase once to decrypt, twice to re-encrypt and once to chec
 
 ```bash
 # VPS
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+/opt/projekt-manager/scripts/deploy.sh
 ```
 
 Rollback, then redeploy:
 
 ```bash
 # VPS
-sudo -u deploy mv /opt/projekt-manager/secrets.env.age.prev /opt/projekt-manager/secrets.env.age
+mv /opt/projekt-manager/secrets.env.age.prev /opt/projekt-manager/secrets.env.age
 ```
 
 ### Create secrets.env.age
@@ -200,10 +200,10 @@ For the first upload, or after a lost passphrase — `edit-secrets.sh` needs the
 # workstation
 age -p -o secrets.env.age "$W/secrets.env"   # the passphrase twice; store it in the password manager
 rm -rf "$W"
-scp secrets.env.age <admin-username>@<vps-hostname>:/tmp/
+scp secrets.env.age hetzner:/tmp/
 # VPS
-sudo install -o deploy -g deploy -m 0600 /tmp/secrets.env.age /opt/projekt-manager/
-sudo rm /tmp/secrets.env.age
+install -m 0600 /tmp/secrets.env.age /opt/projekt-manager/
+rm /tmp/secrets.env.age
 ```
 
 ### Passphrase loss recovery
@@ -224,30 +224,30 @@ Backup dumps remain decryptable — they are encrypted against `BACKUP_AGE_RECIP
 The packages are public ([ADR-0011 § Image visibility](../adr/0011-build-images-in-ci-distribute-via-ghcr.md)), so `deploy` pulls anonymously. There is no `read:packages` PAT to rotate, and `~deploy/.docker/config.json` should hold no `ghcr.io` entry. On a VPS bootstrapped before 2026-09-04 the old login is still there — clear it once:
 
 ```bash
-sudo -u deploy docker logout ghcr.io
+docker logout ghcr.io
 ```
 
 ## Bootstrap (first run on fresh VPS)
 
 ```bash
-# 1. Clone
+# 1. As the admin user: install age per CONTRIBUTING.md § Runtime Requirements, then
 sudo mkdir -p /opt/projekt-manager
 sudo chown deploy:deploy /opt/projekt-manager
-sudo -u deploy git clone https://github.com/Projekt-Manager-Org/Projekt-Manager.git /opt/projekt-manager
 
-# 2. Install age per CONTRIBUTING.md § Runtime Requirements
+# 2. From here on as deploy (ssh hetzner: your ssh-config alias, index.md § Operator scripts): clone
+git clone https://github.com/Projekt-Manager-Org/Projekt-Manager.git /opt/projekt-manager
 
 # 3. Upload secrets.env.age per "Create secrets.env.age" above.
 #    No GHCR login step — the packages are public.
 
 # 4. First deploy
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh origin/main
+/opt/projekt-manager/scripts/deploy.sh origin/main
 
 # 5. Prove a cold redeploy works: stop everything, redeploy from scratch.
 # `docker stop` bypasses the compose-parse path (no secret interpolation needed)
 # and is idempotent — missing/stopped containers just no-op with `|| true`.
-sudo -u deploy docker stop projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1 projekt-manager-caddy-1 projekt-manager-backup-1 2>/dev/null || true
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh origin/main
+docker stop projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1 projekt-manager-caddy-1 projekt-manager-backup-1 2>/dev/null || true
+/opt/projekt-manager/scripts/deploy.sh origin/main
 ```
 
 ## Failure modes
@@ -259,7 +259,7 @@ sudo -u deploy /opt/projekt-manager/scripts/deploy.sh origin/main
 | `Docker host does not match the pins`                                  | The target SHA's `docker/host-versions.txt` differs from the host's Docker packages or image store                                                                                 | Deploy a SHA with the host's pins, or converge: [server-setup.md § Upgrading pinned versions](server-setup.md#upgrading-pinned-versions)                                                                                                     |
 | `git checkout landed at X, expected Y`                                 | Post-checkout SHA assertion                                                                                                                                                        | Inspect `git status`, clean up                                                                                                                                                                                                               |
 | `age: failed to read identity`                                         | Wrong passphrase                                                                                                                                                                   | Retry; verify against password manager after 3 attempts                                                                                                                                                                                      |
-| `docker pull` unauthorized                                             | The packages are public, so this is not an expired credential: either visibility was narrowed, or a stale `ghcr.io` entry in `~deploy/.docker/config.json` is being sent.          | `sudo -u deploy docker logout ghcr.io` and retry; if it persists, check the package visibility on GitHub                                                                                                                                     |
+| `docker pull` unauthorized                                             | The packages are public, so this is not an expired credential: either visibility was narrowed, or a stale `ghcr.io` entry in `~deploy/.docker/config.json` is being sent.          | `docker logout ghcr.io` and retry; if it persists, check the package visibility on GitHub                                                                                                                                                    |
 | `manifest unknown` pulling an old `sha-` tag                           | Retention reaped it. GHCR keeps `main`, the newest 5 `sha-` versions on main, open PR heads, and anything under 24 h old.                                                          | Roll back to a SHA still in the window (`git log -5 origin/main`), or re-run CI on the branch to republish. Host-side, `deploy.sh` also keeps the 3 newest images locally.                                                                   |
 | Smoke test timeout (60s)                                               | App container failed or `/api/health` returning 503                                                                                                                                | `docker logs projekt-manager-app-1 --tail=50` (also `-db-1`, `-storage-1`)                                                                                                                                                                   |
 | `did not return 200 through Caddy`                                     | The app is healthy inside its container, but not through the published port, Caddy or TLS: Caddy down, certificate not issued, or a port-publishing change after a Docker converge | `docker logs projekt-manager-caddy-1 --tail=50`; `docker port projekt-manager-caddy-1`; after a Docker bump, revert per [server-setup.md § Upgrading pinned versions](server-setup.md#upgrading-pinned-versions), step 5                     |

@@ -4,10 +4,10 @@
 #
 # Run on the VPS by the operator over WireGuard, as the `deploy` user:
 #
-#   sudo -u deploy /opt/projekt-manager/scripts/deploy.sh                                  # origin/main (default)
-#   sudo -u deploy /opt/projekt-manager/scripts/deploy.sh origin/<branch>                  # track a feature branch
-#   sudo -u deploy /opt/projekt-manager/scripts/deploy.sh 3721783abc                       # rollback to a specific SHA
-#   sudo -u deploy /opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" [ref]  # past the CI check, logged
+#   /opt/projekt-manager/scripts/deploy.sh                                  # origin/main (default)
+#   /opt/projekt-manager/scripts/deploy.sh origin/<branch>                  # track a feature branch
+#   /opt/projekt-manager/scripts/deploy.sh 3721783abc                       # rollback to a specific SHA
+#   /opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" [ref]  # past the CI check, logged
 #
 # The script replaces .github/workflows/deploy.yml. See ADR-0012
 # (docs/adr/0012-manual-pull-based-deploy-over-wireguard.md) for the

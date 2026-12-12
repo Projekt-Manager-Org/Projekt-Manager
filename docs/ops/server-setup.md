@@ -243,7 +243,7 @@ Side effects of any converge or revert:
 
 - Each `docker-ce` or `containerd.io` change restarts the daemon: an outage until the key paste.
 - Firewall rules a newer Engine created can outlive a downgrade. A reboot clears Docker's chains (ufw restores its own), at the cost of one more key paste.
-- BuildKit cache errors while building Caddy: `sudo -u deploy docker builder prune -af`, then re-run `deploy.sh`.
+- BuildKit cache errors while building Caddy: as `deploy`, `docker builder prune -af`, then re-run `deploy.sh`.
 
 `scripts/ops/docker-converge.sh --check` reports drift without installing (no root needed).
 
@@ -361,13 +361,18 @@ Read-only Deploy Key scoped to this repo (outbound only).
    ```bash
    sudo mkdir -p /opt/projekt-manager
    sudo chown deploy:deploy /opt/projekt-manager
-   sudo -u deploy git clone <repo-ssh-url> /opt/projekt-manager
+   ```
+
+   From here on, on the VPS as `deploy` (`ssh hetzner` — your ssh-config alias, see [Operator scripts](index.md#operator-scripts)):
+
+   ```bash
+   git clone <repo-ssh-url> /opt/projekt-manager
    ```
 
 2. Create `.env` from the production template:
 
    ```bash
-   sudo -u deploy cp /opt/projekt-manager/.env.production.example /opt/projekt-manager/.env
+   cp /opt/projekt-manager/.env.production.example /opt/projekt-manager/.env
    ```
 
    Fill in `DOMAIN`, plus the object-storage values per [object-storage-provisioning.md § Wire the deploy](object-storage-provisioning.md): `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`. Defaults for `WG_BIND_IP` and `SEED` are pre-set.
@@ -377,14 +382,14 @@ Read-only Deploy Key scoped to this repo (outbound only).
 
 3. Complete Phase 9, then deploy:
    ```bash
-   sudo -u deploy /opt/projekt-manager/scripts/deploy.sh origin/main
+   /opt/projekt-manager/scripts/deploy.sh origin/main
    ```
 
-**Verify:** reads use `docker` directly, not `docker compose`. The compose path re-parses the compose file, which requires secret interpolation vars (`POSTGRES_PASSWORD`, `CLOUDFLARE_API_TOKEN`, etc.) in shell env; a bare sudo shell doesn't have them sourced, so parse aborts. Phase 8.1 step 2 applies the same docker-direct workaround (established in commit 5484903).
+**Verify:** Use `docker` directly, not `docker compose`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`.
 
 ```bash
-sudo -u deploy docker ps --filter name=projekt-manager-
-sudo -u deploy docker exec projekt-manager-app-1 \
+docker ps --filter name=projekt-manager-
+docker exec projekt-manager-app-1 \
   node -e "fetch('http://'+require('os').hostname()+':3000/api/health').then(r=>process.exit(r.ok?0:1))"
 ```
 
@@ -396,10 +401,10 @@ Creates the first admin account on a fresh `pgdata` volume. The app's startup ho
 
 1. Confirm stack is running (Phase 8 verify).
 
-2. Verify empty users table. Use `docker exec` directly rather than `docker compose exec` — the compose path re-parses the compose file, which in a sudo'd child shell lacks the secret interpolation vars (they live only in `secrets.env.age`, not `.env`) and aborts on `CLOUDFLARE_API_TOKEN must be declared`:
+2. Verify empty users table:
 
    ```bash
-   sudo -u deploy docker exec projekt-manager-db-1 \
+   docker exec projekt-manager-db-1 \
      psql -U pm -d projekt_manager -c 'SELECT count(*) FROM users;'
    # expect: 0
    ```
@@ -408,22 +413,22 @@ Creates the first admin account on a fresh `pgdata` volume. The app's startup ho
 
    ```bash
    openssl rand -base64 24   # generate password
-   sudo -u deploy nano /opt/projekt-manager/.env
+   nano /opt/projekt-manager/.env
    ```
 
    Set `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`, `BOOTSTRAP_ADMIN_DISPLAY_NAME` (optional).
    Password policy: >=8 chars, <=72 UTF-8 bytes, not in common-password blocklist.
 
-4. Re-run deploy to pick up the new `.env`. `compose up -d` (invoked by `deploy.sh`) detects the interpolated-config change for `app` and recreates it; `deploy.sh` sources `secrets.env.age` internally so nothing needs to be in the admin shell:
+4. Re-run deploy to pick up the new `.env`. `compose up -d` (invoked by `deploy.sh`) detects the interpolated-config change for `app` and recreates it; `deploy.sh` sources `secrets.env.age` itself:
 
    ```bash
-   sudo -u deploy /opt/projekt-manager/scripts/deploy.sh   # same ref used in Phase 8 step 3
+   /opt/projekt-manager/scripts/deploy.sh   # same ref used in Phase 8 step 3
    ```
 
-5. Confirm bootstrap. Same rationale as step 2 — bypass compose with `docker logs`:
+5. Confirm bootstrap:
 
    ```bash
-   sudo -u deploy docker logs projekt-manager-app-1 --tail=30 | grep -F 'Bootstrap admin user'
+   docker logs projekt-manager-app-1 --tail=30 | grep -F 'Bootstrap admin user'
    ```
 
 6. From WireGuard client: log in at `https://${DOMAIN}`, then rotate password immediately:
@@ -450,8 +455,8 @@ Creates the first admin account on a fresh `pgdata` volume. The app's startup ho
 8. Re-run deploy to pick up the scrubbed `.env`, then confirm no bootstrap warning:
 
    ```bash
-   sudo -u deploy /opt/projekt-manager/scripts/deploy.sh   # same ref used in Phase 8 step 3
-   sudo -u deploy docker logs projekt-manager-app-1 --tail=30 | grep -F 'Bootstrap admin user' || echo 'ok -- no bootstrap'
+   /opt/projekt-manager/scripts/deploy.sh   # same ref used in Phase 8 step 3
+   docker logs projekt-manager-app-1 --tail=30 | grep -F 'Bootstrap admin user' || echo 'ok -- no bootstrap'
    ```
 
 9. Log in from WireGuard client with new password to confirm.
@@ -462,19 +467,19 @@ Wipes the Postgres and MinIO volumes, then re-runs the first-login ritual on a c
 
 The MinIO wipe matters because the attachment orphan reaper only handles `status='pending'` rows; once a row is gone, its backing object has no cleanup path and would accumulate forever (`src/server/services/AttachmentService.ts:468` comments aside). Wiping `miniodata` keeps the dev environment aligned to the planned production pattern (soft-delete + provider lifecycle), where a full-DB reset can't happen in the first place.
 
-Unlike Phase 8.1 (which writes `BOOTSTRAP_ADMIN_*` to `.env` and relies on a later scrub step), 8.2 injects them as shell env on the admin account. The plaintext admin password never lands in `.env`, removing the risk of a forgotten scrub leaving it in the repo.
+Unlike Phase 8.1 (which writes `BOOTSTRAP_ADMIN_*` to `.env` and relies on a later scrub step), 8.2 injects them as shell env. The plaintext admin password never lands in `.env`, removing the risk of a forgotten scrub leaving it in the repo.
 
 1. Stop and remove app, db, and storage containers. Use `docker` directly rather than `docker compose down` — the latter requires all secret vars to interpolate, which aren't sourced at this point:
 
    ```bash
-   sudo -u deploy docker stop projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1
-   sudo -u deploy docker rm   projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1
+   docker stop projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1
+   docker rm   projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1
    ```
 
 2. Remove both data volumes. `storage-init` re-creates the MinIO bucket on the next `up`, so no separate bootstrap is needed for storage:
 
    ```bash
-   sudo -u deploy docker volume rm projekt-manager_pgdata projekt-manager_miniodata
+   docker volume rm projekt-manager_pgdata projekt-manager_miniodata
    ```
 
 3. Bring the stack back up with inline bootstrap env. The `eval "$(age -d …)"` form avoids the process-substitution deadlock (troubleshooting.md):
@@ -482,7 +487,7 @@ Unlike Phase 8.1 (which writes `BOOTSTRAP_ADMIN_*` to `.env` and relies on a lat
    ```bash
    cd /opt/projekt-manager
    set -a
-   eval "$(sudo -u deploy age -d secrets.env.age)"   # prompts for passphrase once
+   eval "$(age -d secrets.env.age)"   # prompts for passphrase once
    set +a
    export BOOTSTRAP_ADMIN_USERNAME="admin"
    BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -base64 24)"
@@ -490,17 +495,15 @@ Unlike Phase 8.1 (which writes `BOOTSTRAP_ADMIN_*` to `.env` and relies on a lat
    export BOOTSTRAP_ADMIN_PASSWORD
    export BOOTSTRAP_ADMIN_DISPLAY_NAME="Admin"
    export APP_IMAGE_TAG="sha-$(git rev-parse HEAD)"
-   sudo -u deploy -H --preserve-env docker compose up -d
+   docker compose up -d
    ```
-
-   Both sudo flags are required. `--preserve-env` carries the decrypted-secret, `BOOTSTRAP_ADMIN_*`, and `APP_IMAGE_TAG` vars from the admin shell through to compose. `-H` resets `HOME` to `/home/deploy` so docker CLI finds its config and CLI-plugin dir under deploy's home — without it, `HOME` stays as the admin user's home, docker CLI warns `Error loading config file: … permission denied`, fails to register the `compose` plugin, and aborts with `unknown shorthand flag: 'f' in -f` (the cobra parser treating `compose` as a positional and `-f` as an unknown root flag).
 
    The backup service is profile-gated (`profiles: [backup]` in docker-compose.yml). Without `--profile backup`, compose does not include it in this `up -d`'s managed set, so its current state is left unchanged — `Up` stays `Up`, `Exited` stays `Exited`. Pass `--profile backup` to reconcile it alongside app+db against the target SHA; stop it explicitly with `docker stop projekt-manager-backup-1` before step 1 if you want it quiesced during the reset.
 
-4. Confirm bootstrap ran. Use `docker logs` directly, not `docker compose logs` — the compose path would re-parse the compose file, which in a sudo'd child shell without `--preserve-env` lacks the interpolation vars and aborts:
+4. Confirm bootstrap ran:
 
    ```bash
-   sudo -u deploy docker logs projekt-manager-app-1 --tail=30 | grep -F 'Bootstrap admin user'
+   docker logs projekt-manager-app-1 --tail=30 | grep -F 'Bootstrap admin user'
    ```
 
 5. Log in from a WireGuard client as `admin` with the generated password, then rotate via the UI (user menu → change password) or the `/api/auth/change-password` flow in Phase 8.1 step 6.
@@ -509,9 +512,9 @@ Unlike Phase 8.1 (which writes `BOOTSTRAP_ADMIN_*` to `.env` and relies on a lat
 
    ```bash
    unset BOOTSTRAP_ADMIN_USERNAME BOOTSTRAP_ADMIN_PASSWORD BOOTSTRAP_ADMIN_DISPLAY_NAME
-   # APP_IMAGE_TAG + secrets are still in the admin shell from step 3.
-   sudo -u deploy -H --preserve-env docker compose up -d --force-recreate app
-   sudo -u deploy docker inspect projekt-manager-app-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep BOOTSTRAP
+   # APP_IMAGE_TAG + secrets are still in the shell from step 3.
+   docker compose up -d --force-recreate app
+   docker inspect projekt-manager-app-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep BOOTSTRAP
    # expect: BOOTSTRAP_ADMIN_USERNAME=, BOOTSTRAP_ADMIN_PASSWORD=, BOOTSTRAP_ADMIN_DISPLAY_NAME= (all empty)
    ```
 
