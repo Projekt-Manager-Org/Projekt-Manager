@@ -29,7 +29,7 @@ The [script](../../../scripts/ops/drill-backup.sh) downloads the pair through th
 
 ### Without the VPS
 
-The VPS is gone and not rebuilt yet: run the same image on the workstation, with the backup storage key entry from the password manager ([setup.md §1.2](setup.md#12-create-the-backup-storage-key)) and the backup identity in a [working file](../index.md#working-file) (`$W/identity.txt`). Image: the last deployed `sha-<commit>`, or that of `main`.
+The VPS is gone and not rebuilt yet: run the same image on the workstation, with the backup recovery key from the password manager ([setup.md §1.3](setup.md#13-create-the-backup-recovery-key-read-only)) and the backup identity in a [working file](../index.md#working-file) (`$W/identity.txt`). Image: the last deployed `sha-<commit>`, or that of `main`.
 
 ```bash
 IMAGE=ghcr.io/projekt-manager-org/projekt-manager-backup:sha-<commit>

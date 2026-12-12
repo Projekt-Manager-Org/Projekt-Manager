@@ -9,7 +9,7 @@ End-to-end provisioning for a fresh VPS. Credential rotation reuses §1.2, §2, 
 - Shell with `age`, `age-keygen` ([CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements)), `ssh`, `wg-quick` (or `wg` + a platform-native WireGuard client), `docker` + `docker compose` plugin, the `b2` CLI ([object-storage-provisioning.md § App key](../object-storage-provisioning.md#app-key--via-b2-cli)), `jq`. §3 runs an [operator script](../index.md#operator-scripts).
 - Repo checked out locally: `git clone git@github.com:Projekt-Manager-Org/Projekt-Manager.git`.
 - WireGuard peer config imported and active ([wireguard-setup.md](../wireguard-setup.md)).
-- Password manager entries for: the B2 master key, the backup storage key (§1.2), the age private identity (backed up outside the system — see §2), the `secrets.env.age` passphrase.
+- Password manager entries for: the B2 master key, the backup storage key (§1.2), the backup recovery key (§1.3), the age private identity (backed up outside the system — see §2), the `secrets.env.age` passphrase.
 
 **VPS:**
 
@@ -55,9 +55,22 @@ b2 key create --bucket "$B" prmng-backup listFiles,readFiles,writeFiles,readBuck
 b2 account clear
 ```
 
-One password-manager entry: `keyId`, `applicationKey`, bucket, `STORAGE_ENDPOINT`, `STORAGE_REGION` — a restore without the VPS needs all five. §3 pushes the key to the VPS.
+One password-manager entry: `keyId`, `applicationKey`, bucket, `STORAGE_ENDPOINT`, `STORAGE_REGION`. §3 pushes the key to the VPS.
 
 No `deleteFiles`: the backup refuses to start with a key that can destroy versions ([AC-799](../../spec/verification.md#1522-backup-and-recovery)). `readBucketRetentions` lets it check the lock ([AC-800](../../spec/verification.md#1522-backup-and-recovery)).
+
+### 1.3 Create the backup recovery key (read-only)
+
+For a restore [without the VPS](recovery.md#without-the-vps) — never the backup storage key, which can hide dumps:
+
+```bash
+b2 account authorize   # master key; prompts
+B=prmng-backups        # §1.1's name
+b2 key create --bucket "$B" prmng-backup-recovery listFiles,readFiles
+b2 account clear
+```
+
+Password manager only, not on the VPS: `keyId`, `applicationKey`, plus the §1.2 entry's bucket, endpoint and region. Same pattern as the binaries' [recovery key](../object-storage-provisioning.md#recovery-key-read-only).
 
 ## 2. Generate the age key pair
 
