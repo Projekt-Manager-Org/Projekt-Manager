@@ -12,7 +12,7 @@
  *   - `OBJECT_ABSENT` → AC-436 `"Datei fehlt"`
  *   - `DEK_UNWRAP_FAILED` → AC-244 `"Schlüssel nicht verfügbar"`
  *   - no code (SW not controlling the page, generic SW failure) →
- *     AC-437 `"Datei konnte nicht geladen werden"`; delete stays available
+ *     AC-437 `"Datei konnte nicht geladen werden"`
  *
  * List fetching goes through the attachment store; this component is a
  * thin renderer.
@@ -42,6 +42,20 @@ interface PhotoGalleryProps {
 }
 
 type RowError = AttachmentLoadError;
+
+/**
+ * The placeholder that replaces a thumbnail; delete stays available on each
+ * (AC-436, AC-244, AC-437). `load-failed` is no verdict: `controllerchange`
+ * or the next mount re-probes.
+ */
+const PLACEHOLDERS: Record<RowError, { label: string; testIdPrefix: string }> = {
+  'object-absent': { label: STRINGS.attachments.fileMissing, testIdPrefix: 'photo-missing' },
+  'key-unavailable': {
+    label: STRINGS.attachments.keyUnavailable,
+    testIdPrefix: 'photo-key-unavailable',
+  },
+  'load-failed': { label: STRINGS.attachments.loadFailed, testIdPrefix: 'photo-load-failed' },
+};
 
 export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps) {
   // Select the raw per-project slice then filter inline so the
@@ -180,37 +194,6 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
         <ul className={styles.photoGrid}>
           {photos.map((photo) => {
             const error = rowErrors[photo.id];
-            if (error === 'key-unavailable') {
-              // AC-244: envelope unwrap failed. Distinct placeholder
-              // because the operator remediation is to restore the
-              // matching binary `age` identity, not to investigate
-              // storage. `data-bulk-eligible="false"` excludes the row
-              // from any future bulk-fetch selection.
-              return (
-                <li
-                  key={photo.id}
-                  className={styles.photoMissing}
-                  data-testid={`photo-key-unavailable-${photo.id}`}
-                  data-bulk-eligible="false"
-                >
-                  {STRINGS.attachments.keyUnavailable}
-                </li>
-              );
-            }
-            if (error === 'object-absent') {
-              // AC-436: storage 404 on the ciphertext fetch. Same
-              // exclusion rule — drop from bulk-fetch selection.
-              return (
-                <li
-                  key={photo.id}
-                  className={styles.photoMissing}
-                  data-testid={`photo-missing-${photo.id}`}
-                  data-bulk-eligible="false"
-                >
-                  {STRINGS.attachments.fileMissing}
-                </li>
-              );
-            }
             const canDelete =
               authUser !== null &&
               !archived &&
@@ -218,13 +201,12 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
             const thumbSrc = synthAttachmentUrl(projectId, photo.id, 'thumbnail');
             return (
               <li key={photo.id} className={styles.photoItem} data-testid="attachment-thumbnail">
-                {error === 'load-failed' ? (
-                  // No verdict on the row: `controllerchange` or the next mount re-probes.
+                {error ? (
                   <div
                     className={styles.photoMissing}
-                    data-testid={`photo-load-failed-${photo.id}`}
+                    data-testid={`${PLACEHOLDERS[error].testIdPrefix}-${photo.id}`}
                   >
-                    {STRINGS.attachments.loadFailed}
+                    {PLACEHOLDERS[error].label}
                   </div>
                 ) : (
                   <button
