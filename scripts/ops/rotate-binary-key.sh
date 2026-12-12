@@ -38,7 +38,7 @@ read -rp "Press Enter once the new entry is saved. " _
 
 # Proves the saved entry holds every key: the deploy's paste and every
 # later recovery read from it, not from this file.
-op_paste_identity "$OP_WORK/saved.txt" "the new entry, as saved"
+op_paste_identity "$OP_WORK/saved.txt" "the new entry, as saved — the whole keyring, $(grep -c '^AGE-SECRET-KEY-' "$OP_WORK/next.txt") keys"
 op_same_keys "$OP_WORK/saved.txt" "$OP_WORK/next.txt" ||
   op_die "the saved entry is not the new keyring — nothing was changed on the VPS"
 echo "The saved entry holds the new keyring" >&2
