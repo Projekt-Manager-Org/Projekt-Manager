@@ -32,12 +32,11 @@ Own bucket and key in the binaries' B2 account. Endpoint and region follow `STOR
 
 ### 1.1 Create the bucket
 
-Bucket names are global across B2: pick a free one.
-
 ```bash
 b2 account authorize   # master key; prompts
-B=<bucket>; D=<D>; N=<N>
-b2 bucket create --file-lock-enabled --default-server-side-encryption none \
+B=prmng-backups        # names are global across B2: taken? add a suffix
+D=<D>; N=<N>           # sizing table
+b2 bucket create --file-lock-enabled \
   --lifecycle-rule "{\"fileNamePrefix\":\"daily/\",\"daysFromUploadingToHiding\":$N,\"daysFromHidingToDeleting\":1}" \
   --lifecycle-rule "{\"fileNamePrefix\":\"status/\",\"daysFromUploadingToHiding\":null,\"daysFromHidingToDeleting\":$D}" \
   "$B" allPrivate
@@ -46,14 +45,13 @@ b2 bucket update --default-retention-mode compliance --default-retention-period 
 
 - Retention cannot be shortened, and File Lock not removed — check `D` before running.
 - Every status-mirror rewrite adds a locked version; the `status/` rule deletes old ones after the lock.
-- No SSE: the dumps are already `age`-encrypted.
 
 ### 1.2 Create the backup storage key
 
 ```bash
 b2 account authorize   # master key; prompts
-B=<bucket>
-b2 key create --bucket "$B" "$B" listFiles,readFiles,writeFiles,readBucketRetentions   # prints <keyId> <applicationKey> once
+B=prmng-backups        # §1.1's name
+b2 key create --bucket "$B" prmng-backup listFiles,readFiles,writeFiles,readBucketRetentions   # prints <keyId> <applicationKey> once
 b2 account clear
 ```
 

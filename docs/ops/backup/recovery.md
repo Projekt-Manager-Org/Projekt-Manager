@@ -65,7 +65,7 @@ rm -rf "$W"
 
 ```bash
 b2 account authorize                         # master key; prompts
-B=<bucket>                                   # password-manager entry
+B=prmng-backups                              # setup.md §1.1's name
 b2 ls --versions --long "b2://$B/daily/"      # hidden ones: action "hide"
 b2 file unhide "b2://$B/daily/<name>"         # each hidden dump and manifest
 b2 account clear
