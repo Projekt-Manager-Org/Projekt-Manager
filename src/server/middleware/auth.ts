@@ -10,6 +10,9 @@
  * `requiredPermissions`, the `auth` route-config marker) so the published
  * API surface is derived from the enforcement rather than restated beside
  * it — docs/api/README.md.
+ *
+ * Gates reject by throwing. Sending from an async hook can still run the
+ * route handler while an async `onSend` hook delays the response (#1302).
  */
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
@@ -85,24 +88,17 @@ export interface RoleGate {
 
 export function createAuthMiddleware(db: Database): SessionGate {
   const authService = new AuthService(db);
-  const authenticate = async function authenticate(
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ): Promise<void> {
+  const authenticate = async function authenticate(request: FastifyRequest): Promise<void> {
     const token = request.cookies.session;
 
     if (!token) {
-      const err = unauthenticated();
-      reply.code(err.statusCode).send(err.toResponse());
-      return;
+      throw unauthenticated();
     }
 
     const user = await authService.resolveSession(token);
 
     if (!user) {
-      const err = sessionExpired();
-      reply.code(err.statusCode).send(err.toResponse());
-      return;
+      throw sessionExpired();
     }
 
     request.user = user;
@@ -128,21 +124,14 @@ export function requireSession(app: FastifyInstance, db: Database): void {
 }
 
 export function requirePermission(...permissions: Permission[]): PermissionGate {
-  const checkPermission = async function checkPermission(
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ): Promise<void> {
+  const checkPermission = async function checkPermission(request: FastifyRequest): Promise<void> {
     if (!request.user) {
-      const err = unauthenticated();
-      reply.code(err.statusCode).send(err.toResponse());
-      return;
+      throw unauthenticated();
     }
     // Granted iff the caller's role set holds any of the listed
     // permissions (OR over multiple permissions).
     if (!permissions.some((p) => hasPermission(request.user!.roles, p))) {
-      const err = notPermitted();
-      reply.code(err.statusCode).send(err.toResponse());
-      return;
+      throw notPermitted();
     }
   };
 
@@ -161,19 +150,12 @@ export function requirePermission(...permissions: Permission[]): PermissionGate 
  * boundary, where it is both uniform and readable.
  */
 export function requireRole(...roles: Role[]): RoleGate {
-  const checkRole = async function checkRole(
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ): Promise<void> {
+  const checkRole = async function checkRole(request: FastifyRequest): Promise<void> {
     if (!request.user) {
-      const err = unauthenticated();
-      reply.code(err.statusCode).send(err.toResponse());
-      return;
+      throw unauthenticated();
     }
     if (!roles.some((role) => request.user!.roles.includes(role))) {
-      const err = notPermitted();
-      reply.code(err.statusCode).send(err.toResponse());
-      return;
+      throw notPermitted();
     }
   };
 
