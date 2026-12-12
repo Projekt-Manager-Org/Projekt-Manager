@@ -19,7 +19,7 @@
  * Every other outcome is recorded via `recordBackupStatus`: the status
  * row, then the status mirror (AC-617).
  *
- * Production wires the downloader + decrypt against R2 + `age -d`.
+ * Production wires the downloader + decrypt against the off-site store + `age -d`.
  * Tests pass stubs; the skip-branch never calls them (the test asserts
  * this by having them throw).
  *
@@ -66,7 +66,7 @@ export interface DrillOptions {
   identityPath: string;
   /**
    * Download the most recent encrypted dump and its encrypted manifest
-   * sidecar from the off-site store. Production wires R2; tests stub.
+   * sidecar from the off-site store. Tests stub it.
    */
   download: () => Promise<{ dump: Uint8Array; manifest: Uint8Array }>;
   /**

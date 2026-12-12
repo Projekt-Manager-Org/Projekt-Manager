@@ -331,11 +331,11 @@ step "Running 'backup-runner run' in $BACKUP_IMAGE"
 docker run --rm --network "$NETWORK" \
   --read-only --tmpfs /tmp:rw,size=1g \
   -e DATABASE_URL="postgresql://${PG_USER}:${PG_PASSWORD}@${DB_CONTAINER}:5432/${PG_DB}" \
-  -e R2_ENDPOINT="http://storage:9000" \
-  -e R2_BUCKET="$STORAGE_BUCKET" \
-  -e R2_ACCESS_KEY_ID="$MINIO_APP_ACCESS_KEY" \
-  -e R2_SECRET_ACCESS_KEY="$MINIO_APP_SECRET_KEY" \
-  -e R2_REGION="us-east-1" \
+  -e BACKUP_STORAGE_ENDPOINT="http://storage:9000" \
+  -e BACKUP_STORAGE_BUCKET="$STORAGE_BUCKET" \
+  -e BACKUP_STORAGE_ACCESS_KEY="$MINIO_APP_ACCESS_KEY" \
+  -e BACKUP_STORAGE_SECRET_KEY="$MINIO_APP_SECRET_KEY" \
+  -e BACKUP_STORAGE_REGION="us-east-1" \
   -e BACKUP_AGE_RECIPIENT="$BACKUP_AGE_RECIPIENT" \
   -e TZ="Europe/Berlin" \
   -e NODE_ENV="production" \
@@ -360,7 +360,7 @@ echo "last_backup_ok=true, last_backup_error and mirror_error IS NULL"
 
 # The row above only proves the mirror write did not raise. Read the object
 # itself: AC-617 is a DUAL-write, and half of it lives in the bucket, under
-# `status/latest.json` (r2Uploader.ts STATUS_MIRROR_KEY) — outside the
+# `status/latest.json` (backupStorage.ts STATUS_MIRROR_KEY) — outside the
 # `daily/` prefix step 7 mirrors, so nothing else here would ever touch it.
 #
 # Unencrypted by design (ADR-0020: operators read freshness without holding
@@ -456,17 +456,17 @@ docker run --rm \
 step "Running the operator subcommands 'list', 'fetch' and 'verify'"
 # The path the workstation drill and a restore take (scripts/ops/
 # drill-backup.sh). Run here because only this image ships the bundle,
-# the R2 client and the Postgres binaries; the unit tests stub all three.
-# Only the R2 values are set — no DATABASE_URL, no BACKUP_AGE_RECIPIENT — since
+# the storage client and the Postgres binaries; the unit tests stub all three.
+# Only the storage values are set — no DATABASE_URL, no BACKUP_AGE_RECIPIENT — since
 # these subcommands must start without the app's configuration.
 operator() {
   docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" \
     --read-only -v "${WORKDIR}:/w" \
-    -e R2_ENDPOINT="http://storage:9000" \
-    -e R2_BUCKET="$STORAGE_BUCKET" \
-    -e R2_ACCESS_KEY_ID="$MINIO_APP_ACCESS_KEY" \
-    -e R2_SECRET_ACCESS_KEY="$MINIO_APP_SECRET_KEY" \
-    -e R2_REGION="us-east-1" \
+    -e BACKUP_STORAGE_ENDPOINT="http://storage:9000" \
+    -e BACKUP_STORAGE_BUCKET="$STORAGE_BUCKET" \
+    -e BACKUP_STORAGE_ACCESS_KEY="$MINIO_APP_ACCESS_KEY" \
+    -e BACKUP_STORAGE_SECRET_KEY="$MINIO_APP_SECRET_KEY" \
+    -e BACKUP_STORAGE_REGION="us-east-1" \
     "$BACKUP_IMAGE" "$@"
 }
 stamp="$(basename "${dump_cipher[0]}" .dump.age)"

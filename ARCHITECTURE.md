@@ -34,23 +34,22 @@ The high-level entry point to the implementation: where things live and how they
 
 ## Tech Stack
 
-| Technology    | Version       | Purpose                                                          | Docs                                                                |
-| ------------- | ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
-| TypeScript    | 6.0           | Language (strict, shared client+server)                          | [typescriptlang.org](https://www.typescriptlang.org/)               |
-| React         | 19            | UI rendering                                                     | [react.dev](https://react.dev/)                                     |
-| Vite          | 8             | Dev server, bundler, HMR                                         | [vite.dev](https://vite.dev/)                                       |
-| Zustand       | 5             | Client-side state management                                     | [zustand](https://github.com/pmndrs/zustand)                        |
-| React Router  | 8             | Client-side routing                                              | [reactrouter.com](https://reactrouter.com/)                         |
-| Fastify       | 5             | HTTP server and API framework                                    | [fastify.dev](https://fastify.dev/)                                 |
-| Drizzle ORM   | 0.45          | Type-safe SQL, schema, migrations                                | [orm.drizzle.team](https://orm.drizzle.team/)                       |
-| PostgreSQL    | 17            | Relational database                                              | [postgresql.org](https://www.postgresql.org/)                       |
-| Backblaze B2  | S3-compatible | Object/file storage (prod) — versioning + Compliance Object Lock | [backblaze.com/b2](https://www.backblaze.com/b2/cloud-storage.html) |
-| MinIO         | S3-compatible | Object/file storage (dev mirror)                                 | [min.io](https://min.io/)                                           |
-| Cloudflare R2 | S3-compatible | Encrypted DB-backup destination (Layer 2)                        | [r2 docs](https://developers.cloudflare.com/r2/)                    |
-| Caddy         | 2             | Reverse proxy, automatic HTTPS                                   | [caddyserver.com](https://caddyserver.com/)                         |
-| Vitest        | 4             | Unit and component tests                                         | [vitest.dev](https://vitest.dev/)                                   |
-| Playwright    | 1.60          | End-to-end tests                                                 | [playwright.dev](https://playwright.dev/)                           |
-| lychee        | 0.24          | Markdown link + anchor resolution in CI                          | [lychee](https://github.com/lycheeverse/lychee)                     |
+| Technology   | Version       | Purpose                                                                                                    | Docs                                                                |
+| ------------ | ------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| TypeScript   | 6.0           | Language (strict, shared client+server)                                                                    | [typescriptlang.org](https://www.typescriptlang.org/)               |
+| React        | 19            | UI rendering                                                                                               | [react.dev](https://react.dev/)                                     |
+| Vite         | 8             | Dev server, bundler, HMR                                                                                   | [vite.dev](https://vite.dev/)                                       |
+| Zustand      | 5             | Client-side state management                                                                               | [zustand](https://github.com/pmndrs/zustand)                        |
+| React Router | 8             | Client-side routing                                                                                        | [reactrouter.com](https://reactrouter.com/)                         |
+| Fastify      | 5             | HTTP server and API framework                                                                              | [fastify.dev](https://fastify.dev/)                                 |
+| Drizzle ORM  | 0.45          | Type-safe SQL, schema, migrations                                                                          | [orm.drizzle.team](https://orm.drizzle.team/)                       |
+| PostgreSQL   | 17            | Relational database                                                                                        | [postgresql.org](https://www.postgresql.org/)                       |
+| Backblaze B2 | S3-compatible | Object/file storage (prod) — versioning + Compliance Object Lock; binaries and DB backups, one bucket each | [backblaze.com/b2](https://www.backblaze.com/b2/cloud-storage.html) |
+| MinIO        | S3-compatible | Object/file storage (dev mirror)                                                                           | [min.io](https://min.io/)                                           |
+| Caddy        | 2             | Reverse proxy, automatic HTTPS                                                                             | [caddyserver.com](https://caddyserver.com/)                         |
+| Vitest       | 4             | Unit and component tests                                                                                   | [vitest.dev](https://vitest.dev/)                                   |
+| Playwright   | 1.60          | End-to-end tests                                                                                           | [playwright.dev](https://playwright.dev/)                           |
+| lychee       | 0.24          | Markdown link + anchor resolution in CI                                                                    | [lychee](https://github.com/lycheeverse/lychee)                     |
 
 Stack decisions are recorded in ADRs: [ADR-0002](docs/adr/0002-tech-stack-typescript-react-vite-zustand.md) (frontend), [ADR-0003](docs/adr/0003-deployment-infrastructure-vps-docker-compose-github-actions.md) (infra), [ADR-0004](docs/adr/0004-backend-stack-fastify-drizzle-node-postgres.md) (backend).
 
@@ -182,7 +181,7 @@ What a filename does not tell you. Not a file list.
 - `audit_log` itself is append-only below the services (AC-642; a user delete still clears `actor_id`, AC-567): triggers in `src/server/db/baseline/tail/60-audit-log-append-only.sql`. Rows leave only via `withAuditLogRemoval` (`src/server/db/auditLogRemoval.ts`) — retention, the dev seed, test fixtures. `scripts/check-audit-mutations.sh` pins the files that may insert one (`AUDIT_INSERT_SITES`).
 - `services/events.ts` — the **domain** event bus (audit, notifications). Not the SSE pair `src/server/routes/events.ts` / `src/server/sse/`.
 - `KeyEnvelopeService.ts` — the entire crypto perimeter on B2 ciphertext (ADR-0024).
-- `backup.ts`, `backup-drill.ts`, `ephemeralPg.ts`, `r2Uploader.ts` — the Layer 2 backup pipeline (ADR-0020).
+- `backup.ts`, `backup-drill.ts`, `ephemeralPg.ts`, `backupStorage.ts` — the Layer 2 backup pipeline (ADR-0020).
 - `threshold-monitor.ts` — runs in `app`, not `backup`: the notification publisher binds there.
 - `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-import-runner.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem.
 - Bulk download has **no** server-side orchestrator: the browser assembles the zip (ADR-0024). Absence is a decision.
@@ -372,14 +371,14 @@ flowchart LR
   end
   app --> b2[("Backblaze B2<br/>attachments, invoices")]
   browser -.->|"presigned PUT/GET<br/>(ciphertext)"| b2
-  backup -->|"age-encrypted dumps"| r2[("Cloudflare R2")]
+  backup -->|"age-encrypted dumps"| b2bk[("Backblaze B2<br/>backups")]
 ```
 
 | Service                   | Role                                                                                                           |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `app`                     | API + SPA. A tmpfs holds the operator-loaded binary `age` identity; boot refuses without it (ADR-0024).        |
 | `db`                      | Postgres 17 with page checksums (AC-366); upstream image plus Alpine's current fixes (`docker/db/Dockerfile`). |
-| `backup`                  | Encrypted R2 backups and restore drills on an in-process schedule (ADR-0020). `backup` compose profile.        |
+| `backup`                  | Encrypted B2 backups and restore drills on an in-process schedule (ADR-0020). `backup` compose profile.        |
 | `caddy`                   | Reverse proxy; custom xcaddy build for DNS-01 ACME.                                                            |
 | `storage`, `storage-init` | MinIO and its bucket bootstrap — dev/CI only (`docker-compose.minio.yml`); deployments use B2 (ADR-0022).      |
 
@@ -511,7 +510,7 @@ Workers hold no `invoice:*` permission, so every invoice route refuses them (403
 - **Bulk transitions**: not supported.
 - **Theming**: components read semantic color tokens only; a theme is a set of semantic overrides keyed by `data-theme` on the document root. Palette values live in `src/styles/tokens.css`, the branding colors in `src/config/brandingConfig.ts`, state colors in `src/config/stateConfig.ts` — so a theme or a branding change never touches a component. `scripts/check-theme-tokens.sh` (CI `lint`) fails on a 6- or 8-digit hex color elsewhere under `src/`, and on a `var(--color-…)` that `tokens.css` does not define. Text meets [AC-748](docs/spec/verification.md#1519-theming): labels on a state or status fill use `--color-text-on-state`, accents on the inverse chrome `--color-accent-on-inverse`, a hover fill behind muted or accent text `--color-surface-hover`. `e2e/text-contrast.spec.ts` runs axe over the rendered views and their hover and focus states.
 - **E2E test branding**: the repo ships no logo, so the e2e servers configure `e2e/branding/e2e-logo.png` as `BRANDING.mark.logo` — the backend through the `tsx --import` preload `e2e/branding/preload.ts`, the dev client through `vite.e2e.config.ts` — to reach the logo surfaces ([AC-743](docs/spec/verification.md#1520-branding), [AC-745](docs/spec/verification.md#1520-branding), [AC-746](docs/spec/verification.md#1520-branding)). Nothing enters `public/`, so no build ships it; demo recordings run without it.
-- **One DB role** (`pm`) serves app, backup and migrations. The integrity backstop is external (immutable R2 backups, B2 Compliance lock); a least-privilege split would only stop an attacker holding the app but not the host (#418). The role stays superuser: a non-superuser owner protects no data, and the shell or persistence superuser adds over SQL injection is cleared by the restore an injection requires anyway (#836).
+- **One DB role** (`pm`) serves app, backup and migrations. The integrity backstop is external (Compliance-locked backups and binaries on B2); a least-privilege split would only stop an attacker holding the app but not the host (#418). The role stays superuser: a non-superuser owner protects no data, and the shell or persistence superuser adds over SQL injection is cleared by the restore an injection requires anyway (#836).
 - **Client-side routing**: declarative mode (`<BrowserRouter>`, no data router). `src/config/routes.ts` is the single route table — URL, access rule, per-role landing; nav and guard derive from it, landing from its `LANDING_ORDER`.
 - **Escape-to-dismiss**: every Esc-closable surface registers on the LIFO `src/hooks/escapeStack.ts`, so only the topmost closes. Modals use `src/ui/common/useDialogA11y.ts`, the rest `src/hooks/useEscapeKey.ts`; no hand-rolled `keydown` listeners.
 - **Dialog in-flight lock** ([AC-757](docs/spec/verification.md#1515-navigation-and-interaction)): a form dialog sends its change through `run` of `src/hooks/useInFlight.ts`, wraps its close handlers in `whenIdle`, and its content in `src/ui/common/LockFieldset.tsx`; div-based widgets hide while locked.

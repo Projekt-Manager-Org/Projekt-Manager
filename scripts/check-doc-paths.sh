@@ -258,7 +258,7 @@ ALLOWLIST=(
   "docs/spec/data-model.md|data.json"
   "docs/spec/data-model.md|manifest.json"
 
-  # (6) The backup status object in the R2 bucket.
+  # (6) The backup status object in the backup bucket.
   "docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md|status/latest.json"
   "docs/ops/backup/overview.md|status/latest.json"
   "docs/ops/backup/setup.md|status/latest.json"

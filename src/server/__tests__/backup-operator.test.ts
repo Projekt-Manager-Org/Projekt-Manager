@@ -7,7 +7,7 @@
  * code — the same manifest comparison the in-container drill runs —
  * instead of a hand-copied query, and needs no S3 client on the
  * workstation. They run without a database or app configuration: only
- * the R2 values `list` and `fetch` need.
+ * the storage values `list` and `fetch` need.
  *
  * The downloader and the ephemeral-Postgres verify are stubbed; the
  * real `verify` runs in `scripts/backup/verify-roundtrip.sh`.
@@ -24,14 +24,15 @@ import {
   type ListObjectsV2CommandOutput,
 } from '@aws-sdk/client-s3';
 import { runOperatorCommand, type OperatorDeps } from '../services/backupOperator.js';
-import { createR2Downloader, type BackupDownloader } from '../services/r2Uploader.js';
+import { createBackupDownloader, type BackupDownloader } from '../services/backupStorage.js';
 import type { Manifest } from '../services/backup.js';
 
-const R2_ENV = {
-  R2_ENDPOINT: 'https://r2.example.invalid',
-  R2_BUCKET: 'backups',
-  R2_ACCESS_KEY_ID: 'ak',
-  R2_SECRET_ACCESS_KEY: 'r2-secret-value',
+const STORAGE_ENV = {
+  BACKUP_STORAGE_ENDPOINT: 'https://s3.example.invalid',
+  BACKUP_STORAGE_REGION: 'eu-central-003',
+  BACKUP_STORAGE_BUCKET: 'backups',
+  BACKUP_STORAGE_ACCESS_KEY: 'ak',
+  BACKUP_STORAGE_SECRET_KEY: 'storage-secret-value',
 };
 
 const OLDER = '2026-04-16T02:00:00.000Z';
@@ -78,7 +79,7 @@ function fakeDownloader(stems: string[], fetched: string[]): BackupDownloader {
   };
 }
 
-/** No R2 values unless a test passes them: `verify` must run without. */
+/** No storage values unless a test passes them: `verify` must run without. */
 function deps(overrides: Partial<OperatorDeps> = {}): OperatorDeps {
   return {
     env: {},
@@ -151,7 +152,7 @@ describe('backup-runner list (#1241)', () => {
   it('prints every backup timestamp, oldest first', async () => {
     const code = await runOperatorCommand(
       ['list'],
-      deps({ env: R2_ENV, downloader: () => fakeDownloader([NEWER, OLDER], []) }),
+      deps({ env: STORAGE_ENV, downloader: () => fakeDownloader([NEWER, OLDER], []) }),
     );
     expect(code).toBe(0);
     expect(out.join('').trim().split('\n')).toEqual([OLDER, NEWER]);
@@ -163,7 +164,7 @@ describe('backup-runner fetch (#1241)', () => {
     const fetched: string[] = [];
     const code = await runOperatorCommand(
       ['fetch', dir],
-      deps({ env: R2_ENV, downloader: () => fakeDownloader([NEWER, OLDER], fetched) }),
+      deps({ env: STORAGE_ENV, downloader: () => fakeDownloader([NEWER, OLDER], fetched) }),
     );
     expect(code).toBe(0);
     expect(fetched).toEqual([NEWER]);
@@ -178,7 +179,7 @@ describe('backup-runner fetch (#1241)', () => {
     const fetched: string[] = [];
     const code = await runOperatorCommand(
       ['fetch', dir, '--ts', OLDER],
-      deps({ env: R2_ENV, downloader: () => fakeDownloader([NEWER, OLDER], fetched) }),
+      deps({ env: STORAGE_ENV, downloader: () => fakeDownloader([NEWER, OLDER], fetched) }),
     );
     expect(code).toBe(0);
     expect(fetched).toEqual([OLDER]);
@@ -189,7 +190,7 @@ describe('backup-runner fetch (#1241)', () => {
     for (const ts of ['../status/latest', '2026-04-17', `${NEWER}/x`, `x/${NEWER}`]) {
       const code = await runOperatorCommand(
         ['fetch', dir, '--ts', ts],
-        deps({ env: R2_ENV, downloader: () => fakeDownloader([NEWER], fetched) }),
+        deps({ env: STORAGE_ENV, downloader: () => fakeDownloader([NEWER], fetched) }),
       );
       expect(code, ts).toBe(2);
     }
@@ -200,23 +201,23 @@ describe('backup-runner fetch (#1241)', () => {
   it('exits 1 when there is no backup', async () => {
     const code = await runOperatorCommand(
       ['fetch', dir],
-      deps({ env: R2_ENV, downloader: () => fakeDownloader([], []) }),
+      deps({ env: STORAGE_ENV, downloader: () => fakeDownloader([], []) }),
     );
     expect(code).toBe(1);
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it('names a missing R2 value and never prints the secret', async () => {
-    const env: Record<string, string> = { ...R2_ENV };
-    delete env.R2_BUCKET;
+  it('names a missing storage value and never prints the secret', async () => {
+    const env: Record<string, string> = { ...STORAGE_ENV };
+    delete env.BACKUP_STORAGE_BUCKET;
     const code = await runOperatorCommand(['fetch', dir], deps({ env }));
     expect(code).toBe(2);
-    expect(err.join('')).toMatch(/R2_BUCKET/);
-    expect(out.join('') + err.join('')).not.toContain(R2_ENV.R2_SECRET_ACCESS_KEY);
+    expect(err.join('')).toMatch(/BACKUP_STORAGE_BUCKET/);
+    expect(out.join('') + err.join('')).not.toContain(STORAGE_ENV.BACKUP_STORAGE_SECRET_KEY);
   });
 });
 
-describe('R2 downloader by timestamp (#1241)', () => {
+describe('Backup downloader by timestamp (#1241)', () => {
   // Paging is covered by backup-drill-latest.test.ts.
   it('lists only backup timestamps and downloads one named pair', async () => {
     const keys = [
@@ -245,11 +246,12 @@ describe('R2 downloader by timestamp (#1241)', () => {
       throw new Error(`unexpected command ${String(command)}`);
     });
 
-    const downloader = createR2Downloader({
-      endpoint: R2_ENV.R2_ENDPOINT,
-      bucket: R2_ENV.R2_BUCKET,
-      accessKeyId: R2_ENV.R2_ACCESS_KEY_ID,
-      secretAccessKey: R2_ENV.R2_SECRET_ACCESS_KEY,
+    const downloader = createBackupDownloader({
+      endpoint: STORAGE_ENV.BACKUP_STORAGE_ENDPOINT,
+      bucket: STORAGE_ENV.BACKUP_STORAGE_BUCKET,
+      accessKeyId: STORAGE_ENV.BACKUP_STORAGE_ACCESS_KEY,
+      secretAccessKey: STORAGE_ENV.BACKUP_STORAGE_SECRET_KEY,
+      region: STORAGE_ENV.BACKUP_STORAGE_REGION,
     });
     expect((await downloader.listStems()).sort()).toEqual([OLDER, NEWER]);
     const artifact = await downloader.downloadDumpAndManifest(OLDER);

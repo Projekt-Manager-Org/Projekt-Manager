@@ -364,7 +364,7 @@ docker compose build caddy
 echo "Pre-flight: validating env and reporting feature manifest..."
 docker compose run --rm --no-deps -T app node /app/dist/server/deploy-preflight-cli.js
 
-# The backup service is behind a profile so local dev (no R2 creds)
+# The backup service is behind a profile so local dev (no storage creds)
 # doesn't spin up a cron loop that will log AccessDenied on every
 # scheduled tick. See docs/ops/backup/setup.md §4 and ADR-0020.
 docker compose "${DEPLOY_COMPOSE_PROFILES[@]}" up -d

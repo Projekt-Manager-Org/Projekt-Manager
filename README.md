@@ -81,7 +81,7 @@ The business data is regarded in layers ([ADR-0018](docs/adr/0018-data-persisten
    - Text rows and binaries, eligible for import/export through the UI as a single **takeout zip** — one archive holding the whole account (round-trip: text rows + attachments + thumbnails regenerated on import).
 
 2. Full DB state
-   - Automatically exported to R2 at regular intervals - 5 times/daily on weekdays, 1/daily at weekends;
+   - Automatically exported to [Backblaze B2](docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md) at regular intervals - 5 times/daily on weekdays, 1/daily at weekends;
    - Regular automated drills check recoverability;
    - Object lock is enforced by the provider to prevent deleting for a set amount of days.
 
@@ -185,7 +185,7 @@ Check `docs/ops` for the full runbook.
 4. [Bootstrap TLS](docs/ops/caddy-tls-bootstrap.md) - first Let's Encrypt cert via DNS-01 ACME (staging -> production); interleaves with first deploy;
 5. [Provision object storage](docs/ops/object-storage-provisioning.md) - Backblaze B2 bucket + capability-restricted app key + CORS rule (required for attachment uploads);
 6. [Deploy](docs/ops/manual-deploy.md) - pull image from GHCR, start the stack, run first-admin bootstrap;
-7. [Backups](docs/ops/backup/overview.md) - encrypted R2 backups + drills.
+7. [Backups](docs/ops/backup/overview.md) - encrypted B2 backups + drills.
 
 ## Tests
 
@@ -203,10 +203,6 @@ First-time Playwright setup requires `npx playwright install` to download browse
 **State**
 
 The project is considered a successful **MVP**, deployed and E2E-tested in a realistic environment behind VPN, accessible through a real domain from different devices, with users, roles and all the real workflows in place. All operator workflows were E2E-tested as well - backup, recovery, encryption, etc.
-
-**Future improvements**
-
-R2 was enjoyable to fiddle with; however, for the real-user installation I would consider consolidating backups and binaries to B2.
 
 **Next steps**
 

@@ -5,23 +5,27 @@
  *
  * The workstation keeps only what must happen there: decrypting with the
  * operator's identity and `age`. Listing, downloading and checking run
- * here, on the production code: the R2 downloader the drill uses, and
+ * here, on the production code: the downloader the drill uses, and
  * the drill's own artifact check (`backupArtifactCheck.ts`).
  *
  * No database and no app configuration: `list` and `fetch` read only
- * the R2 values; `verify` reads only its two files.
+ * the storage values; `verify` reads only its two files.
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { errorMessage, type VerifyManifestFn } from './backup.js';
 import { checkArtifact } from './backupArtifactCheck.js';
-import { BACKUP_STEM_RE, type BackupDownloader, type R2Config } from './r2Uploader.js';
+import {
+  BACKUP_STEM_RE,
+  type BackupDownloader,
+  type BackupStorageConfig,
+} from './backupStorage.js';
 
 export interface OperatorDeps {
-  /** The R2 values, schema-parsed by the caller (`r2EnvRuntime`). */
-  env: Partial<Record<(typeof R2_KEYS)[number] | 'R2_REGION', string>>;
-  downloader: (config: R2Config) => BackupDownloader;
+  /** The storage values, schema-parsed by the caller (`backupStorageEnvRuntime`). */
+  env: Partial<Record<(typeof STORAGE_KEYS)[number], string>>;
+  downloader: (config: BackupStorageConfig) => BackupDownloader;
   verifyManifest: VerifyManifestFn;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
@@ -34,7 +38,13 @@ export const OPERATOR_USAGE =
   '  fetch <dir> [--ts <ts>]    — download the newest (or named) encrypted pair into <dir>\n' +
   '  verify <dump> <manifest>   — restore a decrypted dump and check it against its manifest\n';
 
-const R2_KEYS = ['R2_ENDPOINT', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'] as const;
+const STORAGE_KEYS = [
+  'BACKUP_STORAGE_ENDPOINT',
+  'BACKUP_STORAGE_REGION',
+  'BACKUP_STORAGE_BUCKET',
+  'BACKUP_STORAGE_ACCESS_KEY',
+  'BACKUP_STORAGE_SECRET_KEY',
+] as const;
 
 const EXIT_OK = 0;
 const EXIT_FAILED = 1;
@@ -45,7 +55,7 @@ export async function runOperatorCommand(argv: string[], deps: OperatorDeps): Pr
   const [subcommand, ...args] = argv;
   try {
     if (subcommand === 'verify') return await verify(args, deps);
-    const config = r2ConfigFrom(deps);
+    const config = storageConfigFrom(deps);
     if (config === null) return EXIT_USAGE;
     if (subcommand === 'list') return await list(deps.downloader(config), deps);
     if (subcommand === 'fetch') return await fetch(args, deps.downloader(config), deps);
@@ -119,17 +129,17 @@ async function fetch(
 }
 
 /** Names the first missing value; never echoes one. */
-function r2ConfigFrom(deps: OperatorDeps): R2Config | null {
-  const missing = R2_KEYS.find((key) => !deps.env[key]);
+function storageConfigFrom(deps: OperatorDeps): BackupStorageConfig | null {
+  const missing = STORAGE_KEYS.find((key) => !deps.env[key]);
   if (missing) {
     deps.stderr(`backup-runner: ${missing} is not set\n`);
     return null;
   }
   return {
-    endpoint: deps.env.R2_ENDPOINT!,
-    bucket: deps.env.R2_BUCKET!,
-    accessKeyId: deps.env.R2_ACCESS_KEY_ID!,
-    secretAccessKey: deps.env.R2_SECRET_ACCESS_KEY!,
-    region: deps.env.R2_REGION || undefined,
+    endpoint: deps.env.BACKUP_STORAGE_ENDPOINT!,
+    bucket: deps.env.BACKUP_STORAGE_BUCKET!,
+    accessKeyId: deps.env.BACKUP_STORAGE_ACCESS_KEY!,
+    secretAccessKey: deps.env.BACKUP_STORAGE_SECRET_KEY!,
+    region: deps.env.BACKUP_STORAGE_REGION!,
   };
 }

@@ -1,85 +1,91 @@
 # Layer 2 Backup — Setup
 
-End-to-end provisioning for a fresh VPS. Credential rotation reuses §1.4, §2, §4 — the dedicated walkthrough lives at [rotation.md](rotation.md). Design rationale: [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md). Concept map: [overview.md](overview.md).
+End-to-end provisioning for a fresh VPS. Credential rotation reuses §1.2, §2, §4 — walkthrough at [rotation.md](rotation.md). Design rationale: [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md). Concept map: [overview.md](overview.md).
 
 ## Prerequisites
 
 **Operator workstation:**
 
-- Shell with `age`, `age-keygen` ([CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements)), `ssh`, `wg-quick` (or `wg` + a platform-native WireGuard client), `docker` + `docker compose` plugin, `aws` CLI (or `rclone` — §4 uses `aws` examples; the container image does not ship aws), `jq`. Debian/Ubuntu: `sudo apt install awscli jq`. §3 runs an [operator script](../index.md#operator-scripts).
+- Shell with `age`, `age-keygen` ([CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements)), `ssh`, `wg-quick` (or `wg` + a platform-native WireGuard client), `docker` + `docker compose` plugin, the `b2` CLI ([object-storage-provisioning.md § App key](../object-storage-provisioning.md#app-key--via-b2-cli)), `jq`. §3 runs an [operator script](../index.md#operator-scripts).
 - Repo checked out locally: `git clone git@github.com:Projekt-Manager-Org/Projekt-Manager.git`.
 - WireGuard peer config imported and active ([wireguard-setup.md](../wireguard-setup.md)).
-- Password manager entries for: the R2 API token, the age private identity (backed up outside the system — see §2), the `secrets.env.age` passphrase.
+- Password manager entries for: the B2 master key, the backup storage key (§1.2), the backup recovery key (§1.3), the age private identity (backed up outside the system — see §2), the `secrets.env.age` passphrase.
 
 **VPS:**
 
 - Provisioned per [server-setup.md](../server-setup.md) — Docker Engine, `age`, `deploy` user, repo cloned at `/opt/projekt-manager`.
-- `docker compose` stack is running (`app`, `db`, `storage`, `storage-init`, `caddy`).
+- `docker compose` stack is running, binaries on B2 ([object-storage-provisioning.md](../object-storage-provisioning.md)).
 - `/opt/projekt-manager/secrets.env.age` exists and is decryptable with the known passphrase.
-
-**Cloudflare:**
-
-- Account with R2 enabled. Billing set up (R2 egress is free; storage has a free tier — at current data scale the whole offsite surface fits within the free tier).
 
 Runtime versions are not pinned here — [CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements) owns that.
 
-## 1. Create off-site storage (Cloudflare R2)
+## 1. Create off-site storage (B2)
+
+Own bucket and key in the binaries' B2 account. Endpoint and region follow `STORAGE_*`. Master-key handling: [object-storage-provisioning.md § Master-key handling](../object-storage-provisioning.md#master-key-handling).
+
+<a id="sizing"></a>
+
+| Symbol | Meaning                   | Real deployment                                                                                             | Staging |
+| ------ | ------------------------- | ----------------------------------------------------------------------------------------------------------- | ------- |
+| `D`    | Compliance lock, days     | [ADR-0020 §Retention](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention) | 1       |
+| `N`    | Retention of a dump, days | [ADR-0020 §Retention](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention) | 3       |
 
 ### 1.1 Create the bucket
 
-1. Cloudflare dashboard → R2 → **Create bucket**.
-2. Name: `projekt-manager-backups` (exact — the backup script reads this literal via env per ADR-0020).
-3. Location hint: **EEUR** (Eastern Europe).
-4. Click **Create bucket**.
+```bash
+b2 account authorize   # master key; prompts
+B=prmng-backups        # names are global across B2: taken? add a suffix
+D=<D>; N=<N>           # sizing table
+b2 bucket create --file-lock-enabled \
+  --lifecycle-rule "{\"fileNamePrefix\":\"daily/\",\"daysFromUploadingToHiding\":$N,\"daysFromHidingToDeleting\":1}" \
+  --lifecycle-rule "{\"fileNamePrefix\":\"status/\",\"daysFromUploadingToHiding\":null,\"daysFromHidingToDeleting\":$D}" \
+  "$B" allPrivate
+b2 bucket update --default-retention-mode compliance --default-retention-period "$D days" "$B"
+```
 
-### 1.2 Configure retention (bucket lock)
+- Retention cannot be shortened, and File Lock not removed — check `D` before running.
+- Every status-mirror rewrite adds a locked version; the `status/` rule deletes old ones after the lock.
 
-R2 does not offer native object versioning or S3 Object Lock Compliance Mode. A bucket lock rule over timestamped filenames gives us the practical immutability window ([ADR-0020 §Alternatives](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#alternatives-considered)) — within the window, no destructive op on locked-prefix keys succeeds via the data-plane S3 token. Scope the rule to the `daily/` prefix — the `status/latest.json` mirror is overwritten every cycle and must stay outside the lock, or the mirror freezes at its day-1 value. The rule UI exposes Rule Name, Prefix, Retention period; there is no Compliance/Governance mode toggle.
+### 1.2 Create the backup storage key
 
-Let **D** be the immutable-window value from [ADR-0020 §Retention](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention).
+```bash
+b2 account authorize   # master key; prompts
+B=prmng-backups        # §1.1's name
+b2 key create --bucket "$B" prmng-backup listFiles,readFiles,writeFiles,readBucketRetentions   # prints <keyId> <applicationKey> once
+b2 account clear
+```
 
-1. Open the bucket → **Settings** → **Object lock rules** → **Add rule**.
-2. **Rule name:** any descriptive label (e.g. `Lock daily backups`). **Rule scope prefix:** `daily/` (not empty). **Retention period:** D days. **Enabled:** on.
-3. **Save**.
+Password manager: `keyId`, `applicationKey`. §3 pushes the key to the VPS.
 
-### 1.3 Configure deletion (lifecycle rule)
+No `deleteFiles`: the backup refuses to start with a key that can destroy versions ([AC-799](../../spec/verification.md#1522-backup-and-recovery)). `readBucketRetentions` lets it check the lock ([AC-800](../../spec/verification.md#1522-backup-and-recovery)).
 
-Lifecycle applies bucket-wide. The `status/latest.json` mirror is idempotent under delete — the next backup cycle rewrites it — so no narrower scope is needed.
+### 1.3 Create the backup recovery key (read-only)
 
-Let **N** be the total-retention value from [ADR-0020 §Retention](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention).
+For a restore [without the VPS](recovery.md#without-the-vps) — never the backup storage key, which can hide dumps:
 
-1. Bucket → **Settings** → **Lifecycle rules** → **Add rule**.
-2. Name: `delete-after-N-days` (substitute the actual N). Prefix scope: all objects. Action: **Delete objects** N days after upload.
-3. **Save**.
+```bash
+b2 account authorize   # master key; prompts
+B=prmng-backups        # §1.1's name
+b2 key create --bucket "$B" prmng-backup-recovery listFiles,readFiles
+b2 account clear
+```
 
-Effective behaviour: `daily/*` objects are immutable for the immutability window and are eventually deleted by the lifecycle rule; the `status/latest.json` mirror is overwritten every cycle and harmlessly re-created on the first run after any lifecycle delete. Retention is linear — no weekly or monthly prefixes, no promotion logic. Canonical values and rationale: [ADR-0020 §Retention](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention).
-
-### 1.4 Create the API token
-
-Must be created through the R2 dashboard — not Profile → API Tokens. Only the R2-dashboard flow emits S3-compatible Access Key ID + Secret Access Key; a general-purpose account token with R2 permissions added does not, and pasting anything else into `R2_SECRET_ACCESS_KEY` produces a `SignatureDoesNotMatch` at the next backup. Keep this token R2-only — do not co-locate zone/DNS permissions on it; those belong on `CLOUDFLARE_API_TOKEN` per [dns-setup.md](../dns-setup.md).
-
-1. Cloudflare dashboard → **R2 Object Storage** → **{ } API** (top-right) → **Manage API tokens** → **Create Account API token**.
-2. Permissions: **Object Read & Write**.
-3. Specify bucket: **Apply to specific buckets only** → select `projekt-manager-backups`. No token TTL.
-4. **Create Account API Token**. Capture immediately (these values appear once):
-   - Access Key ID
-   - Secret Access Key
-   - Endpoint URL (form: `https://<accountid>.r2.cloudflarestorage.com`)
-5. Paste all three into the password manager. The values feed §3.
+Password manager only, not on the VPS: `keyId`, `applicationKey`, the bucket, and `STORAGE_ENDPOINT` / `STORAGE_REGION` from the VPS `.env` — a restore without the VPS has no `.env`. Same pattern as the binaries' [recovery key](../object-storage-provisioning.md#recovery-key-read-only).
 
 ## 2. Generate the age key pair
 
 The private identity is the root of the recovery chain — long-lived private key material, reversible only by discarding the ciphertext it protects. Generate it on the operator workstation per [Key custody § New identity](../index.md#new-identity). The post-quantum `age1pq1...` recipient it prints is what `BACKUP_AGE_RECIPIENT` takes in §3; the deploy pre-flight rejects any other shape.
 
-Losing the private identity forfeits every Tier 2 drill and every DR restore from encrypted R2 objects ([ADR-0020 §Consequences](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#consequences)). A single compromise invalidates future-read secrecy — rotate via [rotation.md](rotation.md) if suspected.
+Losing the private identity forfeits every Tier 2 drill and every DR restore from the encrypted dumps ([ADR-0020 §Consequences](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#consequences)). A single compromise invalidates future-read secrecy — rotate via [rotation.md](rotation.md) if suspected.
 
-## 3. Push R2 credentials + recipient to the VPS
+## 3. Push the values to the VPS
 
-Add the Layer 2 keys per [manual-deploy.md § Contents](../manual-deploy.md#contents-of-secretsenvage) — R2 values from §1.4, `BACKUP_AGE_RECIPIENT` from §2 — in the editor per [§ Rotate a secret](../manual-deploy.md#rotate-a-secret); typed there, the secrets stay out of shell history:
+1. `.env` on the VPS: `BACKUP_STORAGE_BUCKET` (§1.1), `BACKUP_STORAGE_ACCESS_KEY` (`keyId`, §1.2). Endpoint and region: nothing to set — compose reuses `STORAGE_*`.
+2. `secrets.env.age`: `BACKUP_STORAGE_SECRET_KEY` (`applicationKey`, §1.2), `BACKUP_AGE_RECIPIENT` (§2). In the editor per [§ Rotate a secret](../manual-deploy.md#rotate-a-secret) — typed there, they stay out of shell history:
 
-```bash
-scripts/ops/edit-secrets.sh
-```
+   ```bash
+   scripts/ops/edit-secrets.sh
+   ```
 
 ## 4. First deploy
 
@@ -87,39 +93,36 @@ Pick up the new env values. This is a normal deploy; the backup service reads th
 
 You are about to cycle the running stack; the running app/db/storage containers survive the pull, the `backup` container is recreated.
 
-SSH to the VPS as the admin user:
+On the VPS, as `deploy`:
 
 ```bash
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+/opt/projekt-manager/scripts/deploy.sh
 ```
 
 `scripts/deploy.sh` decrypts `secrets.env.age`, exports all keys into the compose env, pulls the pinned image, `docker compose up -d` (which includes the `backup` service), and polls `/api/health` ([manual-deploy.md](../manual-deploy.md)).
 
 > Compose operations outside `scripts/deploy.sh` need both `APP_IMAGE_TAG` and the secrets from `secrets.env.age` in shell env — `app`, `backup` and `db` are gated by `${APP_IMAGE_TAG:?...}`, and every `${POSTGRES_PASSWORD}` / `${CLOUDFLARE_API_TOKEN}` / `${STORAGE_SECRET_KEY}` reference is interpolated eagerly during parse. For the ops patterns in these runbooks, prefer `docker` directly (reads bypass compose parse entirely) or `scripts/deploy.sh` (sources secrets and pins SHA).
 
-After the deploy settles, verify the backup service is healthy. `docker logs` reads the container's log stream without touching compose, so it works from a bare sudo shell:
+After the deploy settles, verify the backup service is healthy. `docker logs` reads the container's log stream without touching compose:
 
 ```bash
-sudo -u deploy docker logs projekt-manager-backup-1 --tail=50
+docker logs projekt-manager-backup-1 --tail=50
 ```
 
 First-run expectations, in order (next scheduled tick — see [overview.md § Cadence](overview.md#cadence)):
 
 1. The in-process croner schedule inside the `backup` container logs a `backup-runner: schedule: registered backup-weekday next=…` line at startup and a `backup tick` line at the next scheduled hour.
 2. A run writes a row into `meta_backup_status` with `lastBackupOk = true` and a fresh `lastBackupAt`.
-3. Three R2 objects appear under `projekt-manager-backups`: `daily/<iso>.dump.age`, `daily/<iso>.manifest.json.age`, and `status/latest.json`.
+3. Three objects appear in the bucket: `daily/<iso>.dump.age`, `daily/<iso>.manifest.json.age`, and `status/latest.json`.
 4. Signed in as an owner, the freshness badge in the header turns green — or red `Drill: noch nie ausgeführt` until the first Tier 2 drill runs, which is expected until the backup key is loaded per [drills.md](drills.md).
 
-Sanity-check the status mirror from the operator workstation, using the new token. The bucket is private — unsigned calls return 401, so every fetch is signed:
+Sanity-check the status mirror from the workstation:
 
 ```bash
-AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
-AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
-AWS_DEFAULT_REGION=auto \
-  aws s3 cp "s3://projekt-manager-backups/status/latest.json" /tmp/latest.json \
-  --endpoint-url "$R2_ENDPOINT"
-
-jq '.' /tmp/latest.json
+b2 account authorize   # backup recovery key (§1.3); prompts
+B=prmng-backups        # §1.1's name
+b2 file download "b2://$B/status/latest.json" /tmp/latest.json && jq . /tmp/latest.json
+b2 account clear
 ```
 
 Expected shape (from [data-model.md §5.9](../../spec/data-model.md#59-backup-status)):

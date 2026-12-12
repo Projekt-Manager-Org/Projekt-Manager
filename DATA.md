@@ -13,7 +13,7 @@ Each class of data has different size, portability, and durability properties, s
 | Layer                      | Captures                                                                          | Trigger                    | Off-site                                                                       | Status  |
 | -------------------------- | --------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------ | ------- |
 | **1 — Business data**      | Users, company profile, customers, projects, assignments, invoices, archived rows | Manual UI export / restore | No (file download)                                                             | Shipped |
-| **2 — Full DB state**      | Everything in PostgreSQL (the Layer 1 set plus sessions, audit log, schema)       | Scheduled, automatic       | Yes (encrypted with `age`, R2)                                                 | Shipped |
+| **2 — Full DB state**      | Everything in PostgreSQL (the Layer 1 set plus sessions, audit log, schema)       | Scheduled, automatic       | Yes (encrypted with `age`, B2)                                                 | Shipped |
 | **3 — Binary attachments** | Uploaded files (photos, Aufmaß, PDFs, DOCX)                                       | Continuous (presigned PUT) | Provider-owned (B2 versioning + Object Lock), e2e per-blob (`age`-wrapped DEK) | Shipped |
 
 ---
@@ -36,12 +36,12 @@ Layer 1 is portability, not cross-trust-boundary transport — the archive is pl
 
 ## Layer 2 — Full DB state (the DR anchor)
 
-Scheduled encrypted `pg_dump` → R2. Every run is verified on-create (Tier 1); whenever the operator's decryption key is loaded on the VPS, every run is also verified on-cycle (Tier 2). A freshness badge on every view of a signed-in owner surfaces failure loudly.
+Scheduled encrypted `pg_dump` → B2, in a bucket of its own. Every run is verified on-create (Tier 1); whenever the operator's decryption key is loaded on the VPS, every run is also verified on-cycle (Tier 2). A freshness badge on every view of a signed-in owner surfaces failure loudly.
 
 - **Design rationale:** [ADR-0020](docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)
 - **Contract:** [spec verification.md §15.22](docs/spec/verification.md#1522-backup-and-recovery)
 - **Operator procedures:** [docs/ops/backup/](docs/ops/backup/overview.md) — setup, recovery, drills, troubleshooting
-- **Code:** `src/server/services/{backup,backup-drill,ephemeralPg,r2Uploader}.ts`; shell wrappers in `scripts/backup/`
+- **Code:** `src/server/services/{backup,backup-drill,ephemeralPg,backupStorage}.ts`; shell wrappers in `scripts/backup/`
 
 **Retention is linear, not GFS.** No weekly/monthly promotion. Canonical values and scope rationale: [ADR-0020 §Retention](docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention).
 

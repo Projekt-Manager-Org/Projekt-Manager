@@ -268,6 +268,8 @@ DATABASE_URL          # compose builds from POSTGRES_PASSWORD (documented in sec
 NODE_ENV              # compose hardcodes "production"; an operator override is the wrong surface to expose
 PORT                  # compose hardcodes "3000"; not an operator-tunable surface
 LISTEN_HOST           # compose hardcodes "0.0.0.0"; not an operator-tunable surface
+BACKUP_STORAGE_ENDPOINT # compose builds from STORAGE_ENDPOINT — same B2 account (documented in .env.production.example)
+BACKUP_STORAGE_REGION # compose builds from STORAGE_REGION — same B2 account (documented in .env.production.example)
 STORAGE_KEY_PREFIX    # test-only knob — vitest sets `test-<pid>/` via process.env (src/test/integration-setup.ts); production leaves it unset
 EOF
 )

@@ -30,10 +30,11 @@ const BACKUP_RECIPIENT = ageKeyPair('pq').recipient;
 
 /** Every value the backup needs — required in production (AC-774). */
 const PROD_BACKUP_VALUES = {
-  R2_ACCESS_KEY_ID: 'r2-ak',
-  R2_SECRET_ACCESS_KEY: 'r2-sk',
-  R2_ENDPOINT: 'https://r2.example.com',
-  R2_BUCKET: 'pm-backups',
+  BACKUP_STORAGE_ACCESS_KEY: 'backup-ak',
+  BACKUP_STORAGE_SECRET_KEY: 'backup-sk',
+  BACKUP_STORAGE_ENDPOINT: 'https://s3.example.com',
+  BACKUP_STORAGE_BUCKET: 'pm-backups',
+  BACKUP_STORAGE_REGION: 'eu-central-003',
   BACKUP_AGE_RECIPIENT: BACKUP_RECIPIENT,
 } as const;
 
@@ -68,11 +69,11 @@ function makeEnv(overrides: Partial<Env>): Env {
     // production-safety guards read are declared here; other optionals
     // (LOGIN_RATE_LIMIT_MAX, ATTACHMENT_*) are intentionally omitted to
     // keep the fixture focused on the guards under test.
-    R2_ACCESS_KEY_ID: undefined,
-    R2_SECRET_ACCESS_KEY: undefined,
-    R2_ENDPOINT: undefined,
-    R2_BUCKET: undefined,
-    R2_REGION: 'auto',
+    BACKUP_STORAGE_ACCESS_KEY: undefined,
+    BACKUP_STORAGE_SECRET_KEY: undefined,
+    BACKUP_STORAGE_ENDPOINT: undefined,
+    BACKUP_STORAGE_BUCKET: undefined,
+    BACKUP_STORAGE_REGION: undefined,
     BACKUP_AGE_RECIPIENT: undefined,
     BACKUP_AGE_IDENTITY_PATH: '/run/backup-key/identity',
     // BINARY_AGE_RECIPIENT placeholder so happy-path fixtures pass the

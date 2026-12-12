@@ -317,6 +317,32 @@ export interface BucketSafetyReport {
 }
 
 /**
+ * The capability self-test's verdict as a failure line, or `undefined`
+ * when the credential provably cannot destroy versions. Fail-closed: any
+ * answer but AccessDenied leaves the capability unverified. Shared by
+ * the app's boot probe (AC-237) and the backup's (AC-799).
+ */
+export function capabilityProbeFailure(probe: CapabilityProbeResult): string | undefined {
+  switch (probe.kind) {
+    case 'access-denied':
+      return undefined;
+    case 'unexpected-success':
+      return (
+        'capability self-test FAILED: DeleteObjectCommand with a non-existent ' +
+        'VersionId returned 2xx — the running credential CAN destroy versions. ' +
+        'Re-issue the key without `deleteFiles` (B2) / `s3:DeleteObjectVersion` ' +
+        '(MinIO/AWS).'
+      );
+    case 'unexpected-error':
+      return (
+        `capability self-test ambiguous: DeleteObjectCommand returned ` +
+        `${probe.errorName} ("${probe.message}"). Expected AccessDenied — ` +
+        `any other response leaves the capability layer unverified.`
+      );
+  }
+}
+
+/**
  * Reads the bucket configuration via the storage client, applies the
  * shape validator, and runs the capability self-test. Throws an
  * aggregated error on failure — same fail-fast shape as the existing
@@ -348,30 +374,8 @@ export async function assertStorageBucketSafe(
   // continuous defense; a misconfigured credential here is more
   // dangerous than any shape drift because the credential is what
   // mediates every runtime call.
-  const probe = await client.probeDeleteVersionCapability();
-  switch (probe.kind) {
-    case 'access-denied':
-      // Pass — credential lacks destroy capability, layered defense intact.
-      break;
-    case 'unexpected-success':
-      failures.push(
-        'capability self-test FAILED: DeleteObjectCommand with a non-existent ' +
-          'VersionId returned 2xx — the running credential CAN destroy versions. ' +
-          'This violates ADR-0022 §"capability split" and breaks the primary ' +
-          'defense layer. Re-issue the app key without `deleteFiles` (B2) / ' +
-          '`s3:DeleteObjectVersion` (MinIO/AWS) before serving traffic.',
-      );
-      break;
-    case 'unexpected-error':
-      failures.push(
-        `capability self-test ambiguous: DeleteObjectCommand returned ` +
-          `${probe.errorName} ("${probe.message}"). Expected AccessDenied — ` +
-          `any other response leaves the capability layer unverified. Probe is ` +
-          `fail-closed: refusing to serve until the credential's destroy capability ` +
-          `is provably absent. See docs/ops/object-storage-provisioning.md.`,
-      );
-      break;
-  }
+  const capabilityFailure = capabilityProbeFailure(await client.probeDeleteVersionCapability());
+  if (capabilityFailure !== undefined) failures.push(capabilityFailure);
 
   if (failures.length > 0) {
     throw new Error(

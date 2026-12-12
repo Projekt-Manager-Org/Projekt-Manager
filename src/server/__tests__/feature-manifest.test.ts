@@ -90,11 +90,11 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     SESSION_CLEANUP_INTERVAL_MINUTES: 60,
     AUDIT_RETENTION_WINDOW_DAYS: undefined,
     AUDIT_RETENTION_INTERVAL_MINUTES: 1440,
-    R2_ACCESS_KEY_ID: undefined,
-    R2_SECRET_ACCESS_KEY: undefined,
-    R2_ENDPOINT: undefined,
-    R2_BUCKET: undefined,
-    R2_REGION: 'auto',
+    BACKUP_STORAGE_ACCESS_KEY: undefined,
+    BACKUP_STORAGE_SECRET_KEY: undefined,
+    BACKUP_STORAGE_ENDPOINT: undefined,
+    BACKUP_STORAGE_BUCKET: undefined,
+    BACKUP_STORAGE_REGION: undefined,
     BACKUP_AGE_RECIPIENT: undefined,
     BACKUP_AGE_IDENTITY_PATH: '/run/backup-key/identity',
     VAPID_PRIVATE_KEY: undefined,
@@ -196,12 +196,13 @@ describe('AC-230: featureStatus(env, "admin-bootstrap")', () => {
 });
 
 describe('AC-230: featureStatus(env, "backup")', () => {
-  it('returns { enabled: true } when every R2_* var and BACKUP_AGE_RECIPIENT is set', async () => {
+  it('returns { enabled: true } when every BACKUP_STORAGE_* var and BACKUP_AGE_RECIPIENT is set', async () => {
     const env = makeEnv({
-      R2_ACCESS_KEY_ID: 'ak',
-      R2_SECRET_ACCESS_KEY: 'sk',
-      R2_ENDPOINT: 'https://r2.example.com',
-      R2_BUCKET: 'pm-backups',
+      BACKUP_STORAGE_ACCESS_KEY: 'ak',
+      BACKUP_STORAGE_SECRET_KEY: 'sk',
+      BACKUP_STORAGE_ENDPOINT: 'https://s3.example.com',
+      BACKUP_STORAGE_BUCKET: 'pm-backups',
+      BACKUP_STORAGE_REGION: 'eu-central-003',
       BACKUP_AGE_RECIPIENT: 'age1xyz',
     });
     expect(featureStatus(env, 'backup')).toEqual({ enabled: true });
@@ -209,31 +210,31 @@ describe('AC-230: featureStatus(env, "backup")', () => {
 
   it('returns { enabled: false, reason } naming the first absent backup var', async () => {
     const env = makeEnv({
-      R2_ACCESS_KEY_ID: undefined,
-      R2_SECRET_ACCESS_KEY: undefined,
-      R2_ENDPOINT: undefined,
-      R2_BUCKET: undefined,
+      BACKUP_STORAGE_ACCESS_KEY: undefined,
+      BACKUP_STORAGE_SECRET_KEY: undefined,
+      BACKUP_STORAGE_ENDPOINT: undefined,
+      BACKUP_STORAGE_BUCKET: undefined,
       BACKUP_AGE_RECIPIENT: undefined,
     });
     const status = featureStatus(env, 'backup');
     expect(status).toEqual({
       enabled: false,
-      reason: 'R2_ACCESS_KEY_ID is not set',
+      reason: 'BACKUP_STORAGE_ACCESS_KEY is not set',
     });
   });
 
   it('names the second var as missing when only the first is set', async () => {
     const env = makeEnv({
-      R2_ACCESS_KEY_ID: 'ak',
-      R2_SECRET_ACCESS_KEY: undefined,
-      R2_ENDPOINT: undefined,
-      R2_BUCKET: undefined,
+      BACKUP_STORAGE_ACCESS_KEY: 'ak',
+      BACKUP_STORAGE_SECRET_KEY: undefined,
+      BACKUP_STORAGE_ENDPOINT: undefined,
+      BACKUP_STORAGE_BUCKET: undefined,
       BACKUP_AGE_RECIPIENT: undefined,
     });
     const status = featureStatus(env, 'backup');
     expect(status).toEqual({
       enabled: false,
-      reason: 'R2_SECRET_ACCESS_KEY is not set',
+      reason: 'BACKUP_STORAGE_SECRET_KEY is not set',
     });
   });
 });
@@ -301,10 +302,10 @@ describe('AC-230: emitFeatureManifest emits exactly one structured info line', (
       OPENROUTER_API_KEY: undefined,
       BOOTSTRAP_ADMIN_USERNAME: undefined,
       BOOTSTRAP_ADMIN_PASSWORD: undefined,
-      R2_ACCESS_KEY_ID: undefined,
-      R2_SECRET_ACCESS_KEY: undefined,
-      R2_ENDPOINT: undefined,
-      R2_BUCKET: undefined,
+      BACKUP_STORAGE_ACCESS_KEY: undefined,
+      BACKUP_STORAGE_SECRET_KEY: undefined,
+      BACKUP_STORAGE_ENDPOINT: undefined,
+      BACKUP_STORAGE_BUCKET: undefined,
       BACKUP_AGE_RECIPIENT: undefined,
     });
 
@@ -335,10 +336,10 @@ describe('AC-230: emitFeatureManifest emits exactly one structured info line', (
       OPENROUTER_API_KEY: undefined,
       BOOTSTRAP_ADMIN_USERNAME: 'admin',
       BOOTSTRAP_ADMIN_PASSWORD: 'changeme',
-      R2_ACCESS_KEY_ID: undefined,
-      R2_SECRET_ACCESS_KEY: undefined,
-      R2_ENDPOINT: undefined,
-      R2_BUCKET: undefined,
+      BACKUP_STORAGE_ACCESS_KEY: undefined,
+      BACKUP_STORAGE_SECRET_KEY: undefined,
+      BACKUP_STORAGE_ENDPOINT: undefined,
+      BACKUP_STORAGE_BUCKET: undefined,
       BACKUP_AGE_RECIPIENT: undefined,
     });
 
@@ -498,10 +499,10 @@ describe('AC-230: start.ts wires emitFeatureManifest into the boot path', () => 
 // `services.app.environment:` block — vars not declared there are
 // invisible to the CLI even when set in the operator's shell.
 //
-// The April 2026 regression: backup-related vars (R2_*, BACKUP_AGE_RECIPIENT)
+// The April 2026 regression: backup-related vars
 // were forwarded to `services.backup.environment:` only because at
 // runtime that's the only consumer. The pre-flight CLI then reported
-// "backup disabled — R2_ACCESS_KEY_ID is not set" on every deploy where
+// "backup disabled — BACKUP_STORAGE_ACCESS_KEY is not set" on every deploy where
 // secrets.env.age was correctly populated — a false negative that
 // defeats the manifest's purpose (operator confidence at deploy time).
 //

@@ -372,6 +372,8 @@ The database backup the [kickoff](../project/kickoff.md#done-when-final-product)
 - **AC-175** `[infra]`: The operator's private identity never reaches the server's disk; a loaded identity is gone after a restart ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
 - **AC-774** `[crit]`: If a production deployment lacks any value the backup needs ([architecture.md §12.6](architecture.md#126-feature-manifest-and-operator-confidence)), the system refuses to start.
 - **AC-790** `[crit]`: If the backup public recipient is set and is not a post-quantum public key, the system refuses to start ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
+- **AC-799** `[crit]`: If the backup's storage credential can destroy object versions, or the provider's answer doesn't prove it can't, the backup refuses to start ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
+- **AC-800** `[crit]`: If the backup's bucket has no default Compliance lock of at least one day, the backup refuses to start ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention)).
 - **AC-368** `[infra]`: When the operator restores a backup, then before the system serves again, every attachment the restored backup has no row for, or holds as pending, is recovered where readable ([AC-441](#1526-attachments)), and no invoice number issued since the backup can be issued again ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)); an unreadable attachment is recorded and does not block serving.
 
 ### 15.23 Audit Log

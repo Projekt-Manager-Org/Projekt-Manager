@@ -21,7 +21,7 @@
 | [0017](0017-soft-delete-as-board-archive.md)                                | Project soft-delete as board archive, not audit trail                 | Accepted           | 2026-04-13 |
 | [0018](0018-data-persistence-and-recovery-layered-strategy.md)              | Data persistence and recovery — layered strategy                      | Accepted           | 2026-04-15 |
 | [0019](0019-worker-data-scoping-repository-layer-predicate.md)              | Worker data scoping — repository-layer predicate                      | Accepted           | 2026-04-16 |
-| [0020](0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)    | Layer 2 — encrypted R2 backups with operator-loaded drills            | Accepted           | 2026-04-17 |
+| [0020](0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)    | Layer 2 — encrypted off-site backups with operator-loaded drills      | Accepted           | 2026-04-17 |
 | [0021](0021-audit-log-and-notifications-single-write-path.md)               | Audit log and notifications — single write path, publisher-over-audit | Accepted           | 2026-04-19 |
 | [0022](0022-binary-storage-b2-compliance-object-lock.md)                    | Binary storage on Backblaze B2 with Compliance Object Lock            | Accepted           | 2026-04-22 |
 | [0023](0023-notification-rules-db-stored-closed-event-catalog.md)           | Notification rules as DB-stored configuration with a closed catalog   | Accepted           | 2026-04-20 |
