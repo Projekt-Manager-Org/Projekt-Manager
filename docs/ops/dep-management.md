@@ -463,7 +463,7 @@ Renovate is a GitHub App. Until installed and onboarded, the `.github/renovate.j
 **Validation and dry-run.** `lint` runs the validator on every PR. Locally, use the image `ci.yml`'s _Validate Renovate config_ step pins:
 
 ```bash
-IMG=$(grep -oP 'docker://\K\S+' .github/workflows/ci.yml)
+IMG=$(grep -oP 'docker://\Kghcr\.io/renovatebot/renovate\S+' .github/workflows/ci.yml)
 
 # Schema and cross-references; the same check as in `lint`.
 docker run --rm -v "$PWD:/w:ro" -w /w --entrypoint renovate-config-validator "$IMG" \
