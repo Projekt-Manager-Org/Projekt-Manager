@@ -84,7 +84,7 @@ Refactor `PhotoGallery`, `BinaryList`, the lightbox, and the PDF preview to fetc
 
 ### Reuse `BACKUP_AGE_RECIPIENT`
 
-One identity for both backups and binaries. Ruled out: coupled rotation (rotating one forces re-encryption of the other domain), and a single compromised identity exposes both the backup history on R2 and every binary on B2 — twice the blast radius for a fixed operator burden saving.
+One identity for both backups and binaries. Ruled out: coupled rotation (rotating one forces re-encryption of the other domain), and a single compromised identity exposes both the backup history and every binary — twice the blast radius for a fixed operator burden saving.
 
 ### Server-generated DEK at init
 

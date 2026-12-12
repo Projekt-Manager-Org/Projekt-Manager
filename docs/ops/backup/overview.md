@@ -4,12 +4,12 @@ Operator navigation page for the Layer 2 full-state backup feature ([ADR-0020](.
 
 ## What Layer 2 is
 
-A `backup` compose service that, on every successful scheduled tick, uploads two encrypted R2 artifacts. Every run and drill outcome updates a status row in the application database, mirrored to `status/latest.json`:
+A `backup` compose service that, on every successful scheduled tick, uploads two encrypted artifacts to a B2 bucket. Every run and drill outcome updates a status row in the application database, mirrored to `status/latest.json`:
 
 ```
 ┌──────────────────────┐   pg_dump -Fc + manifest   ┌──────────────────────────────┐
-│  backup container    │ ─────────────────────────▶ │  Cloudflare R2 bucket        │
-│  croner schedule     │  age-encrypt (recipient)   │  projekt-manager-backups     │
+│  backup container    │ ─────────────────────────▶ │  B2 bucket (Compliance lock) │
+│  croner schedule     │  age-encrypt (recipient)   │                              │
 │  Tier 1 verify       │                            │                              │
 │   (ephemeral pg)     │ ─── status/latest.json ──▶ │  ├ daily/*.dump.age          │
 │  Tier 2 verify       │                            │  ├ daily/*.manifest.json.age │
@@ -25,16 +25,17 @@ A `backup` compose service that, on every successful scheduled tick, uploads two
 └──────────────────────┘                            └──────────────────────────┘
 ```
 
-Every backup is verified before it is uploaded (**Tier 1**). A separate drill re-verifies the _newest_ R2 artifact whenever the operator's key is loaded (**Tier 2**) — see [Verify tiers](#verify-tiers).
+Every backup is verified before it is uploaded (**Tier 1**). A separate drill re-verifies the _newest_ uploaded artifact whenever the operator's key is loaded (**Tier 2**) — see [Verify tiers](#verify-tiers).
 
-**Retention is linear.** R2 bucket lock on `daily/` + R2 lifecycle rule give a rolling window of encrypted history. No GFS (grandfather-father-son tiered promotion), no rotation script. Canonical values and rationale: [ADR-0020 §Retention](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention); the GFS alternative and why it was ruled out: [ADR-0020 §GFS-style rotation](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#gfs-style-rotation-7-daily-4-weekly-12-monthly).
+**Retention is linear.** Compliance lock + lifecycle rules give a rolling window of encrypted history. No GFS (grandfather-father-son tiered promotion), no rotation script. Canonical values and rationale: [ADR-0020 §Retention](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention); the GFS alternative and why it was ruled out: [ADR-0020 §GFS-style rotation](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#gfs-style-rotation-7-daily-4-weekly-12-monthly).
 
 ## When to use this runbook
 
 | Situation                                                                                | Start here                               |
 | ---------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Bring Layer 2 up on a fresh VPS, or re-issue R2 credentials / age keys                   | [setup.md](setup.md)                     |
-| Production DB is lost, corrupt, or diverged — restore from R2                            | [recovery.md](recovery.md)               |
+| Bring Layer 2 up on a fresh VPS                                                          | [setup.md](setup.md)                     |
+| Rotate the backup storage key or the age key pair                                        | [rotation.md](rotation.md)               |
+| Production DB is lost, corrupt, or diverged — restore from a backup                      | [recovery.md](recovery.md)               |
 | Load the backup key on the VPS, or run the monthly workstation-side verify               | [drills.md](drills.md)                   |
 | `meta_backup_status.lastBackupOk` stays `false`, service crash-loops, manifests mismatch | [troubleshooting.md](troubleshooting.md) |
 
@@ -64,7 +65,7 @@ A weekday 09:00 tick, end to end:
 
 Four consequences that change how the status row reads:
 
-- **Tier 1 is a gate, not a receipt.** It runs _before_ the upload, so a corrupt dump never reaches R2 ([AC-165](../../spec/verification.md#1522-backup-and-recovery)).
+- **Tier 1 is a gate, not a receipt.** It runs _before_ the upload, so a corrupt dump never reaches the bucket ([AC-165](../../spec/verification.md#1522-backup-and-recovery)).
 - **A Tier 1 mismatch means the dump diverged, not that traffic was busy.** The manifest transaction exports its snapshot and `pg_dump` imports it, so ordinary writes during the tick land on both sides or neither ([AC-344](../../spec/verification.md#1522-backup-and-recovery)). Treat a mismatch as a data-integrity event: [troubleshooting.md](troubleshooting.md).
 - **Tier 2 is decoupled from the tick before it.** It verifies the lexically-newest `daily/` key, which is the 09:00 artifact only if 09:00 succeeded. `lastDrillOk=true` does not imply `lastBackupOk=true` — read both.
 - **Tier 2 is off until the key is loaded.** The identity lives in tmpfs and dies with the container, so every deploy or restart disables drills until it is re-pasted ([drills.md](drills.md)). A skip writes no status at all; it is not a failure.

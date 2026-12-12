@@ -1,12 +1,12 @@
 # Layer 2 Backup — Disaster Recovery
 
-Restore the production database from the most recent encrypted R2 backup. Run when production PostgreSQL is lost, corrupt, or diverged. Decryption happens only on the operator workstation; the VPS's backup container fetches the ciphertext ([without the VPS](#without-the-vps): the same image on the workstation), and the production database is touched only in §3.
+Restore the production database from the most recent encrypted backup. Run when production PostgreSQL is lost, corrupt, or diverged. Decryption happens only on the operator workstation; the VPS's backup container fetches the ciphertext ([without the VPS](#without-the-vps): the same image on the workstation), and the production database is touched only in §3.
 
 Concept map: [overview.md](overview.md). Design rationale: [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md).
 
 ## 1. Pick the dump
 
-Needs the [operator scripts' prerequisites](../index.md#operator-scripts) and the backup container running on the VPS — it holds the R2 credentials; only ciphertext reaches the workstation. VPS gone: [without the VPS](#without-the-vps). List the daily backups, oldest first:
+Needs the [operator scripts' prerequisites](../index.md#operator-scripts) and the backup container running on the VPS — it holds the backup storage key; only ciphertext reaches the workstation. VPS gone: [without the VPS](#without-the-vps). List the daily backups, oldest first:
 
 ```bash
 scripts/ops/drill-backup.sh --list
@@ -24,28 +24,31 @@ scripts/ops/drill-backup.sh --ts "$TS" --out ~/restore   # paste the backup iden
 
 The [script](../../../scripts/ops/drill-backup.sh) downloads the pair through the backup container, decrypts it with the workstation's `age`, and restores it into a throwaway Postgres in the backup image, with no network, comparing every table with the manifest — the in-container drill's own check. Only on a pass does it keep `~/restore/${TS}.dump`.
 
-- `no identity matched any of the recipients` — the dump was encrypted to a different public key: the wrong identity, or the key was rotated ([rotation.md](rotation.md) step 3) after this dump. Use the retired identity ([Key custody](../index.md#key-custody)).
+- `no identity matched any of the recipients` — the dump was encrypted to a different public key: the wrong identity, or the key was rotated ([rotation.md](rotation.md) step 2) after this dump. Use the retired identity ([Key custody](../index.md#key-custody)).
 - `verify failed: mismatch on <table>` or `restore: …` — this dump is not trustworthy: try the next older one, and escalate per [troubleshooting.md](troubleshooting.md).
 
 ### Without the VPS
 
-The VPS is gone and not rebuilt yet: run the same image on the workstation, with the R2 token from the password manager ([setup.md §1.4](setup.md#14-create-the-api-token)) and the backup identity in a [working file](../index.md#working-file) (`$W/identity.txt`). Image: the last deployed `sha-<commit>`, or that of `main`.
+The VPS is gone and not rebuilt yet: run the same image on the workstation, with the backup storage key entry from the password manager ([setup.md §1.2](setup.md#12-create-the-backup-storage-key)) and the backup identity in a [working file](../index.md#working-file) (`$W/identity.txt`). Image: the last deployed `sha-<commit>`, or that of `main`.
 
 ```bash
 IMAGE=ghcr.io/projekt-manager-org/projekt-manager-backup:sha-<commit>
-read -rs R2_SECRET_ACCESS_KEY && export R2_SECRET_ACCESS_KEY   # paste, Enter
+read -rs BACKUP_STORAGE_SECRET_KEY && export BACKUP_STORAGE_SECRET_KEY   # paste, Enter
 install -d -m 700 "$W/enc"   # the identity stays out of the networked container
-r2() { docker run --rm --user "$(id -u)" -v "$W/enc:/w" -e R2_SECRET_ACCESS_KEY \
-  -e R2_ENDPOINT=<endpoint> -e R2_BUCKET=<bucket> -e R2_ACCESS_KEY_ID=<keyId> "$IMAGE" "$@"; }
-r2 list                       # pick TS as in §1
-r2 fetch /w --ts "$TS"
+bs() { docker run --rm --user "$(id -u)" -v "$W/enc:/w" -e BACKUP_STORAGE_SECRET_KEY \
+  -e BACKUP_STORAGE_ENDPOINT=<STORAGE_ENDPOINT> -e BACKUP_STORAGE_REGION=<STORAGE_REGION> \
+  -e BACKUP_STORAGE_BUCKET=<bucket> -e BACKUP_STORAGE_ACCESS_KEY=<keyId> "$IMAGE" "$@"; }
+bs list                       # pick TS as in §1
+bs fetch /w --ts "$TS"
 age -d -i "$W/identity.txt" -o "$W/dump" "$W/enc/$TS.dump.age"
 age -d -i "$W/identity.txt" -o "$W/manifest.json" "$W/enc/$TS.manifest.json.age"
 chmod 0644 "$W/dump" "$W/manifest.json"   # the image's uid 70 reads them; $W stays 0700
 docker run --rm --network none --log-driver none --read-only --tmpfs /tmp:rw,size=1g \
   -v "$W/dump:/w/dump:ro" -v "$W/manifest.json:/w/manifest.json:ro" "$IMAGE" verify /w/dump /w/manifest.json
-unset R2_SECRET_ACCESS_KEY
+unset BACKUP_STORAGE_SECRET_KEY
 ```
+
+An archive from before the move to B2: the same, with the R2 read-only token, its endpoint, and region `auto`.
 
 `verify ok` → keep the dump for §3, owner-only, then tear down:
 
@@ -53,6 +56,22 @@ unset R2_SECRET_ACCESS_KEY
 mkdir -p -m 700 ~/restore && install -m 600 "$W/dump" ~/restore/"${TS}.dump"
 rm -rf "$W"
 ```
+
+<a id="hidden-dumps"></a>
+
+### Hidden dumps
+
+`list` shows fewer dumps than expected, or none: someone with the backup storage key hid them. A hidden dump survives until its lock ends — act within the lock window. Master key:
+
+```bash
+b2 account authorize                         # master key; prompts
+B=<bucket>                                   # password-manager entry
+b2 ls --versions --long "b2://$B/daily/"      # hidden ones: action "hide"
+b2 file unhide "b2://$B/daily/<name>"         # each hidden dump and manifest
+b2 account clear
+```
+
+Then rotate the backup storage key ([rotation.md](rotation.md)).
 
 ## 3. Restore into production
 
@@ -172,4 +191,4 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 - [ ] Freshness badge renders green after the next backup run.
 - [ ] Shred the local copy: `shred -u ~/restore/${TS}.dump`.
 - [ ] Once §3 (a) step 5's invoices are filed and attachments re-uploaded, shred the recovered plaintexts: `find ~/restore/objects -type f -exec shred -u {} + && rm -rf ~/restore/objects`.
-- [ ] Rotate any credentials that may have been exposed during the incident ([setup.md § Push R2 credentials + recipient to the VPS](setup.md#3-push-r2-credentials--recipient-to-the-vps)).
+- [ ] Rotate any credentials that may have been exposed during the incident ([rotation.md](rotation.md)).

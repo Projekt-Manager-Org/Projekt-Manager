@@ -1,7 +1,7 @@
-# ADR-0020: Layer 2 — encrypted R2 backups with operator-loaded drills
+# ADR-0020: Layer 2 — encrypted off-site backups with operator-loaded drills
 
 - **Status:** Accepted
-- **Date:** 2026-04-17 (custody: operator-held, not workstation-only 2026-10-26)
+- **Date:** 2026-04-17 (custody: operator-held, not workstation-only 2026-10-26; store moved to B2 2026-12-12)
 - **Confidence:** Medium
 
 ## Context
@@ -20,29 +20,25 @@ Forces:
 
 ## Decision
 
-Add a dedicated **`backup` compose service** that runs on a configurable interval and produces, per successful run, two encrypted R2 objects in the `projekt-manager-backups` bucket: a `pg_dump -Fc` artifact at `daily/<iso-timestamp>.dump.age` and a per-table manifest sidecar at `daily/<iso-timestamp>.manifest.json.age` (row count + deterministic content checksum). Every run and drill rewrites an unencrypted `status/latest.json` mirror of the in-DB backup-status row.
+Add a dedicated **`backup` compose service** that runs on a configurable interval and produces, per successful run, two encrypted objects in a B2 bucket: a `pg_dump -Fc` artifact at `daily/<iso-timestamp>.dump.age` and a per-table manifest sidecar at `daily/<iso-timestamp>.manifest.json.age` (row count + deterministic content checksum). Every run and drill rewrites an unencrypted `status/latest.json` mirror of the in-DB backup-status row.
 
 - **Encryption** uses **age asymmetric** with a post-quantum key pair (Amendment 2026-12-06): the public recipient ships in container env; the private identity is operator-held ([Key custody](../ops/index.md#key-custody)), never on the VPS disk. For drills, the operator loads the identity into a tmpfs mount on the VPS via a helper script; it never persists to disk and is lost on reboot.
-- **Storage** uses R2. A bucket lock scoped to the `daily/` prefix enforces immutability on historical artifacts; a bucket-wide lifecycle rule deletes objects after a total retention window (values in §Retention below). `status/latest.json` is intentionally outside the lock scope — it is a fixed key overwritten every cycle, and an immutability rule on it would permanently freeze the mirror after the first write. R2 object versioning is not used — each `daily/*` run writes a uniquely timestamped filename, no version chain to manage.
-- <a id="retention"></a>**Retention is linear.** Bucket lock (14 days on `daily/`) + lifecycle (delete at 90 days, bucket-wide) produce a 14–90 day rolling window of encrypted history — immutable for the first 14 days, deletable for the next 76. No in-container rotation, no weekly/monthly promotion. Deliberate scope call — see "GFS-style rotation" alternative. **These values are the canonical source**; every other doc (architecture, setup, overview, verification, etc.) cites this section rather than restating the numbers.
+- **Storage** is a B2 bucket in the binaries' account ([ADR-0022](0022-binary-storage-b2-compliance-object-lock.md)), own key. Versioned, with a default Compliance lock no principal can shorten. The key lacks `deleteFiles`. The backup refuses to start without the lock ([AC-800](../spec/verification.md#1522-backup-and-recovery)) or with a key that can destroy versions ([AC-799](../spec/verification.md#1522-backup-and-recovery)). Lifecycle per prefix: `daily/` objects are hidden at the end of the retention window and deleted a day later; a rewrite of `status/latest.json` adds a version, and superseded ones are deleted once their lock ends.
+- <a id="retention"></a>**Retention is linear.** Compliance lock (14 days) + lifecycle (`daily/` hidden at 90 days) produce a 14–90 day rolling window of encrypted history — immutable for the first 14 days, deletable for the next 76. No in-container rotation, no weekly/monthly promotion. Deliberate scope call — see "GFS-style rotation" alternative. **These values are the canonical source for the real deployment**; every other doc cites this section rather than restating the numbers. Staging runs short windows ([setup.md § Sizing](../ops/backup/setup.md#sizing)).
 - **Verification every backup**, two tiers:
   - **Tier 1 — verify-on-create** (unattended): restore the fresh plaintext dump into an ephemeral Postgres inside the backup container (initdb + postgres binary over a unix socket — not a sibling container), recompute the per-table manifest, compare. Mismatch fails the run — no upload, status reports failure.
   - **Tier 2 — verify-on-cycle** (needs operator key): download the just-uploaded encrypted dump, decrypt with the tmpfs identity, restore into ephemeral Postgres, compare manifest. Key absent = drill skipped with a distinct log line; not a failure, but freshness surfaces through status.
-- **Status surface is dual-write.** Primary: `meta_backup_status` single-row table, read for the badge of a signed-in owner. Mirror: `status/latest.json` in R2 (unencrypted), readable without the app — so operators can check backup health while the DB is down.
+- **Status surface is dual-write.** Primary: `meta_backup_status` single-row table, read for the badge of a signed-in owner. Mirror: `status/latest.json` in the bucket (unencrypted), readable without the app — so operators can check backup health while the DB is down.
 - **Freshness badge**, on every view of a signed-in owner. Green = backup and drill both fresh; amber = backup or drill aging ("Drill-Schlüssel neu laden" for the drill), or the status-mirror write failed; red = backup or drill stale, never run, or failed. DB unreachable = neutral "status unknown" — silent disappearance is a misleading-state defect class ([ADR-0014](0014-ac-tier-system-critical-vs-design.md)).
 - **Manifest checksum** per table: `SELECT md5(string_agg(md5(row(t.*)::text), '' ORDER BY <pk>)) FROM <table> t`. Deterministic PK ordering is load-bearing — two runs on the same data must produce the same checksum.
 - <a id="snapshot"></a>**Manifest and dump share one snapshot.** The manifest transaction exports its snapshot (`pg_export_snapshot()`) and pg_dump imports it (`--snapshot=<id>`). The transaction outlives the dump — an exported snapshot is importable only until its exporting transaction ends. Reading the two from independent snapshots lets an ordinary concurrent write fail Tier 1 on a sound backup, which makes a mismatch unreadable as a corruption signal.
-- **Runbook** at `docs/ops/backup/` (entry `overview.md`) covers end-to-end setup from zero so throwaway R2 credentials can be rotated safely: bucket creation with lock and lifecycle, token creation, age key generation, secrets, first deploy, `load-backup-key.sh`, DR restore, and a monthly operator-side full-cycle drill on the operator workstation. Concept-level map across all three layers lives at `DATA.md`.
+- **Runbook** at `docs/ops/backup/` (entry `overview.md`) covers end-to-end setup from zero so credentials can be rotated safely: bucket creation with lock and lifecycle, key creation, age key generation, secrets, first deploy, `load-backup-key.sh`, DR restore, and a monthly operator-side full-cycle drill on the operator workstation. Concept-level map across all three layers lives at `DATA.md`.
 
 ## Alternatives Considered
 
-### Object versioning plus true Object Lock (Compliance Mode)
+### Cloudflare R2 (the original store)
 
-S3/R2 object versioning with a Compliance-mode lock — no principal, including root, can delete within the retention window. Strongest ransomware/misconfiguration protection. Ruled out: R2 does not currently support native versioning or Object Lock Compliance Mode. Bucket locks + unique timestamped filenames cover our actual threats (accidents, data-plane S3 token leaks) without emulating a missing feature. Management-plane compromise (CF dashboard or R2-edit API token) can shorten the rule and bypass the lock retroactively, but is outside this ADR's threat model — those credentials never reach the VPS.
-
-### Dual R2 tokens — PUT-only for VPS, full for operator
-
-Scope the VPS credential so a compromise cannot delete history. Ruled out: R2 token permissions are coarse, no native PUT-only tier at required granularity. Bucket locks give equivalent practical protection — within the window, no destructive op on locked-prefix keys succeeds via the data-plane S3 token (DeleteObject, PutObject overwrite, DeleteObjects, CopyObject self-overwrite all blocked) — with less operational complexity.
+R2 bucket lock on `daily/` and one read-write token. Replaced 2026-12-12 (see Amendments): a management-plane credential can shorten the lock rule, unlocking stored archives retroactively; R2 has no token without delete rights; and a second provider next to B2 doubled provisioning, rotation and runbooks.
 
 ### Host systemd timer as the cron trigger
 
@@ -62,40 +58,41 @@ Extend the Layer 1 envelope so one artifact captures everything. Ruled out: Laye
 
 ### GFS-style rotation (7 daily, 4 weekly, 12 monthly)
 
-Classic grandfather-father-son: promote a daily to weekly on Sundays and monthly on the 1st, prune per-tier (7/4/12). Ruled out: long-term retention is part of the backup concept, which belongs to the operating company ([§Not Doing](../project/kickoff.md#not-doing), [Betriebsverantwortung §4](../compliance/betriebsverantwortung.md#4-empfehlungen-an-den-betreiber)). Not a provider limit — R2 bucket-lock and lifecycle rules both take a prefix, so per-tier prefixes are possible ([lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/), [bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)).
+Classic grandfather-father-son: promote a daily to weekly on Sundays and monthly on the 1st, prune per-tier (7/4/12). Ruled out: long-term retention is part of the backup concept, which belongs to the operating company ([§Not Doing](../project/kickoff.md#not-doing), [Betriebsverantwortung §4](../compliance/betriebsverantwortung.md#4-empfehlungen-an-den-betreiber)). Not a provider limit — B2 lifecycle rules take a prefix, so per-tier prefixes are possible ([lifecycle rules](https://www.backblaze.com/docs/cloud-storage-lifecycle-rules)).
 
 ## Consequences
 
 ### Positive
 
 - Off-site encrypted full-state backups exist for the first time, covering what Layer 1 cannot (users, sessions, schema, audit FKs).
-- Every backup is immediately verified via Tier 1 — a corrupt dump fails the run before it reaches R2. Tier 1 reads source and restore from the same pages, so source storage corruption is caught by page checksums instead ([AC-366](../spec/verification.md#1522-backup-and-recovery)).
+- Every backup is immediately verified via Tier 1 — a corrupt dump fails the run before upload. Tier 1 reads source and restore from the same pages, so source storage corruption is caught by page checksums instead ([AC-366](../spec/verification.md#1522-backup-and-recovery)).
 - Tier 2 proves the encrypted round-trip continuously whenever the operator is engaged, without a standing decrypt key on the server.
-- Bucket locks make the destination resistant to accidental and data-plane-S3-token-leak-driven deletion or overwrite within the retention window.
+- Within the lock window no credential, the master key included, can delete or overwrite a stored version.
 - Restore runs from the operator workstation with only the envelope file and the private identity — no VPS required.
 - The compose-owned `backup` service keeps the deployment topology consistent with [ADR-0012](0012-manual-pull-based-deploy-over-wireguard.md).
 - The badge's misleading-state-free behaviour (explicit "status unknown" when the DB is unreachable) aligns Layer 2 with the critical-AC tier rules in [ADR-0014](0014-ac-tier-system-critical-vs-design.md).
 
 ### Negative
 
-- **New external trust boundary (R2)** — tokens, bucket policy, and provider insider risk now sit inside the security perimeter.
+- **External trust boundary (B2)** — keys, bucket policy, and provider insider risk sit inside the security perimeter. Shared with the binaries: an account suspension, outage or master-key leak hits both. Binaries were already single-copy on B2; the DB keeps its VPS primary.
 - **New long-lived encryption keys** — the age recipient is embedded in container env; the private identity must be backed up by the operator on their own schedule, outside the system.
 - **New tmpfs-resident secret handling** — `load-backup-key.sh` introduces an operator procedure whose correctness is not fully mechanically enforceable; a procedural error (e.g., writing to a non-tmpfs path) would persist the identity to disk.
 - **A security audit is required** before release — new external trust boundary, new encryption keys, new tmpfs private-key handling meet the trigger in [CONTRIBUTING.md §Security audit](../../CONTRIBUTING.md#security-audit).
 - Operator must maintain the private identity off-system; losing it forfeits Tier 2 drills and every DR restore from encrypted archives.
 - Linear retention keeps a rolling window of encrypted objects (see §Retention for the current window length), by design — acceptable on the free tier at the current cadence, but the operator must monitor bucket size if the schedule tightens or the window extends.
 - Drill-staleness amber depends on the operator keeping the key loaded after reboots; documented in the runbook but not system-enforceable.
-- **`status/latest.json` is forge-able by the same data-plane S3 token.** The mirror sits outside the lock by design (see Amendment 2026-04-23) so the mirror can update; a `secrets.env.age` leak lets an attacker overwrite it with fake-OK content. Operators relying on the mirror as an out-of-band signal must cross-check `meta_backup_status` in the DB rather than trusting the mirror alone.
-- **Unbounded PUT cost-attack vector.** R2 token permissions allow PUT to any prefix without an object-count cap; a leaked credential supports a cost-attack until lifecycle reaps at day 90. Mitigated only by R2 free-tier limits and operator billing alerts, not by the lock.
+- **`status/latest.json` is forge-able by the backup storage key.** A `secrets.env.age` leak lets an attacker write a fake-OK version on top; earlier versions survive their lock. Operators relying on the mirror as an out-of-band signal must cross-check `meta_backup_status` in the DB rather than trusting the mirror alone.
+- **Unbounded PUT cost-attack vector.** `writeFiles` allows PUT to any prefix without an object-count cap, and every upload is locked; a leaked key supports a cost-attack. Lifecycle reaps only `daily/` and `status/`; other prefixes need master-key cleanup after the lock. Mitigated only by B2 caps and billing alerts, not by the lock.
+- **The key can hide any dump.** Lifecycle deletes a hidden dump a day after its lock ends, so a leak cuts the history to the lock window at once. Recovery needs the master key within that window ([recovery.md § Hidden dumps](../ops/backup/recovery.md#hidden-dumps)).
 
 ## Dep lifecycle health (as of 2026-05-18)
 
-| Dep                  | Status                                                                          | Notes                                                                                                                                                                                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Cloudflare R2 (SaaS) | Active, GA since 2022                                                           | S3-compat (subset — no native versioning or per-version Object Lock, the gap pushed binaries to B2 in [ADR-0022](0022-binary-storage-b2-compliance-object-lock.md)). Zero-egress pricing model; used here for backups only. Exit ramp: any S3-compatible provider. |
-| `age`                | see [ADR-0012](0012-manual-pull-based-deploy-over-wireguard.md) lifecycle entry | Same upstream, independent identity from binaries ([ADR-0024](0024-binary-attachment-e2e-encryption.md)).                                                                                                                                                          |
-| `@aws-sdk/client-s3` | 3.1047.0 (2026-05-14), Apache-2.0, AWS very active                              | S3 client driving R2's S3 API. [deps.dev](https://deps.dev/npm/%40aws-sdk%2Fclient-s3)                                                                                                                                                                             |
-| `croner`             | 10.0.1 (2026-02-01), MIT, `hexagon/croner` active                               | In-process cron scheduler (`backup-runner.ts`). Adopted in #199 to replace `dcron`; `protect: true` provides intra-process serialisation only — trade-off documented in the 2026-05-18 amendment below. [deps.dev](https://deps.dev/npm/croner)                    |
+| Dep                  | Status                                                                          | Notes                                                                                                                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backblaze B2 (SaaS)  | see [ADR-0022](0022-binary-storage-b2-compliance-object-lock.md)                | Same account as the binaries. Exit ramp: any S3-compatible provider with versioning and Compliance Object Lock.                                                                                                                                 |
+| `age`                | see [ADR-0012](0012-manual-pull-based-deploy-over-wireguard.md) lifecycle entry | Same upstream, independent identity from binaries ([ADR-0024](0024-binary-attachment-e2e-encryption.md)).                                                                                                                                       |
+| `@aws-sdk/client-s3` | 3.1047.0 (2026-05-14), Apache-2.0, AWS very active                              | S3 client driving B2's S3 API. [deps.dev](https://deps.dev/npm/%40aws-sdk%2Fclient-s3)                                                                                                                                                          |
+| `croner`             | 10.0.1 (2026-02-01), MIT, `hexagon/croner` active                               | In-process cron scheduler (`backup-runner.ts`). Adopted in #199 to replace `dcron`; `protect: true` provides intra-process serialisation only — trade-off documented in the 2026-05-18 amendment below. [deps.dev](https://deps.dev/npm/croner) |
 
 ## References
 
@@ -163,3 +160,11 @@ Archives encrypted to the old key are not re-encrypted. They expire under [§Ret
 ### 2026-12-07 — `init: true` restored (#1246)
 
 The 2026-05-18 amendment dropped the init because Node reaps its own subprocesses. It does not reap orphans reparented to PID 1, such as a `docker exec`'d shell's background child; those stay zombies. Docker's init forwards SIGTERM, so the graceful drain is unchanged.
+
+### 2026-12-12 — Off-site store moved from R2 to B2 (#1259)
+
+R2 held backups only because ADR-0022's binaries needed B2's versioning and Compliance lock and backups did not. Two providers meant two of everything — provisioning, keys, rotation, runbooks — and the post-quantum migration paid twice. B2 also closes R2's retroactive-unlock gap: no credential can shorten Compliance retention. A key without `deleteFiles` keeps the master key off the VPS; a leaked key can still hide dumps, so the surviving history is the lock window, as on R2. Decision, Alternatives and Consequences updated in place.
+
+- The `R2_*` variables became `BACKUP_STORAGE_*`; endpoint and region follow `STORAGE_*`, since a B2 account has one region.
+- The startup probe lists one key instead of `HeadBucket`, which a bucket-scoped B2 key cannot call, then checks the default Compliance lock ([AC-800](../spec/verification.md#1522-backup-and-recovery)) and runs the app's capability self-test on this key ([AC-799](../spec/verification.md#1522-backup-and-recovery)).
+- Transition, per deployment: drop `R2_*` from `secrets.env.age`, keep an R2 read-only token in the password manager only, revoke the read-write one. Delete the bucket once its last archive expires ([§Retention](#retention)). Restoring an R2 archive meanwhile points `BACKUP_STORAGE_*` at R2 (region `auto`).

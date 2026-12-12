@@ -146,7 +146,7 @@ curl -sS https://${DOMAIN}/api/health
 
 ### Contents of `secrets.env.age`
 
-Shell `KEY='value'` format; the keys are listed in [secrets.manifest.txt](../../secrets.manifest.txt) — `deploy.sh` refuses a file missing one. Three required Layer 1 secrets (app + storage + TLS), two optional Layer 1 secrets (push, extraction), six Layer 2 secrets (offsite backup — ADR-0020; R2 values from [backup/setup.md §1.4](backup/setup.md#14-create-the-api-token), age recipient from [§2](backup/setup.md#2-generate-the-age-key-pair)):
+Shell `KEY='value'` format; the keys are listed in [secrets.manifest.txt](../../secrets.manifest.txt) — `deploy.sh` refuses a file missing one. Three required Layer 1 secrets (app + storage + TLS), two optional Layer 1 secrets (push, extraction), three Layer 2 secrets (offsite backup — ADR-0020; backup storage key from [backup/setup.md §1.2](backup/setup.md#12-create-the-backup-storage-key), age recipient from [§2](backup/setup.md#2-generate-the-age-key-pair)):
 
 Layer 1 (required):
 
@@ -161,11 +161,8 @@ Layer 1 (optional):
 
 Layer 2 (required — without them the app refuses to start, [AC-774](../spec/verification.md#1522-backup-and-recovery)):
 
-- `R2_ACCESS_KEY_ID`
-- `R2_SECRET_ACCESS_KEY`
-- `R2_ENDPOINT` -- `https://<accountid>.r2.cloudflarestorage.com`
-- `R2_BUCKET` -- optional; defaults to `projekt-manager-backups` in `docker-compose.yml`
-- `R2_REGION` -- optional; defaults to `auto` in `docker-compose.yml`
+- `BACKUP_STORAGE_ACCESS_KEY` -- the backup storage key's `keyId`. Not secret; here so it rotates with its secret in one run.
+- `BACKUP_STORAGE_SECRET_KEY` -- its `applicationKey`. The bucket name is `BACKUP_STORAGE_BUCKET` in plain `.env`.
 - `BACKUP_AGE_RECIPIENT` -- PUBLIC recipient only, for backup encryption at rest. The matching age identity is operator-held ([Key custody](index.md#key-custody)), never on the VPS.
 
 Binary attachments (required — ADR-0024):
@@ -216,13 +213,12 @@ sudo rm /tmp/secrets.env.age
    - `POSTGRES_PASSWORD` -- `ALTER USER` from superuser, or re-provision
    - `STORAGE_SECRET_KEY` -- B2 console: re-issue the app key (`b2 key delete <oldKeyId>` then `b2 key create … readFiles,writeFiles,listFiles`) and capture the new `applicationKey`. See [object-storage-provisioning.md § App key](object-storage-provisioning.md).
    - `CLOUDFLARE_API_TOKEN` -- Cloudflare dashboard, scope **DNS Write + Zone Read** on the managed zone (legacy names: `Zone:DNS:Edit` + `Zone:Zone:Read`). See [dns-setup.md § Cloudflare API token scope](dns-setup.md#cloudflare-api-token-scope).
-   - `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` -- issue a new R2 API token in the Cloudflare dashboard; the endpoint URL is listed alongside. Revoke the old token after the rotation deploy.
-   - `R2_BUCKET`, `R2_REGION` -- read off the R2 dashboard (or fall back to the compose defaults).
+   - `BACKUP_STORAGE_ACCESS_KEY`, `BACKUP_STORAGE_SECRET_KEY` -- the password-manager entry, or a new key per [backup/rotation.md](backup/rotation.md).
    - `BACKUP_AGE_RECIPIENT`, `BINARY_AGE_RECIPIENT`, `BINARY_AGE_RETIRED_RECIPIENTS` -- not affected by passphrase loss: public values, readable from the running containers' env (`printenv`).
 2. Rebuild `secrets.env` and upload it per [§ Create secrets.env.age](#create-secretsenvage).
 3. Record new passphrase in password manager.
 
-Backup blobs in R2 remain decryptable — they are encrypted against `BACKUP_AGE_RECIPIENT`'s keypair, not the `secrets.env.age` passphrase. Losing only the deploy passphrase does not cost backup recoverability.
+Backup dumps remain decryptable — they are encrypted against `BACKUP_AGE_RECIPIENT`'s keypair, not the `secrets.env.age` passphrase. Losing only the deploy passphrase does not cost backup recoverability.
 
 ### GHCR pull credential — none
 

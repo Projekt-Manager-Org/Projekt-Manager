@@ -23,7 +23,7 @@ Done in the B2 web UI:
 
 1. Create bucket `prmng-object-storage`:
    - Files: **private**
-   - Encryption: **disabled** — the SSE-B2 option provides at-rest encryption with a Backblaze-held key. Not end-to-end: the provider can still decrypt, so it adds no confidentiality guarantee against a hostile-or-compromised B2. ADR-0020 covers e2e via age for the R2 backup path; binaries may follow if real e2e becomes a requirement.
+   - Encryption: **disabled** — the SSE-B2 option provides at-rest encryption with a Backblaze-held key. Not end-to-end: the provider can still decrypt, so it adds no confidentiality guarantee against a hostile-or-compromised B2. Binaries are `age`-wrapped end to end (ADR-0024).
    - Object Lock: **enabled** — irreversible, cannot be added later
 2. Bucket → Object Lock → Default Retention: **Compliance**, `R` days.
 3. Bucket → Lifecycle Settings → Use custom lifecycle rules → `daysFromHidingToDeleting = L`.
@@ -342,7 +342,7 @@ Operationally there is one line per sweep in the app log, `bucket-orphan-prune`,
 
 ### Scope of the diff
 
-The bucket holds three key namespaces: `attachments/…` and `invoices/…`, both indexed by the `attachments` table, and `__probe/…`, the deploy-preflight sentinels, which the sweep treats as reserved and never reports. Backups live in a separate R2 bucket; takeout staging is local disk.
+The bucket holds three key namespaces: `attachments/…` and `invoices/…`, both indexed by the `attachments` table, and `__probe/…`, the deploy-preflight sentinels, which the sweep treats as reserved and never reports. Backups live in a separate bucket; takeout staging is local disk.
 
 Cheap to run: `ListObjectsV2` is a Class C call, and B2 bills only Class D.
 

@@ -1,6 +1,6 @@
 # Layer 2 Backup — Drills
 
-Tier 2 drills prove the encrypted round-trip on the real R2 endpoint. There are two kinds:
+Tier 2 drills prove the encrypted round-trip against the real bucket. There are two kinds:
 
 - **Tier 2 in-container drill** — runs on every backup tick (offset +2 min), unattended, but only when the operator's private identity is loaded into the VPS tmpfs. See [§ Loading the backup key](#loading-the-backup-key-on-the-vps).
 - **Monthly operator-workstation drill** — a manual end-to-end restore the operator performs on their own machine. Closes the gap Tier 2 cannot see. See [§ Monthly drill](#monthly-operator-workstation-drill).
@@ -64,11 +64,11 @@ Expected one-liners on stdout:
 > sudo -u deploy docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run
 > ```
 
-croner's `protect: true` prevents two scheduled drill ticks from overlapping within the schedule process. A manual `docker exec … drill` runs in a separate Node process and is NOT serialised against the scheduled tick — operators who fire a manual drill during a scheduled tick may see two drills run in parallel. In practice the artifacts are independent (different ephemeral pg instances, same R2 artifact under verification) so the worst case is a duplicate "drill ok" log line and the slower drill's status overwriting the faster one's.
+croner's `protect: true` prevents two scheduled drill ticks from overlapping within the schedule process. A manual `docker exec … drill` runs in a separate Node process and is NOT serialised against the scheduled tick — operators who fire a manual drill during a scheduled tick may see two drills run in parallel. In practice the artifacts are independent (different ephemeral pg instances, same artifact under verification) so the worst case is a duplicate "drill ok" log line and the slower drill's status overwriting the faster one's.
 
 ## Monthly operator-workstation drill
 
-Tier 2 in-container drills exercise encrypt → upload → download → decrypt against the VPS-side `age` binary and R2 endpoint. They never exercise the workstation side of a DR: the workstation's `age`, a pasted custody copy of the backup identity, and the restore path [recovery.md §2](recovery.md#2-download-decrypt-and-verify) takes. This drill runs exactly that path.
+Tier 2 in-container drills exercise encrypt → upload → download → decrypt against the VPS-side `age` binary and the real bucket. They never exercise the workstation side of a DR: the workstation's `age`, a pasted custody copy of the backup identity, and the restore path [recovery.md §2](recovery.md#2-download-decrypt-and-verify) takes. This drill runs exactly that path.
 
 **Procedure:** prerequisites per [recovery.md §1](recovery.md#1-pick-the-dump); then, from the repo checkout:
 
