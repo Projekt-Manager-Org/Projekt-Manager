@@ -186,6 +186,18 @@ const CONFIG_BANNED = [
   '**/hooks/**',
 ];
 
+// A bare `reply.send(…);` / `reply.redirect(…);` statement. In an async
+// hook it lets Fastify carry on to the route handler (#1302); hooks reject
+// by throwing, handlers return or await the reply. Flat config replaces
+// `no-restricted-syntax` per file, so every block that sets it for
+// `src/server` lists this selector too.
+// Wiring: eslint-rules/__tests__/bare-reply-send.test.mjs.
+const BARE_REPLY_SEND = {
+  selector: 'ExpressionStatement > CallExpression[callee.property.name=/^(send|redirect)$/]',
+  message:
+    'In a hook, throw an AppError; elsewhere return or await reply.send()/redirect() (#1302).',
+};
+
 export default tseslint.config(
   { ignores: ['dist/', '.claude/', 'node_modules/', 'coverage/', 'playwright-report/'] },
   js.configs.recommended,
@@ -433,7 +445,16 @@ export default tseslint.config(
           message:
             'Register HTTP routes inside buildApp() (src/server/app.ts) — the generated OpenAPI document only sees the app factory. See ARCHITECTURE.md § API Surface.',
         },
+        BARE_REPLY_SEND,
       ],
+    },
+  },
+  // The files the route-registration ban leaves out.
+  {
+    files: ['src/server/routes/**/*.ts', 'src/server/app.ts'],
+    ignores: ['src/server/**/__tests__/**'],
+    rules: {
+      'no-restricted-syntax': ['error', BARE_REPLY_SEND],
     },
   },
   // `sql.raw` splices its argument into the query unparameterized — one call
