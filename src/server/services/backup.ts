@@ -77,7 +77,7 @@ export interface BackupStatusMirror {
 }
 
 /**
- * Upload surface consumed by the service. The production wiring is R2;
+ * Upload surface consumed by the service, wired to the off-site store;
  * tests pass `makeStubUploader()` from the shared test harness.
  *
  * The `status` parameter of `putStatusMirror` is intentionally typed as
@@ -446,7 +446,7 @@ export interface CycleOutcome {
  * The mirror write's outcome goes to `mirrorError`, never to the cycle's
  * error field: a failure sets it (AC-618), a success clears it (AC-622).
  * That follow-up row write is not mirrored. Artifacts already uploaded
- * stay (R2 immutability window) — the verdict stands.
+ * stay (lock window) — the verdict stands.
  */
 export async function recordBackupStatus(
   db: Database,
@@ -609,7 +609,7 @@ const PG_DUMP_LOCK_WAIT_TIMEOUT_MS = LOCK_WAIT_TIMEOUT_MS;
  * only when the dump hangs for a reason Postgres cannot see — a network
  * black hole to the `db` container, say. Five minutes against a dump
  * that measures in milliseconds on this dataset (attachment binaries
- * live in R2, so the database itself stays small) is ample headroom
+ * live in object storage, so the database itself stays small) is ample headroom
  * while keeping a wedged run's collateral to minutes rather than a
  * quarter of an hour.
  */

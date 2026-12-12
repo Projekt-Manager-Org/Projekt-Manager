@@ -479,6 +479,58 @@ export function buildContentDisposition(fileName: string): string {
 }
 
 /**
+ * Capability self-test — see safety.ts header for the rationale. Shared
+ * by the app's boot probe and the backup's (`services/backupStorage.ts`).
+ * The call is constructed to be intentionally destructive in shape
+ * (DeleteObjectCommand + VersionId) but pointed at a non-existent key
+ * with a non-existent VersionId, so a properly-restricted credential
+ * responds with AccessDenied at the capability layer before any object
+ * resolution happens.
+ *
+ * This is the ONE legitimate site in the codebase that constructs a
+ * `DeleteObjectCommand` carrying a `VersionId` — the architecture test
+ * (`src/server/__tests__/storage-architecture.test.ts`) exempts it via an
+ * explicit `SITE_ALLOWLIST` entry keyed on `{ file:
+ * 'src/server/storage/client.ts', functionName:
+ * 'probeDeleteVersionCapability' }`. If the function is renamed or moved,
+ * the allowlist entry must change at the same commit — the test enforces
+ * no other file may declare a function with this name.
+ */
+export async function probeDeleteVersionCapability(
+  s3: S3Client,
+  bucket: string,
+  key: string,
+): Promise<CapabilityProbeResult> {
+  try {
+    await s3.send(
+      new DeleteObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        VersionId: CAPABILITY_PROBE_VERSION_ID,
+      }),
+    );
+    // 2xx success — the credential CAN destroy versions. This is the
+    // catastrophic case the probe was added to catch.
+    return { kind: 'unexpected-success' };
+  } catch (err) {
+    const e = err as { name?: string; message?: string; Code?: string };
+    // The SDK exposes the modelled `AccessDenied` exception class by
+    // `name === 'AccessDenied'`. B2's S3-compat surface returns the same
+    // name with `not entitled` in the message; MinIO restricted users
+    // return the same name from IAM denial. AWS S3 also returns this
+    // name. One uniform check across providers.
+    if (e.name === 'AccessDenied' || e.Code === 'AccessDenied') {
+      return { kind: 'access-denied' };
+    }
+    return {
+      kind: 'unexpected-error',
+      errorName: e.name ?? 'UnknownError',
+      message: e.message ?? String(err),
+    };
+  }
+}
+
+/**
  * Collapse the SDK's LifecycleRule into the structured snapshot the
  * safety validator consumes. Filter shape can be `{Prefix}`, `{Tag}`, or
  * `{And: {Prefix?, Tags?}}` — flatten into `(prefix, hasTagFilter)`.
@@ -1040,52 +1092,8 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
       return { versioningEnabled, objectLock, lifecycleRules };
     },
 
-    async probeDeleteVersionCapability(): Promise<CapabilityProbeResult> {
-      // Capability self-test — see safety.ts header for the rationale.
-      // The call is constructed to be intentionally destructive in
-      // shape (DeleteObjectCommand + VersionId) but pointed at a
-      // non-existent key with a non-existent VersionId, so a properly-
-      // restricted credential responds with AccessDenied at the
-      // capability layer before any object resolution happens.
-      //
-      // This is the ONE legitimate site in the codebase that constructs
-      // a `DeleteObjectCommand` carrying a `VersionId` — the architecture
-      // test (`src/server/__tests__/storage-architecture.test.ts`)
-      // exempts it via an explicit `SITE_ALLOWLIST` entry keyed on
-      // `{ file: 'src/server/storage/client.ts', functionName:
-      // 'probeDeleteVersionCapability' }`. The exception is architectural,
-      // not an evasion: this is the call the probe MUST make to validate
-      // the capability split. If the function is renamed or moved, the
-      // allowlist entry must change at the same commit — the test
-      // enforces no other file may declare a function with this name.
-      try {
-        await s3.send(
-          new DeleteObjectCommand({
-            Bucket: bucket,
-            Key: wireKey(CAPABILITY_PROBE_KEY),
-            VersionId: CAPABILITY_PROBE_VERSION_ID,
-          }),
-        );
-        // 2xx success — the credential CAN destroy versions. This is
-        // the catastrophic case the probe was added to catch.
-        return { kind: 'unexpected-success' };
-      } catch (err) {
-        const e = err as { name?: string; message?: string; Code?: string };
-        // The SDK exposes the modelled `AccessDenied` exception class
-        // by `name === 'AccessDenied'`. B2's S3-compat surface returns
-        // the same name with `not entitled` in the message; MinIO
-        // restricted users return the same name from IAM denial. AWS
-        // S3 also returns this name. One uniform check across providers.
-        if (e.name === 'AccessDenied' || e.Code === 'AccessDenied') {
-          return { kind: 'access-denied' };
-        }
-        return {
-          kind: 'unexpected-error',
-          errorName: e.name ?? 'UnknownError',
-          message: e.message ?? String(err),
-        };
-      }
-    },
+    probeDeleteVersionCapability: () =>
+      probeDeleteVersionCapability(s3, bucket, wireKey(CAPABILITY_PROBE_KEY)),
 
     async listObjects(prefix: string, olderThan?: Date): Promise<string[]> {
       // No `validateKey` on `prefix` — a prefix is a substring match,

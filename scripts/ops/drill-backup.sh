@@ -7,7 +7,7 @@
 #   scripts/ops/drill-backup.sh [--ts <timestamp>] [--out <dir>]
 #
 # 1. The running backup container on the VPS downloads the newest (or
-#    named) encrypted pair: `backup-runner fetch`. The R2 credentials stay
+#    named) encrypted pair: `backup-runner fetch`. The storage credentials stay
 #    on the VPS; only ciphertext crosses SSH.
 # 2. The workstation's own `age` decrypts it with the pasted identity, in
 #    tmpfs. Exercising the workstation toolchain is the point of this

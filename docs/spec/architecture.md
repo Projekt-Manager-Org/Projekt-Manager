@@ -71,11 +71,11 @@ The `[C]` values. A deployment changes one through the env var or the place its 
 
 An optional feature runs only while every value it needs is set:
 
-| Feature                 | Needs                                                                                          |
-| ----------------------- | ---------------------------------------------------------------------------------------------- |
-| Push notifications      | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                                           |
-| Email extraction        | `OPENROUTER_API_KEY` ([AC-734](verification.md#1518-email-data-intake))                        |
-| First-run administrator | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`                                         |
-| Backup                  | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, `R2_BUCKET`, `BACKUP_AGE_RECIPIENT` |
+| Feature                 | Needs                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push notifications      | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                                                                                                          |
+| Email extraction        | `OPENROUTER_API_KEY` ([AC-734](verification.md#1518-email-data-intake))                                                                                       |
+| First-run administrator | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`                                                                                                        |
+| Backup                  | `BACKUP_STORAGE_ACCESS_KEY`, `BACKUP_STORAGE_SECRET_KEY`, `BACKUP_STORAGE_ENDPOINT`, `BACKUP_STORAGE_REGION`, `BACKUP_STORAGE_BUCKET`, `BACKUP_AGE_RECIPIENT` |
 
 Backup is not optional in production ([AC-774](verification.md#1522-backup-and-recovery)). A deploy refuses an invalid configuration ([AC-231](verification.md#1527-configuration-and-feature-manifest)); each start reports which features run ([AC-230](verification.md#1527-configuration-and-feature-manifest)).

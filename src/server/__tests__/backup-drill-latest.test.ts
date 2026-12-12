@@ -15,7 +15,7 @@ import {
   type ListObjectsV2CommandOutput,
 } from '@aws-sdk/client-s3';
 
-import { createR2Downloader } from '../services/r2Uploader.js';
+import { createBackupDownloader } from '../services/backupStorage.js';
 
 const NEWEST = '2026-04-17T14:00:00.000Z';
 
@@ -64,11 +64,12 @@ describe('AC-619: the drill restores the latest uploaded backup', () => {
       throw new Error(`unexpected command ${String(command)}`);
     });
 
-    const downloader = createR2Downloader({
+    const downloader = createBackupDownloader({
       endpoint: 'https://example.invalid',
       bucket: 'backups',
       accessKeyId: 'irrelevant',
       secretAccessKey: 'irrelevant',
+      region: 'irrelevant',
     });
     const result = await downloader.downloadLatestDumpAndManifest();
 

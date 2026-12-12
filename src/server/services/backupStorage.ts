@@ -1,14 +1,10 @@
 /**
- * Production R2 uploader + downloader for Layer 2 backups.
- *
- * R2 is S3-compatible when addressed at the account-scoped endpoint
- * with a `region` of `auto`. We reuse `@aws-sdk/client-s3` — the same
- * SDK `storage/client.ts` uses — because pulling a second S3 client
- * into the tree would duplicate credential-handling code paths with
- * no upside.
+ * Off-site store adapter for Layer 2 backups: a B2 bucket in production,
+ * MinIO in dev and CI (ADR-0020). Plain S3 API through
+ * `@aws-sdk/client-s3`, the SDK `storage/client.ts` already uses.
  *
  * Architecture layering (ARCHITECTURE.md § Architecture Overview):
- *   - This module is the wire-level R2 adapter. It exposes ONLY the
+ *   - This module is the wire-level adapter. It exposes ONLY the
  *     methods the backup service consumes (upload, putStatusMirror,
  *     downloadLatestDumpAndManifest). Higher-level orchestration
  *     (encrypt, manifest comparison) lives in `services/backup.ts`
@@ -27,18 +23,15 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   ListObjectsV2Command,
-  HeadBucketCommand,
 } from '@aws-sdk/client-s3';
 import type { BackupUploader } from './backup.js';
 
-export interface R2Config {
+export interface BackupStorageConfig {
   endpoint: string;
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
-  /** R2 uses `auto`; accepting via config so other S3-compatible
-   * endpoints (MinIO in dev) remain swappable without a code change. */
-  region?: string;
+  region: string;
 }
 
 /**
@@ -66,7 +59,7 @@ export interface DownloadedArtifact {
 }
 
 const STATUS_MIRROR_KEY = 'status/latest.json';
-const DAILY_PREFIX = 'daily/';
+export const DAILY_PREFIX = 'daily/';
 const DUMP_SUFFIX = '.dump.age';
 /**
  * A backup timestamp as `runBackup` names its objects. Anything else
@@ -78,39 +71,10 @@ export const BACKUP_STEM_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const MANIFEST_SUFFIX = '.manifest.json.age';
 
 /**
- * Authenticated reachability probe (`HeadBucket`). Runs at schedule
- * startup so a stale credential, bucket-scope typo, or dead endpoint
- * surfaces as a container restart loop at deploy time — not silently
- * an hour later at the first cron tick. Mirrors the app's MinIO
- * HeadBucket gate in `storage/safety.ts`.
- *
- * Throws with `name + message + httpStatus` so 403 (bad secret, wrong
- * bucket scope) vs 404 (bucket missing) vs 5xx (R2 outage) is obvious
- * from the log without cross-referencing the SDK internals. Secrets
- * never hit the message.
- */
-export async function probeR2HeadBucket(config: R2Config): Promise<void> {
-  const client = buildClient(config);
-  try {
-    await client.send(new HeadBucketCommand({ Bucket: config.bucket }));
-  } catch (err) {
-    const e = err as { name?: string; message?: string; $metadata?: { httpStatusCode?: number } };
-    const name = e.name ?? 'Error';
-    const message = typeof e.message === 'string' ? e.message : String(err);
-    const status = e.$metadata?.httpStatusCode ?? 'unknown';
-    throw new Error(`R2 HeadBucket failed: ${name}: ${message} (http=${String(status)})`, {
-      cause: err,
-    });
-  } finally {
-    client.destroy();
-  }
-}
-
-/**
  * Build a backup uploader. Construct once at startup and reuse across
  * calls — the underlying S3 client pools HTTP connections.
  */
-export function createR2Uploader(config: R2Config): BackupUploader {
+export function createBackupUploader(config: BackupStorageConfig): BackupUploader {
   const client = buildClient(config);
   const bucket = config.bucket;
 
@@ -151,7 +115,7 @@ export function createR2Uploader(config: R2Config): BackupUploader {
  * picks the lexically-latest matching key (ISO 8601 sorts chronological-
  * ly), and fetches both the dump and the sidecar manifest.
  */
-export function createR2Downloader(config: R2Config): BackupDownloader {
+export function createBackupDownloader(config: BackupStorageConfig): BackupDownloader {
   const client = buildClient(config);
   const bucket = config.bucket;
 
@@ -188,33 +152,33 @@ export function createR2Downloader(config: R2Config): BackupDownloader {
 // ---------------------------------------------------------------
 
 /**
- * Wall-clock bound for a single R2 request (AC-345).
+ * Wall-clock bound for a single storage request (AC-345).
  *
  * The SDK's default is no bound at all: `@smithy/node-http-handler`
  * ships `requestTimeout`, `connectionTimeout` and `socketTimeout` all
- * at `0`. A black-holed connection to R2 therefore parks the tick
+ * at `0`. A black-holed connection to the store therefore parks the tick
  * exactly as a hung `pg_dump` would — and croner's `protect: true` then
  * suppresses every later run, with the freshness badge still green on
- * its last success. R2 is the run's only off-host dependency, so it is
+ * its last success. The store is the run's only off-host dependency, so it is
  * the likeliest thing here to hang.
  *
  * `throwOnRequestTimeout` is not optional garnish: without it the
  * handler only logs a warning at the bound and keeps waiting.
  *
  * Sized like `PG_DUMP_TIMEOUT_MS` — unreachable in normal operation
- * (attachment binaries live in R2 under Layer 3, so the dump itself
+ * (attachment binaries live in their own bucket under Layer 3, so the dump itself
  * stays small) while keeping a wedged run's collateral to minutes. The
  * SDK's default 3 attempts put the worst case per object at 15 minutes;
  * a run touches three objects and the tick interval is three hours.
  */
-const R2_REQUEST_TIMEOUT_MS = 5 * 60_000;
+const REQUEST_TIMEOUT_MS = 5 * 60_000;
 
 /** Bound on establishing the TCP+TLS connection, before any request. */
-const R2_CONNECTION_TIMEOUT_MS = 10_000;
+const CONNECTION_TIMEOUT_MS = 10_000;
 
-const R2_REQUEST_HANDLER = {
-  requestTimeout: R2_REQUEST_TIMEOUT_MS,
-  connectionTimeout: R2_CONNECTION_TIMEOUT_MS,
+const REQUEST_HANDLER = {
+  requestTimeout: REQUEST_TIMEOUT_MS,
+  connectionTimeout: CONNECTION_TIMEOUT_MS,
   throwOnRequestTimeout: true,
 } as const;
 
@@ -224,19 +188,17 @@ const R2_REQUEST_HANDLER = {
  * `requestHandler` here, or `throwOnRequestTimeout` from it, and every
  * other test stays green while the client silently stops bounding.
  */
-export function buildClient(config: R2Config): S3Client {
+export function buildClient(config: BackupStorageConfig): S3Client {
   return new S3Client({
     endpoint: config.endpoint,
-    region: config.region ?? 'auto',
+    region: config.region,
     credentials: {
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
     },
-    // R2's S3 compatibility recommends path-style addressing; some hosts
-    // accept virtual-host style too. Path-style is the safe default and
-    // matches what `storage/client.ts` already uses for MinIO.
+    // Path-style, as `storage/client.ts`: MinIO needs it, B2 accepts it.
     forcePathStyle: true,
-    requestHandler: R2_REQUEST_HANDLER,
+    requestHandler: REQUEST_HANDLER,
   });
 }
 

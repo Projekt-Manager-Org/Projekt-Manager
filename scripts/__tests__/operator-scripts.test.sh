@@ -50,7 +50,7 @@ stage() {
   d="$(mktemp -d -p "$TMP_ROOT")"
   mkdir -p "$d/bin" "$d/run" "$d/vps/env" "$d/vps/tmp" "$d/out"
   : >"$d/calls"
-  printf "POSTGRES_PASSWORD='pg-secret'\nBINARY_AGE_RECIPIENT='age1bin'\nBACKUP_AGE_RECIPIENT='age1pq1old'\nR2_SECRET_ACCESS_KEY='r2-secret'\n" \
+  printf "POSTGRES_PASSWORD='pg-secret'\nBINARY_AGE_RECIPIENT='age1bin'\nBACKUP_AGE_RECIPIENT='age1pq1old'\nBACKUP_STORAGE_SECRET_KEY='bs-secret'\n" \
     >"$d/vps/secrets.env.age"
   echo "$R1" >"$d/vps/env/BINARY_AGE_RECIPIENT"
 
@@ -566,17 +566,17 @@ done
 echo "Case: edit-secrets in the editor"
 d="$(stage)"
 : >"$d/stdin"
-VIM_SED="s/^R2_SECRET_ACCESS_KEY=.*/R2_SECRET_ACCESS_KEY='r2-new'/" run "$d" edit-secrets.sh
+VIM_SED="s/^BACKUP_STORAGE_SECRET_KEY=.*/BACKUP_STORAGE_SECRET_KEY='bs-new'/" run "$d" edit-secrets.sh
 expect_rc 0 "accepted"
 check "vim without swap, viminfo or vimrc" called "vim --clean -n"
-check "names the key" says "Changed: R2_SECRET_ACCESS_KEY"
-check "prints neither value" bash -c "! grep -qE 'r2-secret|r2-new' <<<\"\$1\"" _ "$out"
-check "installed" bash -c "grep -qxF \"R2_SECRET_ACCESS_KEY='r2-new'\" '$d/vps/secrets.env.age'"
+check "names the key" says "Changed: BACKUP_STORAGE_SECRET_KEY"
+check "prints neither value" bash -c "! grep -qE 'bs-secret|bs-new' <<<\"\$1\"" _ "$out"
+check "installed" bash -c "grep -qxF \"BACKUP_STORAGE_SECRET_KEY='bs-new'\" '$d/vps/secrets.env.age'"
 
 echo "Case: edit-secrets in the editor, a value with a quote"
 d="$(stage)"
 : >"$d/stdin"
-VIM_SED="s/^R2_SECRET_ACCESS_KEY=.*/R2_SECRET_ACCESS_KEY='ab'cd'/" run "$d" edit-secrets.sh
+VIM_SED="s/^BACKUP_STORAGE_SECRET_KEY=.*/BACKUP_STORAGE_SECRET_KEY='ab'cd'/" run "$d" edit-secrets.sh
 expect_rc 1 "refused"
 check "uploads nothing" not_called "secrets.env.age.new"
 check "prints no value" not_says "ab'cd"

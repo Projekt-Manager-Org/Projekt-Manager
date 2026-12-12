@@ -179,11 +179,14 @@ services:
       # Layer 2 backup (ADR-0020). The `backup` service consumes them; the
       # app requires them in production (AC-774) and the deploy pre-flight
       # reports them in the feature manifest. Empty `:-` defaults keep
-      # compose parsing without secrets sourced.
-      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
-      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
-      R2_ENDPOINT: ${R2_ENDPOINT:-}
-      R2_BUCKET: ${R2_BUCKET:-projekt-manager-backups}
+      # compose parsing without secrets sourced. Endpoint and region come
+      # from STORAGE_*: the backup bucket sits in the binaries' B2
+      # account, and a B2 account has one region.
+      BACKUP_STORAGE_ACCESS_KEY: ${BACKUP_STORAGE_ACCESS_KEY:-}
+      BACKUP_STORAGE_SECRET_KEY: ${BACKUP_STORAGE_SECRET_KEY:-}
+      BACKUP_STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+      BACKUP_STORAGE_REGION: ${STORAGE_REGION:-}
+      BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
       # Binary attachment e2e encryption (ADR-0024). The recipient is the
       # public half of the operator-held binary `age` keypair — independent
@@ -264,8 +267,8 @@ services:
     # schedule (src/server/backup-runner.ts → `schedule` subcommand)
     # that fires runBackup five times on weekdays (09/12/15/18/21
     # Europe/Berlin) and once on weekends (12:00), with runDrill at a
-    # +2 min offset on each tick. Retention is linear (R2 bucket lock
-    # + 90-day lifecycle); no in-container rotation step.
+    # +2 min offset on each tick. Retention is linear (Compliance lock
+    # + lifecycle, ADR-0020 §Retention); no in-container rotation step.
     #
     # Pulled from GHCR — mirrors the `app` service's shape (ADR-0011's
     # "build in CI, distribute via GHCR" invariant extends to this
@@ -313,9 +316,8 @@ services:
       # Same DATABASE_URL as the app — the backup service reads the
       # canonical DB for pg_dump + manifest (AC-174 checksum query).
       DATABASE_URL: postgresql://pm:${POSTGRES_PASSWORD}@db:5432/projekt_manager
-      # Cloudflare R2 credentials + bucket + recipient — sourced from
-      # secrets.env.age via scripts/deploy.sh (see
-      # docs/ops/backup/setup.md §3 for provisioning). BACKUP_AGE_RECIPIENT is
+      # Backup bucket, key and recipient — same sourcing as on the app
+      # service above (docs/ops/backup/setup.md). BACKUP_AGE_RECIPIENT is
       # the PUBLIC recipient only; the private identity is
       # operator-held and loaded into tmpfs via load-backup-key.sh per
       # docs/ops/backup/drills.md § Loading the backup key (AC-175).
@@ -327,13 +329,13 @@ services:
       # the defaults here never mask a genuinely missing secret at
       # runtime. The backup-runner's `schedule` subcommand
       # (src/server/backup-runner.ts) validates the same set via the
-      # Zod schema and refuses to start on empties; the R2 HeadBucket
-      # probe runs before any cron registers.
-      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
-      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
-      R2_ENDPOINT: ${R2_ENDPOINT:-}
-      R2_BUCKET: ${R2_BUCKET:-projekt-manager-backups}
-      R2_REGION: ${R2_REGION:-auto}
+      # Zod schema and refuses to start on empties; the storage probe
+      # (AC-799) runs before any cron registers.
+      BACKUP_STORAGE_ACCESS_KEY: ${BACKUP_STORAGE_ACCESS_KEY:-}
+      BACKUP_STORAGE_SECRET_KEY: ${BACKUP_STORAGE_SECRET_KEY:-}
+      BACKUP_STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+      BACKUP_STORAGE_REGION: ${STORAGE_REGION:-}
+      BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
       # Tmpfs path where the operator loads the age private identity
       # for Tier 2 drills (AC-168, AC-175). Default matches the tmpfs
@@ -356,13 +358,13 @@ services:
       db:
         condition: service_healthy
     # No `ports:` — the backup service speaks only to `db` over the
-    # internal compose network and to R2 outbound. No inbound surface
+    # internal compose network and to B2 outbound. No inbound surface
     # from anywhere.
     restart: unless-stopped
     logging: *default-logging
     profiles:
       # Omitted from a bare `docker compose up` so local dev doesn't
-      # spin up a cron loop with empty R2 creds. Production deploy
+      # spin up a cron loop with empty storage creds. Production deploy
       # opts in via `--profile backup` (scripts/deploy.sh sets this);
       # the runbook references the same profile.
       - backup

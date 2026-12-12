@@ -234,7 +234,7 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
 
       const result = await runBackup({ db, uploader, encrypt: fakeEncrypt });
 
-      // Artifacts are not rolled back (R2 immutability window), and the
+      // Artifacts are not rolled back (lock window), and the
       // run itself still succeeded.
       expect(result.ok).toBe(true);
       expect(uploads).toHaveLength(2);

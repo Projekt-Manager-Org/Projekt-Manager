@@ -25,7 +25,7 @@ const SUBJECT = 'mailto:ops@example.test';
 
 /** Only the fields the gates under test read; the rest stay unset. */
 function makeEnv(overrides: Partial<Env>): Env {
-  return { NODE_ENV: 'production', R2_REGION: 'auto', ...overrides } as Env;
+  return { NODE_ENV: 'production', ...overrides } as Env;
 }
 
 describe('AC-230: push runs exactly when the manifest reports it enabled', () => {
@@ -79,19 +79,20 @@ describe('AC-230: push runs exactly when the manifest reports it enabled', () =>
 
 describe('AC-230: the backup runner runs exactly when the manifest reports backup enabled', () => {
   const ALL: Partial<Env> = {
-    R2_ACCESS_KEY_ID: 'ak',
-    R2_SECRET_ACCESS_KEY: 'sk',
-    R2_ENDPOINT: 'https://r2.example.com',
-    R2_BUCKET: 'pm-backups',
+    BACKUP_STORAGE_ACCESS_KEY: 'ak',
+    BACKUP_STORAGE_SECRET_KEY: 'sk',
+    BACKUP_STORAGE_ENDPOINT: 'https://s3.example.com',
+    BACKUP_STORAGE_BUCKET: 'pm-backups',
+    BACKUP_STORAGE_REGION: 'eu-central-003',
     BACKUP_AGE_RECIPIENT: 'age1placeholder',
   };
 
   const cases: [string, Partial<Env>][] = [
     ['nothing set', {}],
     ['every value set', ALL],
-    ['R2_ENDPOINT missing', { ...ALL, R2_ENDPOINT: undefined }],
+    ['BACKUP_STORAGE_ENDPOINT missing', { ...ALL, BACKUP_STORAGE_ENDPOINT: undefined }],
     ['BACKUP_AGE_RECIPIENT missing', { ...ALL, BACKUP_AGE_RECIPIENT: undefined }],
-    ['whitespace R2_BUCKET', { ...ALL, R2_BUCKET: '  ' }],
+    ['whitespace BACKUP_STORAGE_BUCKET', { ...ALL, BACKUP_STORAGE_BUCKET: '  ' }],
   ];
 
   it.each(cases)('%s', (_label, overrides) => {

@@ -25,7 +25,7 @@ import { createDatabase, type Database } from '../db/connection.js';
 import { seed } from '../seed.js';
 import { makeStubUploader, fakeEncrypt } from '../../test/backupTestHarness.js';
 import { runBackup } from '../services/backup.js';
-import { buildClient } from '../services/r2Uploader.js';
+import { buildClient } from '../services/backupStorage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
@@ -34,16 +34,17 @@ const migrationsFolder = path.resolve(__dirname, '../db/migrations');
 const TEST_LOCK_TIMEOUT_MS = 250;
 
 describe('Layer 2 backup — object-store requests are bounded (§15.22 AC-345)', () => {
-  it('gives the R2 client a wall-clock bound that aborts rather than warns', async () => {
+  it('gives the storage client a wall-clock bound that aborts rather than warns', async () => {
     const client = buildClient({
       endpoint: 'https://example.invalid',
       bucket: 'irrelevant',
       accessKeyId: 'irrelevant',
       secretAccessKey: 'irrelevant',
+      region: 'irrelevant',
     });
 
     // `@smithy/node-http-handler` defaults requestTimeout /
-    // connectionTimeout / socketTimeout all to 0 — no bound at all. R2
+    // connectionTimeout / socketTimeout all to 0 — no bound at all. The store
     // is the run's only off-host dependency and therefore the likeliest
     // thing in a tick to black-hole; unbounded, that parks the tick and
     // croner's `protect: true` suppresses every later run.

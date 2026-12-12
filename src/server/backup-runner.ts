@@ -14,16 +14,15 @@
  *     — Operator subcommands for the workstation drill and a restore
  *       (`services/backupOperator.ts`, #1241). No database, no app config.
  *
- * `schedule` does an R2 `HeadBucket` probe at startup so a stale
- * credential surfaces as a deploy-time failure (visible) rather than a
- * silently missed cron tick an hour later. The probe used to live in
- * `scripts/backup/probe-r2.mjs` invoked by the entrypoint shell; it is
- * folded in here so the container has a single Node boot path.
+ * `schedule` probes the off-site store at startup (`probeBackupStorage`)
+ * so a stale credential, an unlocked bucket (AC-800) or a key that can
+ * destroy versions (AC-799) fails the deploy instead of a cron tick
+ * hours later.
  *
  * Exit codes:
  *   0   ok; drill skipped (per AC-168 skip != failure)
  *   1   failed; env missing; unknown internal error; schedule startup probe failed
- *   2   usage error (unknown subcommand, bad argument, missing R2 value
+ *   2   usage error (unknown subcommand, bad argument, missing storage value
  *       for an operator subcommand)
  *
  * `schedule` does not exit under normal operation — it runs until
@@ -34,7 +33,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cron } from 'croner';
-import { r2EnvRuntime, validateEnvRuntime, type Env } from './config/env.js';
+import { backupStorageEnvRuntime, validateEnvRuntime, type Env } from './config/env.js';
 import { featureStatus } from './config/features.js';
 import { createDatabase, type Database } from './db/connection.js';
 import {
@@ -58,12 +57,12 @@ import {
 import { boundRuntime, writeStdin } from './services/subprocessBound.js';
 import { ephemeralPgVerify } from './services/ephemeralPg.js';
 import {
-  createR2Uploader,
-  createR2Downloader,
-  probeR2HeadBucket,
+  createBackupUploader,
+  createBackupDownloader,
   type BackupDownloader,
-  type R2Config,
-} from './services/r2Uploader.js';
+  type BackupStorageConfig,
+} from './services/backupStorage.js';
+import { probeBackupStorage } from './services/backupStorageProbe.js';
 
 /**
  * Re-exported so the shipped bundle exposes it.
@@ -99,11 +98,11 @@ async function main(): Promise<number> {
   }
 
   // Before env validation: the operator subcommands run with only the
-  // R2 values (or none), not the app's full configuration.
+  // storage values (or none), not the app's full configuration.
   if ((OPERATOR_SUBCOMMANDS as readonly string[]).includes(subcommand ?? '')) {
     return runOperatorCommand(process.argv.slice(2), {
-      env: r2EnvRuntime(),
-      downloader: createR2Downloader,
+      env: backupStorageEnvRuntime(),
+      downloader: createBackupDownloader,
       verifyManifest: ephemeralPgVerify(),
       stdout: (text) => process.stdout.write(text),
       stderr: (text) => process.stderr.write(text),
@@ -190,7 +189,7 @@ export interface ScheduleHandlers {
 /**
  * Build the four croner jobs the production schedule registers.
  * Exported so tests can assert pattern + TZ + dispatch wiring without
- * spinning up a real DB or R2.
+ * spinning up a real DB or object store.
  *
  * `protect: true` is croner's in-process equivalent of the former
  * `flock` in `run-backup.sh` — a tick that runs long blocks the next
@@ -230,18 +229,17 @@ export function buildScheduleJobs(handlers: ScheduleHandlers): Cron[] {
 }
 
 async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<number> {
-  // Startup R2 probe — folds in former `scripts/backup/probe-r2.mjs`.
-  // Run BEFORE opening the DB pool so the failure mode on a stale
+  // Run BEFORE opening the DB pool so the failure mode on a bad
   // credential is a fast container restart, not a "pool open then
   // schedule never ticks" silent partial-startup.
-  const { r2 } = backup;
+  const { storage } = backup;
   try {
-    await probeR2HeadBucket(r2);
+    await probeBackupStorage(storage);
   } catch (err) {
     process.stderr.write(`backup-runner: schedule: ${errorMessage(err)}\n`);
     return 1;
   }
-  process.stdout.write(`backup-runner: schedule: R2 reachable bucket=${r2.bucket}\n`);
+  process.stdout.write(`backup-runner: schedule: storage ok bucket=${storage.bucket}\n`);
 
   const { db, pool } = createDatabase({ lockTimeoutMs: LOCK_WAIT_TIMEOUT_MS });
 
@@ -301,7 +299,7 @@ interface BackupHandlerDeps {
 function buildBackupDeps(env: Env, backup: BackupConfig, db: Database): BackupHandlerDeps {
   return {
     db,
-    uploader: createR2Uploader(backup.r2),
+    uploader: createBackupUploader(backup.storage),
     dumpSource: pgDumpSource(env.DATABASE_URL),
     verifyManifest: ephemeralPgVerify(),
     encrypt: ageEncrypt(backup.recipient),
@@ -359,8 +357,8 @@ interface DrillHandlerDeps {
 function buildDrillDeps(env: Env, backup: BackupConfig, db: Database): DrillHandlerDeps {
   return {
     db,
-    uploader: createR2Uploader(backup.r2),
-    downloader: createR2Downloader(backup.r2),
+    uploader: createBackupUploader(backup.storage),
+    downloader: createBackupDownloader(backup.storage),
     verifyManifest: ephemeralPgVerify(),
     identityPath: env.BACKUP_AGE_IDENTITY_PATH,
   };
@@ -422,7 +420,7 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
 // ---------------------------------------------------------------
 
 export interface BackupConfig {
-  r2: R2Config;
+  storage: BackupStorageConfig;
   recipient: string;
 }
 
@@ -438,12 +436,12 @@ export function backupConfigFromEnv(env: Env): BackupConfig {
   }
   // featureStatus has checked that each value is a non-empty string.
   return {
-    r2: {
-      endpoint: env.R2_ENDPOINT as string,
-      bucket: env.R2_BUCKET as string,
-      accessKeyId: env.R2_ACCESS_KEY_ID as string,
-      secretAccessKey: env.R2_SECRET_ACCESS_KEY as string,
-      region: env.R2_REGION,
+    storage: {
+      endpoint: env.BACKUP_STORAGE_ENDPOINT as string,
+      bucket: env.BACKUP_STORAGE_BUCKET as string,
+      accessKeyId: env.BACKUP_STORAGE_ACCESS_KEY as string,
+      secretAccessKey: env.BACKUP_STORAGE_SECRET_KEY as string,
+      region: env.BACKUP_STORAGE_REGION as string,
     },
     recipient: env.BACKUP_AGE_RECIPIENT as string,
   };

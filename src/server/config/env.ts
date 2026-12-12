@@ -108,7 +108,7 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   // STORAGE_* is the app server's MinIO surface (attachments). The backup
-  // service (ADR-0020) doesn't touch it — it uses R2_* instead. Optional
+  // service (ADR-0020) doesn't touch it — it uses BACKUP_STORAGE_* instead. Optional
   // here so the shared validateEnvRuntime() call in backup-runner.ts doesn't
   // reject for vars the backup path never reads; `assertAppServerEnv()`
   // below (called only from start.ts) enforces presence for the app path.
@@ -240,11 +240,11 @@ export const envSchema = z.object({
   // and test run without backup; production requires them
   // (`checkBackupInProduction`, AC-774).
   // ---------------------------------------------------------------
-  R2_ACCESS_KEY_ID: z.string().optional(),
-  R2_SECRET_ACCESS_KEY: z.string().optional(),
-  R2_ENDPOINT: z.string().optional(),
-  R2_BUCKET: z.string().optional(),
-  R2_REGION: z.string().default('auto'),
+  BACKUP_STORAGE_ACCESS_KEY: z.string().optional(),
+  BACKUP_STORAGE_SECRET_KEY: z.string().optional(),
+  BACKUP_STORAGE_ENDPOINT: z.string().optional(),
+  BACKUP_STORAGE_BUCKET: z.string().optional(),
+  BACKUP_STORAGE_REGION: z.string().optional(),
   /** Public age recipient (asymmetric). Encryption fails fast if empty
    * to preserve the "no plaintext at rest" invariant (AC-167).
    *
@@ -491,22 +491,22 @@ export function validateEnvRuntime(): Env {
   return parseAndAggregate(process.env, { runAllGuards: false });
 }
 
-const r2Schema = envSchema.pick({
-  R2_ENDPOINT: true,
-  R2_BUCKET: true,
-  R2_ACCESS_KEY_ID: true,
-  R2_SECRET_ACCESS_KEY: true,
-  R2_REGION: true,
+const backupStorageSchema = envSchema.pick({
+  BACKUP_STORAGE_ENDPOINT: true,
+  BACKUP_STORAGE_BUCKET: true,
+  BACKUP_STORAGE_ACCESS_KEY: true,
+  BACKUP_STORAGE_SECRET_KEY: true,
+  BACKUP_STORAGE_REGION: true,
 });
-export type R2Env = z.infer<typeof r2Schema>;
+export type BackupStorageEnv = z.infer<typeof backupStorageSchema>;
 
 /**
- * Only the R2 values, through the same schema. For the backup-runner
+ * Only the backup storage values, through the same schema. For the backup-runner
  * operator subcommands (#1241), which run without the app's
  * configuration: no database, no recipient.
  */
-export function r2EnvRuntime(): R2Env {
-  return r2Schema.parse(process.env);
+export function backupStorageEnvRuntime(): BackupStorageEnv {
+  return backupStorageSchema.parse(process.env);
 }
 
 /**
@@ -622,10 +622,11 @@ type GuardSource = {
   BOOTSTRAP_ADMIN_USERNAME?: string | undefined;
   BOOTSTRAP_ADMIN_PASSWORD?: string | undefined;
   VAPID_PRIVATE_KEY?: string | undefined;
-  R2_ACCESS_KEY_ID?: string | undefined;
-  R2_SECRET_ACCESS_KEY?: string | undefined;
-  R2_ENDPOINT?: string | undefined;
-  R2_BUCKET?: string | undefined;
+  BACKUP_STORAGE_ACCESS_KEY?: string | undefined;
+  BACKUP_STORAGE_SECRET_KEY?: string | undefined;
+  BACKUP_STORAGE_ENDPOINT?: string | undefined;
+  BACKUP_STORAGE_BUCKET?: string | undefined;
+  BACKUP_STORAGE_REGION?: string | undefined;
   BACKUP_AGE_RECIPIENT?: string | undefined;
 };
 

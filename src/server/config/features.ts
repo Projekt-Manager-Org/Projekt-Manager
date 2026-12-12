@@ -30,10 +30,11 @@ export interface FeatureCatalogEntry {
 /** The values the backup needs. Exported on its own because production
  * requires every one of them (AC-774, `checkBackupInProduction`). */
 export const BACKUP_REQUIRES = [
-  'R2_ACCESS_KEY_ID',
-  'R2_SECRET_ACCESS_KEY',
-  'R2_ENDPOINT',
-  'R2_BUCKET',
+  'BACKUP_STORAGE_ACCESS_KEY',
+  'BACKUP_STORAGE_SECRET_KEY',
+  'BACKUP_STORAGE_ENDPOINT',
+  'BACKUP_STORAGE_BUCKET',
+  'BACKUP_STORAGE_REGION',
   'BACKUP_AGE_RECIPIENT',
 ] as const satisfies readonly (keyof Env)[];
 

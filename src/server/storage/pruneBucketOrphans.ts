@@ -28,7 +28,7 @@
  * (AttachmentService), `invoices/…` (InvoiceBinaryService) — both rows
  * in the `attachments` table — and `__probe/…`, the deploy-preflight
  * sentinels (`deploy-preflight-cli.ts`), which have no row and never
- * will. Backups live in a separate R2 bucket; takeout staging is local
+ * will. Backups live in a separate bucket; takeout staging is local
  * VPS disk. So `attachments` indexes everything under the two app
  * namespaces, and `RESERVED_KEY_PREFIXES` (`keyNamespaces.ts`) carves out the third.
  *

@@ -36,7 +36,7 @@ export const PG_DUMP_MAGIC = 'PGDMP';
 export const AGE_ARMOR_PREFIX = 'age-encryption.org/';
 
 /**
- * Stub uploader that records every call. No network, no R2.
+ * Stub uploader that records every call. No network, no object store.
  * Tests assert on the recorded call lists and spies.
  */
 export function makeStubUploader(overrides: Partial<BackupUploader> = {}): {

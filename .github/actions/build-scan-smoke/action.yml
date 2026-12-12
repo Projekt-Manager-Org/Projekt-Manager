@@ -265,13 +265,13 @@ runs:
     #     inlined JSON import so the specific ENOENT can't recur)
     #
     # Cheap defence: boot the full stack with the in-stack MinIO standing
-    # in as the R2 target. Confirm the scheduler logged its
+    # in as the backup target. Confirm the scheduler logged its
     # registered-jobs lines (catches a schedule-registration regression in
     # scheduleSubcommand), then run one `node backup-runner.js run` cycle
     # end to end. MinIO is S3-compatible for every call the uploader makes
-    # (HeadBucket / PutObject / GetObject / ListObjectsV2), so this
-    # exercises the real pipeline including the startup R2 HeadBucket
-    # probe and the ephemeral-pg spawn under the postgres UID. An
+    # (PutObject / GetObject / ListObjectsV2), so this exercises the real
+    # pipeline including the startup storage probe (AC-799, AC-800) and the
+    # ephemeral-pg spawn under the postgres UID. An
     # env-schema error, spawn-quoting crash, peer-auth failure, missing
     # binary, or schedule-registration regression all surface here.
     #
@@ -310,19 +310,13 @@ runs:
         STORAGE_ACCESS_KEY: pmappsmoke
         STORAGE_SECRET_KEY: pmappsmokesecret
         CLOUDFLARE_API_TOKEN: smoke
-        # R2 target points at the in-stack MinIO. The backup
-        # container's schedule subcommand (backup-runner.ts) runs
-        # an authenticated HeadBucket probe on startup and exits
-        # non-zero on any failure — an unreachable endpoint or a
-        # missing bucket would crash the container into a restart
-        # loop before any tick could be exercised. A reachable,
-        # authenticated target lets the probe, the schedule
-        # registration, and the upload pipeline run end to end.
-        R2_ACCESS_KEY_ID: minioadmin
-        R2_SECRET_ACCESS_KEY: smoke123
-        R2_ENDPOINT: http://storage:9000
-        R2_BUCKET: projekt-manager-backup-smoke
-        R2_REGION: auto
+        # Backup target: the app's MinIO bucket and restricted user —
+        # the startup probe refuses a credential that can destroy
+        # versions (AC-799), so root would crash-loop the container.
+        # Endpoint and region come from STORAGE_* via compose.
+        BACKUP_STORAGE_ACCESS_KEY: pmappsmoke
+        BACKUP_STORAGE_SECRET_KEY: pmappsmokesecret
+        BACKUP_STORAGE_BUCKET: projekt-manager
         # App-side env vars normally sourced from .env on the VPS.
         DOMAIN: smoke.invalid
         WG_BIND_IP: 127.0.0.1
@@ -368,10 +362,9 @@ runs:
         # Explicit service list — caddy is skipped because it tries
         # to provision a TLS cert against the fake DOMAIN/token and
         # would otherwise dominate the log with ACME retries. Backup
-        # is deferred until the R2 bucket exists on MinIO, otherwise
-        # the schedule subcommand's startup HeadBucket probe would
-        # 404 and the container would restart-loop. COMPOSE_FILE in
-        # env: above picks up the minio overlay automatically.
+        # waits for storage-init: its startup probe needs the bucket and
+        # the restricted user. COMPOSE_FILE in env: above picks up the
+        # minio overlay automatically.
         docker compose up -d db storage storage-init app
         echo "::endgroup::"
 
@@ -439,15 +432,23 @@ runs:
         fi
         echo "::endgroup::"
 
-        echo "::group::Create R2 smoke bucket on MinIO"
-        # One-off mc container attached to the compose network,
-        # reusing the storage-init service definition so no network-
-        # name lookup is needed. --no-deps skips depends_on resolution
-        # (storage is already up); -T disables TTY for cleaner logs.
-        docker compose run --rm --no-deps -T \
-          --entrypoint /bin/sh \
-          storage-init \
-          -c "mc alias set local http://storage:9000 \"\$MINIO_ROOT_USER\" \"\$MINIO_ROOT_PASSWORD\" && mc mb --ignore-existing local/${R2_BUCKET}"
+        echo "::group::Backup refuses a key that can destroy versions? (AC-799)"
+        # The negative half of the startup probe, against MinIO's real
+        # answer: root may delete versions, so `schedule` must exit
+        # non-zero before registering any job.
+        set +e
+        refuse_out=$(timeout 60 docker compose --profile backup run --rm --no-deps -T \
+          -e BACKUP_STORAGE_ACCESS_KEY="$MINIO_ROOT_USER" \
+          -e BACKUP_STORAGE_SECRET_KEY="$MINIO_ROOT_PASSWORD" \
+          backup 2>&1)
+        refuse_rc=$?
+        set -e
+        echo "$refuse_out"
+        if [ "$refuse_rc" = "0" ] || [ "$refuse_rc" = "124" ] \
+          || ! printf '%s' "$refuse_out" | grep -q "Refusing to start"; then
+          echo "::error::backup started with a key that can destroy versions (rc=$refuse_rc)"
+          exit 1
+        fi
         echo "::endgroup::"
 
         echo "::group::Bring up backup container"
@@ -455,7 +456,7 @@ runs:
         echo "::endgroup::"
 
         echo "::group::Backup container stable? (up to 20s)"
-        # Poll briefly so we don't race the startup R2 probe — the
+        # Poll briefly so we don't race the startup storage probe — the
         # probe runs early in scheduleSubcommand and the container
         # reports 'running' before the probe has had a chance to
         # crash it. A stable container in this window passed the
