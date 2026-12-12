@@ -91,9 +91,12 @@
       "matchPackageNames": ["caddy"]
     },
     {
-      "description": "Node versions come from the `node` Docker image, never from nodejs.org. The four pins scripts/check-node-pin.sh holds together all track the image: the `FROM node:` tags via the dockerfile manager, .nvmrc and package.json devEngines.runtime via the customManager below. So they advance in one PR, and only to a release whose image is published. The built-in sources for the latter two (nvm, npm) read node-version, which runs hours to days ahead of the image: the grouped PR then bumped only those two (#1266).",
-      "matchDatasources": ["node-version"],
-      "enabled": false
+      "description": "Node versions come from the `node` Docker image, never from nodejs.org. The four pins scripts/check-node-pin.sh holds together all look the image up: the `FROM node:` tags by default, .nvmrc (nvm) and package.json devEngines.runtime (npm) through overrideDatasource. So they advance in one PR, and only to a release whose image is published. Left on their default node-version datasource, the latter two ran hours to days ahead of the image, and the grouped PR bumped only them (#1266). extractVersion keeps the `-alpine` tags the Dockerfiles use and strips the suffix: these pins hold the bare version. Versioning stays `node`, the same as workarounds:nodeDockerVersioning gives the `FROM node:` tags. Keyed on manager and name, not datasource: rules re-apply after the override, when the dep reads `docker`, and config:best-practices' docker:pinDigests would then try to write a digest these files have no place for (#637).",
+      "matchManagers": ["nvm", "npm"],
+      "matchPackageNames": ["node"],
+      "overrideDatasource": "docker",
+      "extractVersion": "^(?<version>\\d+\\.\\d+\\.\\d+)-alpine$",
+      "pinDigests": false
     },
     {
       "description": "Suppress abandonment-heuristic false positives — release-date heuristic misfires on stable / maintenance-mode libs. Per-dep rationale + per-row verification dates in docs/ops/dep-management.md § Abandonment-flag verdicts. 3 years keeps real abandonment within range while filtering current noise.",
@@ -205,18 +208,6 @@
       "depNameTemplate": "caddy",
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
-    },
-    {
-      "customType": "regex",
-      "description": "Node version in .nvmrc and package.json devEngines.runtime, against the `node` Docker image (why: the node-version packageRule above). extractVersion keeps the `-alpine` tags the Dockerfiles use and strips the suffix: these pins hold the bare version. Versioning comes from workarounds:nodeDockerVersioning (config:best-practices), as for the `FROM node:` tags; set none here, or the two sides can disagree on a major. The devEngines pattern expects `name` before `version`; if it stops matching, the next Node PR fails scripts/check-node-pin.sh.",
-      "managerFilePatterns": ["/^\\.nvmrc$/", "/^package\\.json$/"],
-      "matchStrings": [
-        "^(?<currentValue>\\d+\\.\\d+\\.\\d+)\\s*$",
-        "\"runtime\":\\s*\\{\\s*\"name\":\\s*\"node\",\\s*\"version\":\\s*\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
-      ],
-      "depNameTemplate": "node",
-      "datasourceTemplate": "docker",
-      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)-alpine$"
     },
     {
       "customType": "regex",
