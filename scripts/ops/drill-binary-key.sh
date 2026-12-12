@@ -56,7 +56,7 @@ read -rp "Is that your upload? [y/N] " mine || mine=""
 read -rp "Delete it in the app, then press Enter. " _ || op_die "no input"
 
 # The drill proves the copy pasted below; drills.md cycles through them.
-read -rp "Which copy of the binary keyring will you paste — password manager, or off-system copy A, B, ...? [password manager] " copy
+read -rp "Keyring copy under test, for the record — drills rotate through them (drills.md) [password manager]: " copy
 copy="${copy:-password manager}"
 
 read -rp "B2 read-only recovery key (object-storage-provisioning.md) — keyID: " access_key

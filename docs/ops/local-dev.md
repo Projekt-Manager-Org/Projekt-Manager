@@ -34,7 +34,7 @@ On any other platform (macOS, Windows, non-Debian Linux), install Docker Engine 
 nvm install && nvm alias default "$(cat .nvmrc)"
 npm install
 cp .env.example .env
-scripts/binary-key/init-local-key.sh  # generates the dev age identity, writes it into .env
+scripts/binary-key/init-local-key.sh  # dev age key kept on disk: no paste on each start
 ```
 
 The `.env.example` defaults are dev-ready: `NODE_ENV=development`, `SEED=true`, `DOMAIN=localhost`. No Cloudflare token or bootstrap vars needed.

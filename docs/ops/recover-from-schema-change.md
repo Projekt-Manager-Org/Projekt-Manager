@@ -14,12 +14,12 @@ column "<X>" of relation "<T>" does not exist
 
 ## 1. Wipe and redeploy VPS
 
-On the VPS, as a privileged operator user:
+On the VPS, as `deploy`:
 
 ```bash
-sudo -u deploy docker rm -f projekt-manager-app-1 projekt-manager-db-1
-sudo -u deploy docker volume rm projekt-manager_pgdata
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+docker rm -f projekt-manager-app-1 projekt-manager-db-1
+docker volume rm projekt-manager_pgdata
+/opt/projekt-manager/scripts/deploy.sh
 ```
 
 Fresh DB; baseline applies; live schema = `schema.ts`.
