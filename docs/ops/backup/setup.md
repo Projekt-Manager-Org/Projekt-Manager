@@ -55,7 +55,7 @@ b2 key create --bucket "$B" prmng-backup listFiles,readFiles,writeFiles,readBuck
 b2 account clear
 ```
 
-One password-manager entry: `keyId`, `applicationKey`, the bucket, and `STORAGE_ENDPOINT` / `STORAGE_REGION` from the VPS `.env` — a restore without the VPS has no `.env`. §3 pushes the key to the VPS.
+Password manager: `keyId`, `applicationKey`. §3 pushes the key to the VPS.
 
 No `deleteFiles`: the backup refuses to start with a key that can destroy versions ([AC-799](../../spec/verification.md#1522-backup-and-recovery)). `readBucketRetentions` lets it check the lock ([AC-800](../../spec/verification.md#1522-backup-and-recovery)).
 
@@ -70,7 +70,7 @@ b2 key create --bucket "$B" prmng-backup-recovery listFiles,readFiles
 b2 account clear
 ```
 
-Password manager only, not on the VPS: `keyId`, `applicationKey`, plus the §1.2 entry's bucket, endpoint and region. Same pattern as the binaries' [recovery key](../object-storage-provisioning.md#recovery-key-read-only).
+Password manager only, not on the VPS: `keyId`, `applicationKey`, the bucket, and `STORAGE_ENDPOINT` / `STORAGE_REGION` from the VPS `.env` — a restore without the VPS has no `.env`. Same pattern as the binaries' [recovery key](../object-storage-provisioning.md#recovery-key-read-only).
 
 ## 2. Generate the age key pair
 
@@ -116,9 +116,11 @@ First-run expectations, in order (next scheduled tick — see [overview.md § Ca
 3. Three objects appear in the bucket: `daily/<iso>.dump.age`, `daily/<iso>.manifest.json.age`, and `status/latest.json`.
 4. Signed in as an owner, the freshness badge in the header turns green — or red `Drill: noch nie ausgeführt` until the first Tier 2 drill runs, which is expected until the backup key is loaded per [drills.md](drills.md).
 
-Sanity-check the status mirror from the workstation (`b2 account authorize` with the backup storage key):
+Sanity-check the status mirror from the workstation:
 
 ```bash
+b2 account authorize   # backup recovery key (§1.3); prompts
+B=prmng-backups        # §1.1's name
 b2 file download "b2://$B/status/latest.json" /tmp/latest.json && jq . /tmp/latest.json
 b2 account clear
 ```

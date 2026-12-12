@@ -35,6 +35,10 @@ Deny-listed (do **not** set):
 - Governance retention — bypassable by capability; defeats the layered defense.
 - Bucket-wide legal-hold defaults.
 
+### Spend caps (account-wide)
+
+**Payment method on file:** B2 → Caps & Alerts, daily caps well above normal cost; alerts fire at 75% and 100%. A reached cap stops what it counts — storage: uploads; Class B: downloads (attachments, drills, restores); Class C: listing (backup start). Locked versions can't be deleted to get under a storage cap: raise it.
+
 ## App key — via `b2` CLI
 
 The B2 web UI cannot create capability-restricted keys; it grants only coarse Read / Write. Use the CLI (`uv tool install b2` or `pipx install b2`):
@@ -92,10 +96,6 @@ The master key has `deleteFiles` and can destroy versions outside their retentio
 - Never set as `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` on any running service.
 
 App-key rotation: create the new key first, deploy the new credentials, verify, then revoke the old key with `b2 key delete <oldKeyId>`.
-
-### Spend caps
-
-**Payment method on file:** set daily caps in B2 → Caps & Alerts. Alerts mail at 75% and 100% of a cap. A reached cap blocks uploads, the app's and the backups', so set caps well above normal daily cost.
 
 ### Recovery key (read-only)
 
