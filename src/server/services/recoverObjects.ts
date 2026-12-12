@@ -3,7 +3,8 @@
  * § Self-describing objects).
  *
  * Decrypts every object version written at or after a cutoff using only
- * the binary `age` identity and each object's own metadata — no database.
+ * the binary `age` identity and each object's own body header (version 2)
+ * or metadata (version 1) — no database.
  * It recovers what a Layer 2 restore orphans (AC-368) and is what the
  * monthly binary-key drill runs (AC-374). The CLI wrapper is
  * `scripts/binary-key/recover-objects.ts`.
@@ -30,6 +31,7 @@ import { decryptInvoicePayload } from './invoice/payloadCrypto.js';
 import { KeyEnvelopeService } from './KeyEnvelopeService.js';
 import { AGE_KEYGEN_BIN } from '../storage/binaryIdentity.js';
 import { fromObjectMetadata } from '../storage/objectMetadata.js';
+import { parseObjectBody } from '../../domain/objectBody.js';
 import { isReservedKey } from '../storage/keyNamespaces.js';
 
 const execFileAsync = promisify(execFile);
@@ -175,9 +177,12 @@ async function recoverVersion(
     const head = await s3.send(new HeadObjectCommand(objectRef));
     const meta = fromObjectMetadata(head.Metadata);
     invoiceNumber = meta.invoiceNumber;
-    if (!meta.envelope) throw new Error('object metadata carries no wrapped envelope');
-    if (!isKnownWrappedDekVersion(meta.envelope.wrappedDekVersion)) {
-      throw new Error(`envelope format unknown: ${meta.envelope.wrappedDekVersion}`);
+    const format = meta.wrappedDekVersion;
+    if (format === undefined || !isKnownWrappedDekVersion(format)) {
+      throw new Error(`envelope format unknown: ${String(format)}`);
+    }
+    if (format === 1 && !meta.legacyWrappedDek) {
+      throw new Error('version-1 object metadata carries no wrapped envelope');
     }
     // The key comes from the bucket listing — untrusted. Refuse any key
     // that would resolve outside the output directory.
@@ -187,9 +192,15 @@ async function recoverVersion(
       throw new Error('object key escapes the output directory');
     }
 
-    const dek = await envelopes.unwrap(Buffer.from(meta.envelope.wrappedDek, 'base64'));
-    const body = await s3.send(new GetObjectCommand(objectRef));
-    const ciphertext = await body.Body!.transformToByteArray();
+    const response = await s3.send(new GetObjectCommand(objectRef));
+    const body = await response.Body!.transformToByteArray();
+    // Version 2 carries its envelope in the body header, version 1 in
+    // metadata (ADR-0024 § Envelope format version).
+    const { envelope, ciphertext } =
+      format === 2
+        ? parseObjectBody(body)
+        : { envelope: Buffer.from(meta.legacyWrappedDek!, 'base64'), ciphertext: body };
+    const dek = await envelopes.unwrap(envelope);
     const plaintext = decryptInvoicePayload(ciphertext, dek);
 
     await mkdir(path.dirname(target), { recursive: true, mode: DIR_MODE });

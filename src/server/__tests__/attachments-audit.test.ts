@@ -59,11 +59,12 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
-import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import { getEnv } from '../config/env.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
-import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import {
+  initAttachment,
+  stageObjects,
+  uploadAttachment,
+} from '../../test/fixtures/attachmentUpload.js';
 
 const year = new Date().getFullYear();
 
@@ -122,49 +123,17 @@ async function projectNumberTitleById(
 }
 
 /**
- * Drive init → stage backing ciphertext bytes → complete for one
- * attachment, returning its id. Shared by the tests that need a
- * `ready` row carrying an `attachment:add` audit row (AC-427: the row
- * is written at complete, not at init). Sizes match the photo fixture's
- * ciphertext defaults (120_028 original + 8_064 thumbnail) and the
- * content-type is the sentinel `application/octet-stream` (ADR-0024) so
- * the complete-time HEAD verification passes.
+ * Upload one attachment through to `ready`, returning its id. Shared by
+ * the tests that need a `ready` row carrying an `attachment:add` audit
+ * row (AC-427: the row is written at complete, not at init).
  */
 async function stageAndComplete(
   ownerToken: string,
   projectId: string,
   initBody: Record<string, unknown>,
 ): Promise<string> {
-  const initRes = await authPost(
-    ownerToken,
-    `/api/projects/${projectId}/attachments/init`,
-    initBody,
-  );
-  expect(initRes.statusCode).toBe(201);
-  const body = initRes.json();
-  const attachmentId = body.attachment.id as string;
-
-  const env = getEnv();
-  const s = createStorageClientFromEnv(env);
-  await s.upload(
-    body.attachment.originalKey,
-    Buffer.alloc(120_028, 0xff),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-  await s.upload(
-    body.attachment.thumbKey,
-    Buffer.alloc(8_064, 0xaa),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-
-  const completeRes = await authPost(
-    ownerToken,
-    `/api/projects/${projectId}/attachments/${attachmentId}/complete`,
-  );
-  expect(completeRes.statusCode).toBe(200);
-  return attachmentId;
+  const { init } = await uploadAttachment(ownerToken, projectId, initBody);
+  return init.attachment.id;
 }
 
 describe('Attachment audit contract (AC-427)', () => {
@@ -197,33 +166,10 @@ describe('Attachment audit contract (AC-427)', () => {
     // yet, so we can pin the "init writes no audit row" leg before the
     // finalize. (We can't reuse stageAndComplete here — it completes in
     // one shot; this test needs the count between init and complete.)
-    const initRes = await authPost(
-      ownerToken,
-      `/api/projects/${projectId}/attachments/init`,
-      photoInitBody({ fileName: 'vertrag-audit.jpg', sizeBytes: 4321, label: 'foto' }),
-    );
-    expect(initRes.statusCode).toBe(201);
-    const body = initRes.json();
-    const attachmentId = body.attachment.id as string;
-
-    // Stage backing ciphertext bytes so the complete-time HEAD verify
-    // passes. Sizes match the declared ciphertext sizes (the original's
-    // derived from `sizeBytes`, the fixture's 8_064 thumbnail);
-    // content-type is the sentinel per ADR-0024.
-    const env = getEnv();
-    const s = createStorageClientFromEnv(env);
-    await s.upload(
-      body.attachment.originalKey,
-      Buffer.alloc(4321 + GCM_OVERHEAD_BYTES, 0xff),
-      'application/octet-stream',
-      TEST_OBJECT_METADATA,
-    );
-    await s.upload(
-      body.attachment.thumbKey,
-      Buffer.alloc(8_064, 0xaa),
-      'application/octet-stream',
-      TEST_OBJECT_METADATA,
-    );
+    const initBody = photoInitBody({ fileName: 'vertrag-audit.jpg', sizeBytes: 4321 });
+    const init = await initAttachment(ownerToken, projectId, initBody);
+    const attachmentId = init.attachment.id;
+    await stageObjects(ownerToken, projectId, init, initBody);
 
     const afterInit = await countAuditRows();
 

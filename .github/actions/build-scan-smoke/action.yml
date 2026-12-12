@@ -353,8 +353,8 @@ runs:
         # playwright.config.ts; the private half is loaded into the
         # app's tmpfs further down (after compose up but before the
         # boot probe runs — see "Load binary identity" group).
-        # X25519 until #1240; explicit, as age >= 1.4 defaults to PQ.
-        BINARY_IDENTITY=$(age-keygen -pq=false 2>/dev/null)
+        # Post-quantum, as BINARY_AGE_RECIPIENT requires.
+        BINARY_IDENTITY=$(age-keygen -pq 2>/dev/null)
         BINARY_RECIPIENT=$(printf '%s' "$BINARY_IDENTITY" | age-keygen -y)
         export BINARY_AGE_RECIPIENT="$BINARY_RECIPIENT"
 

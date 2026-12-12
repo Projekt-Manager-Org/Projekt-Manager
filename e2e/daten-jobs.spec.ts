@@ -18,6 +18,7 @@ import {
   SEED_USERS,
 } from '../src/test/seedAssumptions.js';
 import { STRINGS } from '../src/config/strings.js';
+import { ciphertextOf } from '../src/domain/objectBody.js';
 import { expectByteText, KIB } from './byte-format';
 import { STORAGE_STATES } from './storage-states';
 import { clickView } from './nav-helpers';
@@ -223,11 +224,9 @@ async function seedAttachmentsOnFirstProject(
   for (const f of fixtures) {
     const { dek, ciphertext } = await encryptForUpload(f.plaintext);
     const dekMaterial = dek.toString('base64');
-    const ciphertextSizeBytes = ciphertext.byteLength;
-    const ciphertextContentMd5 = md5Base64(ciphertext);
 
-    // 1. init — server creates a 'pending' row and signs a presigned PUT for
-    //    the ciphertext.
+    // 1. init — server creates a 'pending' row and answers the header
+    //    (length prefix + wrapped DEK) the object must open with.
     const initRes = await request.post(`/api/projects/${projectId}/attachments/init`, {
       data: {
         fileName: f.fileName,
@@ -236,8 +235,6 @@ async function seedAttachmentsOnFirstProject(
         label: f.label,
         hasThumbnail: f.hasThumbnail,
         dekMaterial,
-        ciphertextSizeBytes,
-        ciphertextContentMd5,
       },
     });
     if (!initRes.ok()) {
@@ -250,7 +247,7 @@ async function seedAttachmentsOnFirstProject(
         createdAt: string;
         createdBy: { id: string } | string | null;
       };
-      originalUpload: { url: string; headers: Record<string, string> };
+      originalHeader: string;
     };
     const id = initBody.attachment.id;
     const createdAt = initBody.attachment.createdAt;
@@ -260,18 +257,26 @@ async function seedAttachmentsOnFirstProject(
         : (initBody.attachment.createdBy?.id ?? null);
     if (!createdBy) throw new Error(`seed: createdBy null on ${f.fileName}`);
 
-    // 2. PUT presigned URL with the ciphertext bytes. Strip the forbidden
-    //    `Content-Length` header — Playwright's `request.put` computes it
-    //    itself, matching the browser path. Other signed headers
-    //    (Content-Type, Content-MD5) ride verbatim.
+    // 2. sign the body (header || ciphertext) by its MD5, then PUT it.
+    //    Strip the forbidden `Content-Length` header — Playwright's
+    //    `request.put` computes it itself, matching the browser path.
+    //    Other signed headers (Content-Type, Content-MD5) ride verbatim.
+    const body = Buffer.concat([Buffer.from(initBody.originalHeader, 'base64'), ciphertext]);
+    const signRes = await request.post(`/api/projects/${projectId}/attachments/${id}/sign`, {
+      data: { contentMd5: md5Base64(body) },
+    });
+    expect(signRes.ok(), `sign failed for ${f.fileName}`).toBe(true);
+    const { originalUpload } = (await signRes.json()) as {
+      originalUpload: { url: string; headers: Record<string, string> };
+    };
     const safeHeaders: Record<string, string> = {};
-    for (const [k, v] of Object.entries(initBody.originalUpload.headers)) {
+    for (const [k, v] of Object.entries(originalUpload.headers)) {
       if (k.toLowerCase() === 'content-length') continue;
       safeHeaders[k] = v;
     }
-    const putRes = await request.put(initBody.originalUpload.url, {
+    const putRes = await request.put(originalUpload.url, {
       headers: safeHeaders,
-      data: ciphertext,
+      data: body,
     });
     expect(putRes.ok(), `PUT presigned URL failed for ${f.fileName}`).toBe(true);
 
@@ -1178,21 +1183,22 @@ test('AC-586 / AC-594 / AC-161 / AC-584 / AC-604: export → import → export �
   }
 
   // Download-URL plaintext byte-equality. The endpoint hands `{ url,
-  // expiresAt, dekMaterial }`; fetch the ciphertext, AES-256-GCM-decrypt with
-  // the unwrapped DEK, and compare against the source plaintext bytes.
+  // expiresAt, dekMaterial, wrappedDekVersion }`; fetch the object, take its
+  // ciphertext for that format, AES-256-GCM-decrypt with the unwrapped DEK,
+  // and compare against the source plaintext bytes.
   for (const src of attachments) {
     const dl = await page.request.get(
       `/api/projects/${projectId}/attachments/${src.id}/download-url?variant=original`,
     );
     expect(dl.ok()).toBe(true);
-    const { url, dekMaterial } = (await dl.json()) as {
+    const { url, dekMaterial, wrappedDekVersion } = (await dl.json()) as {
       url: string;
       dekMaterial: string;
+      wrappedDekVersion: number;
     };
     const ctRes = await page.request.get(url);
     expect(ctRes.ok()).toBe(true);
-    const ctBuf = await ctRes.body();
-    const ciphertext = new Uint8Array(ctBuf);
+    const ciphertext = ciphertextOf(new Uint8Array(await ctRes.body()), wrappedDekVersion);
     // `nonce(12) || ciphertext || authTag(16)` per ADR-0024 §Encryption.
     const nonce = ciphertext.slice(0, 12);
     const body = ciphertext.slice(12);

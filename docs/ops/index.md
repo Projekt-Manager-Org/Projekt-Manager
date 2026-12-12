@@ -63,7 +63,7 @@ A recipient check needs no file: `stty -echo; age-keygen -y; stty echo`, paste, 
 
 ### New identity
 
-Backup: `-pq`. Binary: `-pq=false` (X25519 until #1240).
+Both keys: `-pq`.
 
 ```bash
 W="$XDG_RUNTIME_DIR/age-work"

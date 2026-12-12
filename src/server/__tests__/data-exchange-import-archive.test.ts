@@ -39,8 +39,8 @@
  *     staged file and nulling `archiveRef`.
  *   - AC-439, AC-440 — every object the job writes (original,
  *     regenerated thumbnail, invoice PDF) carries its own wrapped
- *     envelope + version as object metadata; the invoice PDF also its
- *     number.
+ *     envelope in its body header and its format version as object
+ *     metadata; the invoice PDF also its number.
  *   - AC-365 — an attachment an envelope invoice references as its
  *     rendered PDF is restored into the invoice namespace, under the
  *     invoice lock, off the attachment surface. The file runs with
@@ -107,12 +107,12 @@ import { stagedArtifactPath } from '../services/takeout-staging.js';
 import { subscribe, unsubscribe, type SseConnection } from '../sse/bus.js';
 import { getEnv } from '../config/env.js';
 import {
-  headObjectMetadata,
+  expectSelfDescribing,
+  expectedHeader,
+  putRawObject,
   META_INVOICE_NUMBER,
-  META_WRAPPED_DEK,
   META_WRAPPED_DEK_VERSION,
 } from '../../test/storageObjectMetadata.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 
 const migrationsFolder = path.resolve(
@@ -208,9 +208,6 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
     const tag = cipher.getAuthTag();
     const ciphertext = Buffer.concat([nonce, body, tag]); // nonce(12)||ct||tag(16)
 
-    const originalKey = `attachments/${projectId}/${id}.orig`;
-    await storage.upload(originalKey, ciphertext, 'application/octet-stream', TEST_OBJECT_METADATA);
-
     const svc = new KeyEnvelopeService({ recipient, identity });
     let wrapped: string;
     try {
@@ -218,6 +215,11 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
     } finally {
       svc.close();
     }
+
+    // A version-2 object, written around the code under test.
+    const originalKey = `attachments/${projectId}/${id}.orig`;
+    const stored = Buffer.concat([expectedHeader(wrapped), ciphertext]);
+    await putRawObject(originalKey, stored, { [META_WRAPPED_DEK_VERSION]: '2' });
 
     // Seeded WITHOUT a thumbnail (has_thumbnail FALSE, thumb columns null):
     // the export carries only originals (EnvelopeAttachment has no thumb), so
@@ -229,7 +231,7 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
          wrapped_dek, wrapped_dek_version)
       VALUES (${id}, ${projectId}, 'ready', ${kind}, ${label},
               ${opts.fileName}, ${mimeType}, ${opts.plaintext.length},
-              ${ciphertext.length}, ${originalKey}, FALSE, ${wrapped}, 1)
+              ${stored.length}, ${originalKey}, FALSE, ${wrapped}, 2)
     `);
     return { id, plaintext: opts.plaintext, fileName: opts.fileName };
   }
@@ -512,8 +514,9 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       // SOURCE plaintext. This is the re-encrypted-server-side proof —
       // a fresh DEK was wrapped under the instance recipient and the
       // ciphertext PUT to storage (AC-594).
+      await expectSelfDescribing(row.original_key, row.wrapped_dek);
       const dl = await storage.download(row.original_key);
-      const ct = Buffer.from(dl.data);
+      const ct = Buffer.from(dl.data).subarray(expectedHeader(row.wrapped_dek).length);
       const svc = new KeyEnvelopeService({ recipient, identity });
       let dek: Buffer;
       try {
@@ -651,15 +654,10 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       // bigint columns come back from raw db.execute as strings — coerce.
       expect(Number(row.ciphertext_thumb_size_bytes ?? 0)).toBeGreaterThan(0);
 
-      // AC-439 — both restored objects carry their own envelope + version.
-      expect(await headObjectMetadata(row.original_key)).toMatchObject({
-        [META_WRAPPED_DEK]: row.wrapped_dek,
-        [META_WRAPPED_DEK_VERSION]: String(row.wrapped_dek_version),
-      });
-      expect(await headObjectMetadata(row.thumb_key!)).toMatchObject({
-        [META_WRAPPED_DEK]: row.wrapped_thumb_dek,
-        [META_WRAPPED_DEK_VERSION]: String(row.wrapped_dek_version),
-      });
+      // AC-439 — both restored objects carry their own envelope.
+      expect(row.wrapped_dek_version).toBe(2);
+      await expectSelfDescribing(row.original_key, row.wrapped_dek);
+      await expectSelfDescribing(row.thumb_key!, row.wrapped_thumb_dek);
 
       // Version-id capture (server-side PUT into the versioned bucket): both
       // ids are non-null so a later hide → restore can copyFromVersion. Without
@@ -671,7 +669,7 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       // The thumb ciphertext decrypts (via the freshly-wrapped thumb DEK) to a
       // real, decodable WebP no larger than the configured longest edge (320).
       const dl = await storage.download(row.thumb_key!);
-      const ct = Buffer.from(dl.data);
+      const ct = Buffer.from(dl.data).subarray(expectedHeader(row.wrapped_thumb_dek!).length);
       const svc = new KeyEnvelopeService({ recipient, identity });
       let thumbDek: Buffer;
       let originalDek: Buffer;
@@ -811,9 +809,8 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       expect(restored.length).toBe(1);
       const row = restored[0]!;
       expect(row.original_key.startsWith('invoices/')).toBe(true);
-      expect(await headObjectMetadata(row.original_key)).toMatchObject({
-        [META_WRAPPED_DEK]: row.wrapped_dek,
-        [META_WRAPPED_DEK_VERSION]: String(row.wrapped_dek_version),
+      expect(row.wrapped_dek_version).toBe(2);
+      expect(await expectSelfDescribing(row.original_key, row.wrapped_dek)).toMatchObject({
         [META_INVOICE_NUMBER]: invoice.number,
       });
 

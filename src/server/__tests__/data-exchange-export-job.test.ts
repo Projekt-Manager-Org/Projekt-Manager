@@ -56,7 +56,7 @@ import { runExportBuild } from '../services/takeout-export-runner.js';
 import { stagedArtifactPath } from '../services/takeout-staging.js';
 import { DataExchangeJobService } from '../services/DataExchangeJobService.js';
 import type { AuthUser } from '../middleware/auth.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 
 const migrationsFolder = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -1026,7 +1026,7 @@ describe('Export job — lifecycle, perms, download, audit, realtime, reaper', (
           originalKey,
           ciphertext,
           'application/octet-stream',
-          TEST_OBJECT_METADATA,
+          TEST_OBJECT_ENVELOPE,
         );
         const wrapped = Buffer.from(await svc.wrap(dek)).toString('base64');
 

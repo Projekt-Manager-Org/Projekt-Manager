@@ -22,10 +22,8 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
-import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import { getEnv } from '../config/env.js';
 import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { uploadAttachment } from '../../test/fixtures/attachmentUpload.js';
 import { BYTES_PER_GB, THRESHOLD_MONITOR } from '../../config/thresholdMonitor.js';
 import { StorageUsageService } from '../services/StorageUsageService.js';
 
@@ -76,26 +74,13 @@ describe('AC-670: an upload past the storage warn band is accepted', () => {
     expect(usedPercent).toBeGreaterThanOrEqual(THRESHOLD_MONITOR.storageWarnPercent);
 
     const target = await createProject('target');
-    const initBody = binaryInitBody({ fileName: 'ac670-upload.pdf' });
-    const initRes = await authPost(
+    const {
+      init: { attachment },
+    } = await uploadAttachment(
       ownerToken,
-      `/api/projects/${target}/attachments/init`,
-      initBody,
+      target,
+      binaryInitBody({ fileName: 'ac670-upload.pdf' }),
     );
-    expect(initRes.statusCode).toBe(201);
-    const { attachment } = initRes.json() as { attachment: { id: string; originalKey: string } };
-
-    await createStorageClientFromEnv(getEnv()).upload(
-      attachment.originalKey,
-      Buffer.alloc(initBody.ciphertextSizeBytes as number, 0xff),
-      'application/octet-stream',
-      TEST_OBJECT_METADATA,
-    );
-    const completeRes = await authPost(
-      ownerToken,
-      `/api/projects/${target}/attachments/${attachment.id}/complete`,
-    );
-    expect(completeRes.statusCode).toBe(200);
 
     const row = await conn.db.execute(
       sql`SELECT status FROM attachments WHERE id = ${attachment.id}`,

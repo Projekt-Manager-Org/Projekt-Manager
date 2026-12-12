@@ -32,28 +32,20 @@ export const ATTACHMENT_MIME_WHITELIST = [
 export type AttachmentMime = (typeof ATTACHMENT_MIME_WHITELIST)[number];
 
 /**
- * Current wrapped-DEK envelope-format version (ADR-0024). Init writes
- * this value into the `attachments.wrappedDekVersion` column at every
- * insert site; the unwrap path validates the stored value against this
- * constant and throws on any mismatch so legacy / future formats are
- * never silently fed to the v1 parser. The export envelope carries the
- * version alongside the wrapped envelopes so post-import rows preserve
- * the discriminator.
- *
- * The set of accepted versions is `{ 1 }` today. A future v2 introduction
- * widens this set explicitly at every relevant call site — there is no
- * accept-all fallback by design.
+ * Envelope-format version every writer stamps (ADR-0024 § Envelope format
+ * version): 2, the envelope in the object's body header. Version 1 —
+ * the envelope in object metadata — is read, never written, except by
+ * the sync tooling that converts it.
  */
-export const WRAPPED_DEK_CURRENT_VERSION = 1 as const;
+export const WRAPPED_DEK_CURRENT_VERSION = 2 as const;
 
 /**
- * Predicate over the closed set of known envelope-format versions. The
- * current set is a singleton; widening is a code change at this set, the
- * unwrap-time guard, and the import-time guard simultaneously so a future
- * v2 cannot leak past one of them.
+ * The closed set of readable envelope-format versions, {1, 2}. Every
+ * reader checks it; a missing or unknown version is an error, never a
+ * default.
  */
-export function isKnownWrappedDekVersion(version: number): boolean {
-  return version === WRAPPED_DEK_CURRENT_VERSION;
+export function isKnownWrappedDekVersion(version: number): version is 1 | 2 {
+  return version === 1 || version === 2;
 }
 
 const PHOTO_MIMES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp']);

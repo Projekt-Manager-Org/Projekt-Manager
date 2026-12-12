@@ -116,7 +116,7 @@ export interface RunTakeoutImportDeps {
   /** Absolute path of the staged upload (`<TAKEOUT_STAGING_DIR>/import-<id>.zip`). */
   stagedPath: string;
   logger: ServiceLogger;
-  /** Operator-loaded binary `age` recipient (public X25519 key). */
+  /** Operator-loaded binary `age` recipient (post-quantum public key). */
   binaryAgeRecipient: string;
   /** Tmpfs-resident path to the operator-loaded binary `age` private identity. */
   binaryAgeIdentityPath: string;
@@ -495,7 +495,8 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
         if (!att) return; // parity-checked in Pass 1
 
         // Fresh DEK, AES-256-GCM (nonce(12)||ct||tag(16)); wrap under the
-        // instance recipient; PUT ciphertext to B2; insert the ready row.
+        // instance recipient; PUT the version-2 object (envelope header,
+        // then ciphertext) to B2; insert the ready row.
         const { ciphertext, dek } = encryptInvoicePayload(plaintext);
         const wrapped = await envelopeService.wrap(Buffer.from(dek));
         const isInvoicePdf = invoiceNumberByPdfId.has(att.id);
@@ -507,11 +508,7 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
           originalKey,
           Buffer.from(ciphertext),
           'application/octet-stream',
-          {
-            wrappedDek: Buffer.from(wrapped).toString('base64'),
-            wrappedDekVersion: WRAPPED_DEK_CURRENT_VERSION,
-            invoiceNumber,
-          },
+          { wrappedDek: Buffer.from(wrapped).toString('base64'), invoiceNumber },
           isInvoicePdf ? { complianceDays: deps.invoiceObjectLockDays } : undefined,
         );
 
@@ -536,9 +533,9 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
               thumbKey,
               Buffer.from(thumbCt),
               'application/octet-stream',
-              { wrappedDek: wrappedThumbDek, wrappedDekVersion: WRAPPED_DEK_CURRENT_VERSION },
+              { wrappedDek: wrappedThumbDek },
             );
-            ciphertextThumbSizeBytes = thumbCt.byteLength;
+            ciphertextThumbSizeBytes = thumbUpload.sizeBytes;
             thumbVersionId = thumbUpload.versionId ?? null;
             hasThumbnail = true;
           } catch (err) {
@@ -572,7 +569,7 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
             versionId: originalUpload.versionId ?? null,
             hasThumbnail,
             thumbKey,
-            ciphertextSizeBytes: ciphertext.byteLength,
+            ciphertextSizeBytes: originalUpload.sizeBytes,
             ciphertextThumbSizeBytes,
             wrappedDek: Buffer.from(wrapped).toString('base64'),
             wrappedThumbDek,

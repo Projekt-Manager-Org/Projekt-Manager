@@ -73,20 +73,24 @@ const AGE_X25519_RECIPIENT_RE = /^age1[02-9ac-hj-np-z]{58}$/;
 /**
  * A post-quantum (ML-KEM-768 + X25519 hybrid) `age` recipient: `age1pq1`
  * + 1952 bech32 characters. Same shape-only check as above. The backup
- * recipient must have this shape (#1228).
+ * recipient (#1228) and the active binary recipient (#1240, AC-797) must
+ * have this shape.
  */
 const AGE_PQ_RECIPIENT_RE = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
 
 /**
  * Splits a `BINARY_AGE_RETIRED_RECIPIENTS` value into its recipients.
  * Returns null on an empty entry (stray comma) or one that is not a
- * public `age1…` recipient, so the deploy pre-flight rejects it before
+ * public `age1…` recipient of either key type — a key retired before
+ * #1240 is X25519 — so the deploy pre-flight rejects it before
  * any container is recreated — the boot probe would otherwise report it
  * only as a key missing from the keyring.
  */
 function parseRetiredRecipients(raw: string): string[] | null {
   const entries = raw.split(',').map((e) => e.trim());
-  return entries.every((e) => AGE_X25519_RECIPIENT_RE.test(e)) ? entries : null;
+  return entries.every((e) => AGE_X25519_RECIPIENT_RE.test(e) || AGE_PQ_RECIPIENT_RE.test(e))
+    ? entries
+    : null;
 }
 
 export const envSchema = z.object({
@@ -280,16 +284,16 @@ export const envSchema = z.object({
   // the recipients derived from the tmpfs-loaded keyring are not exactly
   // BINARY_AGE_RECIPIENT plus BINARY_AGE_RETIRED_RECIPIENTS.
   // ---------------------------------------------------------------
-  /** Public age recipient (X25519) for wrapping per-attachment DEKs.
+  /** Post-quantum public age recipient for wrapping per-attachment DEKs (AC-797).
    * Optional at the schema layer because the backup-runner CLI shares
    * `validateEnvRuntime`; `assertAppServerEnv` enforces presence on the
    * app-server boot path. */
   BINARY_AGE_RECIPIENT: z
     .string()
     .refine(
-      (v) => v === '' || AGE_X25519_RECIPIENT_RE.test(v),
-      'BINARY_AGE_RECIPIENT must be a public age recipient (age1… , 62 characters), not the ' +
-        'private identity. Re-derive with: age-keygen -y <identity-file>',
+      (v) => v === '' || AGE_PQ_RECIPIENT_RE.test(v),
+      'BINARY_AGE_RECIPIENT must be a post-quantum public age recipient (age1pq1…, 1959 characters), ' +
+        'not a legacy X25519 key or the private identity. Re-derive with: age-keygen -y <identity-file>',
     )
     .optional(),
   /** Public recipients of retired binary keypairs (ADR-0024 § Key
@@ -306,7 +310,7 @@ export const envSchema = z.object({
             code: 'custom',
             message:
               'BINARY_AGE_RETIRED_RECIPIENTS must be a comma-separated list of public ' +
-              'recipients (age1…), with no empty entries.',
+              'recipients (age1… or age1pq1…), with no empty entries.',
           });
           return z.NEVER;
         }
@@ -339,9 +343,11 @@ export const envSchema = z.object({
   // `src/config/attachmentConfig.ts`; the caps and the self-delete grace
   // are source constants (ARCHITECTURE.md § Configuration boundary).
   // ---------------------------------------------------------------
+  // At least 2: `sign` stops a minute before the TTL (AC-798), so a
+  // 1-minute TTL would refuse every upload.
   ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES: z.preprocess(
     (v) => (v === '' ? undefined : v),
-    z.coerce.number().int().positive().optional(),
+    z.coerce.number().int().min(2, 'must be at least 2 minutes').optional(),
   ),
   ATTACHMENT_ORPHAN_REAPER_INTERVAL_MINUTES: z.preprocess(
     (v) => (v === '' ? undefined : v),

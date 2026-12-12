@@ -2,14 +2,16 @@
  * The binary recovery tool (ADR-0024 § Self-describing objects).
  *
  * The tool decrypts object versions written since a cutoff using only the
- * binary keyring and each object's own metadata — no database. It is the
+ * binary keyring and each object's own envelope — no database. Version 2
+ * carries the envelope in the body header, version 1 (written before
+ * #1240, X25519) in object metadata; both must recover. It is the
  * Layer 2 disaster-recovery path for objects whose rows a restore dropped
  * and the monthly binary-key drill.
  *
  * Fixtures are written with raw S3 calls, not the app's storage client,
  * so the bucket state is fully controlled: valid objects with no row, an
- * invoice PDF, a version behind a delete marker, and one object per
- * failure mode. Everything lives under this file's own
+ * invoice PDF, a version behind a delete marker, a version-1 object under
+ * a retired X25519 key, and one object per failure mode. Everything lives under this file's own
  * `STORAGE_KEY_PREFIX` (one per test file); the cutoff excludes the
  * `beforeCutoff` fixture.
  *
@@ -38,6 +40,7 @@ import { getEnv } from '../config/env.js';
 import { storageConfigFromEnv } from '../storage/fromEnv.js';
 import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
 import {
+  expectedHeader,
   META_INVOICE_NUMBER,
   META_WRAPPED_DEK,
   META_WRAPPED_DEK_VERSION,
@@ -89,7 +92,7 @@ describe('binary recovery tool', () => {
   /** `[key, versionId]` of every version written, in write order. */
   const writtenVersions: Array<[string, string]> = [];
   let orphanFirstPlaintext: Buffer;
-  /** Not the deployed key — `wrongRecipient` is wrapped to it. */
+  /** Not the deployed key — `legacyRetired` is wrapped to it. */
   let other: { identity: string; recipient: string };
 
   async function put(key: string, body: Buffer, metadata: Record<string, string>) {
@@ -105,13 +108,17 @@ describe('binary recovery tool', () => {
     writtenVersions.push([key, VersionId!]);
   }
 
-  /** Valid object: fresh DEK, real envelope; remembers its plaintext. */
+  /** Version-2 body: the envelope's header, then the ciphertext. */
+  function v2Body(envelopeBase64: string, ciphertext: Buffer): Buffer {
+    return Buffer.concat([expectedHeader(envelopeBase64), ciphertext]);
+  }
+
+  /** Valid version-2 object: fresh DEK, real envelope; remembers its plaintext. */
   async function putValid(key: string, extra: Record<string, string> = {}) {
     const plaintext = crypto.randomBytes(64);
     const dek = crypto.randomBytes(32);
-    await put(key, encrypt(plaintext, dek), {
-      [META_WRAPPED_DEK]: await wrap(dek, recipient, identity),
-      [META_WRAPPED_DEK_VERSION]: '1',
+    await put(key, v2Body(await wrap(dek, recipient, identity), encrypt(plaintext, dek)), {
+      [META_WRAPPED_DEK_VERSION]: '2',
       ...extra,
     });
     plaintexts.set(key, plaintext);
@@ -130,8 +137,9 @@ describe('binary recovery tool', () => {
     hidden: `${ns}/hidden.orig`,
     noMetadata: `${ns}/no-metadata.orig`,
     unknownVersion: `${ns}/unknown-version.orig`,
-    wrongRecipient: `${ns}/wrong-recipient.orig`,
+    legacyRetired: `${ns}/legacy-retired.orig`,
     tampered: `${ns}/tampered.orig`,
+    badHeader: `${ns}/bad-header.orig`,
     invoiceBadEnvelope: `invoices/recover-${crypto.randomUUID()}/bad.orig`,
     probe: '__probe/upload',
   };
@@ -149,36 +157,58 @@ describe('binary recovery tool', () => {
     await putValid(keys.hidden);
     await s3.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: prefix + keys.hidden }));
 
-    await put(keys.noMetadata, encrypt(crypto.randomBytes(64), crypto.randomBytes(32)), {});
+    // A valid version-2 body with no version metadata: the version is
+    // never defaulted, so even a well-formed object is not read.
+    const dekN = crypto.randomBytes(32);
+    await put(
+      keys.noMetadata,
+      v2Body(await wrap(dekN, recipient, identity), encrypt(crypto.randomBytes(64), dekN)),
+      {},
+    );
 
     const dekV = crypto.randomBytes(32);
-    await put(keys.unknownVersion, encrypt(crypto.randomBytes(64), dekV), {
-      [META_WRAPPED_DEK]: await wrap(dekV, recipient, identity),
-      [META_WRAPPED_DEK_VERSION]: '2',
-    });
+    await put(
+      keys.unknownVersion,
+      v2Body(await wrap(dekV, recipient, identity), encrypt(crypto.randomBytes(64), dekV)),
+      { [META_WRAPPED_DEK_VERSION]: '3' },
+    );
 
+    // Version 1, as written before #1240: X25519 envelope in metadata,
+    // body is the ciphertext alone. Its key is retired, not deployed.
     other = ageKeyPair('x25519');
-    const dekW = crypto.randomBytes(32);
-    const plaintextW = crypto.randomBytes(64);
-    plaintexts.set(keys.wrongRecipient, plaintextW);
-    await put(keys.wrongRecipient, encrypt(plaintextW, dekW), {
-      [META_WRAPPED_DEK]: await wrap(dekW, other.recipient, other.identity),
+    const dekL = crypto.randomBytes(32);
+    const plaintextL = crypto.randomBytes(64);
+    plaintexts.set(keys.legacyRetired, plaintextL);
+    await put(keys.legacyRetired, encrypt(plaintextL, dekL), {
+      [META_WRAPPED_DEK]: await wrap(dekL, other.recipient, other.identity),
       [META_WRAPPED_DEK_VERSION]: '1',
     });
 
     const dekT = crypto.randomBytes(32);
     const tampered = encrypt(crypto.randomBytes(64), dekT);
     tampered[20] ^= 0xff;
-    await put(keys.tampered, tampered, {
-      [META_WRAPPED_DEK]: await wrap(dekT, recipient, identity),
-      [META_WRAPPED_DEK_VERSION]: '1',
+    await put(keys.tampered, v2Body(await wrap(dekT, recipient, identity), tampered), {
+      [META_WRAPPED_DEK_VERSION]: '2',
     });
 
-    await put(keys.invoiceBadEnvelope, encrypt(crypto.randomBytes(64), crypto.randomBytes(32)), {
-      [META_WRAPPED_DEK]: crypto.randomBytes(240).toString('base64'),
-      [META_WRAPPED_DEK_VERSION]: '1',
-      [META_INVOICE_NUMBER]: 'ST-2026-0007',
+    // A length prefix that runs past the end of the body.
+    const badHeader = Buffer.alloc(4);
+    badHeader.writeUInt32BE(5000, 0);
+    await put(keys.badHeader, Buffer.concat([badHeader, crypto.randomBytes(64)]), {
+      [META_WRAPPED_DEK_VERSION]: '2',
     });
+
+    // Well-formed header, an envelope `age` cannot open.
+    await put(
+      keys.invoiceBadEnvelope,
+      v2Body(
+        Buffer.concat([Buffer.from('age-encryption.org/v1\n'), crypto.randomBytes(240)]).toString(
+          'base64',
+        ),
+        encrypt(crypto.randomBytes(64), crypto.randomBytes(32)),
+      ),
+      { [META_WRAPPED_DEK_VERSION]: '2', [META_INVOICE_NUMBER]: 'ST-2026-0007' },
+    );
 
     await put(keys.probe, Buffer.from('x'), {});
     writtenBy = new Date();
@@ -192,16 +222,17 @@ describe('binary recovery tool', () => {
     for (const dir of outDirs) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('AC-441, AC-443, AC-444: recovers every version since the cutoff from metadata alone and lists failures', async () => {
+  it('AC-441, AC-443, AC-444: recovers every version since the cutoff from the object alone and lists failures', async () => {
     const dir = outDir();
     const result = await recoverObjects({ storage, identityPath, since: cutoff, outDir: dir });
 
     // One entry per version since the cutoff, by its own version id:
-    // 4 recovered (two versions of `orphan`) + 5 failed.
+    // 4 recovered (two versions of `orphan`) + 6 failed — `legacyRetired`
+    // among them, its key not being in this keyring.
     const sinceCutoff = writtenVersions.filter(
       ([key]) => key !== keys.beforeCutoff && key !== keys.probe,
     );
-    expect(sinceCutoff).toHaveLength(9);
+    expect(sinceCutoff).toHaveLength(10);
     expect(result.entries.map((e) => [e.key, e.versionId]).sort()).toEqual(sinceCutoff.sort());
     const byKey = new Map<string, RecoveryIndexEntry[]>();
     for (const e of result.entries) byKey.set(e.key, [...(byKey.get(e.key) ?? []), e]);
@@ -237,8 +268,9 @@ describe('binary recovery tool', () => {
     for (const key of [
       keys.noMetadata,
       keys.unknownVersion,
-      keys.wrongRecipient,
+      keys.legacyRetired,
       keys.tampered,
+      keys.badHeader,
       keys.invoiceBadEnvelope,
     ]) {
       const entry = only(key);
@@ -247,7 +279,7 @@ describe('binary recovery tool', () => {
       expect(entry.file, key).toBeUndefined();
     }
     expect(only(keys.invoiceBadEnvelope).invoiceNumber).toBe('ST-2026-0007');
-    expect(result.failedCount).toBe(5);
+    expect(result.failedCount).toBe(6);
 
     // Nothing but the index and the recovered plaintexts lands on disk —
     // a failed version leaves no partial or unauthenticated output.
@@ -303,10 +335,10 @@ describe('binary recovery tool', () => {
     expect(prefixOnly.entries).toEqual([]);
   });
 
-  it('AC-441: with a keyring, recovers versions written under any of its keys', async () => {
+  it('AC-441: with a keyring, recovers version 2 under its active key and version 1 under a retired X25519 key', async () => {
     const keyringPath = path.join(outDir(), 'keyring');
     writeFileSync(keyringPath, `${identity}\n${other.identity}\n`, { mode: 0o600 });
-    for (const key of [keys.invoice, keys.wrongRecipient]) {
+    for (const key of [keys.invoice, keys.legacyRetired]) {
       const dir = outDir();
       const { entries } = await recoverObjects({
         storage,

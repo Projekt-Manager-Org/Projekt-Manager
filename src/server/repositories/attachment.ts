@@ -12,7 +12,7 @@
  * module composes it into list / get-by-id queries.
  */
 
-import { and, desc, eq, inArray, lt, notLike, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, notLike, sql } from 'drizzle-orm';
 import type { Database, MutatingDatabase, TransactionalDatabase } from '../db/connection.js';
 import { attachments, users } from '../db/schema.js';
 import type { AttachmentKind, AttachmentLabel, AttachmentStatus } from '../../domain/types.js';
@@ -93,8 +93,9 @@ export interface CreatePendingAttachmentInput {
   wrappedThumbDek: string | null;
   /**
    * Envelope-format discriminator (ADR-0024). Shared between
-   * `wrappedDek` and `wrappedThumbDek`. Current value is `1`; the
-   * unwrap path validates this and refuses unknown values.
+   * `wrappedDek` and `wrappedThumbDek`: 2 (envelope in the body header)
+   * for every write since #1240, 1 (envelope in object metadata) before.
+   * Readers refuse any other value.
    */
   wrappedDekVersion: number;
   createdBy: string | null;
@@ -416,12 +417,15 @@ export async function getByIdIncludingInvoicePdf(
 export async function listKeysByIds(
   db: Database,
   ids: string[],
-): Promise<Array<{ id: string; originalKey: string; wrappedDek: string | null }>> {
+): Promise<
+  Array<{ id: string; originalKey: string; wrappedDek: string | null; wrappedDekVersion: number }>
+> {
   return db
     .select({
       id: attachments.id,
       originalKey: attachments.originalKey,
       wrappedDek: attachments.wrappedDek,
+      wrappedDekVersion: attachments.wrappedDekVersion,
     })
     .from(attachments)
     .where(inArray(attachments.id, ids));
@@ -465,6 +469,64 @@ export async function listAllKeys(
   return db
     .select({ originalKey: attachments.originalKey, thumbKey: attachments.thumbKey })
     .from(attachments);
+}
+
+/** Whole seconds left before the orphan reaper may delete the row. */
+function secondsBeforeDeadline(deadlineSeconds: number) {
+  return sql<number>`floor(extract(epoch from (${attachments.createdAt} + make_interval(secs => ${deadlineSeconds}) - now())))::int`;
+}
+
+/**
+ * The pending upload `sign` may sign PUTs for (AC-798): the caller's own,
+ * in the URL's project, not signed yet, before the sign deadline
+ * (seconds after creation).
+ */
+function signableUpload(
+  ids: { attachmentId: string; projectId: string; createdBy: string },
+  deadlineSeconds: number,
+) {
+  return and(
+    eq(attachments.id, ids.attachmentId),
+    eq(attachments.projectId, ids.projectId),
+    eq(attachments.createdBy, ids.createdBy),
+    eq(attachments.status, 'pending'),
+    notInvoicePdf(),
+    isNull(attachments.signedAt),
+    sql`${secondsBeforeDeadline(deadlineSeconds)} >= 1`,
+  );
+}
+
+/** The upload `sign` may sign, or null (AC-798). */
+export async function getPendingUploadForSign(
+  db: TransactionalDatabase,
+  ids: { attachmentId: string; projectId: string; createdBy: string },
+  deadlineSeconds: number,
+): Promise<AttachmentRow | null> {
+  const rows = await db
+    .select()
+    .from(attachments)
+    .where(signableUpload(ids, deadlineSeconds))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * Mark the upload signed, atomically: of two concurrent `sign` calls one
+ * claims it, the other gets null (AC-798). Returns the whole seconds
+ * left before the sign deadline — the cap on the PUT URL's lifetime —
+ * or null.
+ */
+export async function claimPendingUploadForSign(
+  db: MutatingDatabase,
+  ids: { attachmentId: string; projectId: string; createdBy: string },
+  deadlineSeconds: number,
+): Promise<number | null> {
+  const rows = await db
+    .update(attachments)
+    .set({ signedAt: sql`now()` })
+    .where(signableUpload(ids, deadlineSeconds))
+    .returning({ remainingSeconds: secondsBeforeDeadline(deadlineSeconds) });
+  return rows[0]?.remainingSeconds ?? null;
 }
 
 /**

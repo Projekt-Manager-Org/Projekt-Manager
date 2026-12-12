@@ -70,9 +70,11 @@ import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { AttachmentService } from '../services/AttachmentService.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { getEnv } from '../config/env.js';
+import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import type { ServiceLogger } from '../services/Logger.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
-import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
+import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
+import { freshDekMaterial } from '../../test/fixtures/presignedPut.js';
+import { initAttachment, stageObjects } from '../../test/fixtures/attachmentUpload.js';
 
 // ---------------------------------------------------------------------
 // Bus module surface — guess. The implementer conforms or asks for a
@@ -121,88 +123,30 @@ function countStorageUsageEvents(conn: SubscribedFake): number {
 // Fixtures shared across the AttachmentService arms.
 // ---------------------------------------------------------------------
 
-const STUB_MD5_BASE64 = '1B2M2Y8AsgTpgAmY7PhCfg==';
-
-function freshDekMaterial(): string {
-  return crypto.randomBytes(32).toString('base64');
-}
-
-function ciphertextBuffer(length: number): Buffer {
-  return crypto.randomBytes(length);
-}
-
 function storageClient() {
   const env = getEnv();
   return createStorageClientFromEnv(env);
 }
 
-interface PhotoInitBody {
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-  label: 'foto';
-  hasThumbnail: true;
-  dekMaterial: string;
-  ciphertextSizeBytes: number;
-  ciphertextContentMd5: string;
-  thumbDekMaterial: string;
-  ciphertextThumbSizeBytes: number;
-  ciphertextThumbContentMd5: string;
-}
-
-function photoInit(): PhotoInitBody {
-  return {
-    fileName: `att-${crypto.randomUUID().slice(0, 8)}.jpg`,
-    mimeType: 'image/jpeg',
-    sizeBytes: 4096,
-    label: 'foto',
-    hasThumbnail: true,
-    dekMaterial: freshDekMaterial(),
-    ciphertextSizeBytes: 4096 + GCM_OVERHEAD_BYTES,
-    ciphertextContentMd5: STUB_MD5_BASE64,
-    thumbDekMaterial: freshDekMaterial(),
-    ciphertextThumbSizeBytes: 320,
-    ciphertextThumbContentMd5: STUB_MD5_BASE64,
-  };
-}
-
 /**
- * Init + storage upload. Returns the attachment id; the caller decides
- * whether to complete / abandon the pending row. Mirrors the
- * `seedReadyAttachment` helper in attachments-routes.test.ts but stops
- * before completeUpload — the SSE-emission arm needs to drive complete
- * itself so the subscribed bus observes the event.
+ * init + sign + PUT. Returns the attachment id; the caller decides
+ * whether to complete / abandon the pending row — the SSE-emission arm
+ * drives complete itself so the subscribed bus observes the event.
  */
 async function initAndUploadPending(
   ownerToken: string,
   projectId: string,
 ): Promise<{ attachmentId: string }> {
-  const init = photoInit();
-  const initRes = await authPost(
-    ownerToken,
-    `/api/projects/${projectId}/attachments/init`,
-    init as unknown as Record<string, unknown>,
-  );
-  if (initRes.statusCode !== 201) {
-    throw new Error(`init failed ${initRes.statusCode} ${initRes.body}`);
-  }
-  const body = initRes.json() as {
-    attachment: { id: string; originalKey: string; thumbKey: string };
-  };
-  const s = storageClient();
-  await s.upload(
-    body.attachment.originalKey,
-    ciphertextBuffer(init.ciphertextSizeBytes),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-  await s.upload(
-    body.attachment.thumbKey,
-    ciphertextBuffer(init.ciphertextThumbSizeBytes!),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-  return { attachmentId: body.attachment.id };
+  const initBody = photoInitBody({
+    fileName: `att-${crypto.randomUUID().slice(0, 8)}.jpg`,
+    sizeBytes: 4096,
+    thumbSizeBytes: 292,
+    dekMaterial: freshDekMaterial(),
+    thumbDekMaterial: freshDekMaterial(),
+  });
+  const init = await initAttachment(ownerToken, projectId, initBody);
+  await stageObjects(ownerToken, projectId, init, initBody);
+  return { attachmentId: init.attachment.id };
 }
 
 async function seedReadyAttachment(ownerToken: string, projectId: string): Promise<string> {
@@ -745,6 +689,7 @@ describe('storage_usage_changed emission per call site (AC-450)', () => {
         storage: storageClient(),
         binaryAgeRecipient: env.BINARY_AGE_RECIPIENT ?? '',
         binaryAgeIdentityPath: env.BINARY_AGE_IDENTITY_PATH!,
+        orphanReaperTtlMinutes: ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
       });
 
       const conn = subscribeFake(bus);

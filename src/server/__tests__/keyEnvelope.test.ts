@@ -4,7 +4,8 @@
  * The service is the server-side seam between the operator-loaded
  * binary `age` identity and the per-blob 32-byte AES-256-GCM DEK that
  * the browser supplies at init / receives at download. ADR-0024 names
- * the wrapping shape: `age` X25519 KEM + ChaCha20-Poly1305 envelope;
+ * the wrapping shape: `age` ML-KEM-768 + X25519 KEM (X25519 alone for
+ * keys retired before #1240) + ChaCha20-Poly1305 envelope;
  * data-model.md §5.13 names the persisted column shape: base64 of the
  * opaque envelope bytes on `wrappedDek` / `wrappedThumbDek`.
  *
@@ -32,7 +33,7 @@ import { KeyEnvelopeService, KeyEnvelopeUnwrapError } from '../services/KeyEnvel
 
 describe('KeyEnvelopeService — wrap / unwrap round-trip', () => {
   it('wrap(dek) → unwrap(envelope) recovers the original 32 bytes', async () => {
-    const { identity, recipient } = ageKeyPair('x25519');
+    const { identity, recipient } = ageKeyPair('pq');
     const service = new KeyEnvelopeService({ recipient, identity });
 
     const dek = randomBytes(32);
@@ -47,13 +48,13 @@ describe('KeyEnvelopeService — wrap / unwrap round-trip', () => {
   });
 
   it('two wrap calls on the same DEK produce different envelopes (fresh ephemeral key per wrap)', async () => {
-    // `age` X25519 KEM uses a fresh ephemeral key per wrap operation —
+    // The `age` KEM uses a fresh ephemeral key per wrap operation —
     // two envelopes for the same DEK should differ byte-for-byte. A
     // regression that produced deterministic envelopes would leak
     // equality information across stored rows (same DEK → same
     // wrappedDek), which is one of the things the KEM is meant to
     // avoid.
-    const { identity, recipient } = ageKeyPair('x25519');
+    const { identity, recipient } = ageKeyPair('pq');
     const service = new KeyEnvelopeService({ recipient, identity });
 
     const dek = randomBytes(32);
@@ -66,6 +67,24 @@ describe('KeyEnvelopeService — wrap / unwrap round-trip', () => {
     // But the envelope bytes differ — KEM ephemeral key randomisation.
     expect(Buffer.from(env1).equals(Buffer.from(env2))).toBe(false);
   });
+
+  it('the post-quantum service unwraps an envelope wrapped to a retired X25519 key in its keyring', async () => {
+    const active = ageKeyPair('pq');
+    const retired = ageKeyPair('x25519');
+    const legacy = new KeyEnvelopeService(retired);
+    const service = new KeyEnvelopeService({
+      recipient: active.recipient,
+      identity: `${active.identity}\n${retired.identity}`,
+    });
+    try {
+      const dek = randomBytes(32);
+      const envelope = await legacy.wrap(dek);
+      expect(Buffer.from(await service.unwrap(envelope)).equals(dek)).toBe(true);
+    } finally {
+      legacy.close();
+      service.close();
+    }
+  });
 });
 
 describe('KeyEnvelopeService — unwrap failure modes', () => {
@@ -73,8 +92,8 @@ describe('KeyEnvelopeService — unwrap failure modes', () => {
     // Wrap with one recipient, attempt unwrap with a different identity.
     // This is the partial-rotation / wrong-recipient scenario (the SW
     // surfaces it as the "Schlüssel nicht verfügbar" placeholder).
-    const wrappingPair = ageKeyPair('x25519');
-    const otherPair = ageKeyPair('x25519');
+    const wrappingPair = ageKeyPair('pq');
+    const otherPair = ageKeyPair('pq');
 
     const wrapper = new KeyEnvelopeService({
       recipient: wrappingPair.recipient,
@@ -96,7 +115,7 @@ describe('KeyEnvelopeService — unwrap failure modes', () => {
     // `age` (ChaCha20-Poly1305) detects the modification and rejects.
     // The service must surface that rejection as a typed error so the
     // route layer maps it to `DEK_UNWRAP_FAILED` per the spec.
-    const { identity, recipient } = ageKeyPair('x25519');
+    const { identity, recipient } = ageKeyPair('pq');
     const service = new KeyEnvelopeService({ recipient, identity });
 
     const dek = randomBytes(32);
@@ -118,7 +137,7 @@ describe('KeyEnvelopeService — unwrap failure modes', () => {
     // both AEAD-verification failures and parser failures, otherwise
     // the route layer needs two catch arms for the same operator
     // condition (the row is broken; surface the placeholder).
-    const { identity, recipient } = ageKeyPair('x25519');
+    const { identity, recipient } = ageKeyPair('pq');
     const service = new KeyEnvelopeService({ recipient, identity });
 
     const noise = randomBytes(64);
@@ -134,7 +153,7 @@ describe('KeyEnvelopeService — base64 round-trip on the persisted column shape
     // input for `unwrap` (i.e. the service's output survives the wire
     // shape end-to-end). The base64 codec itself is std-lib and is not
     // re-asserted here.
-    const { identity, recipient } = ageKeyPair('x25519');
+    const { identity, recipient } = ageKeyPair('pq');
     const service = new KeyEnvelopeService({ recipient, identity });
 
     const dek = randomBytes(32);
@@ -152,7 +171,7 @@ describe('KeyEnvelopeService — base64 round-trip on the persisted column shape
     // returned an empty buffer would still satisfy the round-trip
     // tests if unwrap returned the original DEK from a sentinel cache.
     // The non-empty floor is a guard against that shape.
-    const { identity, recipient } = ageKeyPair('x25519');
+    const { identity, recipient } = ageKeyPair('pq');
     const service = new KeyEnvelopeService({ recipient, identity });
 
     const dek = randomBytes(32);

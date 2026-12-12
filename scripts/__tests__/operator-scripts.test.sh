@@ -140,7 +140,7 @@ EOF
 echo "age-keygen $*" >>"$STUB_DIR/calls"
 case "$1" in
   -y) grep '^AGE-SECRET-KEY' "$2" | tr 'A-Z' 'a-z' ;;
-  -pq=false) echo AGE-SECRET-KEY-1NEWKEY >"$3" ;;
+  -pq) echo AGE-SECRET-KEY-PQ-1NEWKEY >"$3" ;;
   *) echo "age-keygen stub: unexpected $*" >&2; exit 99 ;;
 esac
 EOF
@@ -489,7 +489,7 @@ d="$(stage)"
 echo "$K2" >"$d/stdin"
 run "$d" rotate-binary-key.sh
 expect_rc 1 "refuses"
-check "mints nothing" not_called "age-keygen -pq=false"
+check "mints nothing" not_called "age-keygen -pq"
 check "secrets untouched" not_called "secrets.env.age.new"
 check "leaves no working file" no_work_left
 
@@ -499,7 +499,7 @@ printf 'age1one\nage1two\n' >"$d/stdin"
 run "$d" rotate-binary-key.sh
 expect_rc 1 "refuses"
 check "says what was pasted" says "age1... lines are the public recipients"
-check "mints nothing" not_called "age-keygen -pq=false"
+check "mints nothing" not_called "age-keygen -pq"
 
 echo "Case: rotation's saved-entry check"
 d="$(stage)"
@@ -516,12 +516,12 @@ if same_keys "$d/short" "$d/next"; then ko "a missing key is a difference"; else
 
 echo "Case: rotation's recipient values"
 d="$(stage)"
-echo AGE-SECRET-KEY-1NEWKEY >"$d/new"
+echo AGE-SECRET-KEY-PQ-1NEWKEY >"$d/new"
 printf '%s\n%s\n' "$K2" "$K1" >"$d/current"
 out="$(PATH="$d/bin:$PATH" STUB_DIR="$d" OP_AGE_KEYGEN="$d/bin/age-keygen" bash -c '
   . "$1/lib/operator.sh"
   op_rotation_values "$2" "$3"' _ "$OPS" "$d/new" "$d/current" </dev/null)"
-check "the new key becomes active, every current one retired" [ "$out" == "BINARY_AGE_RECIPIENT=age-secret-key-1newkey
+check "the new key becomes active, every current one retired" [ "$out" == "BINARY_AGE_RECIPIENT=age-secret-key-pq-1newkey
 BINARY_AGE_RETIRED_RECIPIENTS=$R2,$R1" ]
 
 # --- edit-secrets.sh ----------------------------------------------------

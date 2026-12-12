@@ -13,7 +13,9 @@
 # pipeline — they never hit the filesystem and are not logged.
 #
 # Runs on the side that holds the source identity, so no private key
-# crosses SSH; only the target recipient (a public X25519 string) does.
+# crosses SSH; only the target recipient (a public age string) does.
+# The objects' envelope headers are rebuilt from the re-wrapped rows by
+# restore-bucket-objects.py.
 # Callers:
 #   - scripts/sync-dev-to-vps.sh runs it on dev with the dev identity file.
 #   - scripts/sync-vps-to-dev.sh streams it to the VPS (`ssh bash -s`)
@@ -25,7 +27,7 @@
 #   COMPOSE_PROJECT          compose project for `${COMPOSE_PROJECT}-db-1`
 #   BINARY_AGE_IDENTITY_PATH source age identity file (private; mode 0600);
 #                            a path inside AGE_CONTAINER when that is set
-#   TARGET_RECIPIENT         target age recipient (public X25519 string)
+#   TARGET_RECIPIENT         target age recipient (public, age1pq1…)
 #   AGE_CONTAINER (optional) run `age` in this container instead of on
 #                            the host
 #
@@ -59,10 +61,10 @@ if ! age_sh -c 'test -r "$1"' sh "$BINARY_AGE_IDENTITY_PATH" </dev/null; then
   exit 1
 fi
 
-# Validate the recipient shape up-front. age recipients are
-# `age1...` X25519 strings; pasting an identity (AGE-SECRET-KEY-1...)
-# in by mistake would silently produce un-decryptable envelopes on the
-# target. Cheap regex catches the obvious foot-gun.
+# Validate the recipient shape up-front. Recipients start `age1`;
+# pasting an identity (AGE-SECRET-KEY-…) in by mistake would silently
+# produce un-decryptable envelopes on the target. Cheap check catches the
+# obvious foot-gun.
 case "$TARGET_RECIPIENT" in
   age1*) ;;
   *)

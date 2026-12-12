@@ -34,14 +34,14 @@ Expected: a `tmpfs:` entry under `services.app` of the form `/run/binary-key:mod
 
 ## 2. Generate the age key pair
 
-The private identity is the root of the binary recovery chain. Lost private identity = unrecoverable customer deliverables (binaries are work-product, not recovery artifacts — [ADR-0024 §Consequences](../../adr/0024-binary-attachment-e2e-encryption.md#negative)). Generate it on the operator workstation per [Key custody § New identity](../index.md#new-identity), with `-pq=false`. The `age1...` recipient it prints is what `BINARY_AGE_RECIPIENT` takes in §3. Without an off-system copy, losing the password-manager entry makes every customer binary on B2 unreadable forever.
+The private identity is the root of the binary recovery chain. Lost private identity = unrecoverable customer deliverables (binaries are work-product, not recovery artifacts — [ADR-0024 §Consequences](../../adr/0024-binary-attachment-e2e-encryption.md#negative)). Generate it on the operator workstation per [Key custody § New identity](../index.md#new-identity). The `age1pq1…` recipient it prints is what `BINARY_AGE_RECIPIENT` takes in §3. Without an off-system copy, losing the password-manager entry makes every customer binary on B2 unreadable forever.
 
 ## 3. Push the recipient to the VPS
 
 The VPS needs the public recipient in `secrets.env.age` (the variable lives there, alongside `BACKUP_AGE_RECIPIENT`, per [secrets.manifest.txt](../../../secrets.manifest.txt)), and `BINARY_AGE_RETIRED_RECIPIENTS` declared — empty until the first [rotation](rotation.md); `scripts/deploy.sh` refuses a `secrets.env.age` without it. Per [manual-deploy.md § Rotate a secret](../manual-deploy.md#rotate-a-secret), with the recipient from §2:
 
 ```bash
-scripts/ops/edit-secrets.sh --set BINARY_AGE_RECIPIENT=age1… --set BINARY_AGE_RETIRED_RECIPIENTS=
+scripts/ops/edit-secrets.sh --set BINARY_AGE_RECIPIENT=age1pq1… --set BINARY_AGE_RETIRED_RECIPIENTS=
 ```
 
 ## 4. First deploy

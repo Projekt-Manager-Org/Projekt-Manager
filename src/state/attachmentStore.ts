@@ -31,6 +31,7 @@ import {
   encryptBlob,
   generateDek,
 } from '@/domain/clientEncryption';
+import { ciphertextOf, decodeObjectHeader } from '@/domain/objectBody';
 import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
 import { createDistinctNamer } from '@/domain/filename';
 import { handleSessionExpired } from './sessionExpired';
@@ -208,7 +209,7 @@ function newClientId(): string {
 /**
  * PUT a blob to object storage using the presigned-PUT descriptor. The
  * descriptor's `headers` (Content-Type + Content-Length + Content-MD5 +
- * the `x-amz-meta-*` envelope metadata) are signed by SigV4; the browser sends them verbatim, the storage
+ * the `x-amz-meta-*` format-version metadata) are signed by SigV4; the browser sends them verbatim, the storage
  * provider verifies the signature, then verifies Content-MD5 against
  * the received bytes (`BadDigest` on mismatch). A non-2xx response is
  * surfaced as a failure so the caller marks the pending row `failed`.
@@ -240,6 +241,16 @@ async function putPresigned(
       err instanceof DOMException ? err.name === 'AbortError' : signal?.aborted === true;
     return { ok: false, status: 0, aborted };
   }
+}
+
+/** A version-2 object body (ADR-0024 § Self-describing objects): header, then ciphertext. */
+function objectBodyBlob(header: Uint8Array, ciphertext: Uint8Array): Blob {
+  return new Blob(
+    [header.slice().buffer as ArrayBuffer, ciphertext.slice().buffer as ArrayBuffer],
+    {
+      type: 'application/octet-stream',
+    },
+  );
 }
 
 /** Status 0: the PUT never got an answer from storage. */
@@ -371,56 +382,28 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       }
 
       // Step 3 — encrypt each blob with a fresh per-blob 32-byte AES-256
-      // GCM DEK (ADR-0024 §Encryption). The output bytes — `nonce(12) ||
-      // ct || tag(16)` — are what gets PUT to storage; the plaintext
-      // never leaves the browser. The DEK material is shipped with the
-      // init body so the server can wrap it under the operator's binary
-      // `age` recipient and persist the wrapped envelope on the row.
+      // GCM DEK (ADR-0024 §Encryption). `nonce(12) || ct || tag(16)` is
+      // what follows the header in the stored body; the plaintext never
+      // leaves the browser. The DEK material is shipped with the init
+      // body so the server can wrap it under the operator's binary `age`
+      // recipient.
       const willUploadThumb = hasThumbnail && processed.thumbnail !== null;
       const originalDek = generateDek();
       const originalCiphertext = await encryptBlob(
         new Uint8Array(await processed.original.arrayBuffer()),
         originalDek,
       );
-      // Blob constructor refuses `Uint8Array<ArrayBufferLike>` since TS
-      // 5.x (the type widens to admit `SharedArrayBuffer`-backed views).
-      // Wrap via the underlying buffer slice — runtime is identical, the
-      // narrowing happens at the type boundary.
-      const originalCiphertextBlob = new Blob([originalCiphertext.buffer.slice(0) as ArrayBuffer], {
-        type: 'application/octet-stream',
-      });
       const thumbDek = willUploadThumb ? generateDek() : null;
+      const thumbnailBlob = willUploadThumb ? (processed.thumbnail as Blob) : null;
       const thumbCiphertext =
-        willUploadThumb && thumbDek
-          ? await encryptBlob(
-              new Uint8Array(await (processed.thumbnail as Blob).arrayBuffer()),
-              thumbDek,
-            )
+        thumbnailBlob && thumbDek
+          ? await encryptBlob(new Uint8Array(await thumbnailBlob.arrayBuffer()), thumbDek)
           : null;
-      const thumbCiphertextBlob = thumbCiphertext
-        ? new Blob([thumbCiphertext.buffer.slice(0) as ArrayBuffer], {
-            type: 'application/octet-stream',
-          })
-        : null;
       if (wasAborted()) return;
 
-      // Step 4 — compute MD5 over each ciphertext. The init route signs
-      // the PUT URLs with `Content-MD5` bound to these exact values; the
-      // storage provider verifies the body's MD5 against the signed
-      // header on receipt (`BadDigest` on mismatch). MD5 is also the
-      // integrity header B2 demands on every PutObject under bucket-
-      // default Compliance retention (ADR-0022). The hash is over
-      // ciphertext bytes — that is what gets PUT.
-      const ciphertextMd5 = await computeMd5Base64(originalCiphertextBlob);
-      const thumbCiphertextMd5 = thumbCiphertextBlob
-        ? await computeMd5Base64(thumbCiphertextBlob)
-        : undefined;
-      if (wasAborted()) return;
-
-      // Step 5 — init (creates a `pending` row + presigned PUT
-      // descriptors). Sizes + MD5s + DEK material travel with the request
-      // so the server can sign each PUT with the exact body it commits to
-      // and wrap each per-blob DEK under the operator's binary identity.
+      // Step 4 — init (creates a `pending` row). Plaintext sizes + DEK
+      // material travel with the request; the server wraps each DEK and
+      // answers each object's body header (ADR-0024 § Init flow).
       const initResult = await attachmentApi.initUpload(
         projectId,
         {
@@ -430,14 +413,8 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           label,
           hasThumbnail: willUploadThumb,
           dekMaterial: encodeDekMaterial(originalDek),
-          ciphertextSizeBytes: originalCiphertextBlob.size,
-          ciphertextContentMd5: ciphertextMd5,
-          ...(willUploadThumb && thumbDek && thumbCiphertextBlob && thumbCiphertextMd5
-            ? {
-                thumbDekMaterial: encodeDekMaterial(thumbDek),
-                ciphertextThumbSizeBytes: thumbCiphertextBlob.size,
-                ciphertextThumbContentMd5: thumbCiphertextMd5,
-              }
+          ...(thumbnailBlob && thumbDek
+            ? { thumbDekMaterial: encodeDekMaterial(thumbDek), thumbSizeBytes: thumbnailBlob.size }
             : {}),
         },
         signal,
@@ -463,38 +440,83 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         sizeBytes: processed.sizeBytes,
       });
 
-      // Step 6 — PUT the ciphertext bytes for the original to storage.
-      // The presigned URL was signed against `ciphertextSizeBytes` and
-      // `ciphertextContentMd5` from the init body, so the body PUT here
-      // must be the exact ciphertext blob those values describe.
-      const originalResp = await putPresigned(
-        initData.originalUpload,
-        originalCiphertextBlob,
-        signal,
-      );
-      if (originalResp.aborted || wasAborted()) return;
-      if (!originalResp.ok) {
-        markFailed(clientId, putFailureMessage(originalResp.status), {
-          stage: 'original-upload-put',
-          details: { status: originalResp.status, url: initData.originalUpload.url },
+      // Step 5 — build each body: its header, then its ciphertext. A
+      // header that does not parse fails the upload before any PUT.
+      // Blob parts are copied through `.slice()`: the Blob constructor
+      // refuses `Uint8Array<ArrayBufferLike>` since TS 5.x.
+      let originalBody: Blob;
+      let thumbBody: Blob | null = null;
+      try {
+        originalBody = objectBodyBlob(
+          decodeObjectHeader(initData.originalHeader),
+          originalCiphertext,
+        );
+        if (thumbCiphertext) {
+          if (!initData.thumbnailHeader) throw new Error('init answered no thumbnail header');
+          thumbBody = objectBodyBlob(decodeObjectHeader(initData.thumbnailHeader), thumbCiphertext);
+        }
+      } catch (err) {
+        markFailed(clientId, STRINGS.errors.mutationFailed, {
+          stage: 'object-header',
+          details: err instanceof Error ? err.message : String(err),
         });
         return;
       }
 
-      // Step 7 — PUT the ciphertext thumbnail bytes (when present).
-      if (thumbCiphertextBlob && initData.thumbnailUpload) {
-        const thumbResp = await putPresigned(initData.thumbnailUpload, thumbCiphertextBlob, signal);
+      // Step 6 — sign: the server signs each PUT with `Content-MD5` bound
+      // to these exact bodies; the storage provider verifies it on
+      // receipt (`BadDigest` on mismatch). MD5 is also the integrity
+      // header B2 demands on every PutObject under bucket-default
+      // Compliance retention (ADR-0022).
+      const contentMd5 = await computeMd5Base64(originalBody);
+      const thumbContentMd5 = thumbBody ? await computeMd5Base64(thumbBody) : undefined;
+      if (wasAborted()) return;
+      const signResult = await attachmentApi.signUpload(
+        projectId,
+        initData.attachment.id,
+        { contentMd5, ...(thumbContentMd5 ? { thumbContentMd5 } : {}) },
+        signal,
+      );
+      if (wasAborted()) return;
+      if (!signResult.ok) {
+        if (signResult.sessionExpired) {
+          handleSessionExpired();
+          return;
+        }
+        markFailed(clientId, signResult.error.message || STRINGS.errors.mutationFailed, {
+          stage: 'sign',
+          details: signResult.error,
+        });
+        return;
+      }
+      const signed = signResult.data;
+
+      // Step 7 — PUT the original's body. The URL was signed for exactly
+      // these bytes.
+      const originalResp = await putPresigned(signed.originalUpload, originalBody, signal);
+      if (originalResp.aborted || wasAborted()) return;
+      if (!originalResp.ok) {
+        markFailed(clientId, putFailureMessage(originalResp.status), {
+          stage: 'original-upload-put',
+          details: { status: originalResp.status, url: signed.originalUpload.url },
+        });
+        return;
+      }
+
+      // Step 7b — PUT the thumbnail's body (when present).
+      if (thumbBody && signed.thumbnailUpload) {
+        const thumbResp = await putPresigned(signed.thumbnailUpload, thumbBody, signal);
         if (thumbResp.aborted || wasAborted()) return;
         if (!thumbResp.ok) {
           markFailed(clientId, putFailureMessage(thumbResp.status), {
             stage: 'thumbnail-upload-put',
-            details: { status: thumbResp.status, url: initData.thumbnailUpload.url },
+            details: { status: thumbResp.status, url: signed.thumbnailUpload.url },
           });
           return;
         }
       }
 
-      // Step 8 — complete (server verifies bytes via HEAD).
+      // Step 8 — complete (server verifies size and header).
       updatePending(clientId, { status: 'completing' });
       const completeResult = await attachmentApi.completeUpload(
         projectId,
@@ -916,9 +938,9 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           if (!ciphertextResp.ok) {
             throw new Error(`bulk-fetch GET failed: status=${ciphertextResp.status}`);
           }
-          const ciphertext = new Uint8Array(await ciphertextResp.arrayBuffer());
+          const body = new Uint8Array(await ciphertextResp.arrayBuffer());
           const dek = decodeDekMaterial(entry.originalDekMaterial);
-          const plaintext = await decryptBlob(ciphertext, dek);
+          const plaintext = await decryptBlob(ciphertextOf(body, entry.wrappedDekVersion), dek);
           // Fall back to the attachment id when the live list cache
           // doesn't contain a name for this entry (e.g. the user
           // dispatched bulk-fetch on a stale cache). `client-zip` writes

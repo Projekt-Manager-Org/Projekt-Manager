@@ -147,7 +147,7 @@ const binaryIdentityPath = path.join(
   `projekt-manager-binary-identity-${process.pid}.txt`,
 );
 
-const { identity: binaryIdentity, recipient: binaryRecipient } = ageKeyPair('x25519');
+const { identity: binaryIdentity, recipient: binaryRecipient } = ageKeyPair('pq');
 
 // Mode 0600 — the boot probe (`assertBinaryIdentityLoaded`) will read
 // it back; production tmpfs uses 0400 with a privileged loader, but

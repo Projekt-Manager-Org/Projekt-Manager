@@ -24,6 +24,7 @@ CREATE TABLE "attachments" (
 	"wrapped_thumb_dek" text,
 	"wrapped_dek_version" smallint NOT NULL,
 	"hidden_at" timestamp with time zone,
+	"signed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_by" uuid,
 	CONSTRAINT "attachments_valid_status" CHECK ("attachments"."status" IN ('pending', 'ready', 'hidden')),

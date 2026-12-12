@@ -17,6 +17,7 @@
 import crypto from 'node:crypto';
 import type { Database, MutatingDatabase } from '../db/connection.js';
 import { WRAPPED_DEK_CURRENT_VERSION } from '../../domain/attachments.js';
+import { ciphertextOf, ObjectBodyError } from '../../domain/objectBody.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
 import { StorageObjectNotFoundError } from '../storage/client.js';
 import type { Invoice } from '../../domain/invoice.js';
@@ -43,7 +44,8 @@ import {
  *      `KeyEnvelopeService.wrap()` — parity with attachment init.
  *   4. `putObject(key, ciphertext, "application/octet-stream", meta, lock)`
  *      — server-side direct PUT, no presign round-trip, carrying the
- *      envelope + invoice number as object metadata (AC-439, AC-440) and its own
+ *      envelope as the body header and the invoice number as object
+ *      metadata (AC-439, AC-440), and its own
  *      Compliance lock of `invoiceObjectLockDays` (AC-710).
  *   5. Insert an `attachments` row at `status='ready'` carrying the
  *      ciphertext key + size + the wrapped DEK + MIME `application/pdf`
@@ -126,16 +128,13 @@ export class InvoiceBinaryService {
     // under a predictable prefix.
     const descriptorId = crypto.randomUUID();
     const originalKey = invoicePdfKey(projectId, descriptorId);
-    await storage.putObject(
+    // Self-describing object (AC-439): the client writes the envelope
+    // into the body header, so it decrypts without this row.
+    const stored = await storage.putObject(
       originalKey,
       ciphertext,
       'application/octet-stream',
-      // Self-describing object (AC-439): decryptable without this row.
-      {
-        wrappedDek: wrappedDekBase64,
-        wrappedDekVersion: WRAPPED_DEK_CURRENT_VERSION,
-        invoiceNumber: invoice.number,
-      },
+      { wrappedDek: wrappedDekBase64, invoiceNumber: invoice.number },
       { complianceDays: invoiceObjectLockDays },
     );
 
@@ -143,22 +142,17 @@ export class InvoiceBinaryService {
     // The stored filename is the human-readable label the operator
     // sees on a fresh download — derived from the invoice via the
     // shared helper so `attachments.filename` and the value the
-    // download endpoint computes can never diverge.
-    //
-    // ServerSide PUT does not return a VersionId from `putObject`
-    // (we don't HEAD the just-written object). Versioned buckets
-    // still issue a VersionId per write; capture it via HEAD post-
-    // PUT so the Papierkorb restore primitive can address the
-    // current version later. The HEAD is cheap (no body fetch).
+    // download endpoint computes can never diverge. The PUT's version id
+    // lets the Papierkorb restore primitive address this version later.
     const filename = buildInvoiceDownloadFilename(invoice);
-    const versionId = (await storage.headObject(originalKey)).versionId ?? null;
+    const versionId = stored.versionId ?? null;
     await insertRenderedInvoiceBinary(tx, {
       id: descriptorId,
       projectId,
       filename,
       sizeBytes: rendered.pdfBytes.byteLength,
       originalKey,
-      ciphertextSizeBytes: ciphertext.byteLength,
+      ciphertextSizeBytes: stored.sizeBytes,
       versionId,
       wrappedDek: wrappedDekBase64,
       wrappedDekVersion: WRAPPED_DEK_CURRENT_VERSION,
@@ -236,7 +230,14 @@ export class InvoiceBinaryService {
       throw err;
     }
 
-    const plaintext = decryptInvoicePayload(new Uint8Array(ciphertext), dek);
+    let body: Uint8Array;
+    try {
+      body = ciphertextOf(new Uint8Array(ciphertext), row.wrappedDekVersion);
+    } catch (err) {
+      if (err instanceof ObjectBodyError) throw dekUnwrapFailed();
+      throw err;
+    }
+    const plaintext = decryptInvoicePayload(body, dek);
     // Derive the download filename from the invoice on the fly rather
     // than reading the row's stored label. `row.filename` is the
     // pipeline's internal storage label (kept stable for the descriptor

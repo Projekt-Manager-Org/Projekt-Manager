@@ -29,7 +29,8 @@ import { createStorageClient, StorageObjectNotFoundError } from '../../server/st
 import type { AttachmentStorageClient } from '../../server/storage/client.js';
 import { storageConfigFromEnv } from '../../server/storage/fromEnv.js';
 import { getEnv } from '../../server/config/env.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
+import { ciphertextOf } from '../../domain/objectBody.js';
 
 /**
  * STORAGE_* env vars are required. If they are not set, `storageConfigFromEnv`
@@ -101,7 +102,7 @@ describe('Object Storage Module', () => {
         testKey,
         testContent,
         testContentType,
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
       expect(result).toBeDefined();
       expect(result.key).toBe(testKey);
@@ -109,18 +110,21 @@ describe('Object Storage Module', () => {
 
     it('retrieves the uploaded file with matching contents', async () => {
       // Own upload: this test verifies retrieval fidelity, not ordering.
-      await storage.upload(testKey, testContent, testContentType, TEST_OBJECT_METADATA);
+      await storage.upload(testKey, testContent, testContentType, TEST_OBJECT_ENVELOPE);
 
       const downloaded = await storage.download(testKey);
       expect(Buffer.isBuffer(downloaded.data) || downloaded.data instanceof Uint8Array).toBe(true);
-      expect(Buffer.from(downloaded.data).toString('utf-8')).toBe(testContent.toString('utf-8'));
+      // The body is the version-2 object: the envelope header, then the content.
+      expect(Buffer.from(ciphertextOf(downloaded.data, 2)).toString('utf-8')).toBe(
+        testContent.toString('utf-8'),
+      );
       expect(downloaded.contentType).toBe(testContentType);
     });
 
     it('generates a signed URL for the uploaded file', async () => {
       // Own upload: this test verifies signed URL generation, independent
       // of whether any earlier test uploaded something.
-      await storage.upload(testKey, testContent, testContentType, TEST_OBJECT_METADATA);
+      await storage.upload(testKey, testContent, testContentType, TEST_OBJECT_ENVELOPE);
 
       const url = await storage.getSignedUrl(testKey, 60);
       expect(typeof url).toBe('string');
@@ -129,7 +133,7 @@ describe('Object Storage Module', () => {
 
     it('hides the uploaded file', async () => {
       // Own upload: hide needs something to hide. Setup, not ordering.
-      await storage.upload(testKey, testContent, testContentType, TEST_OBJECT_METADATA);
+      await storage.upload(testKey, testContent, testContentType, TEST_OBJECT_ENVELOPE);
 
       await expect(storage.hide(testKey)).resolves.not.toThrow();
     });
@@ -138,7 +142,7 @@ describe('Object Storage Module', () => {
       // Full setup: upload then hide, so the assertion under test is
       // purely "download of a hidden key fails". No reliance on any
       // other test having run first.
-      await storage.upload(testKey, testContent, testContentType, TEST_OBJECT_METADATA);
+      await storage.upload(testKey, testContent, testContentType, TEST_OBJECT_ENVELOPE);
       await storage.hide(testKey);
 
       await expect(storage.download(testKey)).rejects.toThrow();
@@ -203,7 +207,7 @@ describe('Object Storage Module', () => {
         testKey,
         Buffer.from('hello'),
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
 
       // A versionId that is structurally invalid for any provider. On
@@ -234,7 +238,7 @@ describe('Object Storage Module', () => {
       // promote the original back to current. Mirrors the Papierkorb
       // restore flow on a versioned bucket.
       const original = Buffer.from('restore-me');
-      await storage.upload(testKey, original, 'application/octet-stream', TEST_OBJECT_METADATA);
+      await storage.upload(testKey, original, 'application/octet-stream', TEST_OBJECT_ENVELOPE);
       const head = await storage.headObject(testKey);
       expect(head.versionId).toBeDefined();
       const sourceVersionId = head.versionId!;
@@ -250,7 +254,7 @@ describe('Object Storage Module', () => {
       // The promoted version is the new current; download succeeds and
       // returns the original bytes.
       const restored = await storage.download(testKey);
-      expect(Buffer.from(restored.data).toString('utf-8')).toBe('restore-me');
+      expect(Buffer.from(ciphertextOf(restored.data, 2)).toString('utf-8')).toBe('restore-me');
     });
   });
 
@@ -297,14 +301,16 @@ describe('Object Storage Module', () => {
         logicalKey,
         body,
         'text/plain',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
       // Returned key is the LOGICAL key the caller passed — not the
       // wire-key. Stripping happens at the boundary.
       expect(returnedKey).toBe(logicalKey);
 
       const dl = await prefixedStorage.download(logicalKey);
-      expect(Buffer.from(dl.data).toString('utf-8')).toBe('hello-from-prefixed-client');
+      expect(Buffer.from(ciphertextOf(dl.data, 2)).toString('utf-8')).toBe(
+        'hello-from-prefixed-client',
+      );
     });
 
     it('places the object at the prefixed path in the bucket', async () => {
@@ -313,7 +319,7 @@ describe('Object Storage Module', () => {
         logicalKey,
         Buffer.from('x'),
         'application/octet-stream',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
 
       // The control client (no keyPrefix) reads the bucket raw — it sees
@@ -332,13 +338,13 @@ describe('Object Storage Module', () => {
         'kp/listing/a',
         Buffer.from('1'),
         'text/plain',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
       await prefixedStorage.upload(
         'kp/listing/b',
         Buffer.from('2'),
         'text/plain',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
 
       // Caller asks for `kp/listing/` and gets BARE keys back — the
@@ -353,7 +359,7 @@ describe('Object Storage Module', () => {
         logicalKey,
         Buffer.from('x'),
         'text/plain',
-        TEST_OBJECT_METADATA,
+        TEST_OBJECT_ENVELOPE,
       );
 
       // Hide via prefixed client — DeleteObject without VersionId

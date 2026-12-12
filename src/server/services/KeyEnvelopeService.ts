@@ -3,8 +3,9 @@
  * binary `age` keyring and the per-blob 32-byte AES-256-GCM DEK that the
  * browser supplies at init / receives at download (ADR-0024).
  *
- * Wraps the DEK once at init under the operator's binary `age` X25519
- * recipient and persists the opaque envelope on the attachment row as
+ * Wraps the DEK once at init under the operator's binary `age` post-quantum
+ * recipient (ML-KEM-768 + X25519; keys retired before #1240 are X25519
+ * alone) and persists the opaque envelope on the attachment row as
  * `wrappedDek` (and, for photos, `wrappedThumbDek`); unwraps on demand
  * during `download-url` / `bulk-fetch` so the SW can decrypt B2 ciphertext.
  * The unwrapped DEK is never persisted server-side — its lifetime is
@@ -60,14 +61,14 @@ export class KeyEnvelopeUnwrapError extends Error {
  * `BINARY_AGE_RECIPIENT` (env) and `BINARY_AGE_IDENTITY_PATH` (env, with
  * the file resident on tmpfs).
  *
- * `recipient` is the public X25519 recipient string (e.g.
- * `age1abc...`). Not used by `unwrap` — `age --decrypt` derives the
+ * `recipient` is the public recipient string (`age1pq1...` for the
+ * active key). Not used by `unwrap` — `age --decrypt` derives the
  * recipient from the identity at decode time — but stored on the
  * service so a future "verify-recipient-matches" assertion has the
  * value handy without a re-read of env.
  *
  * `identity` is the private identity material itself (the
- * `AGE-SECRET-KEY-1...` line). The service writes this to a
+ * `AGE-SECRET-KEY-…` lines). The service writes this to a
  * per-instance temp file at construction time so `age --decrypt -i
  * <path>` can read it; the file is mode 0600 and removed on `close()`.
  * Callers must invoke `close()` (typically via try/finally) — a thrown

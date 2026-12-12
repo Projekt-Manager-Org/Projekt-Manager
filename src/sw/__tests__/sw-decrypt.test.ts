@@ -8,9 +8,11 @@
  * (`variant ∈ {original, thumbnail}`), then:
  *
  *   1. calls `GET /api/projects/:id/attachments/:attId/download-url?variant=<variant>`
- *      to obtain `{ url, expiresAt, dekMaterial }`;
+ *      to obtain `{ url, expiresAt, dekMaterial, wrappedDekVersion }`;
  *   2. fetches `url` to obtain the ciphertext bytes from object storage;
- *   3. AES-256-GCM-decrypts with `dekMaterial` (per-blob nonce is the
+ *   3. reads the ciphertext out of the body by format version — version 1
+ *      is the body itself, version 2 follows the envelope header — and
+ *      AES-256-GCM-decrypts it with `dekMaterial` (per-blob nonce is the
  *      ciphertext's leading 12 bytes per ADR-0024 §Encryption);
  *   4. returns the plaintext bytes via the Fetch response.
  *
@@ -21,16 +23,11 @@
  * download-url JSON call and the ciphertext-bytes call). The test
  * asserts the wire shape (URL, response shape) and the cryptographic
  * contract (decryption produces the original plaintext).
- *
- * NOTE — failing-test step (CONTRIBUTING.md § Workflow step 3): the
- * import `@/sw/decryptHandler` does not exist yet. This file pins the
- * AC-416 contract; the implementer iteration adds the module.
+
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// The handler under test — implementation does not exist yet (step 3
-// of the workflow). The first failure surfaces as an unresolved import.
 const { handleEncryptedStorageRequest } = await import('@/sw/decryptHandler');
 
 // ---------------------------------------------------------------------------
@@ -164,6 +161,7 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
         jsonResponse({
           url: 'https://storage.example/cipher-original',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
         }),
       ciphertext: () => new Response(ciphertext.slice() as BlobPart),
@@ -178,6 +176,37 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
     expect(out).toEqual(plaintext);
   });
 
+  it('decrypts a version-2 body: the ciphertext after its envelope header', async () => {
+    const dek = crypto.getRandomValues(new Uint8Array(DEK_BYTES));
+    const plaintext = utf8('Hello, post-quantum world.');
+    const envelope = utf8('age-encryption.org/v1\n-> mlkem768x25519 stub\n');
+    const header = new Uint8Array(4 + envelope.byteLength);
+    new DataView(header.buffer).setUint32(0, envelope.byteLength, false);
+    header.set(envelope, 4);
+    const ciphertext = await encryptForTest(plaintext, dek);
+    const body = new Uint8Array(header.byteLength + ciphertext.byteLength);
+    body.set(header, 0);
+    body.set(ciphertext, header.byteLength);
+
+    installFetchPlan({
+      downloadUrl: () =>
+        jsonResponse({
+          url: 'https://storage.example/cipher-original',
+          expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 2,
+          dekMaterial: toBase64(dek),
+        }),
+      ciphertext: () => new Response(body.slice() as BlobPart),
+    });
+
+    const response = await handleEncryptedStorageRequest(
+      syntheticRequest('p-42', 'att-1', 'original'),
+    );
+
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(plaintext);
+  });
+
   it('decrypts the thumbnail-variant ciphertext (different DEK from the original)', async () => {
     const thumbDek = crypto.getRandomValues(new Uint8Array(DEK_BYTES));
     const plaintext = utf8('thumb-bytes');
@@ -188,6 +217,7 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
         jsonResponse({
           url: 'https://storage.example/cipher-thumb',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(thumbDek),
         }),
       ciphertext: () => new Response(ciphertext.slice() as BlobPart),
@@ -218,6 +248,7 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
         jsonResponse({
           url: 'https://storage.example/cipher-original',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
           mimeType: 'application/pdf',
         }),
@@ -245,6 +276,7 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
         jsonResponse({
           url: 'https://storage.example/c',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
         }),
       ciphertext: () => new Response(ciphertext.slice() as BlobPart),
@@ -268,6 +300,7 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
         jsonResponse({
           url: 'https://storage.example/c',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
         }),
       ciphertext: () => new Response(ciphertext.slice() as BlobPart),
@@ -321,6 +354,7 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
         jsonResponse({
           url: 'https://storage.example/c',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
         }),
       ciphertext: () => new Response('NoSuchKey', { status: 404 }),
@@ -334,6 +368,32 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
     expect(response.status).toBe(404);
     expect(response.headers.get('data-sw-error-code')).toBe('OBJECT_ABSENT');
   });
+
+  it.each([
+    ['missing', undefined],
+    ['unknown', 3],
+  ])(
+    'returns a non-2xx Response when the format version is %s — the body is never read as ciphertext (AC-418)',
+    async (_label, wrappedDekVersion) => {
+      const dek = crypto.getRandomValues(new Uint8Array(DEK_BYTES));
+      const ciphertext = await encryptForTest(utf8('x'), dek);
+      installFetchPlan({
+        downloadUrl: () =>
+          jsonResponse({
+            url: 'https://storage.example/cipher-original',
+            expiresAt: '2026-04-30T12:00:00Z',
+            wrappedDekVersion,
+            dekMaterial: toBase64(dek),
+          }),
+        ciphertext: () => new Response(ciphertext.slice() as BlobPart),
+      });
+
+      const response = await handleEncryptedStorageRequest(
+        syntheticRequest('p-42', 'att-1', 'original'),
+      );
+      expect(response.ok).toBe(false);
+    },
+  );
 
   it('returns a non-2xx Response when the AES-GCM auth tag verification fails (tampered ciphertext, AC-418)', async () => {
     // Cryptographic-integrity failure on the read path: the underlying
@@ -356,6 +416,7 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
         jsonResponse({
           url: 'https://storage.example/c',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
         }),
       ciphertext: () => new Response(tampered.slice() as BlobPart),
@@ -463,6 +524,7 @@ describe('signal contract: data-sw-error-code only on sanctioned paths', () => {
         jsonResponse({
           url: 'https://storage.example/c',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(new Uint8Array(8)), // wrong length
         }),
     });
@@ -484,6 +546,7 @@ describe('signal contract: data-sw-error-code only on sanctioned paths', () => {
         jsonResponse({
           url: 'https://storage.example/c',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
         }),
       ciphertext: () => {
@@ -510,6 +573,7 @@ describe('signal contract: data-sw-error-code only on sanctioned paths', () => {
         jsonResponse({
           url: 'https://storage.example/c',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
         }),
       ciphertext: () => new Response('AccessDenied', { status: 403 }),
@@ -530,6 +594,7 @@ describe('signal contract: data-sw-error-code only on sanctioned paths', () => {
         jsonResponse({
           url: 'https://storage.example/c',
           expiresAt: '2026-04-30T12:00:00Z',
+          wrappedDekVersion: 1,
           dekMaterial: toBase64(dek),
         }),
       ciphertext: () => new Response('InternalError', { status: 500 }),
@@ -599,6 +664,7 @@ describe('signal contract DOM-mirror: handler posts to BroadcastChannel on sanct
           jsonResponse({
             url: 'https://storage.example/c',
             expiresAt: '2026-04-30T12:00:00Z',
+            wrappedDekVersion: 1,
             dekMaterial: toBase64(dek),
           }),
         ciphertext: () => new Response('NoSuchKey', { status: 404 }),
@@ -668,6 +734,7 @@ describe('signal contract DOM-mirror: handler posts to BroadcastChannel on sanct
           jsonResponse({
             url: 'https://storage.example/c',
             expiresAt: '2026-04-30T12:00:00Z',
+            wrappedDekVersion: 1,
             dekMaterial: toBase64(dek),
           }),
         ciphertext: () => {

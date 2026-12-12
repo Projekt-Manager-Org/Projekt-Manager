@@ -70,7 +70,7 @@ if (!process.env.PM_E2E_BINARY_GENERATED) {
     os.tmpdir(),
     `pm-e2e-binary-identity-${process.pid}.txt`,
   );
-  const { identity: E2E_BINARY_IDENTITY, recipient: E2E_BINARY_RECIPIENT } = ageKeyPair('x25519');
+  const { identity: E2E_BINARY_IDENTITY, recipient: E2E_BINARY_RECIPIENT } = ageKeyPair('pq');
   fs.writeFileSync(E2E_BINARY_IDENTITY_PATH, E2E_BINARY_IDENTITY + '\n', { mode: 0o600 });
   process.on('exit', () => {
     try {

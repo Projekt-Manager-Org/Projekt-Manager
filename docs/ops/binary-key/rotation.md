@@ -21,7 +21,7 @@ after:   active = K2, retired = K1   keyring file = {K2, K1}
 - **A retired key is needed as long as any row or object version from before the rotation exists.** Issued invoices cannot be deleted, so in practice that is forever. Never destroy a retired key.
 - The keyring grows by one key per rotation. Every reboot paste carries all of them.
 
-The keyring is one text file, one `AGE-SECRET-KEY-1...` line per key. Wherever it is kept — the password manager and every custody copy — it is kept whole.
+The keyring is one text file, one `AGE-SECRET-KEY-…` line per key (`AGE-SECRET-KEY-PQ-1…` for a post-quantum one). Wherever it is kept — the password manager and every custody copy — it is kept whole.
 
 ## After a compromise
 
@@ -43,7 +43,7 @@ scripts/ops/rotate-binary-key.sh
 The [script](../../../scripts/ops/rotate-binary-key.sh) needs the [operator scripts' prerequisites](../index.md#operator-scripts) and, for step 2, the `secrets.env.age` passphrase. In order:
 
 1. You paste the binary keyring's password-manager entry. It must hold exactly the deployed keys — every later check derives from it, and step 4 may destroy the entry it came from. A difference is named and stops the rotation.
-2. The script mints the new key (`-pq=false`, X25519 until #1240) and builds the new keyring: new key first, then every current one.
+2. The script mints the new key (post-quantum) and builds the new keyring: new key first, then every current one.
 3. You copy that file — the script names it — into a **new** password-manager entry (clipboard hygiene per [Key custody § New identity](../index.md#new-identity)) and paste the entry back as saved: the script checks it holds every key. Mint fresh off-system copies; keep the current entry and copies until step 4.
 
 ### 2. Update both recipient variables and redeploy
@@ -62,4 +62,4 @@ Destroying the previous password-manager entry and custody copies is recommended
 
 ## Rollback
 
-If step 3 fails after the deploy, anything uploaded since is wrapped to the new key — so swap roles instead of restoring: the previous active recipient back in `BINARY_AGE_RECIPIENT`, the new one added to `BINARY_AGE_RETIRED_RECIPIENTS`, earlier retired ones kept. Redeploy and paste the new keyring — the next reboot's paste needs the new key too. Keep the previous entry and custody copies until the new ones pass step 3. Investigate before retrying.
+If step 3 fails after the deploy, anything uploaded since is wrapped to the new key — so swap roles instead of restoring: the previous active recipient back in `BINARY_AGE_RECIPIENT`, the new one added to `BINARY_AGE_RETIRED_RECIPIENTS`, earlier retired ones kept. Redeploy and paste the new keyring — the next reboot's paste needs the new key too. Keep the previous entry and custody copies until the new ones pass step 3. Investigate before retrying. Not after replacing an X25519 active key: the deploy refuses it as `BINARY_AGE_RECIPIENT` ([AC-797](../../spec/verification.md#1526-attachments)), so fix forward.

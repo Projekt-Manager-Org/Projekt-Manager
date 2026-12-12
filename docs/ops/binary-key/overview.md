@@ -4,18 +4,18 @@ Operator navigation page for the binary-attachment end-to-end-encryption identit
 
 ## What the binary identity is
 
-A long-lived `age` X25519 key pair whose public recipient (`BINARY_AGE_RECIPIENT`) is embedded in the `app` container env, and whose private identity is operator-held ([Key custody](../index.md#key-custody)). Every binary uploaded through the app is encrypted in the browser with a fresh per-blob AES-256-GCM data-encryption key (DEK); the server wraps that DEK with the public recipient and stores the wrapped envelope (`wrappedDek`) on the `attachment` row **and** on the object as metadata — so the keyring alone decrypts any object, even one whose row is lost ([drills.md](drills.md) exercises that path monthly). B2 sees only ciphertext — the bytes plus a per-blob nonce, opaque to the provider — and the wrapped envelopes, useless without the identity.
+A long-lived post-quantum `age` key pair (`age1pq1…`) whose public recipient (`BINARY_AGE_RECIPIENT`) is embedded in the `app` container env, and whose private identity is operator-held ([Key custody](../index.md#key-custody)). Every binary uploaded through the app is encrypted in the browser with a fresh per-blob AES-256-GCM data-encryption key (DEK); the server wraps that DEK with the public recipient and stores the wrapped envelope (`wrappedDek`) on the `attachment` row **and** at the start of the object body — so the keyring alone decrypts any object, even one whose row is lost ([drills.md](drills.md) exercises that path monthly). Objects written before #1240 carry an X25519 envelope in object metadata instead; retired keys open them. B2 sees only ciphertext — the bytes plus a per-blob nonce, opaque to the provider — and the wrapped envelopes, useless without the identity.
 
 After a [rotation](rotation.md) the loaded file is a **keyring**: the active identity (new wraps) plus every retired one (`BINARY_AGE_RETIRED_RECIPIENTS`, unwrap only).
 
 ```
-┌──────────────────────┐    presigned PUT (ciphertext)   ┌──────────────────────────┐
-│  browser             │ ──────────────────────────────▶ │  Backblaze B2 bucket     │
-│  AES-256-GCM encrypt │                                 │  /<projectId>/<attId>... │
-│  (per-blob DEK)      │                                 │                          │
-└──────────────────────┘                                 └──────────────────────────┘
+┌──────────────────────┐ presigned PUT (header‖ciphertext) ┌──────────────────────────┐
+│  browser             │ ────────────────────────────────▶ │  Backblaze B2 bucket     │
+│  AES-256-GCM encrypt │                                   │  /<projectId>/<attId>... │
+│  (per-blob DEK)      │                                   │                          │
+└──────────────────────┘                                   └──────────────────────────┘
            │
-           │ init: { dekMaterial, ciphertextSizeBytes, ciphertextContentMd5, ... }
+           │ init: { dekMaterial, sizeBytes, ... } → envelope header; sign → PUT URL
            ▼
 ┌──────────────────────┐   age-wrap with recipient   ┌──────────────────────────────┐
 │  app server          │ ──────────────────────────▶ │  attachments.wrappedDek      │

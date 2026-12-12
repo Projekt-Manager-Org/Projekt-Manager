@@ -17,8 +17,9 @@
 # Binaries stay usable on dev (#632): the DEK envelopes are re-wrapped to
 # the dev recipient on the VPS, inside the app container that holds the
 # operator-loaded identity (scripts/ops/rewrap-dek-envelopes.sh); only the
-# dev public recipient crosses SSH. The objects are written to MinIO with
-# metadata rebuilt from the restored rows and the dev invoice lock, and
+# dev public recipient crosses SSH. The objects are written to MinIO
+# rebuilt from the restored rows (envelope header, metadata) with the dev
+# invoice lock, and
 # the rows point at the new MinIO versions
 # (scripts/ops/restore-bucket-objects.py). Hidden (Papierkorb) rows are
 # dropped: the bucket dump holds no bytes for them.
@@ -176,8 +177,10 @@ fi
 # envelope would be validly wrapped to a key dev does not hold. Values are
 # not echoed: a pasted private key is the mistake these checks catch.
 DEV_AGE_RECIPIENT=$(grep -E '^BINARY_AGE_RECIPIENT=' "$REPO_DIR/.env" | cut -d= -f2- || true)
-if ! [[ "$DEV_AGE_RECIPIENT" =~ ^age1[02-9ac-hj-np-z]{58}$ ]]; then
-  echo "ERROR: BINARY_AGE_RECIPIENT in .env is missing or not an age X25519 recipient." >&2
+# `age1pq1` + 1952 characters; length apart, as a regex `{n}` over 255
+# is not portable.
+if ! [[ "$DEV_AGE_RECIPIENT" =~ ^age1pq1[02-9ac-hj-np-z]+$ && ${#DEV_AGE_RECIPIENT} -eq 1959 ]]; then
+  echo "ERROR: BINARY_AGE_RECIPIENT in .env is missing or not a post-quantum age recipient (age1pq1…)." >&2
   exit 1
 fi
 DEV_AGE_IDENTITY_PATH=$(grep -E '^BINARY_AGE_IDENTITY_PATH=' "$REPO_DIR/.env" | cut -d= -f2- || true)
@@ -301,10 +304,10 @@ docker exec "${COMPOSE_PROJECT}-db-1" \
   >/dev/null
 
 echo "[9/10] Restoring local object storage..."
-# Write the bucket dump to local MinIO, each object with its metadata
-# rebuilt from the restored row (#632, as #627 for the forward
-# direction): the plain directory holds none, and the VPS metadata
-# carried envelopes wrapped to the VPS key anyway. The helper writes new
+# Write the bucket dump to local MinIO, each object rebuilt from the
+# restored row (#632, as #627 for the forward direction): the dumped
+# envelope headers are wrapped to the VPS key, and the plain directory
+# holds no metadata. The helper writes new
 # versions and delete markers only, and emits the UPDATEs that point
 # version_id / thumb_version_id at the MinIO versions — the B2 ids from
 # the dump mean nothing here. Connection values were read in [4/10].

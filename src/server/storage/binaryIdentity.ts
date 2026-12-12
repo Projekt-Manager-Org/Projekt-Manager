@@ -157,7 +157,7 @@ export function evaluateBinaryIdentity(snapshot: BinaryIdentitySnapshot): Binary
   if (snapshot.derivedRecipients === null && snapshot.fileExists && snapshot.fileReadable) {
     failures.push(
       'binary `age` identity malformed: the file content failed the `age-keygen -y` round-trip. ' +
-        'The pasted material is not a valid age private identity (expected an `AGE-SECRET-KEY-1...` line).',
+        'The pasted material is not a valid age private identity (expected `AGE-SECRET-KEY-…` lines).',
     );
   }
 

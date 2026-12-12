@@ -37,10 +37,8 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
-import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import { getEnv } from '../config/env.js';
 import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
-import { TEST_OBJECT_METADATA } from '../../test/fixtures/objectEnvelope.js';
+import { uploadAttachment } from '../../test/fixtures/attachmentUpload.js';
 
 interface AuditApiEntry {
   id: string;
@@ -110,38 +108,16 @@ async function createRule(
 }
 
 /**
- * Init a binary attachment, stage its ciphertext object, and complete
- * the upload (pending → ready) — the path that writes the `attachment:add`
- * audit row. Returns the attachment id. The staged bytes must match the
- * binary fixture's `ciphertextSizeBytes` (50_028) under the
- * `application/octet-stream` sentinel or the complete-time HEAD verify
- * fails before the row is written. (Local copy of the upload dance every
- * attachment-touching integration test rolls — no shared helper exists.)
+ * Upload a binary attachment through to `ready` — the path that writes
+ * the `attachment:add` audit row. Returns the attachment id.
  */
 async function stageAndComplete(token: string, projectId: string): Promise<string> {
-  const initRes = await authPost(
+  const { init } = await uploadAttachment(
     token,
-    `/api/projects/${projectId}/attachments/init`,
+    projectId,
     binaryInitBody({ fileName: 'ars-upload.pdf' }),
   );
-  expect(initRes.statusCode).toBe(201);
-  const body = initRes.json() as { attachment: { id: string; originalKey: string } };
-
-  const env = getEnv();
-  const s = createStorageClientFromEnv(env);
-  await s.upload(
-    body.attachment.originalKey,
-    Buffer.alloc(50_028, 0xff),
-    'application/octet-stream',
-    TEST_OBJECT_METADATA,
-  );
-
-  const completeRes = await authPost(
-    token,
-    `/api/projects/${projectId}/attachments/${body.attachment.id}/complete`,
-  );
-  expect(completeRes.statusCode).toBe(200);
-  return body.attachment.id;
+  return init.attachment.id;
 }
 
 describe('GET /api/audit recipientScope (AC-660)', () => {

@@ -421,32 +421,34 @@ sequenceDiagram
   participant A as app
   participant S as B2
   B->>B: re-encode + thumbnail, AES-GCM encrypt (fresh DEK per blob)
-  B->>A: init (DEK, ciphertext size + MD5)
+  B->>A: init (DEK, plaintext sizes)
   A->>A: wrap DEK with the operator's age recipient, row "pending"
-  A-->>B: presigned PUT, signing the wrapped DEK as x-amz-meta-*
-  B->>S: PUT ciphertext + wrapped-DEK metadata
+  A-->>B: header per object (length ‖ wrapped DEK)
+  B->>A: sign (MD5 of header ‖ ciphertext)
+  A-->>B: presigned PUT, expiring before the pending row is reaped
+  B->>S: PUT header ‖ ciphertext
   B->>A: complete
-  A->>S: HEAD — size and content-type match?
+  A->>S: HEAD size, ranged GET — header matches the row?
   A->>A: row "ready", audit attachment:add
   Note over B,S: Download: the Service Worker intercepts /encrypted-storage/*, gets a presigned GET + unwrapped DEK, decrypts in the browser
 ```
 
 Attachment upload and download never pass file bytes through the app: ciphertext travels between the browser and B2 over presigned URLs (`src/server/__tests__/attachments-architecture.test.ts`). The server-side byte paths are the export build, the import and the invoice PDF.
 
-| Concern                                                          | Where                                                                                              |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Client re-encode, thumbnail, EXIF                                | `src/domain/imagePipeline.ts`, parameters in `src/config/attachmentPipeline.ts`                    |
-| State machine `pending → ready ↔ hidden`, bulk fetch             | `src/server/services/AttachmentService.ts`                                                         |
-| DEK wrap / unwrap                                                | `src/server/services/KeyEnvelopeService.ts`                                                        |
-| Decrypt-on-fetch and push, one Service Worker                    | `src/sw/index.ts`                                                                                  |
-| Storage client; internal vs browser-facing endpoint              | `src/server/storage/client.ts`                                                                     |
-| Self-describing objects; DB-less recovery (AC-439, AC-441)       | `src/server/storage/objectMetadata.ts`, `src/server/services/recoverObjects.ts`                    |
-| Boot probes: bucket shape, credential capability, `age` identity | `src/server/storage/safety.ts`, `src/server/storage/binaryIdentity.ts`                             |
-| No version-destroying delete anywhere (ADR-0022)                 | `src/server/__tests__/storage-architecture-detector.ts`                                            |
-| Pending-row reaper                                               | `src/server/services/attachment-orphan-reaper.ts`                                                  |
-| Storage usage — trigger-maintained side table                    | `project_storage_usage` in `src/server/db/schema.ts`; `src/server/services/StorageUsageService.ts` |
-| Envelope columns never reach the audit log (AC-240)              | `AUDIT_EXCLUDED_FIELDS` in `src/server/db/schema.ts`, applied in `src/server/services/mutate.ts`   |
-| Takeout export / import (server-side jobs)                       | `src/server/services/takeout-export-runner.ts`, `src/server/services/takeout-import-runner.ts`     |
+| Concern                                                          | Where                                                                                                       |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Client re-encode, thumbnail, EXIF                                | `src/domain/imagePipeline.ts`, parameters in `src/config/attachmentPipeline.ts`                             |
+| State machine `pending → ready ↔ hidden`, bulk fetch             | `src/server/services/AttachmentService.ts`                                                                  |
+| DEK wrap / unwrap                                                | `src/server/services/KeyEnvelopeService.ts`                                                                 |
+| Decrypt-on-fetch and push, one Service Worker                    | `src/sw/index.ts`                                                                                           |
+| Storage client; internal vs browser-facing endpoint              | `src/server/storage/client.ts`                                                                              |
+| Self-describing objects; DB-less recovery (AC-439, AC-441)       | `src/domain/objectBody.ts`, `src/server/storage/objectMetadata.ts`, `src/server/services/recoverObjects.ts` |
+| Boot probes: bucket shape, credential capability, `age` identity | `src/server/storage/safety.ts`, `src/server/storage/binaryIdentity.ts`                                      |
+| No version-destroying delete anywhere (ADR-0022)                 | `src/server/__tests__/storage-architecture-detector.ts`                                                     |
+| Pending-row reaper                                               | `src/server/services/attachment-orphan-reaper.ts`                                                           |
+| Storage usage — trigger-maintained side table                    | `project_storage_usage` in `src/server/db/schema.ts`; `src/server/services/StorageUsageService.ts`          |
+| Envelope columns never reach the audit log (AC-240)              | `AUDIT_EXCLUDED_FIELDS` in `src/server/db/schema.ts`, applied in `src/server/services/mutate.ts`            |
+| Takeout export / import (server-side jobs)                       | `src/server/services/takeout-export-runner.ts`, `src/server/services/takeout-import-runner.ts`              |
 
 ## Realtime Invalidation
 
