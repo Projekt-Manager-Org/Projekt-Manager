@@ -23,7 +23,7 @@ Done in the B2 web UI:
 
 1. Create bucket `prmng-object-storage`:
    - Files: **private**
-   - Encryption: **disabled** — the SSE-B2 option provides at-rest encryption with a Backblaze-held key. Not end-to-end: the provider can still decrypt, so it adds no confidentiality guarantee against a hostile-or-compromised B2. Binaries are `age`-wrapped end to end (ADR-0024).
+   - Encryption: SSE-B2 (Backblaze-held key) is the default for new writes and cannot be disabled ([Backblaze, 2026-09](https://www.backblaze.com/blog/backblaze-b2-to-encrypt-new-uploads-by-default/)). Moot here: binaries are `age`-wrapped end to end (ADR-0024).
    - Object Lock: **enabled** — irreversible, cannot be added later
 2. Bucket → Object Lock → Default Retention: **Compliance**, `R` days.
 3. Bucket → Lifecycle Settings → Use custom lifecycle rules → `daysFromHidingToDeleting = L`.
@@ -166,7 +166,7 @@ After updating `.env` and `secrets.env.age`:
 # probe + upload-verb probe inside a one-shot container BEFORE
 # `docker compose up` recreates anything. Aborts the deploy on the first
 # failure.
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+/opt/projekt-manager/scripts/deploy.sh
 ```
 
 The preflight CLI runs five checks against the deploy environment inside an ephemeral one-shot container before any service container is recreated:

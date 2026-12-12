@@ -46,11 +46,11 @@ Escalation steps:
 
 1. **Test the other copies immediately.** Repeat [drills.md](drills.md) with each remaining custody copy — password-manager entry and off-system copies. If one passes, replace every failed copy from it.
 2. **If every custody copy fails**, you are down to whatever is in the `app` tmpfs on the VPS — and that copy is unreachable except by the running app. **Do not reboot.** Do not recreate the `app` container. Do not run `scripts/deploy.sh`. Any of those wipes the tmpfs.
-3. **Pull the identity out of tmpfs while the app is alive.** This is a one-time emergency procedure — the identity in tmpfs is not exfiltrated under normal operation. Justified here because the alternative is permanent loss. Interactively — `sudo` needs a terminal for its password, so a one-shot `ssh host "sudo …"` fails and captures nothing:
+3. **Pull the identity out of tmpfs while the app is alive.** This is a one-time emergency procedure — the identity in tmpfs is not exfiltrated under normal operation. Justified here because the alternative is permanent loss:
 
    ```bash
-   ssh <admin-username>@<vps-hostname>
-   sudo -u deploy docker exec projekt-manager-app-1 cat /run/binary-key/identity
+   ssh hetzner
+   docker exec projekt-manager-app-1 cat /run/binary-key/identity
    clear
    ```
 
