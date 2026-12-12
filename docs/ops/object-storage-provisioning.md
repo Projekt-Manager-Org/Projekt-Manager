@@ -93,6 +93,10 @@ The master key has `deleteFiles` and can destroy versions outside their retentio
 
 App-key rotation: create the new key first, deploy the new credentials, verify, then revoke the old key with `b2 key delete <oldKeyId>`.
 
+### Spend caps
+
+**Payment method on file:** set daily caps in B2 → Caps & Alerts. Alerts mail at 75% and 100% of a cap. A reached cap blocks uploads, the app's and the backups', so set caps well above normal daily cost.
+
 ### Recovery key (read-only)
 
 The binary recovery tool ([AC-374](../spec/verification.md#1526-attachments)) runs on the operator workstation with its own key — never the app key:
