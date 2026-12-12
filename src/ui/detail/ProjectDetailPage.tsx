@@ -259,9 +259,8 @@ export function ProjectDetailPage() {
     const rows = (attachmentsByProject ?? []).filter((a) => a.status === 'ready');
     if (rows.length === 0) return;
     // Store-side: bulk-fetch + decrypt-each + streaming-zip → single
-    // Blob (ADR-0024 § Bulk download). `null` on cap breach / network /
-    // decrypt failure — the store has set the page-banner error; the
-    // click is a no-op here.
+    // Blob (ADR-0024 § Bulk download). `null` when nothing downloads —
+    // the store keeps the cause; the click is a no-op here.
     const blob = await requestBulkZipBlob(
       project.id,
       rows.map((a) => a.id),

@@ -118,6 +118,7 @@ vi.mock('@/api/client', async (importActual) => {
 });
 
 const { useAttachmentStore, __hasPendingFileForTests } = await import('@/state/attachmentStore');
+const { useToastStore } = await import('@/state/toastStore');
 
 function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
@@ -1271,6 +1272,90 @@ describe('attachmentStore — requestBulkZipBlob', () => {
       'Änderung fehlgeschlagen. Bitte erneut versuchen.',
     );
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('AC-801: leaves a file whose stored content is missing out of the archive and names it', async () => {
+    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
+    const { unzipSync } = await import('fflate');
+    const dek = generateDek();
+    const ciphertext = await encryptBlob(new TextEncoder().encode('present'), dek);
+
+    useAttachmentStore.setState({
+      byProject: {
+        'proj-1': [
+          makeAttachment({ id: 'att-gone', fileName: 'fehlt.pdf', kind: 'binary' }),
+          makeAttachment({ id: 'att-here', fileName: 'da.pdf', kind: 'binary' }),
+        ],
+      },
+    });
+    useToastStore.setState({ toasts: [] });
+    bulkFetchMock.mockResolvedValueOnce(
+      ok({
+        data: ['att-gone', 'att-here'].map((id) => ({
+          attachmentId: id,
+          originalUrl: `https://storage/${id}.ct`,
+          originalDekMaterial: encodeDekMaterial(dek),
+          wrappedDekVersion: 1,
+          ciphertextSizeBytes: ciphertext.byteLength,
+        })),
+      }),
+    );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (url) =>
+        String(url).includes('att-gone')
+          ? new Response('<Error><Code>NoSuchKey</Code></Error>', { status: 404 })
+          : new Response(ciphertext.slice(0).buffer, { status: 200 }),
+      );
+
+    const blob = await useAttachmentStore
+      .getState()
+      .requestBulkZipBlob('proj-1', ['att-gone', 'att-here']);
+    fetchSpy.mockRestore();
+
+    const unzipped = unzipSync(new Uint8Array(await (blob as Blob).arrayBuffer()));
+    expect(Object.keys(unzipped)).toEqual(['da.pdf']);
+    const messages = useToastStore.getState().toasts.map((t) => t.message);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('fehlt.pdf');
+    expect(messages[0]).not.toContain('da.pdf');
+  });
+
+  it("AC-801: delivers no archive when every file's stored content is missing, and names each", async () => {
+    useAttachmentStore.setState({
+      byProject: {
+        'proj-1': [
+          makeAttachment({ id: 'att-1', fileName: 'eins.jpg' }),
+          makeAttachment({ id: 'att-2', fileName: 'zwei.pdf', kind: 'binary' }),
+        ],
+      },
+    });
+    useToastStore.setState({ toasts: [] });
+    bulkFetchMock.mockResolvedValueOnce(
+      ok({
+        data: ['att-1', 'att-2'].map((id) => ({
+          attachmentId: id,
+          originalUrl: `https://storage/${id}.ct`,
+          originalDekMaterial: 'unused',
+          wrappedDekVersion: 1,
+          ciphertextSizeBytes: 1,
+        })),
+      }),
+    );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(null, { status: 404 }));
+
+    const blob = await useAttachmentStore
+      .getState()
+      .requestBulkZipBlob('proj-1', ['att-1', 'att-2']);
+    fetchSpy.mockRestore();
+
+    expect(blob).toBeNull();
+    const messages = useToastStore.getState().toasts.map((t) => t.message);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('eins.jpg');
+    expect(messages[0]).toContain('zwei.pdf');
   });
 
   /** A version-2 body (ADR-0024 § Self-describing objects), built by hand: u32 BE length, envelope, ciphertext. */

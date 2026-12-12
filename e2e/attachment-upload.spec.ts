@@ -489,12 +489,12 @@ test.describe('Attachment placeholder for unwrappable wrapped envelope', () => {
   });
 });
 
-test.describe('Attachment placeholder for missing stored content', () => {
+test.describe('Attachments whose stored content is missing', () => {
   // Owner on a project of its own: the uploads stay out of the seeded
   // project the other tests share.
   test.use({ storageState: STORAGE_STATES.owner });
 
-  test('walks the missing stored content AC', async ({ page }) => {
+  test('walks the missing stored content ACs', async ({ page }) => {
     const stamp = Date.now() % 1_000_000_000;
     const customer = await page.request.post('/api/customers', {
       data: { name: `Fehlt-Kunde ${stamp}` },
@@ -518,10 +518,17 @@ test.describe('Attachment placeholder for missing stored content', () => {
     const uploadCta = page.getByTestId('project-detail-upload-cta');
     await uploadCta.getByTestId('attachment-photo-input').setInputFiles(JPG_FIXTURE);
     await uploadCta.getByTestId('attachment-binary-input').setInputFiles(PDF_FIXTURE);
-    await expect.poll(async () => (await listAttachments()).length, { timeout: 15_000 }).toBe(2);
+    // A third file keeps its stored content: download-all still delivers it.
+    await uploadCta.getByTestId('attachment-binary-input').setInputFiles({
+      name: 'vorhanden.pdf',
+      mimeType: 'application/pdf',
+      buffer: fs.readFileSync(PDF_FIXTURE),
+    });
+    await expect.poll(async () => (await listAttachments()).length, { timeout: 15_000 }).toBe(3);
     const uploaded = await listAttachments();
     const photo = uploaded.find((a) => a.kind === 'photo')!;
-    const pdf = uploaded.find((a) => a.kind === 'binary')!;
+    const pdf = uploaded.find((a) => a.kind === 'binary' && a.fileName !== 'vorhanden.pdf')!;
+    const present = uploaded.find((a) => a.fileName === 'vorhanden.pdf')!;
 
     // Storage answers 404 for their objects (keys as AttachmentService
     // writes them), as after a restore whose storage diverged. Answered in
@@ -557,7 +564,38 @@ test.describe('Attachment placeholder for missing stored content', () => {
       await expect(row.getByTestId('attachment-download')).toBeDisabled();
       await expect(row.getByTestId(`binary-select-${pdf.id}`)).toBeDisabled();
 
-      expect((await listAttachments()).map((a) => a.id).sort()).toEqual([photo.id, pdf.id].sort());
+      expect((await listAttachments()).map((a) => a.id).sort()).toEqual(
+        [photo.id, pdf.id, present.id].sort(),
+      );
+    });
+
+    await test.step('AC-801 "Alle herunterladen" delivers the present file and names each missing one', async () => {
+      const downloadPromise = page.waitForEvent('download', { timeout: 15_000 });
+      await page.getByTestId('project-download-all').click();
+      const download = await downloadPromise;
+
+      const entryNames: string[] = [];
+      unzipSync(fs.readFileSync(await download.path()), {
+        filter: (file) => {
+          entryNames.push(file.name);
+          return false;
+        },
+      });
+      expect(entryNames).toEqual([present.fileName]);
+      const notice = page.getByTestId('toast-error');
+      await expect(notice).toContainText(photo.fileName);
+      await expect(notice).toContainText(pdf.fileName);
+    });
+
+    await test.step('AC-436 a missing photo can still be deleted', async () => {
+      const gallery = page.getByTestId('project-detail-photos');
+      await gallery.getByTestId('attachment-delete').click();
+      await page.getByTestId('confirm-ok').click();
+
+      await expect(gallery.getByTestId(`photo-missing-${photo.id}`)).toHaveCount(0);
+      await expect
+        .poll(async () => (await listAttachments()).map((a) => a.id).sort())
+        .toEqual([pdf.id, present.id].sort());
     });
   });
 });

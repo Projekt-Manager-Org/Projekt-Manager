@@ -28,7 +28,7 @@ Reached by URL, from a project list row ([AC-496](../verification.md#1512-projec
 └──────────────────────────────────────────────────────────┘
 ```
 
-- **Header** — number; title, editable in place ([AC-480](../verification.md#1512-projects)); status badge; `Archiviert` badge and notice on an archived project. Actions: download of all attachments as ZIP; `Archivieren` on an active project, `Wiederherstellen` and `Endgültig löschen` on an archived one ([AC-497](../verification.md#1512-projects), [AC-498](../verification.md#1512-projects), [AC-501](../verification.md#1512-projects), [AC-505](../verification.md#1512-projects), [AC-506](../verification.md#1512-projects)).
+- **Header** — number; title, editable in place ([AC-480](../verification.md#1512-projects)); status badge; `Archiviert` badge and notice on an archived project. Actions: download of all attachments as ZIP ([AC-801](../verification.md#1526-attachments)); `Archivieren` on an active project, `Wiederherstellen` and `Endgültig löschen` on an archived one ([AC-497](../verification.md#1512-projects), [AC-498](../verification.md#1512-projects), [AC-501](../verification.md#1512-projects), [AC-505](../verification.md#1512-projects), [AC-506](../verification.md#1512-projects)).
 - **Camera button** — on touch devices, for a caller who may upload (§8.15.4).
 
 ### 8.15.2 Core Fields
@@ -55,7 +55,7 @@ The project's binary attachments — PDF, DOCX ([AC-409](../verification.md#1526
 
 - **Upload** — with `attachment:write`: a file picker and a label dropdown ([AC-446](../verification.md#1526-attachments)), default `Sonstiges`. A progress indicator per upload; a failed upload can be dismissed. Behavior: [AC-406](../verification.md#1526-attachments), [AC-225](../verification.md#1526-attachments).
 - **Per file** — delete (§8.15.6).
-- **Bulk download** — with at least one file selected, `Auswahl als ZIP` ([AC-433](../verification.md#1526-attachments), [AC-434](../verification.md#1526-attachments), [AC-435](../verification.md#1526-attachments)).
+- **Bulk download** — with at least one file selected, `Auswahl als ZIP` ([AC-433](../verification.md#1526-attachments), [AC-434](../verification.md#1526-attachments), [AC-435](../verification.md#1526-attachments), [AC-801](../verification.md#1526-attachments)).
 - **Unavailable content** — as in §8.15.4.
 
 ### 8.15.6 Soft-Hide
