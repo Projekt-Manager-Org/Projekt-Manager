@@ -18,10 +18,10 @@ Tier 2 needs the private identity on the VPS. `load-backup-key.sh` writes it to 
 You are about to write private key material into RAM on the VPS; this is cleared on reboot or on container recreation, and can be overwritten by rerunning the script.
 
 1. Copy the backup identity's password-manager entry ([Key custody](../index.md#key-custody)) to the clipboard — full text, comment lines and the `AGE-SECRET-KEY-PQ-1...` body.
-2. SSH to the VPS as the admin user. Use `docker exec` directly, not `docker compose exec`. The compose path re-parses `docker-compose.yml`, which requires the full set of interpolation vars (`POSTGRES_PASSWORD`, `CLOUDFLARE_API_TOKEN`, etc.) in shell env; a bare sudo shell doesn't have them sourced, so parse aborts with `CLOUDFLARE_API_TOKEN must be declared`. Same class of problem fixed in `server-setup.md` Phase 8.1 (commit 5484903). `-it` allocates a pseudo-TTY so the script's `read -s` actually suppresses echo during the paste:
+2. SSH to the VPS as `deploy`. Use `docker` directly, not `docker compose`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`. `-it` allocates a pseudo-TTY so the script's `read -s` actually suppresses echo during the paste:
 
    ```bash
-   sudo -u deploy docker exec -it projekt-manager-backup-1 load-backup-key
+   docker exec -it projekt-manager-backup-1 load-backup-key
    ```
 
 3. The script prompts with `read -s` ("Paste the backup identity, finish with Ctrl-D:"). Paste the clipboard contents, press Enter, then Ctrl-D. The script:
@@ -32,7 +32,7 @@ You are about to write private key material into RAM on the VPS; this is cleared
 4. Verify the key is loaded without exposing it:
 
    ```bash
-   sudo -u deploy docker exec projekt-manager-backup-1 \
+   docker exec projekt-manager-backup-1 \
      test -s /run/backup-key/identity && echo "backup key loaded"
    ```
 
@@ -46,10 +46,10 @@ You are about to write private key material into RAM on the VPS; this is cleared
 
 The backup image's `node /app/dist/server/backup-runner.js drill` subcommand runs the same code path the in-container croner schedule fires — so an operator can trigger a one-shot drill without waiting for the next scheduled tick. Common reasons: verifying a freshly-loaded backup key, reproducing a failure seen in the scheduler logs, closing "Drill: noch nie ausgeführt" immediately after setup.
 
-From the admin ssh session:
+On the VPS, as `deploy`:
 
 ```bash
-sudo -u deploy docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js drill
+docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js drill
 ```
 
 Expected one-liners on stdout:
@@ -61,7 +61,7 @@ Expected one-liners on stdout:
 > A drill verifies the **latest** backup. After a deploy that adds a table, no existing dump has it yet, so the drill fails (`verify: Failed query: ... FROM "<new_table>"`) until a backup runs against the new schema. Take one `run`, then re-run `drill` to clear the red badge:
 >
 > ```bash
-> sudo -u deploy docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run
+> docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run
 > ```
 
 croner's `protect: true` prevents two scheduled drill ticks from overlapping within the schedule process. A manual `docker exec … drill` runs in a separate Node process and is NOT serialised against the scheduled tick — operators who fire a manual drill during a scheduled tick may see two drills run in parallel. In practice the artifacts are independent (different ephemeral pg instances, same artifact under verification) so the worst case is a duplicate "drill ok" log line and the slower drill's status overwriting the faster one's.

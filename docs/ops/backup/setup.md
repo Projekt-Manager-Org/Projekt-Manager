@@ -93,20 +93,20 @@ Pick up the new env values. This is a normal deploy; the backup service reads th
 
 You are about to cycle the running stack; the running app/db/storage containers survive the pull, the `backup` container is recreated.
 
-SSH to the VPS as the admin user:
+On the VPS, as `deploy`:
 
 ```bash
-sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+/opt/projekt-manager/scripts/deploy.sh
 ```
 
 `scripts/deploy.sh` decrypts `secrets.env.age`, exports all keys into the compose env, pulls the pinned image, `docker compose up -d` (which includes the `backup` service), and polls `/api/health` ([manual-deploy.md](../manual-deploy.md)).
 
 > Compose operations outside `scripts/deploy.sh` need both `APP_IMAGE_TAG` and the secrets from `secrets.env.age` in shell env — `app`, `backup` and `db` are gated by `${APP_IMAGE_TAG:?...}`, and every `${POSTGRES_PASSWORD}` / `${CLOUDFLARE_API_TOKEN}` / `${STORAGE_SECRET_KEY}` reference is interpolated eagerly during parse. For the ops patterns in these runbooks, prefer `docker` directly (reads bypass compose parse entirely) or `scripts/deploy.sh` (sources secrets and pins SHA).
 
-After the deploy settles, verify the backup service is healthy. `docker logs` reads the container's log stream without touching compose, so it works from a bare sudo shell:
+After the deploy settles, verify the backup service is healthy. `docker logs` reads the container's log stream without touching compose:
 
 ```bash
-sudo -u deploy docker logs projekt-manager-backup-1 --tail=50
+docker logs projekt-manager-backup-1 --tail=50
 ```
 
 First-run expectations, in order (next scheduled tick — see [overview.md § Cadence](overview.md#cadence)):

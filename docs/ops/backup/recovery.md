@@ -80,26 +80,24 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 **(a) Replace the database in place (maintenance window, downtime).** You are about to drop `projekt_manager` and replace it with the restored state — irreversible. The cluster and its `pgdata` volume stay: the new database gets fresh files, cluster-wide state and the disk are reused.
 
 1. Announce the maintenance window.
-2. SSH to the VPS as the admin user. All subsequent VPS-side steps run via `sudo -u deploy`. Use `docker` directly, not `docker compose`. The compose path re-parses `docker-compose.yml`, which requires the full set of interpolation vars (`POSTGRES_PASSWORD`, `CLOUDFLARE_API_TOKEN`, etc.) in shell env; a bare sudo shell doesn't have them sourced, so parse aborts with `CLOUDFLARE_API_TOKEN must be declared`. Same class of problem fixed in `server-setup.md` Phase 8.1 (commit 5484903).
+2. SSH to the VPS as `deploy`. Use `docker` directly, not `docker compose`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`.
 
    Stop every DB client — `app`, `caddy`, and `backup`. Leaving `backup` up would keep a live connection to `projekt_manager`, which makes the `DROP DATABASE` in step 4 fail with "database is being accessed by other users":
 
    ```bash
-   sudo -u deploy docker stop projekt-manager-app-1 projekt-manager-caddy-1 projekt-manager-backup-1
+   docker stop projekt-manager-app-1 projekt-manager-caddy-1 projekt-manager-backup-1
    ```
 
-3. Copy the decrypted dump from the operator workstation to the VPS, then fix ownership on the VPS:
+3. Copy the decrypted dump from the operator workstation to the VPS:
    ```bash
    # workstation
-   scp ~/restore/"${TS}.dump" <admin-username>@<vps-hostname>:/tmp/
-   # VPS (back in the ssh session)
-   sudo chown deploy:deploy /tmp/${TS}.dump
+   scp ~/restore/"${TS}.dump" hetzner:/tmp/
    ```
 4. On the VPS: drop and recreate the DB, then restore. `DROP DATABASE … WITH (FORCE)` (Postgres 13+) terminates any stray connection Postgres itself holds — defensive even after step 2, since an internal autovacuum or orphaned session can still hold a connection for a beat. `docker exec -i` pipes the local dump file into `pg_restore`'s stdin inside the container:
    ```bash
-   sudo -u deploy docker exec projekt-manager-db-1 \
+   docker exec projekt-manager-db-1 \
      psql -U pm -d postgres -c 'DROP DATABASE projekt_manager WITH (FORCE); CREATE DATABASE projekt_manager;'
-   sudo -u deploy docker exec -i projekt-manager-db-1 \
+   docker exec -i projekt-manager-db-1 \
      pg_restore --clean --if-exists --no-owner --no-privileges -U pm -d projekt_manager < /tmp/${TS}.dump
    ```
 5. Recover what the dump lost, then advance the invoice numbering ([AC-368](../../spec/verification.md#1522-backup-and-recovery)). Every object written after `TS` has no row now, but carries its own wrapped DEK — run this **before** the app serves again: the app's orphan sweep hides row-less objects, and the trash lifecycle (`L`) then destroys them.
@@ -122,11 +120,11 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 
    ```bash
    # VPS
-   sudo -u deploy docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -tAc "
+   docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -tAc "
      SELECT original_key FROM attachments WHERE status <> 'pending'
      UNION SELECT thumb_key FROM attachments WHERE status <> 'pending' AND thumb_key IS NOT NULL" > /tmp/kept-keys.txt
    # workstation
-   scp <admin-username>@<vps-hostname>:/tmp/kept-keys.txt ~/restore/
+   scp hetzner:/tmp/kept-keys.txt ~/restore/
    jq -r --rawfile kept ~/restore/kept-keys.txt '
      ($kept | split("\n") | map(select(. != "") | {(.): true}) | add // {}) as $k
      | .[] | select($k[.key] | not) | "\(.outcome)\t\(.key)\t\(.file // .error)"' ~/restore/objects/index.json
@@ -148,7 +146,7 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
    For each `<kind> <year> <max>` line, on the VPS (the stored `next_value` is the next number handed out):
 
    ```bash
-   sudo -u deploy docker exec -i projekt-manager-db-1 psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 <<SQL
+   docker exec -i projekt-manager-db-1 psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 <<SQL
    INSERT INTO invoice_sequence (year, kind, next_value) VALUES (<year>, '<kind>', <max> + 1)
    ON CONFLICT (year, kind) DO UPDATE
      SET next_value = GREATEST(invoice_sequence.next_value, EXCLUDED.next_value), updated_at = now();
@@ -159,7 +157,7 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 
    ```bash
    N=<N>; Y0=${CUTOFF:0:4}
-   sudo -u deploy docker exec -i projekt-manager-db-1 psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 <<SQL
+   docker exec -i projekt-manager-db-1 psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 <<SQL
    INSERT INTO invoice_sequence (year, kind, next_value)
    SELECT y, k, 1 + ${N}
    FROM generate_series(${Y0}, EXTRACT(YEAR FROM now() AT TIME ZONE 'Europe/Berlin')::int) AS y,
@@ -173,12 +171,12 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 
 6. On the VPS: shred the plaintext dump and drop the key list.
    ```bash
-   sudo shred -u /tmp/${TS}.dump
+   shred -u /tmp/${TS}.dump
    rm /tmp/kept-keys.txt
    ```
 7. On the VPS: restart the stack and verify. `scripts/deploy.sh` already includes `--profile backup` so this also brings the backup service back up:
    ```bash
-   sudo -u deploy /opt/projekt-manager/scripts/deploy.sh
+   /opt/projekt-manager/scripts/deploy.sh
    ```
 
 **(b) Targeted restore.** Not in scope. If a partial restore is required, open an issue with the affected tables and timestamp; do not attempt without a new runbook entry.

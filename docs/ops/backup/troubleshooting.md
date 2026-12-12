@@ -29,12 +29,12 @@ Symptoms that appear during or right after [setup.md §4](setup.md#4-first-deplo
 
 ## First-line diagnostics (5 minutes)
 
-SSH to the VPS as the admin user, then run these via `sudo -u deploy`. Use `docker` directly, not `docker compose`. `docker compose <cmd>` re-parses `docker-compose.yml` on every invocation, which requires every interpolation var (`POSTGRES_PASSWORD`, `STORAGE_SECRET_KEY`, `CLOUDFLARE_API_TOKEN`, …) in shell env; the admin's sudo shell doesn't have `secrets.env.age` sourced, so parse aborts with `CLOUDFLARE_API_TOKEN must be declared`. `docker ps` / `docker exec` / `docker logs` don't touch compose, so they work directly. Same class of problem fixed in `server-setup.md` Phase 8.1 (commit 5484903).
+On the VPS, as `deploy`. Use `docker` directly, not `docker compose`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`.
 
 ```bash
-sudo -u deploy docker ps -a --filter name=projekt-manager-backup
-sudo -u deploy docker logs projekt-manager-backup-1 --tail=200
-sudo -u deploy docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -c 'SELECT * FROM meta_backup_status;'
+docker ps -a --filter name=projekt-manager-backup
+docker logs projekt-manager-backup-1 --tail=200
+docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -c 'SELECT * FROM meta_backup_status;'
 ```
 
 `lastBackupError` / `lastDrillError` are short machine cues — the log tail carries the detail.
@@ -44,12 +44,12 @@ sudo -u deploy docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -c
 Offline, in place, seconds on this data size. Only `db` stops: `app` reconnects on its own (stopping it would drop the tmpfs binary key), and a backup tick inside the window fails and the next one succeeds.
 
 ```bash
-sudo -u deploy docker stop projekt-manager-db-1
-sudo -u deploy docker run --rm --volumes-from projekt-manager-db-1 --user postgres \
-  --entrypoint pg_checksums "$(sudo -u deploy docker inspect -f '{{.Image}}' projekt-manager-db-1)" \
+docker stop projekt-manager-db-1
+docker run --rm --volumes-from projekt-manager-db-1 --user postgres \
+  --entrypoint pg_checksums "$(docker inspect -f '{{.Image}}' projekt-manager-db-1)" \
   --enable --progress -D /var/lib/postgresql/data
-sudo -u deploy docker start projekt-manager-db-1
-sudo -u deploy docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -tAc 'SHOW data_checksums'  # → on
+docker start projekt-manager-db-1
+docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -tAc 'SHOW data_checksums'  # → on
 ```
 
 ## Second-line (manual one-shot, deep-dive)
@@ -57,7 +57,7 @@ sudo -u deploy docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -t
 Trigger a backup manually and read the full output. This `docker exec`s into the running backup container; the in-process croner schedule keeps running in the container's main process. Note: manual one-shot runs are NOT serialised against scheduled ticks (croner's `protect: true` only covers intra-process overlap). In practice each run picks a fresh ISO-timestamped artifact key, so an accidental overlap is at most a duplicate log line — not data corruption.
 
 ```bash
-sudo -u deploy docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run
+docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run
 ```
 
 If the container isn't running (e.g. crash-looping on env validation or the startup storage probe), `docker logs` from First-line diagnostics is the starting point, not this — `docker exec` needs a running container.
