@@ -27,7 +27,7 @@ From the workstation, as `deploy` ([Operator scripts](../index.md#operator-scrip
      [ "${#r}" -eq 1959 ] && scripts/ops/edit-secrets.sh --set "BACKUP_AGE_RECIPIENT=$r"
      ```
 
-   - **Backup storage key (and the recipient):** `BACKUP_STORAGE_ACCESS_KEY` and `BACKUP_STORAGE_SECRET_KEY`. `scripts/ops/edit-secrets.sh` opens the editor; typed there, the secrets stay out of shell history. The recipient from the new entry per the [recipient check](../index.md#working-file).
+   - **Backup storage key (and the recipient):** `BACKUP_STORAGE_SECRET_KEY`. `scripts/ops/edit-secrets.sh` opens the editor; typed there, the secret stays out of shell history. The recipient from the new entry per the [recipient check](../index.md#working-file). The new `keyId`: `BACKUP_STORAGE_ACCESS_KEY` in the VPS `.env`.
 
 4. **Redeploy.** Rerun [setup.md §4](setup.md#4-first-deploy). It asks for the binary keyring, then the backup identity: after a key rotation, the **new** entry.
 5. **Sanity-check.** Run the monthly drill per [drills.md § Monthly drill](drills.md#monthly-operator-workstation-drill) against a backup newer than the rotation — an older dump fails against a new identity. Make one rather than wait:
@@ -37,7 +37,7 @@ From the workstation, as `deploy` ([Operator scripts](../index.md#operator-scrip
    scripts/ops/drill-backup.sh
    ```
 
-   Drill fails: restore the previous `secrets.env.age` ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret), rollback) — the old key still works — and investigate. Not after replacing an X25519 key: the pre-flight rejects the old file, so fix forward.
+   Drill fails: restore the previous `secrets.env.age` ([§ Rotate a secret](../manual-deploy.md#rotate-a-secret), rollback) and the old `keyId` in `.env` — the old key still works — and investigate. Not after replacing an X25519 key: the pre-flight rejects the old file, so fix forward.
 
 6. **Revoke the old key** once the drill passes. Master key; prompts:
 

@@ -55,7 +55,7 @@ b2 key create --bucket "$B" prmng-backup listFiles,readFiles,writeFiles,readBuck
 b2 account clear
 ```
 
-One password-manager entry: `keyId`, `applicationKey`, bucket, `STORAGE_ENDPOINT`, `STORAGE_REGION`. §3 pushes the key to the VPS.
+One password-manager entry: `keyId`, `applicationKey`, the bucket, and `STORAGE_ENDPOINT` / `STORAGE_REGION` from the VPS `.env` — a restore without the VPS has no `.env`. §3 pushes the key to the VPS.
 
 No `deleteFiles`: the backup refuses to start with a key that can destroy versions ([AC-799](../../spec/verification.md#1522-backup-and-recovery)). `readBucketRetentions` lets it check the lock ([AC-800](../../spec/verification.md#1522-backup-and-recovery)).
 
@@ -80,8 +80,8 @@ Losing the private identity forfeits every Tier 2 drill and every DR restore fro
 
 ## 3. Push the values to the VPS
 
-1. `.env` on the VPS: `BACKUP_STORAGE_BUCKET` (§1.1).
-2. `secrets.env.age`: `BACKUP_STORAGE_ACCESS_KEY` (`keyId`, §1.2), `BACKUP_STORAGE_SECRET_KEY` (`applicationKey`, §1.2), `BACKUP_AGE_RECIPIENT` (§2). In the editor per [§ Rotate a secret](../manual-deploy.md#rotate-a-secret) — typed there, they stay out of shell history:
+1. `.env` on the VPS: `BACKUP_STORAGE_BUCKET` (§1.1), `BACKUP_STORAGE_ACCESS_KEY` (`keyId`, §1.2). Endpoint and region: nothing to set — compose reuses `STORAGE_*`.
+2. `secrets.env.age`: `BACKUP_STORAGE_SECRET_KEY` (`applicationKey`, §1.2), `BACKUP_AGE_RECIPIENT` (§2). In the editor per [§ Rotate a secret](../manual-deploy.md#rotate-a-secret) — typed there, they stay out of shell history:
 
    ```bash
    scripts/ops/edit-secrets.sh
