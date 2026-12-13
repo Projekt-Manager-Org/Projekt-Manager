@@ -578,6 +578,18 @@ function toLifecycleRuleSnapshot(rule: LifecycleRule): LifecycleRuleSnapshot {
   };
 }
 
+/** The S3 connection every bucket-side caller shares: path-style, region defaulting as MinIO needs. */
+export function createS3Client(
+  config: Pick<StorageConfig, 'endpoint' | 'region' | 'accessKey' | 'secretKey'>,
+): S3Client {
+  return new S3Client({
+    endpoint: config.endpoint,
+    region: config.region ?? 'us-east-1',
+    credentials: { accessKeyId: config.accessKey, secretAccessKey: config.secretKey },
+    forcePathStyle: true,
+  });
+}
+
 export function createStorageClient(config: StorageConfig): AttachmentStorageClient {
   // Two clients on purpose:
   //   - `s3` (internal endpoint) — used for every operation whose HTTP
@@ -591,15 +603,7 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
   // Collapsing into one client when `publicEndpoint` is absent is
   // intentional — keeps the code path identical for single-endpoint
   // deployments and keeps existing tests passing unchanged.
-  const s3 = new S3Client({
-    endpoint: config.endpoint,
-    region: config.region ?? 'us-east-1',
-    credentials: {
-      accessKeyId: config.accessKey,
-      secretAccessKey: config.secretKey,
-    },
-    forcePathStyle: true,
-  });
+  const s3 = createS3Client(config);
   // `requestChecksumCalculation: 'WHEN_REQUIRED'` on the SIGNING client
   // suppresses the SDK's automatic CRC32 middleware for presigned URLs.
   // With the default `WHEN_SUPPORTED` (since `@aws-sdk/client-s3` v3.729),

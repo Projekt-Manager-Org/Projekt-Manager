@@ -91,11 +91,11 @@
  * bucket), and the integration suite shares `STORAGE_BUCKET` with
  * `npm run dev`.
  */
-import { S3Client, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { ListObjectsV2Command } from '@aws-sdk/client-s3';
 
 import type { Database } from '../db/connection.js';
 import { listAllKeys } from '../repositories/attachment.js';
-import type { AttachmentStorageClient } from './client.js';
+import { createS3Client, type AttachmentStorageClient } from './client.js';
 import { isReservedKey } from './keyNamespaces.js';
 
 const MS_PER_MINUTE = 60 * 1000;
@@ -180,12 +180,7 @@ export interface PruneBucketOrphansOptions {
 export function createBucketObjectLister(
   config: BucketKeyListerConfig,
 ): () => Promise<BucketObject[]> {
-  const s3 = new S3Client({
-    endpoint: config.endpoint,
-    region: config.region ?? 'us-east-1',
-    credentials: { accessKeyId: config.accessKey, secretAccessKey: config.secretKey },
-    forcePathStyle: true,
-  });
+  const s3 = createS3Client(config);
 
   const keyPrefix = config.keyPrefix ?? '';
   return async () => {
