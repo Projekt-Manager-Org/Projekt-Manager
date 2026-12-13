@@ -36,6 +36,7 @@ import { startSessionReaper } from './session-reaper.js';
 import { startAuditRetentionScheduler } from './audit-retention-scheduler.js';
 import { startAttachmentOrphanReaperScheduler } from './attachment-orphan-reaper-scheduler.js';
 import { startAttachmentHiddenReaperScheduler } from './attachment-hidden-reaper-scheduler.js';
+import { reconcileHiddenContent } from './services/attachment-hidden-content-reconcile.js';
 import { startTakeoutStagingReaperScheduler } from './takeout-staging-reaper-scheduler.js';
 import { startThresholdMonitorScheduler } from './threshold-monitor-scheduler.js';
 import { reapAbandonedDataExchangeJobs } from './services/data-exchange-boot-reaper.js';
@@ -248,6 +249,19 @@ async function start(): Promise<void> {
     identityPath: env.BINARY_AGE_IDENTITY_PATH,
     configuredRecipient: env.BINARY_AGE_RECIPIENT ?? '',
     retiredRecipients: env.BINARY_AGE_RETIRED_RECIPIENTS,
+  });
+
+  // AC-802 / AC-803: after a database restore, attachments hidden since
+  // the dump are back as `ready` over hidden content. Move them to the
+  // Papierkorb before anything serves or sweeps; a failure refuses start.
+  await reconcileHiddenContent({
+    db,
+    storage: storageConfigFromEnv(env),
+    // One JSON line per start: the recovery runbook greps its counts.
+    logger: {
+      info: (ctx) => console.log(JSON.stringify(ctx)),
+      error: (ctx) => console.error(JSON.stringify(ctx)),
+    },
   });
 
   const attachmentReaper = startAttachmentOrphanReaperScheduler({

@@ -230,7 +230,8 @@ export async function deleteById(db: MutatingDatabase, id: string): Promise<Atta
 }
 
 /**
- * Flip `ready` → `hidden`, stamp `hidden_at = now()`. Returns the updated
+ * Flip `ready` → `hidden`, stamp `hidden_at` (default now; the boot
+ * reconcile passes when the content was hidden — AC-802). Returns the updated
  * row when the transition was applied; null when the row is gone or
  * already in another state. Atomic CAS via the WHERE on `status='ready'`.
  *
@@ -242,10 +243,11 @@ export async function deleteById(db: MutatingDatabase, id: string): Promise<Atta
 export async function markHidden(
   db: MutatingDatabase,
   id: string,
+  hiddenAt: Date = new Date(),
 ): Promise<AttachmentRowWithUploader | null> {
   const rows = await db
     .update(attachments)
-    .set({ status: 'hidden', hiddenAt: new Date() })
+    .set({ status: 'hidden', hiddenAt })
     .where(and(eq(attachments.id, id), eq(attachments.status, 'ready')))
     .returning();
   if (!rows[0]) return null;
@@ -452,6 +454,14 @@ export async function sumStorageUsage(db: Database): Promise<{
     ready_cipher: string | number;
     hidden_cipher: string | number;
   };
+}
+
+/** Complete attachments outside the Papierkorb — invoice documents excluded (AC-364). */
+export async function listReadyAttachments(db: TransactionalDatabase): Promise<AttachmentRow[]> {
+  return db
+    .select()
+    .from(attachments)
+    .where(and(eq(attachments.status, 'ready'), notInvoicePdf()));
 }
 
 /**

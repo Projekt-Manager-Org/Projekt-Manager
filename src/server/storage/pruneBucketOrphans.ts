@@ -174,8 +174,9 @@ export interface PruneBucketOrphansOptions {
 
 /**
  * Build the production lister: paginated ListObjectsV2 over the whole
- * bucket. Tests don't use this — they pass a stub that returns a
- * controlled set.
+ * bucket. The prune's tests pass a stub instead, so a test run cannot
+ * wipe the developer's working bucket; the read-only boot reconcile
+ * (`attachment-hidden-content-reconcile.ts`) uses this one in its tests.
  */
 export function createBucketObjectLister(
   config: BucketKeyListerConfig,
