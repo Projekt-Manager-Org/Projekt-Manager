@@ -148,7 +148,9 @@ interface AttachmentState {
    * locally, and assemble a streaming zip in the browser (ADR-0024
    * §"Bulk download"). Returns the assembled zip as a `Blob` on success
    * or `null` on cap breach / network error / decrypt failure (the
-   * `error` slot carries a German message for the UI banner).
+   * `error` slot carries a German message for the UI banner). Files whose
+   * stored content is missing are left out and named in a toast; `null`
+   * when that leaves nothing (AC-801).
    * Peak memory scales with the largest single file, not the whole batch
    * — `client-zip` consumes the per-entry stream and serialises one file
    * at a time into the zip output.
@@ -178,6 +180,10 @@ interface PendingFileSlot {
   hasThumbnail: boolean;
   processed?: ProcessedUpload;
 }
+
+/** Storage's answer for an object that is gone (AC-436); the SW reads it the same way. */
+const STORAGE_OBJECT_ABSENT_STATUS = 404;
+
 const FILES_BY_CLIENT_ID = new Map<string, PendingFileSlot>();
 
 /** Test-only: whether the side-map still holds bytes for `clientId`. */
@@ -928,6 +934,8 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       const liveAttachments = get().byProject[projectId] ?? [];
       const fileNameById = new Map(liveAttachments.map((a) => [a.id, a.fileName]));
       const distinctName = createDistinctNamer();
+      const fileNameOf = (attachmentId: string) => fileNameById.get(attachmentId) ?? attachmentId;
+      const missingFileNames: string[] = [];
 
       async function* zipInputs(): AsyncIterable<{
         name: string;
@@ -935,6 +943,11 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       }> {
         for (const entry of entries) {
           const ciphertextResp = await fetch(entry.originalUrl);
+          if (ciphertextResp.status === STORAGE_OBJECT_ABSENT_STATUS) {
+            // AC-801: the rest of the archive still downloads.
+            missingFileNames.push(fileNameOf(entry.attachmentId));
+            continue;
+          }
           if (!ciphertextResp.ok) {
             throw new Error(`bulk-fetch GET failed: status=${ciphertextResp.status}`);
           }
@@ -945,7 +958,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           // doesn't contain a name for this entry (e.g. the user
           // dispatched bulk-fetch on a stale cache). `client-zip` writes
           // duplicate names as-is, so collisions are renamed here.
-          const name = distinctName(fileNameById.get(entry.attachmentId) ?? entry.attachmentId);
+          const name = distinctName(fileNameOf(entry.attachmentId));
           yield {
             name,
             input: new ReadableStream<Uint8Array>({
@@ -959,7 +972,13 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       }
 
       try {
-        return await downloadZip(zipInputs()).blob();
+        const blob = await downloadZip(zipInputs()).blob();
+        if (missingFileNames.length === 0) return blob;
+        // Sticky: the user needs time to read the names.
+        useToastStore
+          .getState()
+          .show('error', STRINGS.attachments.zipFilesMissing(missingFileNames), { durationMs: 0 });
+        return missingFileNames.length < entries.length ? blob : null;
       } catch (err) {
         // Decrypt failure or transport error mid-iter — both surface
         // here. The placeholder copy is the canonical mutation-failed

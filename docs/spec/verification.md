@@ -492,8 +492,9 @@ Access and download:
 - **AC-433** `[vis]`: When a user downloads a selection as ZIP, the system delivers one archive of the selected files' content as uploaded.
 - **AC-434** `[vis]`: If a ZIP selection holds files whose names differ at most in letter case, the archive keeps each file under a name distinct ignoring letter case.
 - **AC-435** `[vis]`: If a ZIP selection exceeds a bulk-download cap **[C]**, the system blocks it before download and shows a German message naming both caps.
-- **AC-436** `[vis]`: If an attachment's stored content is missing, the system shows it as `"Datei fehlt"` with a placeholder, disables download, ZIP selection and lightbox, and keeps the attachment.
-- **AC-244** `[vis]`: If an attachment's encryption key cannot be unwrapped, the system shows it as `"Schlüssel nicht verfügbar"` with a placeholder, disables download, ZIP selection and lightbox, and keeps the attachment.
+- **AC-801** `[vis]`: If a ZIP download — a selection or all attachments — holds a file whose stored content is missing, the system delivers an archive of the remaining files, if any, and shows a German message naming each missing file.
+- **AC-436** `[vis]`: If an attachment's stored content is missing, the system shows it as `"Datei fehlt"` with a placeholder, disables download, ZIP selection and lightbox, and keeps the attachment, with delete available.
+- **AC-244** `[vis]`: If an attachment's encryption key cannot be unwrapped, the system shows it as `"Schlüssel nicht verfügbar"` with a placeholder, disables download, ZIP selection and lightbox, and keeps the attachment, with delete available.
 - **AC-437** `[vis]`: If loading an attachment fails for another reason, the system shows `"Datei konnte nicht geladen werden"` and keeps download and delete available.
 
 Papierkorb:

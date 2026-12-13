@@ -991,6 +991,9 @@ export const STRINGS = {
     downloadAll: 'Alle herunterladen',
     noAttachments: 'Keine Dateien zum Herunterladen.',
     selectAll: 'Alle auswählen',
+    // ZIP download that left out files whose stored content is missing (AC-801)
+    zipFilesMissing: (fileNames: string[]) => `Nicht im ZIP, Datei fehlt: ${fileNames.join(', ')}`,
+
     /**
      * Bulk-download cap violation message (AC-435) — MUST name both caps
      * (file count AND summed bytes).

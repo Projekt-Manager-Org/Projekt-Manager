@@ -227,8 +227,7 @@ describe('PhotoGallery — "Datei fehlt" render (AC-436 photo side)', () => {
     // the `<img>` decode fails — the SW returned a non-2xx Response
     // because the ciphertext GET hit a storage 404. Distinct from
     // AC-244: the operator remediation differs (storage divergence vs.
-    // identity drift). Both placeholders disable the download action
-    // and exclude the row from the lightbox + bulk-fetch selection.
+    // identity drift). Both placeholders keep the row out of the lightbox.
     render(<PhotoGallery projectId="p-42" />);
 
     const thumb = await screen.findByTestId('photo-thumb-ph-ready');
@@ -244,7 +243,7 @@ describe('PhotoGallery — "Datei fehlt" render (AC-436 photo side)', () => {
     expect(placeholder.textContent).toContain('Datei fehlt');
   });
 
-  it('excludes a "Datei fehlt" row from the lightbox + bulk-fetch selection (clicking the placeholder is a no-op)', async () => {
+  it('keeps a "Datei fehlt" row out of the lightbox (clicking the placeholder is a no-op)', async () => {
     render(<PhotoGallery projectId="p-42" />);
 
     const thumb = await screen.findByTestId('photo-thumb-ph-ready');
@@ -256,6 +255,17 @@ describe('PhotoGallery — "Datei fehlt" render (AC-436 photo side)', () => {
     await userEvent.click(placeholder);
 
     expect(screen.queryByTestId('photo-lightbox')).not.toBeInTheDocument();
+  });
+
+  it('AC-436: keeps the delete action on a "Datei fehlt" photo', async () => {
+    render(<PhotoGallery projectId="p-42" />);
+
+    const img = (await screen.findByTestId('photo-thumb-ph-ready')).querySelector('img');
+    img!.setAttribute('data-sw-error-code', 'OBJECT_ABSENT');
+    fireEvent.error(img!, { target: img });
+
+    await screen.findByTestId('photo-missing-ph-ready');
+    expect(screen.getByTestId('attachment-delete')).toBeInTheDocument();
   });
 });
 
@@ -346,5 +356,16 @@ describe('PhotoGallery — Schlüssel nicht verfügbar render (AC-244)', () => {
     // is asserted there; the gallery surface has no per-row download
     // button to disable.
     expect(screen.queryByTestId('photo-lightbox')).not.toBeInTheDocument();
+  });
+
+  it('AC-244: keeps the delete action on a "Schlüssel nicht verfügbar" photo', async () => {
+    render(<PhotoGallery projectId="p-42" />);
+
+    const img = (await screen.findByTestId('photo-thumb-ph-ready')).querySelector('img');
+    img!.setAttribute('data-sw-error-code', 'DEK_UNWRAP_FAILED');
+    fireEvent.error(img!, { target: img });
+
+    await screen.findByTestId('photo-key-unavailable-ph-ready');
+    expect(screen.getByTestId('attachment-delete')).toBeInTheDocument();
   });
 });

@@ -268,10 +268,8 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
     }
     setCapError(null);
     // Store-side: bulk-fetch + decrypt-each + streaming-zip → single
-    // Blob ready for download. `null` on cap breach (server-side
-    // re-validation) or any decrypt / network failure — the store has
-    // already populated `error` for the page banner; here we just
-    // return so the click is a no-op.
+    // Blob ready for download. `null` when nothing downloads — the store
+    // keeps the cause; the click is a no-op here.
     const blob = await requestBulkZipBlob(projectId, ids);
     if (!blob) return;
     triggerBlobDownload(blob, bundleFileName);
