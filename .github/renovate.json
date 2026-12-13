@@ -91,6 +91,14 @@
       "matchPackageNames": ["caddy"]
     },
     {
+      "description": "Node versions come from the `node` Docker image, never from nodejs.org. The four pins scripts/check-node-pin.sh holds together all look the image up: the `FROM node:` tags by default, .nvmrc (nvm) and package.json devEngines.runtime (npm) through overrideDatasource. So they advance in one PR, and only to a release whose image is published. Left on their default node-version datasource, the latter two ran hours to days ahead of the image, and the grouped PR bumped only them (#1266). extractVersion keeps the `-alpine` tags the Dockerfiles use and strips the suffix: these pins hold the bare version. Versioning stays `node`, the same as workarounds:nodeDockerVersioning gives the `FROM node:` tags. Keyed on manager and name, not datasource: rules re-apply after the override, when the dep reads `docker`, and config:best-practices' docker:pinDigests would then try to write a digest these files have no place for (#637).",
+      "matchManagers": ["nvm", "npm"],
+      "matchPackageNames": ["node"],
+      "overrideDatasource": "docker",
+      "extractVersion": "^(?<version>\\d+\\.\\d+\\.\\d+)-alpine$",
+      "pinDigests": false
+    },
+    {
       "description": "Suppress abandonment-heuristic false positives — release-date heuristic misfires on stable / maintenance-mode libs. Per-dep rationale + per-row verification dates in docs/ops/dep-management.md § Abandonment-flag verdicts. 3 years keeps real abandonment within range while filtering current noise.",
       "matchPackageNames": [
         "@fastify/cookie",
@@ -146,7 +154,7 @@
       "pinDigests": false
     },
     {
-      "description": "Release-age cooldown outside npm, the same 3 days security:minimumReleaseAgeNpm sets for npm: the malicious-publish window. Only datasources whose release timestamps were verified (dry-run 2026-10-30; ADR-0027 § 2026-10-29): github-tags (Actions, digest updates age against the tag's release), github-release-attachments (CLI binaries) and go (the proxy's `Time`). Not docker, not node-version: Docker Hub refuses anonymous tag paging past 1000 tags, so node and postgres carry no timestamp and timestamp-required would hold them forever; .nvmrc shares the node branch with the image, so a cooldown on it alone splits their versions. Never pin or lockFileMaintenance (see the top-level description). Vulnerability PRs skip the cooldown.",
+      "description": "Release-age cooldown outside npm, the same 3 days security:minimumReleaseAgeNpm sets for npm: the malicious-publish window. Only datasources whose release timestamps were verified (dry-run 2026-10-30; ADR-0027 § 2026-10-29): github-tags (Actions, digest updates age against the tag's release), github-release-attachments (CLI binaries) and go (the proxy's `Time`). Not docker: Docker Hub refuses anonymous tag paging past 1000 tags, so node and postgres carry no timestamp and timestamp-required would hold them forever. Never pin or lockFileMaintenance (see the top-level description). Vulnerability PRs skip the cooldown.",
       "matchDatasources": ["github-tags", "github-release-attachments", "go"],
       "matchUpdateTypes": ["major", "minor", "patch", "digest"],
       "minimumReleaseAge": "3 days"
