@@ -207,7 +207,7 @@ export class DataExchangeJobService {
   }
 
   /**
-   * Terminal `failed`: record the operator-facing reason and the single
+   * Terminal `failed`: record the user's German reason and the single
    * terminal audit row, atomically. See {@link TerminalAuditRow}.
    */
   async markFailed(

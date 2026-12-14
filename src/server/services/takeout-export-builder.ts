@@ -85,6 +85,8 @@ import { decryptInvoicePayload } from './invoice/payloadCrypto.js';
 import { ciphertextOf } from '../../domain/objectBody.js';
 import { stagedArtifactPath } from './takeout-staging.js';
 import type { AuthUser } from '../middleware/auth.js';
+import { STRINGS } from '../../config/strings.js';
+import { JobFailure } from './data-exchange-failure.js';
 
 /**
  * Filename-component sanitiser (file-name rules, data-model.md §5.13): a single zip-path segment must
@@ -302,13 +304,22 @@ export async function buildExportArchive(
       // archive. The await on the storage fetch paces the loop: the local
       // disk write of the previous entry drains while the next is fetched,
       // so the archiver queue stays shallow (bounded memory).
+      // The user finds the file by its name and project (AC-585).
       const plaintext = await decryptAttachment(
         att.id,
         keys,
         deps.storage,
         envelopeService,
         deps.logger,
-      );
+      ).catch((err: unknown) => {
+        throw new JobFailure(
+          STRINGS.dataExchange.exportAttachmentUnreadable(
+            att.fileName,
+            `${project.number} ${project.title}`,
+          ),
+          err,
+        );
+      });
 
       const dirSegment = sanitisePathSegment(`${project.number}-${project.title}`);
       const fileSegment = sanitisePathSegment(`${att.id}-${att.fileName}`);
@@ -422,8 +433,7 @@ async function decryptAttachment(
       { event: 'takeout-export-row-failed', attachment_id: attachmentId, error_hint: hint },
       'takeout-export-row-failed',
     );
-    // The id rides `error_detail` on the failed job so the operator can
-    // find the offending row without digging through logs.
+    // The technical cause, naming the row, for the operator's log (AC-810).
     throw new Error(`attachment ${attachmentId} could not be read: ${hint}`, { cause: err });
   }
 }

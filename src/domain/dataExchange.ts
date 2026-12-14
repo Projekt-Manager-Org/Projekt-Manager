@@ -279,7 +279,7 @@ export interface MissingUserReference {
 /**
  * Payload of the `MISSING_USER_REFS` error: archive references to users
  * outside the archive's `users` (data-model.md §5.8). A failed import job
- * names them in its `errorDetail` (AC-593).
+ * names them in its `errorDetail` (#887).
  */
 export interface MissingUserRefsPayload {
   missingUserIds: string[];

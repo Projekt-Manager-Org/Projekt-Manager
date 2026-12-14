@@ -477,6 +477,12 @@ export const STRINGS = {
     exportSummaryFile: (name: string) => `Datei: ${name}`,
     exportSummaryClose: 'Schließen',
     exportError: 'Export fehlgeschlagen.',
+    exportAttachmentUnreadable: (fileName: string, project: string) =>
+      `Der Anhang „${fileName}“ in Projekt ${project} konnte nicht gelesen werden.`,
+    exportRestarted:
+      'Der Server wurde während des Exports neu gestartet. Bitte den Export erneut starten.',
+    /** The reason of a job failure inside the system; its cause goes to the log only. */
+    failedInternal: 'Ein interner Fehler ist aufgetreten. Bitte den Vorgang erneut starten.',
 
     importHeading: 'Import',
     importDescription:
@@ -507,6 +513,16 @@ export const STRINGS = {
     importSummaryClose: 'Schließen',
     importError: 'Import fehlgeschlagen.',
     importValidationFailed: 'ZIP-Datei ungültig oder unvollständig.',
+    importIncomplete:
+      'Import unvollständig: Die bisherigen Daten wurden bereits ersetzt, aber nicht alle Anhänge wiederhergestellt. Bitte den Import erneut starten.',
+    /** A restart during the upload: nothing was replaced yet. */
+    importRestartedUpload:
+      'Der Server wurde während des Uploads neu gestartet. Bitte den Import erneut starten.',
+    /** A restart while the import ran: the wipe may have committed. */
+    importRestarted:
+      'Der Server wurde während des Imports neu gestartet. Die bisherigen Daten wurden möglicherweise bereits ersetzt. Bitte den Import erneut starten.',
+    importStalled:
+      'Der Upload kam zu lange nicht voran und wurde verworfen. Bitte den Import erneut starten.',
     restoreDestructiveNotice: 'Die bestehenden Daten werden unwiderruflich gelöscht.',
     // AC-432: the envelope carries only `ready` attachments, so a restore is
     // also a Papierkorb purge. Stated at the gate the operator types the

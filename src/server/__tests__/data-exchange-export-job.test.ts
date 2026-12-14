@@ -50,11 +50,15 @@ import { getEnv } from '../config/env.js';
 import { DATA_EXCHANGE_JOB_CHANGED } from '../../config/sseEvents.js';
 import {
   reapAbandonedDataExchangeJobs,
-  BOOT_REAP_DETAIL,
+  EVENT_DATA_EXCHANGE_BOOT_REAPER,
 } from '../services/data-exchange-boot-reaper.js';
+import { STRINGS } from '../../config/strings.js';
 import { runExportBuild } from '../services/takeout-export-runner.js';
 import { stagedArtifactPath } from '../services/takeout-staging.js';
-import { DataExchangeJobService } from '../services/DataExchangeJobService.js';
+import {
+  DataExchangeJobService,
+  type DataExchangeJob,
+} from '../services/DataExchangeJobService.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 
@@ -853,7 +857,7 @@ describe('Export job — lifecycle, perms, download, audit, realtime, reaper', (
       // pending + running reaped to failed, stamped + reasoned.
       for (const id of [ids.pending, ids.running]) {
         expect(byId.get(id)!.status).toBe('failed');
-        expect(byId.get(id)!.error_detail).toBe(BOOT_REAP_DETAIL);
+        expect(byId.get(id)!.error_detail).toBe(STRINGS.dataExchange.exportRestarted);
         expect(byId.get(id)!.finished_at).not.toBeNull();
       }
       // terminal rows untouched (the pre-existing failed keeps its null detail).
@@ -869,6 +873,58 @@ describe('Export job — lifecycle, perms, download, audit, realtime, reaper', (
       // The slot is free: a fresh create succeeds (no 409 from the stale row).
       const created = await authPost(ownerToken, '/api/export-jobs');
       expect(created.statusCode).toBe(201);
+    });
+
+    it('AC-595: an abandoned import says whether its earlier data may already be replaced', async () => {
+      // A `pending` import was still uploading; a `running` one may be past
+      // its wipe, mid-restore (AC-595).
+      const uploading = crypto.randomUUID();
+      const restoring = crypto.randomUUID();
+      await db.execute(sql`
+        INSERT INTO data_exchange_job (id, kind, status) VALUES
+          (${uploading}, 'import', 'pending'),
+          (${restoring}, 'import', 'running')
+      `);
+
+      await reapAbandonedDataExchangeJobs({
+        db,
+        stagingDir: getEnv().TAKEOUT_STAGING_DIR,
+        logger: { info: vi.fn(), error: vi.fn() },
+      });
+
+      const res = await db.execute(sql`SELECT id, error_detail FROM data_exchange_job`);
+      const detail = new Map(
+        (res.rows as { id: string; error_detail: string }[]).map((r) => [r.id, r.error_detail]),
+      );
+      expect(detail.get(uploading)).toBe(STRINGS.dataExchange.importRestartedUpload);
+      expect(detail.get(restoring)).toBe(STRINGS.dataExchange.importRestarted);
+    });
+
+    it('AC-810: logs each reaped job with its cause', async () => {
+      const ids = [crypto.randomUUID(), crypto.randomUUID()];
+      await db.execute(sql`
+        INSERT INTO data_exchange_job (id, kind, status) VALUES
+          (${ids[0]}, 'export', 'running'),
+          (${ids[1]}, 'import', 'pending')
+      `);
+      const error = vi.fn();
+
+      await reapAbandonedDataExchangeJobs({
+        db,
+        stagingDir: getEnv().TAKEOUT_STAGING_DIR,
+        logger: { info: vi.fn(), error },
+      });
+
+      for (const jobId of ids) {
+        expect(error).toHaveBeenCalledWith(
+          expect.objectContaining({
+            event: EVENT_DATA_EXCHANGE_BOOT_REAPER,
+            jobId,
+            error_hint: expect.stringContaining('restart'),
+          }),
+          EVENT_DATA_EXCHANGE_BOOT_REAPER,
+        );
+      }
     });
 
     it('AC-332: records exactly one failed audit entry per reaped job, export and import', async () => {
@@ -918,13 +974,14 @@ describe('Export job — lifecycle, perms, download, audit, realtime, reaper', (
   // rejection.
   // -------------------------------------------------------------------
   describe('wholesale build failure (write fault)', () => {
-    it('marks the job failed within bounded time and does not hang', async () => {
+    /**
+     * Run a build whose staged-archive write fails: a DIRECTORY sits at the
+     * deterministic staged path, so createWriteStream fails on open — the
+     * write-side fault that previously hung the build. Returns the job.
+     */
+    async function runBuildWithWriteFault(): Promise<DataExchangeJob | null> {
       const jobs = new DataExchangeJobService(db);
       const job = await jobs.create('export', null);
-
-      // Pre-create a DIRECTORY at the deterministic staged path so the
-      // build's createWriteStream fails on open — the write-side fault that
-      // previously hung the build.
       const stagingDir = getEnv().TAKEOUT_STAGING_DIR;
       const archivePath = path.join(stagingDir, `${job.id}.zip`);
       await mkdir(archivePath, { recursive: true });
@@ -969,13 +1026,22 @@ describe('Export job — lifecycle, perms, download, audit, realtime, reaper', (
             ),
           ),
         ]);
-
-        const after = await jobs.get(job.id);
-        expect(after?.status).toBe('failed');
-        expect(after?.errorDetail).toBeTruthy();
+        return await jobs.get(job.id);
       } finally {
         await rm(archivePath, { recursive: true, force: true });
       }
+    }
+
+    it('marks the job failed within bounded time and does not hang', async () => {
+      const after = await runBuildWithWriteFault();
+      expect(after?.status).toBe('failed');
+    });
+
+    it('AC-809: the failure reason carries no server file path or error text', async () => {
+      // The write fault's own message names the staged path (EISDIR … open '<path>').
+      const after = await runBuildWithWriteFault();
+      expect(after?.errorDetail).toBe(STRINGS.dataExchange.failedInternal);
+      expect(after?.errorDetail).not.toContain(getEnv().TAKEOUT_STAGING_DIR);
     });
   });
 

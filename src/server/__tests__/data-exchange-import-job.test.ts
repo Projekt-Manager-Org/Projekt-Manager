@@ -68,7 +68,11 @@ import {
 import { createDatabase, type Database } from '../db/connection.js';
 import { getEnv } from '../config/env.js';
 import { stagedArtifactPath } from '../services/takeout-staging.js';
-import { runTakeoutStagingReaper } from '../services/takeout-staging-reaper.js';
+import {
+  runTakeoutStagingReaper,
+  EVENT_TAKEOUT_STAGING_REAPER,
+} from '../services/takeout-staging-reaper.js';
+import { STRINGS } from '../../config/strings.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { withAuditLogRemoval } from '../db/auditLogRemoval.js';
 
@@ -846,12 +850,12 @@ describe('Import job — create, resumable upload, perms, one-active, audit', ()
       );
     }
 
-    async function runReaper(): Promise<void> {
+    async function runReaper(error = vi.fn()): Promise<void> {
       await runTakeoutStagingReaper({
         db,
         storage: createStorageClientFromEnv(getEnv()),
         stagingDir: getEnv().TAKEOUT_STAGING_DIR,
-        logger: { info: vi.fn(), error: vi.fn() },
+        logger: { info: vi.fn(), error },
         ttlMinutes,
         now: new Date(),
       });
@@ -869,7 +873,7 @@ describe('Import job — create, resumable upload, perms, one-active, audit', ()
 
       const row = (await authGet(ownerToken, `/api/import-jobs/${id}`)).json() as ImportJobRow;
       expect(row.status).toBe('failed');
-      expect(row.errorDetail).toBeTruthy();
+      expect(row.errorDetail).toBe(STRINGS.dataExchange.importStalled);
       const audit = await db.execute(
         sql`SELECT action FROM audit_log WHERE entity_type = 'data_import' AND entity_id = ${id}`,
       );
@@ -881,6 +885,23 @@ describe('Import job — create, resumable upload, perms, one-active, audit', ()
         confirmation_phrase: EXPECTED_RESTORE_PHRASE,
       });
       expect(next.statusCode).toBe(201);
+    });
+
+    it('AC-810: logs the stalled job with its cause', async () => {
+      const { id } = await startPartialUpload();
+      await ageJob(id);
+      const error = vi.fn();
+
+      await runReaper(error);
+
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: EVENT_TAKEOUT_STAGING_REAPER,
+          jobId: id,
+          error_hint: expect.stringContaining('stalled'),
+        }),
+        EVENT_TAKEOUT_STAGING_REAPER,
+      );
     });
 
     it('ends an import whose upload never started', async () => {

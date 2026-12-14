@@ -17,8 +17,8 @@
  *
  * The runner never throws — it runs detached from the originating
  * request (which already returned 201). A wholesale build fault is
- * recorded on the row (`failed` + `error_detail`) and the audit trail,
- * not surfaced to a caller.
+ * recorded on the row (`failed` + the user's reason in `error_detail`) and
+ * the audit trail, its technical cause in the log — not surfaced to a caller.
  */
 
 import { rm } from 'node:fs/promises';
@@ -28,6 +28,7 @@ import type { AuthUser } from '../middleware/auth.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
 import type { ServiceLogger } from './Logger.js';
 import { DataExchangeJobService, failedJobAudit } from './DataExchangeJobService.js';
+import { describeJobFailure } from './data-exchange-failure.js';
 import { buildExportArchive } from './takeout-export-builder.js';
 import { stagedArtifactPath } from './takeout-staging.js';
 
@@ -103,13 +104,13 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
       },
     });
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
+    const { reason, technical, cause } = describeJobFailure(err);
     logger.error(
-      { event: 'takeout-export-build-failed', jobId, error_hint: detail },
+      { event: 'takeout-export-build-failed', jobId, error_hint: technical, err: cause },
       'takeout-export-build-failed',
     );
     try {
-      await jobs.markFailed(jobId, detail, failedJobAudit('export', detail));
+      await jobs.markFailed(jobId, reason, failedJobAudit('export', reason));
     } catch (innerErr) {
       // Last-resort: the row could not be moved to failed (e.g. it was
       // deleted). Log and give up — there is no caller to surface this to.
