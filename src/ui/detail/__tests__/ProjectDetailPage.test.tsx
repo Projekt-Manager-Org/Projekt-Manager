@@ -331,7 +331,6 @@ describe('ProjectDetailPage — camera FAB MIME gate', () => {
       >['uploadFile'],
       pendingUploads: {},
       byProject: {},
-      error: null,
     });
     useToastStore.setState({ toasts: [] });
   });

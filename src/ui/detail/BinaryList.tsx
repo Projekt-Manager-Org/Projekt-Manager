@@ -32,6 +32,7 @@ import {
   type AttachmentLoadError,
 } from '@/sw/syntheticOrigin';
 import { triggerBlobDownload } from '@/ui/utils/downloadFile';
+import { AttachmentListLoadError } from './AttachmentListLoadError';
 import styles from './ProjectDetail.module.css';
 
 function isPdf(row: { fileName: string; mimeType?: string | null }): boolean {
@@ -94,6 +95,7 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
   );
   const fetchForProject = useAttachmentStore((s) => s.fetchForProject);
   const downloadZip = useAttachmentStore((s) => s.downloadZip);
+  const loadFailed = useAttachmentStore((s) => s.loadErrorByProject[projectId] !== undefined);
   const hideAttachment = useAttachmentStore((s) => s.hideAttachment);
   const authUser = useAuthStore((s) => s.authUser);
 
@@ -260,7 +262,9 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
     >
       <h3 className={styles.regionHeading}>{STRINGS.attachments.binaryList}</h3>
 
-      {binaries.length === 0 ? (
+      {loadFailed ? (
+        <AttachmentListLoadError projectId={projectId} />
+      ) : binaries.length === 0 ? (
         <div className={styles.emptyState}>{STRINGS.ui.noResults}</div>
       ) : (
         <>

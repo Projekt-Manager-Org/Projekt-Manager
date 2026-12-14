@@ -6,9 +6,7 @@
  *   - `pendingUploads` is keyed by a stable client-generated id so the
  *     UI can render per-row progress and retry without waiting for a
  *     server-assigned attachmentId.
- *   - `error` captures the last mutation error in the German canonical
- *     form (or the server-supplied German message when present), cleared
- *     by `clearError`.
+ *   - A failed hide rolls back and says so in a German toast (AC-755).
  *   - AC-401: every object the upload PUTs is ciphertext, each under its
  *     own key.
  */
@@ -112,6 +110,7 @@ vi.mock('@/api/client', async (importActual) => {
 });
 
 const { useAttachmentStore, __hasPendingFileForTests } = await import('@/state/attachmentStore');
+const { useToastStore } = await import('@/state/toastStore');
 
 function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
@@ -184,8 +183,8 @@ beforeEach(() => {
   useAttachmentStore.setState({
     byProject: {},
     pendingUploads: {},
-    error: null,
   });
+  useToastStore.setState({ toasts: [] });
 });
 
 afterEach(() => {
@@ -348,44 +347,6 @@ describe('attachmentStore — pending uploads keyed by client id', () => {
   });
 });
 
-describe('attachmentStore — error state', () => {
-  it('sets error to the server-supplied German message on failed list', async () => {
-    listMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Ein interner Fehler ist aufgetreten.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    await useAttachmentStore.getState().fetchForProject('proj-1');
-
-    expect(useAttachmentStore.getState().error).toBe('Ein interner Fehler ist aufgetreten.');
-  });
-
-  it('falls back to the canonical German mutation-failed message on network rejection', async () => {
-    listMock.mockRejectedValue(new Error('fetch failed'));
-
-    await useAttachmentStore.getState().fetchForProject('proj-1');
-
-    expect(useAttachmentStore.getState().error).toBe(
-      'Änderung fehlgeschlagen. Bitte erneut versuchen.',
-    );
-  });
-
-  it('clearError resets the error slot to null without touching caches', async () => {
-    useAttachmentStore.setState({
-      byProject: { 'proj-1': [makeAttachment({})] },
-      error: 'Netzwerkfehler. Bitte Verbindung überprüfen.',
-    });
-
-    useAttachmentStore.getState().clearError();
-
-    const state = useAttachmentStore.getState();
-    expect(state.error).toBeNull();
-    expect(state.byProject['proj-1']).toHaveLength(1);
-  });
-});
-
 describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
   // Seed the live list with two rows so each test can assert that the
   // target row leaves on optimistic success and re-enters on rollback,
@@ -399,27 +360,20 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
           makeAttachment({ id: 'att-doomed', fileName: 'doomed.jpg' }),
         ],
       },
-      error: null,
     });
   }
 
-  it('removes the target row from byProject on success and clears any prior error', async () => {
-    // Seed `error` to a sentinel so a regression that drops the
-    // `set({ error: null })` on success would leave the sentinel
-    // visible — without this seed the assertion would pass even on
-    // such a regression because beforeEach already null-initialises.
+  it('removes the target row from byProject on success', async () => {
     seedLive();
-    useAttachmentStore.setState({ error: 'stale prior banner' });
     deleteMock.mockResolvedValueOnce(ok(null));
 
     await useAttachmentStore.getState().hideAttachment('proj-1', 'att-doomed');
 
     const state = useAttachmentStore.getState();
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep']);
-    expect(state.error).toBeNull();
   });
 
-  it('rolls back the optimistic removal and surfaces the server message on a server error', async () => {
+  it('AC-755: rolls back the optimistic removal and shows the server message on a server error', async () => {
     seedLive();
     deleteMock.mockResolvedValueOnce({
       ok: false,
@@ -432,10 +386,12 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
 
     const state = useAttachmentStore.getState();
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep', 'att-doomed']);
-    expect(state.error).toBe('Ein interner Fehler ist aufgetreten.');
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'Ein interner Fehler ist aufgetreten.'],
+    ]);
   });
 
-  it('rolls back the optimistic removal and surfaces the canonical message on a network throw', async () => {
+  it('AC-755: rolls back the optimistic removal and shows the canonical message on a network throw', async () => {
     seedLive();
     deleteMock.mockRejectedValueOnce(new Error('fetch failed'));
 
@@ -443,10 +399,12 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
 
     const state = useAttachmentStore.getState();
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep', 'att-doomed']);
-    expect(state.error).toBe('Änderung fehlgeschlagen. Bitte erneut versuchen.');
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'Änderung fehlgeschlagen. Bitte erneut versuchen.'],
+    ]);
   });
 
-  it('rolls back AND fires handleSessionExpired without setting an error on session expiry', async () => {
+  it('rolls back AND fires handleSessionExpired without an error toast on session expiry', async () => {
     // Regression test for the bug fixed in this commit: the
     // session-expired branch used to call handleSessionExpired() WITHOUT
     // rolling back the optimistic removal, leaving an inconsistent UI
@@ -466,7 +424,7 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
 
     const state = useAttachmentStore.getState();
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep', 'att-doomed']);
-    expect(state.error).toBeNull();
+    expect(useToastStore.getState().toasts).toEqual([]);
     expect(bounce).toHaveBeenCalledTimes(1);
   });
 

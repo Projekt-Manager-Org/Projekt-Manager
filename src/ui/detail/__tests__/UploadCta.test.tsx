@@ -103,7 +103,7 @@ function makeAttachment(): Attachment {
 beforeEach(() => {
   initMock.mockReset();
   completeMock.mockReset();
-  useAttachmentStore.setState({ byProject: {}, pendingUploads: {}, error: null });
+  useAttachmentStore.setState({ byProject: {}, pendingUploads: {} });
   useAuthStore.setState({
     authUser: {
       id: 'u-1',

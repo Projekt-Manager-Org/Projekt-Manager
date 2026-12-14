@@ -7,7 +7,9 @@
  *     gallery and binary list render from.
  *   - `pendingUploads[clientId]` tracks in-flight or failed uploads so
  *     the UI can show each failure beside its file, with retry.
- *   - `error` carries the last mutation error as a German string.
+ *   - `loadErrorByProject[projectId]` carries a failed list load's German
+ *     message; the lists show it in their place (AC-808).
+ *   - Failed mutations say so in a German toast (AC-755).
  *
  * Upload orchestration (`uploadFile` + `retryUpload`) runs the full
  * happy-path: pipeline → MD5 → init → PUT original → PUT thumbnail →
@@ -65,7 +67,7 @@ interface AttachmentState {
    */
   hiddenByProject: Record<string, Attachment[]>;
   pendingUploads: Record<string, PendingUpload>;
-  error: string | null;
+  loadErrorByProject: Record<string, string>;
 
   fetchForProject: (projectId: string) => Promise<void>;
   /**
@@ -142,7 +144,6 @@ interface AttachmentState {
    * their messages: `attachmentZipDownload.ts`.
    */
   downloadZip: (projectId: string, attachmentIds: string[], fileName: string) => Promise<void>;
-  clearError: () => void;
 }
 
 /**
@@ -577,14 +578,16 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     byProject: {},
     hiddenByProject: {},
     pendingUploads: {},
-    error: null,
+    loadErrorByProject: {},
 
     fetchForProject: async (projectId: string) => {
+      const failLoad = (message: string): void =>
+        set((s) => ({ loadErrorByProject: { ...s.loadErrorByProject, [projectId]: message } }));
       let result;
       try {
         result = await attachmentApi.list(projectId);
       } catch {
-        set({ error: STRINGS.errors.mutationFailed });
+        failLoad(STRINGS.errors.networkError);
         return;
       }
       if (!result.ok) {
@@ -592,13 +595,13 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           handleSessionExpired();
           return;
         }
-        set({ error: result.error.message || STRINGS.errors.mutationFailed });
+        failLoad(result.error.message || STRINGS.errors.serverError);
         return;
       }
-      set((s) => ({
-        byProject: { ...s.byProject, [projectId]: result.data.data },
-        error: null,
-      }));
+      set((s) => {
+        const { [projectId]: _cleared, ...loadErrorByProject } = s.loadErrorByProject;
+        return { byProject: { ...s.byProject, [projectId]: result.data.data }, loadErrorByProject };
+      });
     },
 
     fetchTrashForProject: async (projectId: string) => {
@@ -606,7 +609,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       try {
         result = await attachmentApi.listTrash(projectId);
       } catch {
-        set({ error: STRINGS.errors.mutationFailed });
         return { kind: 'error', message: STRINGS.errors.mutationFailed };
       }
       if (!result.ok) {
@@ -617,17 +619,11 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         // 403 (caller lacks attachment:trash) leaves the map untouched —
         // the UI gates the tab on permission anyway, so this branch only
         // fires on a direct API call by an unprivileged caller.
-        if (result.category === 'authorization') {
-          set({ error: result.error.message || STRINGS.auth.notPermitted });
-          return { kind: 'forbidden' };
-        }
-        const message = result.error.message || STRINGS.errors.mutationFailed;
-        set({ error: message });
-        return { kind: 'error', message };
+        if (result.category === 'authorization') return { kind: 'forbidden' };
+        return { kind: 'error', message: result.error.message || STRINGS.errors.mutationFailed };
       }
       set((s) => ({
         hiddenByProject: { ...s.hiddenByProject, [projectId]: result.data.data },
-        error: null,
       }));
       return { kind: 'ok' };
     },
@@ -660,7 +656,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         set((s) => ({
           hiddenByProject: { ...s.hiddenByProject, [projectId]: beforeHidden ?? [] },
           byProject: { ...s.byProject, [projectId]: beforeLive ?? [] },
-          error: message,
         }));
         if (message) useToastStore.getState().show('error', message);
       };
@@ -695,7 +690,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
             a.id === attachmentId ? restored : a,
           ),
         },
-        error: null,
       }));
       // Post-mutation: counters moved (hidden → ready). Defence in
       // depth alongside the SSE roundtrip.
@@ -822,8 +816,9 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         set((s) => ({
           byProject: { ...s.byProject, [projectId]: beforeLive ?? [] },
           hiddenByProject: { ...s.hiddenByProject, [projectId]: beforeHidden ?? [] },
-          error: message,
         }));
+        // AC-755. None on session expiry: the login redirect says it.
+        if (message) useToastStore.getState().show('error', message);
       };
 
       let result;
@@ -836,9 +831,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       if (!result.ok) {
         if (result.sessionExpired) {
           // Roll the optimistic removal back BEFORE the central handler
-          // navigates away. Suppress the error string — the login
-          // redirect is the user-facing signal here, an additional
-          // banner would be noise on the way out.
+          // navigates away.
           rollback(null);
           handleSessionExpired();
           return;
@@ -846,10 +839,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         rollback(result.error.message || STRINGS.errors.mutationFailed);
         return;
       }
-      // Clear any prior error banner — same shape as fetchForProject
-      // and restoreAttachment, so a stale message from an earlier
-      // mutation does not linger after a successful hide.
-      set({ error: null });
       // Post-mutation: counters moved (ready → hidden). Defence in
       // depth alongside the SSE roundtrip.
       void useStorageUsageStore.getState().refresh();
@@ -884,7 +873,5 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       const attachments = attachmentIds.flatMap((id) => byId.get(id) ?? []);
       await downloadAttachmentsZip(projectId, attachments, fileName);
     },
-
-    clearError: () => set({ error: null }),
   };
 });

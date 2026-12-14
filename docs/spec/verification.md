@@ -479,6 +479,7 @@ Upload:
 Access and download:
 
 - **AC-409** `[crit]`: The attachment lists show the project's complete, non-hidden attachments, newest first.
+- **AC-808** `[crit]`: If loading the attachment lists fails, the system shows in their place a German error message and `Erneut versuchen`, which reloads them — not an empty list.
 - **AC-337** `[crit]`: When a project's attachments change, every open view showing its attachment lists or its Papierkorb shows the change within 2 seconds, without a reload.
 - **AC-410** `[crit]`: If a worker requests an attachment operation on a project they are not assigned to, the system rejects it as an authorization error, as for the project itself ([AC-581](#1521-role-scoping)).
 - **AC-411** `[crit]`: If a worker hides an attachment they did not upload, or after the self-delete grace window **[C]**, the system rejects it as an authorization error.

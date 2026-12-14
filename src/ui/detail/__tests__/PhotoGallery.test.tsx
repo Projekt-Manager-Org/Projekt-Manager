@@ -20,10 +20,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult } from '@/api/client';
 import type { Attachment } from '@/domain/types';
+import { STRINGS } from '@/config/strings';
 
 type ListResult = ApiResult<{ data: Attachment[] }>;
 
@@ -95,7 +96,7 @@ beforeEach(() => {
     authError: null,
     sessionChecked: true,
   });
-  useAttachmentStore.setState({ byProject: {}, pendingUploads: {}, error: null });
+  useAttachmentStore.setState({ byProject: {}, loadErrorByProject: {}, pendingUploads: {} });
 
   // Default list: one ready photo + one binary + one pending photo.
   listMock.mockResolvedValue(
@@ -367,5 +368,27 @@ describe('PhotoGallery — Schlüssel nicht verfügbar render (AC-244)', () => {
 
     await screen.findByTestId('photo-key-unavailable-ph-ready');
     expect(screen.getByTestId('attachment-delete')).toBeInTheDocument();
+  });
+});
+
+describe('PhotoGallery — list load failure (AC-808)', () => {
+  it('shows a German error and Erneut versuchen in place of the list, which reloads it', async () => {
+    listMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Ein interner Fehler ist aufgetreten.' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+
+    render(<PhotoGallery projectId="p-42" />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Ein interner Fehler ist aufgetreten.');
+    expect(screen.queryByText(STRINGS.ui.noResults)).not.toBeInTheDocument();
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Erneut versuchen' }));
+
+    expect(await screen.findByTestId('photo-thumb-ph-ready')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

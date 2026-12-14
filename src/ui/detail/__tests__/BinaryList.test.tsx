@@ -1,8 +1,9 @@
 /**
  * BinaryList — synthetic-origin Service-Worker download path
  * (ADR-0024, spec ui/project-detail.md §8.15.5), `Auswahl als ZIP`
- * (AC-804), and the lazy placeholder branches (`"Datei fehlt"` AC-436,
- * `"Schlüssel nicht verfügbar"` AC-244, generic AC-437).
+ * (AC-804), the list's load failure (AC-808), and the lazy placeholder
+ * branches (`"Datei fehlt"` AC-436, `"Schlüssel nicht verfügbar"`
+ * AC-244, generic AC-437).
  *
  * Under the e2e contract:
  *   - The `Herunterladen` action issues a fetch / anchor click against
@@ -23,6 +24,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult } from '@/api/client';
 import type { Attachment } from '@/domain/types';
+import { STRINGS } from '@/config/strings';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 
 type ListResult = ApiResult<{ data: Attachment[] }>;
@@ -83,7 +85,7 @@ function ok<T>(data: T): ApiResult<T> {
 beforeEach(() => {
   listMock.mockReset();
 
-  useAttachmentStore.setState({ byProject: {}, pendingUploads: {}, error: null });
+  useAttachmentStore.setState({ byProject: {}, loadErrorByProject: {}, pendingUploads: {} });
   useAuthStore.setState({
     authUser: {
       id: 'u-1',
@@ -432,5 +434,27 @@ describe('BinaryList — Schlüssel nicht verfügbar render (AC-244)', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe('BinaryList — list load failure (AC-808)', () => {
+  it('shows a German error and Erneut versuchen in place of the list, which reloads it', async () => {
+    listMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Ein interner Fehler ist aufgetreten.' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+
+    render(<BinaryList projectId="p-42" bundleFileName="P-2026-042_Test-Projekt.zip" />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Ein interner Fehler ist aufgetreten.');
+    expect(screen.queryByText(STRINGS.ui.noResults)).not.toBeInTheDocument();
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Erneut versuchen' }));
+
+    expect(await screen.findByTestId('attachment-binary-row-bin-pdf')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
