@@ -79,7 +79,6 @@ beforeEach(() => {
     byProject: {},
     hiddenByProject: {},
     pendingUploads: {},
-    error: null,
   });
   useToastStore.setState({ toasts: [] });
 });

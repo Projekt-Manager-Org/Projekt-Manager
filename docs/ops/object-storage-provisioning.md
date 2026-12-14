@@ -130,7 +130,7 @@ Notes on the arguments:
 
 - `allPrivate` is the bucket's **type**, not a flag — `b2 bucket update` requires it as a positional even when the type is unchanged.
 - `allowedOrigins` is exactly one origin: replace `<your-domain>` with the actual `${DOMAIN}` you set in `.env`. No trailing slash, no wildcard, no scheme variants.
-- `allowedOperations` lists the three S3 verbs the presigned flows use: `s3_put` (browser uploads), `s3_get` (downloads + bulk-zip pickup), `s3_head` (rare CORS-preflight headers). `s3_post` is deliberately omitted — B2 does not implement browser-based POST uploads (it returns 501 NotImplemented), and the app uses presigned PUT instead. Leaving `s3_post` in the rule is harmless but misleading. B2 also exposes `b2_*` natives — leave those off; the app only speaks S3.
+- `allowedOperations` lists the three S3 verbs the presigned flows use: `s3_put` (browser uploads), `s3_get` (downloads, including each ZIP entry), `s3_head` (rare CORS-preflight headers). `s3_post` is deliberately omitted — B2 does not implement browser-based POST uploads (it returns 501 NotImplemented), and the app uses presigned PUT instead. Leaving `s3_post` in the rule is harmless but misleading. B2 also exposes `b2_*` natives — leave those off; the app only speaks S3.
 - `exposeHeaders` includes `x-amz-version-id` so the client can log the version id post-upload. Harmless if unused.
 
 Verify the rule landed:

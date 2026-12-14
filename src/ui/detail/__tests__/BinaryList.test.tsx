@@ -1,9 +1,9 @@
 /**
  * BinaryList — synthetic-origin Service-Worker download path
- * (ADR-0024, spec ui/project-detail.md §8.15.5), browser-side
- * streaming-zip bulk-fetch pipeline (AC-433), and the lazy
- * placeholder branches (`"Datei fehlt"` AC-436, `"Schlüssel nicht
- * verfügbar"` AC-244, generic AC-437).
+ * (ADR-0024, spec ui/project-detail.md §8.15.5), `Auswahl als ZIP`
+ * (AC-804), the list's load failure (AC-808), and the lazy placeholder
+ * branches (`"Datei fehlt"` AC-436, `"Schlüssel nicht verfügbar"`
+ * AC-244, generic AC-437).
  *
  * Under the e2e contract:
  *   - The `Herunterladen` action issues a fetch / anchor click against
@@ -11,13 +11,8 @@
  *     intercepts, calls `download-url`, fetches the ciphertext from
  *     B2, AES-256-GCM-decrypts, and serves plaintext via the Fetch
  *     response. Bytes never round-trip the application server.
- *   - `Auswahl als ZIP` calls `POST /api/projects/:id/attachments/bulk-fetch`
- *     and gets back per-file `{originalUrl, originalDekMaterial, ...}`
- *     payloads. The browser streams each ciphertext
- *     through the streaming-zip pipeline, decrypts per-file with the
- *     returned DEK material, and produces a single download at the end.
- *   - Cap-breach selection is blocked client-side with a German
- *     validation message naming both caps before any request issues.
+ *   - `Auswahl als ZIP` hands the selection, of any size, to the
+ *     store's `downloadZip` (pipeline: `attachmentZipDownload.test.ts`).
  *   - `<img onError>` analog for binaries: the SW returns a non-2xx
  *     Response on the download request; the row flips to the matching
  *     placeholder, the Herunterladen button is disabled, and the row
@@ -29,14 +24,12 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult } from '@/api/client';
 import type { Attachment } from '@/domain/types';
-import type { BulkFetchEntry } from '@/api/client';
+import { STRINGS } from '@/config/strings';
+import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 
 type ListResult = ApiResult<{ data: Attachment[] }>;
-type BulkFetchResult = ApiResult<{ data: BulkFetchEntry[] }>;
 
 const listMock = vi.fn<(projectId: string) => Promise<ListResult>>();
-const bulkFetchMock =
-  vi.fn<(projectId: string, attachmentIds: string[]) => Promise<BulkFetchResult>>();
 
 vi.mock('@/api/client', async (importActual) => {
   const actual = (await importActual()) as Record<string, unknown>;
@@ -48,8 +41,7 @@ vi.mock('@/api/client', async (importActual) => {
       // `downloadUrl` itself — the SW does on every Herunterladen
       // fetch. Stub it so the import-time mock is complete.
       downloadUrl: vi.fn(),
-      bulkFetch: (...args: unknown[]) =>
-        bulkFetchMock(...(args as Parameters<typeof bulkFetchMock>)),
+      bulkFetch: vi.fn(),
       initUpload: vi.fn(),
       completeUpload: vi.fn(),
       delete: vi.fn(),
@@ -92,9 +84,8 @@ function ok<T>(data: T): ApiResult<T> {
 
 beforeEach(() => {
   listMock.mockReset();
-  bulkFetchMock.mockReset();
 
-  useAttachmentStore.setState({ byProject: {}, pendingUploads: {}, error: null });
+  useAttachmentStore.setState({ byProject: {}, loadErrorByProject: {}, pendingUploads: {} });
   useAuthStore.setState({
     authUser: {
       id: 'u-1',
@@ -140,25 +131,6 @@ beforeEach(() => {
         }),
         makeBinary({ id: 'bin-pending', status: 'pending', fileName: 'pending.pdf' }),
       ],
-    }),
-  );
-
-  bulkFetchMock.mockResolvedValue(
-    ok({
-      data: [
-        {
-          attachmentId: 'bin-pdf',
-          originalUrl: 'https://storage.example/cipher-pdf',
-          originalDekMaterial: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-          ciphertextSizeBytes: 120_000 + 28,
-        },
-        {
-          attachmentId: 'bin-docx',
-          originalUrl: 'https://storage.example/cipher-docx',
-          originalDekMaterial: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-          ciphertextSizeBytes: 80_000 + 28,
-        },
-      ] as BulkFetchEntry[],
     }),
   );
 });
@@ -249,7 +221,7 @@ describe('BinaryList — Herunterladen routes through synthetic origin (AC-409, 
   });
 });
 
-describe('BinaryList — Auswahl als ZIP triggers bulk-fetch (AC-433)', () => {
+describe('BinaryList — Auswahl als ZIP downloads the selection (AC-804)', () => {
   it('shows Auswahl als ZIP only once at least one row is selected', async () => {
     render(<BinaryList projectId="p-42" bundleFileName="P-2026-042_Test-Projekt.zip" />);
     const pdfRow = await screen.findByTestId('attachment-binary-row-bin-pdf');
@@ -261,84 +233,29 @@ describe('BinaryList — Auswahl als ZIP triggers bulk-fetch (AC-433)', () => {
     expect(await screen.findByTestId('binary-bulk-download')).toBeInTheDocument();
   });
 
-  it('blocks a selection above the caps with a German message naming both caps (AC-435)', async () => {
-    const many = Array.from({ length: 25 }, (_, i) =>
+  it('downloads a selection above the bulk-download caps as one ZIP, unblocked', async () => {
+    const count = ATTACHMENT_CONFIG.bulkDownloadMaxFiles + 5;
+    const many = Array.from({ length: count }, (_, i) =>
       makeBinary({ id: `bin-${i}`, fileName: `file-${i}.pdf`, sizeBytes: 1_000_000 }),
     );
     listMock.mockResolvedValue(ok({ data: many }));
+    const downloadZipStub = vi.fn().mockResolvedValue(undefined);
+    useAttachmentStore.setState({
+      downloadZip: downloadZipStub as unknown as ReturnType<
+        typeof useAttachmentStore.getState
+      >['downloadZip'],
+    });
 
     render(<BinaryList projectId="p-42" bundleFileName="P-2026-042_Test-Projekt.zip" />);
     await screen.findByTestId('attachment-binary-row-bin-0');
-
     await userEvent.click(screen.getByTestId('binary-select-all'));
     await userEvent.click(screen.getByTestId('binary-bulk-download'));
 
-    const block = await screen.findByTestId('binary-bulk-limit-error');
-    // The German validation message names BOTH caps (files + bytes).
-    expect(block.textContent?.toLowerCase()).toMatch(/datei/);
-    expect(block.textContent?.toLowerCase()).toMatch(/mb|byte|gr[oö]ße/);
-
-    // Client-side block — no network call to the server.
-    expect(bulkFetchMock).not.toHaveBeenCalled();
-  });
-
-  it('calls bulk-fetch with the selected ids and triggers a Blob-URL download of the assembled zip', async () => {
-    // The component delegates zip assembly to the store's
-    // `requestBulkZipBlob`, which calls `attachmentApi.bulkFetch` and
-    // streams the per-file ciphertexts through `client-zip` after
-    // per-file decryption. Replace the store action with a stub so
-    // this component test is not coupled to the store's encryption
-    // path (covered by `state/__tests__/attachmentStore.test.ts`).
-    const requestBulkZipBlobStub = vi
-      .fn()
-      .mockResolvedValue(new Blob([new Uint8Array(8)], { type: 'application/zip' }));
-    useAttachmentStore.setState({
-      requestBulkZipBlob: requestBulkZipBlobStub as unknown as ReturnType<
-        typeof useAttachmentStore.getState
-      >['requestBulkZipBlob'],
-    });
-
-    const appendedAnchors: HTMLAnchorElement[] = [];
-    const originalAppendChild = document.body.appendChild.bind(document.body);
-    const appendChildSpy = vi.fn((node: Node) => {
-      if (node instanceof HTMLAnchorElement) {
-        appendedAnchors.push(node);
-        (node as HTMLAnchorElement & { click: () => void }).click = vi.fn();
-      }
-      return originalAppendChild(node) as Node;
-    });
-    document.body.appendChild = appendChildSpy as unknown as typeof document.body.appendChild;
-
-    try {
-      render(<BinaryList projectId="p-42" bundleFileName="P-2026-042_Test-Projekt.zip" />);
-      const pdfRow = await screen.findByTestId('attachment-binary-row-bin-pdf');
-      const docxRow = await screen.findByTestId('attachment-binary-row-bin-docx');
-
-      await userEvent.click(within(pdfRow).getByRole('checkbox'));
-      await userEvent.click(within(docxRow).getByRole('checkbox'));
-      await userEvent.click(screen.getByTestId('binary-bulk-download'));
-
-      // Wire contract: the component delegates to `requestBulkZipBlob`
-      // with the selected ids; the store internally hits
-      // `POST /api/projects/:id/attachments/bulk-fetch`.
-      await waitFor(() => {
-        expect(requestBulkZipBlobStub).toHaveBeenCalledTimes(1);
-      });
-      const [callProjectId, callIds] = requestBulkZipBlobStub.mock.calls[0];
-      expect(callProjectId).toBe('p-42');
-      expect(new Set(callIds)).toEqual(new Set(['bin-pdf', 'bin-docx']));
-
-      // Anchor appended with a Blob URL of the assembled zip — the
-      // user-gesture continuation that triggers the browser save dialog.
-      await waitFor(() => {
-        expect(appendedAnchors.length).toBeGreaterThan(0);
-      });
-      const anchor = appendedAnchors[0];
-      expect(anchor.href.startsWith('blob:')).toBe(true);
-      expect(anchor.download).toBeTruthy();
-    } finally {
-      document.body.appendChild = originalAppendChild;
-    }
+    await waitFor(() => expect(downloadZipStub).toHaveBeenCalledTimes(1));
+    const [projectId, ids, fileName] = downloadZipStub.mock.calls[0]!;
+    expect(projectId).toBe('p-42');
+    expect(new Set(ids)).toEqual(new Set(many.map((b) => b.id)));
+    expect(fileName).toBe('P-2026-042_Test-Projekt.zip');
   });
 });
 
@@ -517,5 +434,27 @@ describe('BinaryList — Schlüssel nicht verfügbar render (AC-244)', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe('BinaryList — list load failure (AC-808)', () => {
+  it('shows a German error and Erneut versuchen in place of the list, which reloads it', async () => {
+    listMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Ein interner Fehler ist aufgetreten.' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+
+    render(<BinaryList projectId="p-42" bundleFileName="P-2026-042_Test-Projekt.zip" />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Ein interner Fehler ist aufgetreten.');
+    expect(screen.queryByText(STRINGS.ui.noResults)).not.toBeInTheDocument();
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Erneut versuchen' }));
+
+    expect(await screen.findByTestId('attachment-binary-row-bin-pdf')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

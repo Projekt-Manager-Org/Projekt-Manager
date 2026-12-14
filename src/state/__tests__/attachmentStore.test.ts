@@ -6,9 +6,7 @@
  *   - `pendingUploads` is keyed by a stable client-generated id so the
  *     UI can render per-row progress and retry without waiting for a
  *     server-assigned attachmentId.
- *   - `error` captures the last mutation error in the German canonical
- *     form (or the server-supplied German message when present), cleared
- *     by `clearError`.
+ *   - A failed hide rolls back and says so in a German toast (AC-755).
  *   - AC-401: every object the upload PUTs is ciphertext, each under its
  *     own key.
  */
@@ -20,7 +18,6 @@ import type {
   AttachmentInitResponse,
   AttachmentSignResponse,
   AttachmentDownloadUrlResponse,
-  BulkFetchResponse,
 } from '@/api/client';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import type { ProcessedUpload } from '@/domain/imagePipeline';
@@ -33,7 +30,6 @@ type InitResult = ApiResult<AttachmentInitResponse>;
 type SignResult = ApiResult<AttachmentSignResponse>;
 type CompleteResult = ApiResult<Attachment>;
 type DownloadUrlResult = ApiResult<AttachmentDownloadUrlResponse>;
-type BulkFetchResult = ApiResult<BulkFetchResponse>;
 type DeleteResult = ApiResult<null>;
 
 type InitInput = {
@@ -71,8 +67,6 @@ const downloadUrlMock =
       variant: 'original' | 'thumbnail',
     ) => Promise<DownloadUrlResult>
   >();
-const bulkFetchMock =
-  vi.fn<(projectId: string, attachmentIds: string[]) => Promise<BulkFetchResult>>();
 
 // Pipeline mock — observable so the retry-cache test can assert the
 // canvas-heavy work runs at most once across a failed-then-retried
@@ -105,8 +99,6 @@ vi.mock('@/api/client', async (importActual) => {
       delete: (...args: unknown[]) => deleteMock(...(args as Parameters<typeof deleteMock>)),
       downloadUrl: (...args: unknown[]) =>
         downloadUrlMock(...(args as Parameters<typeof downloadUrlMock>)),
-      bulkFetch: (...args: unknown[]) =>
-        bulkFetchMock(...(args as Parameters<typeof bulkFetchMock>)),
     },
     authApi: {
       login: vi.fn(),
@@ -179,7 +171,6 @@ beforeEach(() => {
   completeMock.mockReset();
   deleteMock.mockReset();
   downloadUrlMock.mockReset();
-  bulkFetchMock.mockReset();
   runImagePipelineMock.mockReset();
   // Default: passthrough — echo the input file's bytes. Tests that want
   // to observe re-encoding override per-call with `mockImplementationOnce`.
@@ -192,8 +183,8 @@ beforeEach(() => {
   useAttachmentStore.setState({
     byProject: {},
     pendingUploads: {},
-    error: null,
   });
+  useToastStore.setState({ toasts: [] });
 });
 
 afterEach(() => {
@@ -356,44 +347,6 @@ describe('attachmentStore — pending uploads keyed by client id', () => {
   });
 });
 
-describe('attachmentStore — error state', () => {
-  it('sets error to the server-supplied German message on failed list', async () => {
-    listMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Ein interner Fehler ist aufgetreten.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    await useAttachmentStore.getState().fetchForProject('proj-1');
-
-    expect(useAttachmentStore.getState().error).toBe('Ein interner Fehler ist aufgetreten.');
-  });
-
-  it('falls back to the canonical German mutation-failed message on network rejection', async () => {
-    listMock.mockRejectedValue(new Error('fetch failed'));
-
-    await useAttachmentStore.getState().fetchForProject('proj-1');
-
-    expect(useAttachmentStore.getState().error).toBe(
-      'Änderung fehlgeschlagen. Bitte erneut versuchen.',
-    );
-  });
-
-  it('clearError resets the error slot to null without touching caches', async () => {
-    useAttachmentStore.setState({
-      byProject: { 'proj-1': [makeAttachment({})] },
-      error: 'Netzwerkfehler. Bitte Verbindung überprüfen.',
-    });
-
-    useAttachmentStore.getState().clearError();
-
-    const state = useAttachmentStore.getState();
-    expect(state.error).toBeNull();
-    expect(state.byProject['proj-1']).toHaveLength(1);
-  });
-});
-
 describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
   // Seed the live list with two rows so each test can assert that the
   // target row leaves on optimistic success and re-enters on rollback,
@@ -407,27 +360,20 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
           makeAttachment({ id: 'att-doomed', fileName: 'doomed.jpg' }),
         ],
       },
-      error: null,
     });
   }
 
-  it('removes the target row from byProject on success and clears any prior error', async () => {
-    // Seed `error` to a sentinel so a regression that drops the
-    // `set({ error: null })` on success would leave the sentinel
-    // visible — without this seed the assertion would pass even on
-    // such a regression because beforeEach already null-initialises.
+  it('removes the target row from byProject on success', async () => {
     seedLive();
-    useAttachmentStore.setState({ error: 'stale prior banner' });
     deleteMock.mockResolvedValueOnce(ok(null));
 
     await useAttachmentStore.getState().hideAttachment('proj-1', 'att-doomed');
 
     const state = useAttachmentStore.getState();
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep']);
-    expect(state.error).toBeNull();
   });
 
-  it('rolls back the optimistic removal and surfaces the server message on a server error', async () => {
+  it('AC-755: rolls back the optimistic removal and shows the server message on a server error', async () => {
     seedLive();
     deleteMock.mockResolvedValueOnce({
       ok: false,
@@ -440,10 +386,12 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
 
     const state = useAttachmentStore.getState();
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep', 'att-doomed']);
-    expect(state.error).toBe('Ein interner Fehler ist aufgetreten.');
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'Ein interner Fehler ist aufgetreten.'],
+    ]);
   });
 
-  it('rolls back the optimistic removal and surfaces the canonical message on a network throw', async () => {
+  it('AC-755: rolls back the optimistic removal and shows the canonical message on a network throw', async () => {
     seedLive();
     deleteMock.mockRejectedValueOnce(new Error('fetch failed'));
 
@@ -451,10 +399,12 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
 
     const state = useAttachmentStore.getState();
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep', 'att-doomed']);
-    expect(state.error).toBe('Änderung fehlgeschlagen. Bitte erneut versuchen.');
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'Änderung fehlgeschlagen. Bitte erneut versuchen.'],
+    ]);
   });
 
-  it('rolls back AND fires handleSessionExpired without setting an error on session expiry', async () => {
+  it('rolls back AND fires handleSessionExpired without an error toast on session expiry', async () => {
     // Regression test for the bug fixed in this commit: the
     // session-expired branch used to call handleSessionExpired() WITHOUT
     // rolling back the optimistic removal, leaving an inconsistent UI
@@ -474,7 +424,7 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
 
     const state = useAttachmentStore.getState();
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep', 'att-doomed']);
-    expect(state.error).toBeNull();
+    expect(useToastStore.getState().toasts).toEqual([]);
     expect(bounce).toHaveBeenCalledTimes(1);
   });
 
@@ -947,497 +897,5 @@ describe('attachmentStore — image processing failures and stale-row sweep', ()
     expect(Object.keys(useAttachmentStore.getState().pendingUploads)).toEqual(['stale-1']);
 
     fetchSpy.mockRestore();
-  });
-});
-
-/**
- * Bulk-zip flow (ADR-0024 §"Bulk download" / AC-433, AC-434).
- *
- * The state layer's `requestBulkZipBlob`:
- *   1. calls `attachmentApi.bulkFetch` to get a per-blob descriptor list
- *      (presigned-GET URL + unwrapped DEK + ciphertext size, ordered),
- *   2. fetches each ciphertext via `fetch`,
- *   3. AES-256-GCM-decrypts using the per-blob DEK,
- *   4. feeds the decrypted bytes into `client-zip`'s streaming generator
- *      under names distinct within the archive, ignoring case,
- *   5. returns the assembled zip as a `Blob`.
- *
- * These tests verify the wire-shape mapping, the fetch+decrypt sequence,
- * order preservation, entry names distinct ignoring case, the cap-breach
- * passthrough, and the decrypt-failure surface. The crypto helpers run for real against
- * Node 22's `globalThis.crypto` — the round-trip is the only honest way
- * to assert decrypt actually decrypted.
- */
-describe('attachmentStore — requestBulkZipBlob', () => {
-  // Lazy import to keep the bulk-fetch tests cheap when unrelated tests run.
-  // The helpers don't run on every test in this file, only this block.
-  async function getCryptoHelpers(): Promise<{
-    generateDek: () => Uint8Array;
-    encryptBlob: (plaintext: Uint8Array, dek: Uint8Array) => Promise<Uint8Array>;
-    encodeDekMaterial: (dek: Uint8Array) => string;
-  }> {
-    const mod = await import('@/domain/clientEncryption');
-    return {
-      generateDek: mod.generateDek,
-      encryptBlob: mod.encryptBlob,
-      encodeDekMaterial: mod.encodeDekMaterial,
-    };
-  }
-
-  it('happy path: bulk-fetch → fetch ciphertext → decrypt → return zip blob', async () => {
-    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
-
-    const dek = generateDek();
-    const plaintext = new TextEncoder().encode('hello world');
-    const ciphertext = await encryptBlob(plaintext, dek);
-    const dekMaterial = encodeDekMaterial(dek);
-
-    // Seed the live cache so the action picks up the row's fileName for
-    // the zip entry — falls back to attachmentId otherwise (covered in
-    // the order-preservation test below).
-    useAttachmentStore.setState({
-      byProject: {
-        'proj-1': [
-          makeAttachment({
-            id: 'att-A',
-            fileName: 'hello.txt',
-            kind: 'binary',
-            mimeType: 'text/plain',
-          }),
-        ],
-      },
-    });
-
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: [
-          {
-            attachmentId: 'att-A',
-            originalUrl: 'https://storage/att-A.ct',
-            originalDekMaterial: dekMaterial,
-            wrappedDekVersion: 1,
-            ciphertextSizeBytes: ciphertext.byteLength,
-          },
-        ],
-      }),
-    );
-
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (typeof url === 'string' && url.includes('att-A.ct')) {
-        return new Response(ciphertext.slice(0).buffer, { status: 200 });
-      }
-      throw new Error(`unexpected fetch ${String(url)}`);
-    });
-
-    const blob = await useAttachmentStore.getState().requestBulkZipBlob('proj-1', ['att-A']);
-    fetchSpy.mockRestore();
-
-    expect(blob).toBeInstanceOf(Blob);
-    expect((blob as Blob).size).toBeGreaterThan(0);
-    // The zip blob's bytes should contain the standard local-file-header
-    // signature `PK\x03\x04` (0x504b0304) — proves `client-zip` produced
-    // a real archive and not, say, an empty stream.
-    const bytes = new Uint8Array(await (blob as Blob).arrayBuffer());
-    expect(bytes[0]).toBe(0x50);
-    expect(bytes[1]).toBe(0x4b);
-    expect(bytes[2]).toBe(0x03);
-    expect(bytes[3]).toBe(0x04);
-  });
-
-  it('walks bulkFetch entries in order and falls back to attachmentId when no name in cache', async () => {
-    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
-
-    const dek1 = generateDek();
-    const dek2 = generateDek();
-    const ct1 = await encryptBlob(new TextEncoder().encode('first'), dek1);
-    const ct2 = await encryptBlob(new TextEncoder().encode('second'), dek2);
-
-    // Empty cache: every fileName falls back to the id — proves the
-    // dispatch order is `entries`, not whatever order the cache happens
-    // to enumerate.
-    useAttachmentStore.setState({ byProject: { 'proj-1': [] } });
-
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: [
-          {
-            attachmentId: 'att-Z',
-            originalUrl: 'https://storage/Z.ct',
-            originalDekMaterial: encodeDekMaterial(dek1),
-            wrappedDekVersion: 1,
-            ciphertextSizeBytes: ct1.byteLength,
-          },
-          {
-            attachmentId: 'att-A',
-            originalUrl: 'https://storage/A.ct',
-            originalDekMaterial: encodeDekMaterial(dek2),
-            wrappedDekVersion: 1,
-            ciphertextSizeBytes: ct2.byteLength,
-          },
-        ],
-      }),
-    );
-
-    const fetchOrder: string[] = [];
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      const u = String(url);
-      fetchOrder.push(u);
-      if (u.includes('Z.ct')) return new Response(ct1.slice(0).buffer, { status: 200 });
-      if (u.includes('A.ct')) return new Response(ct2.slice(0).buffer, { status: 200 });
-      throw new Error(`unexpected fetch ${u}`);
-    });
-
-    const blob = await useAttachmentStore
-      .getState()
-      .requestBulkZipBlob('proj-1', ['att-Z', 'att-A']);
-    fetchSpy.mockRestore();
-
-    expect(blob).toBeInstanceOf(Blob);
-    // The fetch order matches the request order: Z first, A second.
-    expect(fetchOrder.length).toBe(2);
-    expect(fetchOrder[0]).toContain('Z.ct');
-    expect(fetchOrder[1]).toContain('A.ct');
-  });
-
-  it('AC-434: keeps each file of a same-named selection under a name distinct ignoring case', async () => {
-    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
-    const { unzipSync } = await import('fflate');
-
-    // Two `a.txt` plus an `a (2).txt` — the third is the name a naive
-    // suffix scheme would generate for the second, so it must not clash.
-    // `A.txt` collides with `a.txt` on case-insensitive file systems.
-    const files = [
-      { id: 'att-1', fileName: 'a.txt', content: 'one' },
-      { id: 'att-2', fileName: 'a.txt', content: 'two' },
-      { id: 'att-3', fileName: 'a (2).txt', content: 'three' },
-      { id: 'att-4', fileName: 'A.txt', content: 'four' },
-    ];
-    const encrypted = await Promise.all(
-      files.map(async (f) => {
-        const dek = generateDek();
-        const ct = await encryptBlob(new TextEncoder().encode(f.content), dek);
-        return { ...f, ct, dekMaterial: encodeDekMaterial(dek) };
-      }),
-    );
-
-    useAttachmentStore.setState({
-      byProject: {
-        'proj-1': files.map((f) =>
-          makeAttachment({ id: f.id, fileName: f.fileName, kind: 'binary' }),
-        ),
-      },
-    });
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: encrypted.map((f) => ({
-          attachmentId: f.id,
-          originalUrl: `https://storage/${f.id}.ct`,
-          originalDekMaterial: f.dekMaterial,
-          wrappedDekVersion: 1,
-          ciphertextSizeBytes: f.ct.byteLength,
-        })),
-      }),
-    );
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      const match = encrypted.find((f) => String(url).includes(`${f.id}.ct`));
-      if (!match) throw new Error(`unexpected fetch ${String(url)}`);
-      return new Response(match.ct.slice(0).buffer, { status: 200 });
-    });
-
-    const blob = await useAttachmentStore.getState().requestBulkZipBlob(
-      'proj-1',
-      files.map((f) => f.id),
-    );
-    fetchSpy.mockRestore();
-
-    // `filter` sees every entry, duplicates included; the returned map
-    // would collapse them.
-    const entryNames: string[] = [];
-    const unzipped = unzipSync(new Uint8Array(await (blob as Blob).arrayBuffer()), {
-      filter: (entry) => {
-        entryNames.push(entry.name);
-        return true;
-      },
-    });
-    expect(new Set(entryNames.map((name) => name.toLowerCase())).size).toBe(files.length);
-    expect(
-      Object.values(unzipped)
-        .map((bytes) => new TextDecoder().decode(bytes))
-        .sort(),
-    ).toEqual(files.map((f) => f.content).sort());
-  });
-
-  it('returns null and surfaces the German cap message on BULK_LIMIT_EXCEEDED', async () => {
-    bulkFetchMock.mockResolvedValueOnce({
-      ok: false,
-      error: {
-        code: 'BULK_LIMIT_EXCEEDED',
-        message: 'Auswahl überschreitet die Grenzen (max. 20 Dateien, 20 MB).',
-      },
-      category: 'validation',
-      sessionExpired: false,
-    });
-
-    const blob = await useAttachmentStore
-      .getState()
-      .requestBulkZipBlob('proj-1', ['att-1', 'att-2']);
-
-    expect(blob).toBeNull();
-    expect(useAttachmentStore.getState().error).toBe(
-      'Auswahl überschreitet die Grenzen (max. 20 Dateien, 20 MB).',
-    );
-  });
-
-  it('returns null on a network rejection of the bulk-fetch call', async () => {
-    bulkFetchMock.mockRejectedValueOnce(new Error('fetch failed'));
-
-    const blob = await useAttachmentStore.getState().requestBulkZipBlob('proj-1', ['att-1']);
-
-    expect(blob).toBeNull();
-    expect(useAttachmentStore.getState().error).toBe(
-      'Änderung fehlgeschlagen. Bitte erneut versuchen.',
-    );
-  });
-
-  it('returns null and logs structured diagnostics when decrypt fails (wrong DEK)', async () => {
-    // Mismatched DEK between encrypt-side (real key) and the descriptor
-    // (a different key) — AES-GCM auth-tag verification rejects, the
-    // error bubbles out of the zip generator, the action surfaces null
-    // and a German banner.
-    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
-
-    const realDek = generateDek();
-    const lyingDek = generateDek();
-    const ciphertext = await encryptBlob(new TextEncoder().encode('cargo'), realDek);
-
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: [
-          {
-            attachmentId: 'att-1',
-            originalUrl: 'https://storage/wrong.ct',
-            originalDekMaterial: encodeDekMaterial(lyingDek),
-            wrappedDekVersion: 1,
-            ciphertextSizeBytes: ciphertext.byteLength,
-          },
-        ],
-      }),
-    );
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(ciphertext.slice(0).buffer, { status: 200 }));
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    const blob = await useAttachmentStore.getState().requestBulkZipBlob('proj-1', ['att-1']);
-
-    fetchSpy.mockRestore();
-    expect(blob).toBeNull();
-    expect(useAttachmentStore.getState().error).toBe(
-      'Änderung fehlgeschlagen. Bitte erneut versuchen.',
-    );
-    expect(warn).toHaveBeenCalledWith(
-      '[bulk-zip] failed',
-      expect.objectContaining({ projectId: 'proj-1' }),
-    );
-  });
-
-  it('returns null and surfaces a banner when a ciphertext GET returns non-2xx', async () => {
-    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
-    const dek = generateDek();
-    const ciphertext = await encryptBlob(new TextEncoder().encode('x'), dek);
-
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: [
-          {
-            attachmentId: 'att-1',
-            originalUrl: 'https://storage/expired.ct',
-            originalDekMaterial: encodeDekMaterial(dek),
-            wrappedDekVersion: 1,
-            ciphertextSizeBytes: ciphertext.byteLength,
-          },
-        ],
-      }),
-    );
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(null, { status: 403 }));
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    const blob = await useAttachmentStore.getState().requestBulkZipBlob('proj-1', ['att-1']);
-    fetchSpy.mockRestore();
-
-    expect(blob).toBeNull();
-    expect(useAttachmentStore.getState().error).toBe(
-      'Änderung fehlgeschlagen. Bitte erneut versuchen.',
-    );
-    expect(warn).toHaveBeenCalled();
-  });
-
-  it('AC-801: leaves a file whose stored content is missing out of the archive and names it', async () => {
-    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
-    const { unzipSync } = await import('fflate');
-    const dek = generateDek();
-    const ciphertext = await encryptBlob(new TextEncoder().encode('present'), dek);
-
-    useAttachmentStore.setState({
-      byProject: {
-        'proj-1': [
-          makeAttachment({ id: 'att-gone', fileName: 'fehlt.pdf', kind: 'binary' }),
-          makeAttachment({ id: 'att-here', fileName: 'da.pdf', kind: 'binary' }),
-        ],
-      },
-    });
-    useToastStore.setState({ toasts: [] });
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: ['att-gone', 'att-here'].map((id) => ({
-          attachmentId: id,
-          originalUrl: `https://storage/${id}.ct`,
-          originalDekMaterial: encodeDekMaterial(dek),
-          wrappedDekVersion: 1,
-          ciphertextSizeBytes: ciphertext.byteLength,
-        })),
-      }),
-    );
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async (url) =>
-        String(url).includes('att-gone')
-          ? new Response('<Error><Code>NoSuchKey</Code></Error>', { status: 404 })
-          : new Response(ciphertext.slice(0).buffer, { status: 200 }),
-      );
-
-    const blob = await useAttachmentStore
-      .getState()
-      .requestBulkZipBlob('proj-1', ['att-gone', 'att-here']);
-    fetchSpy.mockRestore();
-
-    const unzipped = unzipSync(new Uint8Array(await (blob as Blob).arrayBuffer()));
-    expect(Object.keys(unzipped)).toEqual(['da.pdf']);
-    const messages = useToastStore.getState().toasts.map((t) => t.message);
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('fehlt.pdf');
-    expect(messages[0]).not.toContain('da.pdf');
-  });
-
-  it("AC-801: delivers no archive when every file's stored content is missing, and names each", async () => {
-    useAttachmentStore.setState({
-      byProject: {
-        'proj-1': [
-          makeAttachment({ id: 'att-1', fileName: 'eins.jpg' }),
-          makeAttachment({ id: 'att-2', fileName: 'zwei.pdf', kind: 'binary' }),
-        ],
-      },
-    });
-    useToastStore.setState({ toasts: [] });
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: ['att-1', 'att-2'].map((id) => ({
-          attachmentId: id,
-          originalUrl: `https://storage/${id}.ct`,
-          originalDekMaterial: 'unused',
-          wrappedDekVersion: 1,
-          ciphertextSizeBytes: 1,
-        })),
-      }),
-    );
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async () => new Response(null, { status: 404 }));
-
-    const blob = await useAttachmentStore
-      .getState()
-      .requestBulkZipBlob('proj-1', ['att-1', 'att-2']);
-    fetchSpy.mockRestore();
-
-    expect(blob).toBeNull();
-    const messages = useToastStore.getState().toasts.map((t) => t.message);
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('eins.jpg');
-    expect(messages[0]).toContain('zwei.pdf');
-  });
-
-  /** A version-2 body (ADR-0024 § Self-describing objects), built by hand: u32 BE length, envelope, ciphertext. */
-  function versionTwoBody(ciphertext: Uint8Array): Uint8Array {
-    const envelope = new TextEncoder().encode('age-encryption.org/v1\n-> mlkem768x25519 stub\n');
-    const body = new Uint8Array(4 + envelope.byteLength + ciphertext.byteLength);
-    new DataView(body.buffer).setUint32(0, envelope.byteLength, false);
-    body.set(envelope, 4);
-    body.set(ciphertext, 4 + envelope.byteLength);
-    return body;
-  }
-
-  it('AC-416: decrypts a version-2 body: the ciphertext after its envelope header', async () => {
-    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
-    const { unzipSync } = await import('fflate');
-    const dek = generateDek();
-    const body = versionTwoBody(await encryptBlob(new TextEncoder().encode('v2 cargo'), dek));
-
-    useAttachmentStore.setState({
-      byProject: {
-        'proj-1': [makeAttachment({ id: 'att-1', fileName: 'v2.txt', kind: 'binary' })],
-      },
-    });
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: [
-          {
-            attachmentId: 'att-1',
-            originalUrl: 'https://storage/v2.ct',
-            originalDekMaterial: encodeDekMaterial(dek),
-            wrappedDekVersion: 2,
-            ciphertextSizeBytes: body.byteLength,
-          },
-        ],
-      }),
-    );
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(body.slice(0).buffer, { status: 200 }));
-
-    const blob = await useAttachmentStore.getState().requestBulkZipBlob('proj-1', ['att-1']);
-    fetchSpy.mockRestore();
-
-    const unzipped = unzipSync(new Uint8Array(await (blob as Blob).arrayBuffer()));
-    expect(Object.values(unzipped).map((bytes) => new TextDecoder().decode(bytes))).toEqual([
-      'v2 cargo',
-    ]);
-  });
-
-  it.each([
-    ['missing', undefined],
-    ['unknown', 3],
-  ])('AC-418: refuses a body whose format version is %s', async (_name, wrappedDekVersion) => {
-    const { generateDek, encryptBlob, encodeDekMaterial } = await getCryptoHelpers();
-    const dek = generateDek();
-    const ciphertext = await encryptBlob(new TextEncoder().encode('x'), dek);
-
-    bulkFetchMock.mockResolvedValueOnce(
-      ok({
-        data: [
-          {
-            attachmentId: 'att-1',
-            originalUrl: 'https://storage/unknown.ct',
-            originalDekMaterial: encodeDekMaterial(dek),
-            // The server never answers without one; the guard is what is tested.
-            wrappedDekVersion: wrappedDekVersion as number,
-            ciphertextSizeBytes: ciphertext.byteLength,
-          },
-        ],
-      }),
-    );
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(ciphertext.slice(0).buffer, { status: 200 }));
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    const blob = await useAttachmentStore.getState().requestBulkZipBlob('proj-1', ['att-1']);
-    fetchSpy.mockRestore();
-
-    expect(blob).toBeNull();
-    expect(useAttachmentStore.getState().error).toBe(
-      'Änderung fehlgeschlagen. Bitte erneut versuchen.',
-    );
   });
 });

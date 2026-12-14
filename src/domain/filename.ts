@@ -43,7 +43,7 @@ export function buildProjectBundleFilename(project: { number: string; title: str
 
 /**
  * Hands out names distinct within one archive, ignoring letter case
- * (AC-434): the first `a.txt` stays, later ones, `A.txt` included, gain a
+ * (AC-805): the first `a.txt` stays, later ones, `A.txt` included, gain a
  * suffix — `a (2).txt`, `A (3).txt`, … — skipping any an earlier entry
  * already holds. Case is ignored because Windows extracts `Foto.jpg` and
  * `foto.jpg` onto one path. Lower-casing, not upper-casing: `ß` upper-cases

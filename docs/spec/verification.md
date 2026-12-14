@@ -479,19 +479,21 @@ Upload:
 Access and download:
 
 - **AC-409** `[crit]`: The attachment lists show the project's complete, non-hidden attachments, newest first.
+- **AC-808** `[crit]`: If loading the attachment lists fails, the system shows in their place a German error message and `Erneut versuchen`, which reloads them — not an empty list.
 - **AC-337** `[crit]`: When a project's attachments change, every open view showing its attachment lists or its Papierkorb shows the change within 2 seconds, without a reload.
 - **AC-410** `[crit]`: If a worker requests an attachment operation on a project they are not assigned to, the system rejects it as an authorization error, as for the project itself ([AC-581](#1521-role-scoping)).
 - **AC-411** `[crit]`: If a worker hides an attachment they did not upload, or after the self-delete grace window **[C]**, the system rejects it as an authorization error.
 - **AC-412** `[crit]`: If a user uploads or hides an attachment on an archived project, the system rejects it as not found (as [AC-499](#1512-projects)).
 - **AC-413** `[crit]`: If a download requests an attachment that is incomplete or hidden, the system rejects it as not found.
-- **AC-414** `[crit]`: If a bulk download includes an attachment that is incomplete, hidden or of another project, the system rejects the whole request as a validation error.
-- **AC-415** `[crit]`: If a bulk download exceeds a bulk-download cap **[C]** — file count or summed size — the system rejects the whole request as a validation error.
+- **AC-414** `[crit]`: If a bulk-download request includes an attachment that is incomplete, hidden or of another project, the system rejects the whole request as a validation error.
+- **AC-415** `[crit]`: If a bulk-download request exceeds a bulk-download cap **[C]** — file count or summed size — the system rejects the whole request as a validation error.
 - **AC-416** `[crit]`: When a user views or downloads an attachment, the system delivers its content as uploaded.
 - **AC-417** `[vis]`: When a user downloads an attachment, the system saves it under its file name.
 - **AC-418** `[crit]`: If stored content was altered, the system refuses to deliver it ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
-- **AC-433** `[vis]`: When a user downloads a selection as ZIP, the system delivers one archive of the selected files' content as uploaded.
-- **AC-434** `[vis]`: If a ZIP selection holds files whose names differ at most in letter case, the archive keeps each file under a name distinct ignoring letter case.
-- **AC-435** `[vis]`: If a ZIP selection exceeds a bulk-download cap **[C]**, the system blocks it before download and shows a German message naming both caps.
+- **AC-804** `[crit]`: When a user downloads a project's attachments as ZIP — all, or a selection — the system delivers one archive of their content as uploaded, whatever their number and summed size, except as [AC-801](#1526-attachments).
+- **AC-805** `[vis]`: If a ZIP download holds files whose names differ at most in letter case, the archive keeps each file under a name distinct ignoring letter case.
+- **AC-806** `[crit]`: If a ZIP download fails for a reason other than missing stored content ([AC-801](#1526-attachments)), the system ends it as a failed download, never as a complete archive.
+- **AC-807** `[vis]`: If a ZIP download fails for a reason other than missing stored content ([AC-801](#1526-attachments)) or the user cancelling it, the system shows a German error message.
 - **AC-801** `[vis]`: If a ZIP download — a selection or all attachments — holds a file whose stored content is missing, the system delivers an archive of the remaining files, if any, and shows a German message naming each missing file.
 - **AC-436** `[vis]`: If an attachment's stored content is missing, the system shows it as `"Datei fehlt"` with a placeholder, disables download, ZIP selection and lightbox, and keeps the attachment, with delete available.
 - **AC-244** `[vis]`: If an attachment's encryption key cannot be unwrapped, the system shows it as `"Schlüssel nicht verfügbar"` with a placeholder, disables download, ZIP selection and lightbox, and keeps the attachment, with delete available.

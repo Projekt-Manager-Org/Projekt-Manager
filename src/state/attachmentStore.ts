@@ -7,7 +7,9 @@
  *     gallery and binary list render from.
  *   - `pendingUploads[clientId]` tracks in-flight or failed uploads so
  *     the UI can show each failure beside its file, with retry.
- *   - `error` carries the last mutation error as a German string.
+ *   - `loadErrorByProject[projectId]` carries a failed list load's German
+ *     message; the lists show it in their place (AC-808).
+ *   - Failed mutations say so in a German toast (AC-755).
  *
  * Upload orchestration (`uploadFile` + `retryUpload`) runs the full
  * happy-path: pipeline → MD5 → init → PUT original → PUT thumbnail →
@@ -17,23 +19,16 @@
  * retry).
  */
 
-import { downloadZip } from 'client-zip';
 import { create } from 'zustand';
 import { attachmentApi, type PresignedUpload } from '@/api/client';
 import { STRINGS } from '@/config/strings';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import { computeMd5Base64 } from '@/domain/attachmentChecksum';
-import {
-  decodeDekMaterial,
-  decryptBlob,
-  encodeDekMaterial,
-  encryptBlob,
-  generateDek,
-} from '@/domain/clientEncryption';
-import { ciphertextOf, decodeObjectHeader } from '@/domain/objectBody';
+import { encodeDekMaterial, encryptBlob, generateDek } from '@/domain/clientEncryption';
+import { decodeObjectHeader } from '@/domain/objectBody';
 import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
-import { createDistinctNamer } from '@/domain/filename';
+import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
@@ -72,7 +67,7 @@ interface AttachmentState {
    */
   hiddenByProject: Record<string, Attachment[]>;
   pendingUploads: Record<string, PendingUpload>;
-  error: string | null;
+  loadErrorByProject: Record<string, string>;
 
   fetchForProject: (projectId: string) => Promise<void>;
   /**
@@ -144,19 +139,11 @@ interface AttachmentState {
     variant: 'original' | 'thumbnail',
   ) => Promise<{ url: string; dekMaterial: string } | null>;
   /**
-   * Bulk-download the requested attachments, decrypt each ciphertext
-   * locally, and assemble a streaming zip in the browser (ADR-0024
-   * §"Bulk download"). Returns the assembled zip as a `Blob` on success
-   * or `null` on cap breach / network error / decrypt failure (the
-   * `error` slot carries a German message for the UI banner). Files whose
-   * stored content is missing are left out and named in a toast; `null`
-   * when that leaves nothing (AC-801).
-   * Peak memory scales with the largest single file, not the whole batch
-   * — `client-zip` consumes the per-entry stream and serialises one file
-   * at a time into the zip output.
+   * Download the given attachments of the project as one ZIP, of any
+   * size (AC-804). Resolves once the download has ended; outcomes and
+   * their messages: `attachmentZipDownload.ts`.
    */
-  requestBulkZipBlob: (projectId: string, attachmentIds: string[]) => Promise<Blob | null>;
-  clearError: () => void;
+  downloadZip: (projectId: string, attachmentIds: string[], fileName: string) => Promise<void>;
 }
 
 /**
@@ -180,9 +167,6 @@ interface PendingFileSlot {
   hasThumbnail: boolean;
   processed?: ProcessedUpload;
 }
-
-/** Storage's answer for an object that is gone (AC-436); the SW reads it the same way. */
-const STORAGE_OBJECT_ABSENT_STATUS = 404;
 
 const FILES_BY_CLIENT_ID = new Map<string, PendingFileSlot>();
 
@@ -594,14 +578,16 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     byProject: {},
     hiddenByProject: {},
     pendingUploads: {},
-    error: null,
+    loadErrorByProject: {},
 
     fetchForProject: async (projectId: string) => {
+      const failLoad = (message: string): void =>
+        set((s) => ({ loadErrorByProject: { ...s.loadErrorByProject, [projectId]: message } }));
       let result;
       try {
         result = await attachmentApi.list(projectId);
       } catch {
-        set({ error: STRINGS.errors.mutationFailed });
+        failLoad(STRINGS.errors.networkError);
         return;
       }
       if (!result.ok) {
@@ -609,13 +595,13 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           handleSessionExpired();
           return;
         }
-        set({ error: result.error.message || STRINGS.errors.mutationFailed });
+        failLoad(result.error.message || STRINGS.errors.serverError);
         return;
       }
-      set((s) => ({
-        byProject: { ...s.byProject, [projectId]: result.data.data },
-        error: null,
-      }));
+      set((s) => {
+        const { [projectId]: _cleared, ...loadErrorByProject } = s.loadErrorByProject;
+        return { byProject: { ...s.byProject, [projectId]: result.data.data }, loadErrorByProject };
+      });
     },
 
     fetchTrashForProject: async (projectId: string) => {
@@ -623,7 +609,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       try {
         result = await attachmentApi.listTrash(projectId);
       } catch {
-        set({ error: STRINGS.errors.mutationFailed });
         return { kind: 'error', message: STRINGS.errors.mutationFailed };
       }
       if (!result.ok) {
@@ -634,17 +619,11 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         // 403 (caller lacks attachment:trash) leaves the map untouched —
         // the UI gates the tab on permission anyway, so this branch only
         // fires on a direct API call by an unprivileged caller.
-        if (result.category === 'authorization') {
-          set({ error: result.error.message || STRINGS.auth.notPermitted });
-          return { kind: 'forbidden' };
-        }
-        const message = result.error.message || STRINGS.errors.mutationFailed;
-        set({ error: message });
-        return { kind: 'error', message };
+        if (result.category === 'authorization') return { kind: 'forbidden' };
+        return { kind: 'error', message: result.error.message || STRINGS.errors.mutationFailed };
       }
       set((s) => ({
         hiddenByProject: { ...s.hiddenByProject, [projectId]: result.data.data },
-        error: null,
       }));
       return { kind: 'ok' };
     },
@@ -677,7 +656,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         set((s) => ({
           hiddenByProject: { ...s.hiddenByProject, [projectId]: beforeHidden ?? [] },
           byProject: { ...s.byProject, [projectId]: beforeLive ?? [] },
-          error: message,
         }));
         if (message) useToastStore.getState().show('error', message);
       };
@@ -712,7 +690,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
             a.id === attachmentId ? restored : a,
           ),
         },
-        error: null,
       }));
       // Post-mutation: counters moved (hidden → ready). Defence in
       // depth alongside the SSE roundtrip.
@@ -839,8 +816,9 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         set((s) => ({
           byProject: { ...s.byProject, [projectId]: beforeLive ?? [] },
           hiddenByProject: { ...s.hiddenByProject, [projectId]: beforeHidden ?? [] },
-          error: message,
         }));
+        // AC-755. None on session expiry: the login redirect says it.
+        if (message) useToastStore.getState().show('error', message);
       };
 
       let result;
@@ -853,9 +831,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       if (!result.ok) {
         if (result.sessionExpired) {
           // Roll the optimistic removal back BEFORE the central handler
-          // navigates away. Suppress the error string — the login
-          // redirect is the user-facing signal here, an additional
-          // banner would be noise on the way out.
+          // navigates away.
           rollback(null);
           handleSessionExpired();
           return;
@@ -863,10 +839,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         rollback(result.error.message || STRINGS.errors.mutationFailed);
         return;
       }
-      // Clear any prior error banner — same shape as fetchForProject
-      // and restoreAttachment, so a stale message from an earlier
-      // mutation does not linger after a successful hide.
-      set({ error: null });
       // Post-mutation: counters moved (ready → hidden). Defence in
       // depth alongside the SSE roundtrip.
       void useStorageUsageStore.getState().refresh();
@@ -896,104 +868,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       return { url: result.data.url, dekMaterial: result.data.dekMaterial };
     },
 
-    requestBulkZipBlob: async (projectId, attachmentIds) => {
-      // 1. Bulk-fetch the per-blob descriptors (presigned-GET URL +
-      //    unwrapped DEK + ciphertext byte count, ordered by request).
-      let result;
-      try {
-        result = await attachmentApi.bulkFetch(projectId, attachmentIds);
-      } catch {
-        set({ error: STRINGS.errors.mutationFailed });
-        return null;
-      }
-      if (!result.ok) {
-        if (result.sessionExpired) {
-          handleSessionExpired();
-          return null;
-        }
-        // BULK_LIMIT_EXCEEDED, NOT_PERMITTED, NOT_FOUND, validation
-        // failures all collapse here; the German message comes from the
-        // server (or the canonical fallback) so the UI banner picks it
-        // up via the shared `error` slot.
-        set({ error: result.error.message || STRINGS.errors.mutationFailed });
-        return null;
-      }
-      const entries = result.data.data;
-
-      // 2. Decrypt each ciphertext, wrap as a one-chunk ReadableStream,
-      //    and feed `client-zip` an async-iter of `{ name, input }`.
-      //    Walking `entries` in order preserves the request order.
-      //    `client-zip` consumes the iterator one
-      //    file at a time, so peak memory scales with the largest
-      //    in-flight file rather than the whole batch — see ADR-0024
-      //    §"Bulk download". Wrapping the decrypted `Uint8Array` as a
-      //    single-chunk stream (not chunking) is intentional: the per-
-      //    file streaming property is preserved by the zip generator's
-      //    serialisation, and chunking is overkill at the 20-file /
-      //    20-MB cap.
-      const liveAttachments = get().byProject[projectId] ?? [];
-      const fileNameById = new Map(liveAttachments.map((a) => [a.id, a.fileName]));
-      const distinctName = createDistinctNamer();
-      const fileNameOf = (attachmentId: string) => fileNameById.get(attachmentId) ?? attachmentId;
-      const missingFileNames: string[] = [];
-
-      async function* zipInputs(): AsyncIterable<{
-        name: string;
-        input: ReadableStream<Uint8Array>;
-      }> {
-        for (const entry of entries) {
-          const ciphertextResp = await fetch(entry.originalUrl);
-          if (ciphertextResp.status === STORAGE_OBJECT_ABSENT_STATUS) {
-            // AC-801: the rest of the archive still downloads.
-            missingFileNames.push(fileNameOf(entry.attachmentId));
-            continue;
-          }
-          if (!ciphertextResp.ok) {
-            throw new Error(`bulk-fetch GET failed: status=${ciphertextResp.status}`);
-          }
-          const body = new Uint8Array(await ciphertextResp.arrayBuffer());
-          const dek = decodeDekMaterial(entry.originalDekMaterial);
-          const plaintext = await decryptBlob(ciphertextOf(body, entry.wrappedDekVersion), dek);
-          // Fall back to the attachment id when the live list cache
-          // doesn't contain a name for this entry (e.g. the user
-          // dispatched bulk-fetch on a stale cache). `client-zip` writes
-          // duplicate names as-is, so collisions are renamed here.
-          const name = distinctName(fileNameOf(entry.attachmentId));
-          yield {
-            name,
-            input: new ReadableStream<Uint8Array>({
-              start(controller) {
-                controller.enqueue(plaintext);
-                controller.close();
-              },
-            }),
-          };
-        }
-      }
-
-      try {
-        const blob = await downloadZip(zipInputs()).blob();
-        if (missingFileNames.length === 0) return blob;
-        // Sticky: the user needs time to read the names.
-        useToastStore
-          .getState()
-          .show('error', STRINGS.attachments.zipFilesMissing(missingFileNames), { durationMs: 0 });
-        return missingFileNames.length < entries.length ? blob : null;
-      } catch (err) {
-        // Decrypt failure or transport error mid-iter — both surface
-        // here. The placeholder copy is the canonical mutation-failed
-        // string; logging the structured cause keeps developer triage
-        // cheap (matches the upload-failure logging discipline).
-        console.warn('[bulk-zip] failed', {
-          projectId,
-          count: attachmentIds.length,
-          details: err instanceof Error ? `${err.name}: ${err.message}` : err,
-        });
-        set({ error: STRINGS.errors.mutationFailed });
-        return null;
-      }
+    downloadZip: async (projectId, attachmentIds, fileName) => {
+      const byId = new Map((get().byProject[projectId] ?? []).map((a) => [a.id, a]));
+      const attachments = attachmentIds.flatMap((id) => byId.get(id) ?? []);
+      await downloadAttachmentsZip(projectId, attachments, fileName);
     },
-
-    clearError: () => set({ error: null }),
   };
 });

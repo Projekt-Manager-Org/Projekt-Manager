@@ -176,7 +176,8 @@ const MUTATING_TESTS =
   // `activity-dock\.spec` is anchored to the file extension so it matches
   // only the mutating activity-dock spec (AC-317) — NOT `activity-dock-visibility`
   // (AC-638), which is read-only and must stay in the `chromium` project.
-  /kanban-flows|management-flows|import-export-flows|theme-preference|data-exchange|archive-flows|activity-feed|notification-rules|activity-recipient-scope|activity-dock\.spec|push-permission|attachment-upload|papierkorb|daten-jobs|storage-usage-multi-user|project-lifecycle-multi-user|attachment-lifecycle-multi-user|realtime-after-fresh-login|session-end-idle|invoices|company-profile|stale-write/;
+  /kanban-flows|management-flows|import-export-flows|theme-preference|data-exchange|archive-flows|activity-feed|notification-rules|activity-recipient-scope|activity-dock\.spec|push-permission|attachment-upload|papierkorb|daten-jobs|storage-usage-multi-user|project-lifecycle-multi-user|attachment-lifecycle-multi-user|attachment-zip|realtime-after-fresh-login|session-end-idle|invoices|company-profile|stale-write/;
+const ZIP_DOWNLOAD_TESTS = /attachment-zip\.spec\.ts/;
 const DEMO_TESTS = /demo-.*\.spec\.ts/;
 const DEMO_MOBILE_TESTS = /demo-.*\.mobile\.spec\.ts$/;
 
@@ -315,6 +316,28 @@ export default defineConfig({
               ...devices['Pixel 7'],
               video: { mode: 'on' as const, size: { width: 412, height: 839 } },
               colorScheme: DEMO_COLOR_SCHEME,
+            },
+          },
+        ]
+      : []),
+
+    // 6. Firefox — opt-in only, kept out of CI to spare it a second browser
+    //    install. Runs the ZIP download spec, whose streamed save through
+    //    the Service Worker differs per engine. Run before shipping a
+    //    change to that path (`npx playwright install firefox` once):
+    //      PLAYWRIGHT_RUN_FIREFOX=1 npx playwright test --project=firefox
+    ...(process.env.PLAYWRIGHT_RUN_FIREFOX
+      ? [
+          {
+            name: 'firefox',
+            dependencies: ['setup'],
+            testMatch: ZIP_DOWNLOAD_TESTS,
+            fullyParallel: false,
+            workers: 1,
+            use: {
+              ...devices['Desktop Firefox'],
+              viewport: { width: 1920, height: 1080 },
+              storageState: STORAGE_STATE,
             },
           },
         ]

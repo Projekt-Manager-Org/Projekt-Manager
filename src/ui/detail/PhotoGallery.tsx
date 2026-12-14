@@ -33,6 +33,7 @@ import {
   synthAttachmentUrl,
   type AttachmentLoadError,
 } from '@/sw/syntheticOrigin';
+import { AttachmentListLoadError } from './AttachmentListLoadError';
 import styles from './ProjectDetail.module.css';
 
 interface PhotoGalleryProps {
@@ -68,6 +69,7 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
     [rows],
   );
   const fetchForProject = useAttachmentStore((s) => s.fetchForProject);
+  const loadFailed = useAttachmentStore((s) => s.loadErrorByProject[projectId] !== undefined);
   const hideAttachment = useAttachmentStore((s) => s.hideAttachment);
   const authUser = useAuthStore((s) => s.authUser);
 
@@ -188,7 +190,9 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
       className={styles.photoSection}
     >
       <h3 className={styles.regionHeading}>{STRINGS.attachments.photoGallery}</h3>
-      {photos.length === 0 ? (
+      {loadFailed ? (
+        <AttachmentListLoadError projectId={projectId} />
+      ) : photos.length === 0 ? (
         <div className={styles.emptyState}>{STRINGS.ui.noResults}</div>
       ) : (
         <ul className={styles.photoGrid}>
