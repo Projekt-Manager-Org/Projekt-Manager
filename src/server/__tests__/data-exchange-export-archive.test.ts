@@ -18,8 +18,8 @@
  *     what was uploaded.
  *   - Export completeness, two arms:
  *     (a) AC-585: an attachment whose wrapped DEK is corrupt (unwrap fails) FAILS
- *         the job: `error_detail` names the row, the download 409s, and no
- *         archive is served. Removing the bad row and re-running yields a
+ *         the job: `error_detail` names the file and its project, the
+ *         download 409s, and no archive is served. Removing the bad row and re-running yields a
  *         `ready` archive whose envelope↔manifest parity holds.
  *     (b) AC-584: a row that becomes `ready` AFTER the envelope snapshot but
  *         before the archive is built is excluded from BOTH — the export
@@ -64,6 +64,7 @@ import type { ServiceLogger } from '../services/Logger.js';
 import { getEnv } from '../config/env.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
+import { STRINGS } from '../../config/strings.js';
 
 // ---------------------------------------------------------------------
 // Job row wire shape — the subset this file reads (camelCase, §5.18).
@@ -172,6 +173,9 @@ describe('Export-job archive — layout, manifest, completeness', () => {
   let ownerToken: string;
   let projectId: string;
   let projectNumber: string;
+  let projectTitle: string;
+  /** The app's operational log lines, raw JSON (AC-810). */
+  const logLines: string[] = [];
 
   /**
    * Seed one `status='ready'` attachment with REAL backing ciphertext.
@@ -232,7 +236,7 @@ describe('Export-job archive — layout, manifest, completeness', () => {
   }
 
   beforeAll(async () => {
-    await startApp();
+    await startApp({ logStream: { write: (line) => void logLines.push(line) } });
     const conn = createDatabase();
     db = conn.db;
     pool = conn.pool;
@@ -279,6 +283,7 @@ describe('Export-job archive — layout, manifest, completeness', () => {
     if (!project) throw new Error('seed produced no projects');
     projectId = project.id;
     projectNumber = project.number;
+    projectTitle = project.title;
   });
 
   afterAll(async () => {
@@ -424,9 +429,13 @@ describe('Export-job archive — layout, manifest, completeness', () => {
 
       // No partial artifact is labelled success.
       expect(failed.status).toBe('failed');
-      // `error_detail` names the offending row so the operator can act on
-      // it without reading server logs.
-      expect(failed.errorDetail ?? '').toContain(bad.id);
+      // The user finds the file by its name and project.
+      expect(failed.errorDetail).toBe(
+        STRINGS.dataExchange.exportAttachmentUnreadable(
+          'bad.pdf',
+          `${projectNumber} ${projectTitle}`,
+        ),
+      );
 
       // Nothing is downloadable from a failed job (AC-585).
       const dl = await authGet(ownerToken, `/api/export-jobs/${failed.id}/download`);
@@ -448,6 +457,25 @@ describe('Export-job archive — layout, manifest, completeness', () => {
       expect(Buffer.compare(entries.get(goodEntry!)!, goodPlain)).toBe(0);
 
       assertEnvelopeManifestParity(entries, manifest);
+    });
+
+    it('AC-810: the failure writes a log line naming the job and the unreadable row', async () => {
+      const bad = await seedReadyAttachment({
+        plaintext: crypto.randomBytes(512),
+        fileName: 'bad.pdf',
+        corruptDek: true,
+      });
+
+      const created = await authPost(ownerToken, '/api/export-jobs');
+      const failed = await pollUntilTerminal(ownerToken, (created.json() as ExportJobRow).id);
+      expect(failed.status).toBe('failed');
+
+      const line = logLines
+        .map((l) => JSON.parse(l) as { event?: string; jobId?: string; error_hint?: string })
+        .find((l) => l.event === 'takeout-export-build-failed' && l.jobId === failed.id);
+      expect(line, 'no failure line for the job').toBeDefined();
+      // The technical cause, not the user's reason: it carries the row id.
+      expect(line!.error_hint).toContain(bad.id);
     });
 
     it('AC-584: a healthy build satisfies envelope↔manifest parity for every ready row', async () => {

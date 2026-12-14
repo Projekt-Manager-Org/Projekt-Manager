@@ -47,7 +47,11 @@ const migrationsFolder = path.resolve(__dirname, '../server/db/migrations');
  * which a test can record the registered routes or plant its own.
  */
 export async function startApp(
-  opts: { beforeReady?: (app: FastifyInstance) => void } = {},
+  opts: {
+    beforeReady?: (app: FastifyInstance) => void;
+    /** Receives the app's log lines (`buildApp`'s `logStream`); none are kept otherwise. */
+    logStream?: { write(line: string): void };
+  } = {},
 ): Promise<FastifyInstance> {
   // Validate the env once at startup — getEnv() is the single source of
   // truth (consolidation review C-3). Integration tests need
@@ -67,7 +71,9 @@ export async function startApp(
   // Seed fresh test data (force: wipe and re-seed for clean slate)
   await seed(db, { force: true });
 
-  app = buildApp({ logger: false, db, rateLimit: false });
+  app = opts.logStream
+    ? buildApp({ logStream: opts.logStream, db, rateLimit: false })
+    : buildApp({ logger: false, db, rateLimit: false });
   opts.beforeReady?.(app);
   await app.ready();
   return app;

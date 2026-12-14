@@ -101,12 +101,9 @@ import {
   validateMime,
 } from '../../domain/attachments.js';
 import { RESTORE_CONFIRMATION_PHRASE } from '../../config/dataExchangeConfig.js';
-import { AppError } from '../errors.js';
-import type {
-  Envelope,
-  EnvelopeAttachment,
-  MissingUserRefsPayload,
-} from '../../domain/dataExchange.js';
+import { STRINGS } from '../../config/strings.js';
+import { describeJobFailure, JobFailure } from './data-exchange-failure.js';
+import type { Envelope, EnvelopeAttachment } from '../../domain/dataExchange.js';
 
 export interface RunTakeoutImportDeps {
   db: Database;
@@ -160,30 +157,6 @@ function storageKey(projectId: string, attachmentId: string, suffix: 'orig' | 't
  * BEFORE the destructive restore rather than mid-Pass-2 after it commits.
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const FAILURE_DETAIL_MAX_PATHS = 10;
-
-/**
- * The job's error detail is all the operator sees: a validation refusal
- * names the envelope paths to fix; a missing-user refusal also names the
- * missing id at each path.
- */
-function failureDetail(err: unknown): string {
-  if (!(err instanceof Error)) return String(err);
-  if (!(err instanceof AppError)) return err.message;
-  let sites: string[] = [];
-  if (err.code === 'MISSING_USER_REFS') {
-    sites = (err.details as MissingUserRefsPayload).references.map(
-      (ref) => `${ref.path}: ${ref.userId}`,
-    );
-  } else if (Array.isArray(err.details)) {
-    sites = (err.details as Array<{ path?: unknown }>)
-      .map((issue) => issue.path)
-      .filter((path): path is string => typeof path === 'string');
-  }
-  sites = sites.slice(0, FAILURE_DETAIL_MAX_PATHS);
-  return sites.length > 0 ? `${err.message} (${sites.join(', ')})` : err.message;
-}
 
 /** Manifest shapes as produced by takeout-export-builder.ts. */
 interface ManifestFileEntry {
@@ -431,8 +404,14 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
   const { db, jobs, storage, jobId, logger } = deps;
   let restoreCommitted = false;
   try {
-    // PASS 1 — validate before any destructive write.
-    const { envelope, attachmentById, attachmentIdByZipPath } = await validateArchive(deps);
+    // PASS 1 — validate before any destructive write (AC-593). Every
+    // integrity check shows the user one reason; the log names the check
+    // (AC-810).
+    const { envelope, attachmentById, attachmentIdByZipPath } = await validateArchive(deps).catch(
+      (err: unknown) => {
+        throw new JobFailure(STRINGS.dataExchange.importValidationFailed, err);
+      },
+    );
 
     // RESTORE — business rows via the shared override transaction. This
     // TRUNCATEs the importable set + users (→ sessions CASCADE, AC-597) and
@@ -608,13 +587,16 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
       payload: { filesTotal, filesDone, bytesDone },
     });
   } catch (err) {
-    const detail = failureDetail(err);
+    // Past the wipe, the user must learn the earlier data is gone (AC-595).
+    const { reason, technical, cause } = describeJobFailure(
+      restoreCommitted ? new JobFailure(STRINGS.dataExchange.importIncomplete, err) : err,
+    );
     logger.error(
-      { event: 'takeout-import-failed', jobId, error_hint: detail },
+      { event: 'takeout-import-failed', jobId, error_hint: technical, err: cause },
       'takeout-import-failed',
     );
     try {
-      await jobs.markFailed(jobId, detail, failedJobAudit('import', detail));
+      await jobs.markFailed(jobId, reason, failedJobAudit('import', reason));
     } catch (innerErr) {
       logger.error(
         {

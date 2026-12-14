@@ -22,8 +22,9 @@
  *
  * Operational-log contract (mirrors attachment-orphan-reaper.ts):
  * exactly one info line per run with fields `event`, `ttl_minutes`,
- * `removed_count` (non-negative; 0 on no-op), `ran_at` (ISO 8601). A
- * file delete that fails (already gone, transient FS error) is logged on
+ * `removed_count` (non-negative; 0 on no-op), `ran_at` (ISO 8601). Each
+ * stalled import it ends gets an error line naming the job and the stall
+ * (AC-810). A file delete that fails (already gone, transient FS error) is logged on
  * the error channel and the `archive_ref` is still nulled — the
  * metadata-cleanliness goal trumps a missing backing file, parity with
  * the orphan reaper's storage-delete posture.
@@ -32,6 +33,7 @@
 import { rm } from 'node:fs/promises';
 
 import type { Database } from '../db/connection.js';
+import { STRINGS } from '../../config/strings.js';
 import {
   findDataExchangeJobIds,
   findStagedDataExchangeJobsFinishedBefore,
@@ -42,8 +44,8 @@ import type { ServiceLogger } from './Logger.js';
 import { DataExchangeJobService } from './DataExchangeJobService.js';
 import { stagedArtifactPath, sweepStagedArtifact } from './takeout-staging.js';
 
-/** Operator-facing reason stamped on a stalled import's `error_detail`. */
-export const STALLED_UPLOAD_DETAIL = 'upload stalled: no progress for the takeout staging TTL';
+/** The technical cause logged for a stalled import (AC-810). */
+const STALLED_UPLOAD_CAUSE = 'upload stalled: no progress for the takeout staging TTL';
 
 const MS_PER_MINUTE = 60 * 1000;
 
@@ -129,8 +131,13 @@ async function failStalledUploads(
   const jobs = new DataExchangeJobService(deps.db);
   let failed = 0;
   for (const { id } of candidates) {
-    if (!(await jobs.failIfStill(id, 'import', STALLED_UPLOAD_DETAIL, stillStalled))) continue;
+    if (!(await jobs.failIfStill(id, 'import', STRINGS.dataExchange.importStalled, stillStalled)))
+      continue;
     failed += 1;
+    deps.logger.error(
+      { event: EVENT_TAKEOUT_STAGING_REAPER, jobId: id, error_hint: STALLED_UPLOAD_CAUSE },
+      EVENT_TAKEOUT_STAGING_REAPER,
+    );
     const stagedPath = stagedArtifactPath(deps.stagingDir, 'import', id);
     try {
       await rm(stagedPath, { force: true });

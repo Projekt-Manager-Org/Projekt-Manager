@@ -20,7 +20,9 @@
  *
  * Operational-log contract mirrors the staging reaper (AC-589): exactly one
  * info line with `event`, `reaped_count` (non-negative; 0 on no-op), `ran_at`
- * (ISO 8601). A per-file unlink fault is logged on the error channel and the
+ * (ISO 8601). Each reaped job gets an error line naming it and the restart
+ * (AC-810); its `error_detail` holds the user's German reason. A per-file
+ * unlink fault is logged on the error channel and the
  * row stays `failed` — the slot-freeing UPDATE is the load-bearing effect; a
  * leftover file is a lesser concern the TTL reaper would otherwise own.
  */
@@ -28,6 +30,7 @@
 import { rm } from 'node:fs/promises';
 
 import type { Database } from '../db/connection.js';
+import { STRINGS } from '../../config/strings.js';
 import {
   findDataExchangeJobIds,
   type DataExchangeJobFilter,
@@ -38,8 +41,19 @@ import { stagedArtifactPath } from './takeout-staging.js';
 
 export const EVENT_DATA_EXCHANGE_BOOT_REAPER = 'data-exchange-boot-reaper';
 
-/** Operator-facing reason stamped on a boot-reaped job's `error_detail`. */
-export const BOOT_REAP_DETAIL = 'reaped on boot: process restart abandoned the job';
+/** The technical cause logged for a boot-reaped job (AC-810). */
+const BOOT_REAP_CAUSE = 'reaped on boot: process restart abandoned the job';
+
+/**
+ * The user's reason. A `pending` import was still uploading, so nothing was
+ * replaced; a `running` one may be past its wipe (AC-595).
+ */
+function bootReapReason(kind: 'export' | 'import', status: string): string {
+  if (kind === 'export') return STRINGS.dataExchange.exportRestarted;
+  return status === 'pending'
+    ? STRINGS.dataExchange.importRestartedUpload
+    : STRINGS.dataExchange.importRestarted;
+}
 
 export interface ReapAbandonedDataExchangeJobsDeps {
   db: Database;
@@ -65,7 +79,13 @@ export async function reapAbandonedDataExchangeJobs(
   const reaped: typeof abandoned = [];
   for (const job of abandoned) {
     const kind = job.kind === 'import' ? 'import' : 'export';
-    if (await jobs.failIfStill(job.id, kind, BOOT_REAP_DETAIL, inProgress)) reaped.push(job);
+    const reason = bootReapReason(kind, job.status);
+    if (!(await jobs.failIfStill(job.id, kind, reason, inProgress))) continue;
+    reaped.push(job);
+    deps.logger.error(
+      { event: EVENT_DATA_EXCHANGE_BOOT_REAPER, jobId: job.id, error_hint: BOOT_REAP_CAUSE },
+      EVENT_DATA_EXCHANGE_BOOT_REAPER,
+    );
   }
 
   for (const job of reaped) {

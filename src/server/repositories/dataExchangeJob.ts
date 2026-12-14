@@ -98,9 +98,9 @@ export async function findLatestDataExchangeJob(
 export async function findDataExchangeJobIds(
   db: TransactionalDatabase,
   filter: DataExchangeJobFilter,
-): Promise<{ id: string; kind: string }[]> {
+): Promise<{ id: string; kind: string; status: string }[]> {
   return db
-    .select({ id: dataExchangeJob.id, kind: dataExchangeJob.kind })
+    .select({ id: dataExchangeJob.id, kind: dataExchangeJob.kind, status: dataExchangeJob.status })
     .from(dataExchangeJob)
     .where(and(...filterPredicate(filter)));
 }

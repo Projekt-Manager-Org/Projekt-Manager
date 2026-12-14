@@ -220,10 +220,12 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-142** `[vis]`: The Daten navigation tab is hidden for users without `data:export`.
 - **AC-583** `[crit]`: When a user starts an export, the system builds an archive of the deployment in the format of [data-model.md §5.8](data-model.md#58-export-archive).
 - **AC-584** `[crit]`: The system puts into an export archive exactly the attachment files its data lists.
-- **AC-585** `[crit]`: If an attachment's content cannot be read while an export is built, the system ends the export as failed, naming the attachment, and offers no archive.
+- **AC-585** `[crit]`: If an attachment's content cannot be read while an export is built, the system ends the export as failed, naming the attachment by its file name and project, and offers no archive.
 - **AC-586** `[vis]`: When an export is ready, the Daten view offers its archive for download.
 - **AC-608** `[vis]`: When an export's archive has been deleted, the Daten view no longer offers its download and offers to start a new export.
 - **AC-587** `[vis]`: When an export or import fails, the Daten view shows the failure reason.
+- **AC-809** `[crit]`: If an export or import fails, its failure reason carries no stack trace, SQL text, database identifier or error detail, or server file path.
+- **AC-810** `[crit]`: When an export or import fails, the system writes a line to the operational log naming the job and the technical cause.
 - **AC-588** `[crit]`: When the download of an export is interrupted, the system lets it resume where it stopped.
 - **AC-589** `[crit]`: When the takeout staging TTL **[C]** has passed since an export or import ended, the system deletes the archive it holds for that job.
 - **AC-590** `[crit]`: When an export or import starts, the system deletes the archives it holds for earlier jobs of the same kind.
@@ -242,12 +244,12 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-609** `[crit]`: While an import's upload is in progress, when a user picks an archive whose size equals the upload's total size and confirms it ([AC-161](#1514-data-exchange)), the system continues the upload where the server stopped.
 - **AC-610** `[vis]`: While an import's upload is in progress, when a user picks a file whose size differs from the upload's total size, the Import dialog says the file does not belong to the import in progress and uploads nothing.
 - **AC-611** `[vis]`: While an import's upload is in progress and the open page is not uploading it, the Daten view says the upload is interrupted and how to continue it.
-- **AC-593** `[crit]`: If an uploaded archive is not valid ([data-model.md §5.8](data-model.md#58-export-archive)), the system ends the import as failed, naming the reason, and changes nothing.
+- **AC-593** `[crit]`: If an uploaded archive is not valid ([data-model.md §5.8](data-model.md#58-export-archive)), the system ends the import as failed and changes nothing.
 - **AC-367** `[crit]`: If an import would remove an issued or cancelled invoice, change its number, or put another document under its number, the system ends the import as failed and changes nothing ([data-model.md §6.14](data-model.md#614-immutability-of-issued-invoices)). A draft absent from the archive does not count.
 - **AC-594** `[crit]`: When an import succeeds, the deployment holds exactly the business data and attachments of the archive, IDs included; its earlier business data, attachments and Papierkorb are gone. Invoice numbering follows [AC-369](#1514-data-exchange).
 - **AC-369** `[crit]`: When an import restores invoice numbering, the system never lowers it: per year and kind, the next number is the higher of the deployment's and the archive's, and a year and kind the archive lacks keeps the deployment's ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)).
 - **AC-365** `[crit]`: When an import restores an invoice with a rendered PDF, the system restores the PDF byte-equal as that invoice's document — off the attachment surface ([AC-364](#1530-invoices)) and under the invoice lock ([AC-710](#1530-invoices)).
-- **AC-595** `[crit]`: If an import cannot restore every attachment of the archive, the system ends it as failed.
+- **AC-595** `[crit]`: If an import cannot restore every attachment of the archive, the system ends it as failed, saying that the deployment's earlier data is already replaced.
 - **AC-596** `[vis]`: When an import restores a photo, the system generates its thumbnail anew.
 - **AC-597** `[crit]`: When an import replaces the users, the system ends every session.
 - **AC-598** `[crit]`: When an import ends the importing user's session, the system continues the import.

@@ -103,6 +103,7 @@ import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
 import { DataExchangeJobService } from '../services/DataExchangeJobService.js';
 import { runTakeoutImport } from '../services/takeout-import-runner.js';
+import { ImportService } from '../services/ImportService.js';
 import { stagedArtifactPath } from '../services/takeout-staging.js';
 import { subscribe, unsubscribe, type SseConnection } from '../sse/bus.js';
 import { getEnv } from '../config/env.js';
@@ -114,6 +115,7 @@ import {
   META_WRAPPED_DEK_VERSION,
 } from '../../test/storageObjectMetadata.js';
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
+import { STRINGS } from '../../config/strings.js';
 
 const migrationsFolder = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -393,10 +395,25 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
     return (res.rows[0] as { c: number }).c;
   }
 
+  /** The app's operational log lines, raw JSON. */
+  const logLines: string[] = [];
+
+  /**
+   * The technical cause the failed import `jobId` logged (AC-810). An
+   * invalid archive shows the user one reason (AC-593); the log says which
+   * check refused it.
+   */
+  function importFailureHint(jobId: string): string {
+    const line = logLines
+      .map((l) => JSON.parse(l) as { event?: string; jobId?: string; error_hint?: string })
+      .find((l) => l.event === 'takeout-import-failed' && l.jobId === jobId);
+    return line?.error_hint ?? '';
+  }
+
   beforeAll(async () => {
     previousLockDays = process.env.INVOICE_OBJECT_LOCK_DAYS;
     process.env.INVOICE_OBJECT_LOCK_DAYS = String(INVOICE_LOCK_DAYS);
-    await startApp();
+    await startApp({ logStream: { write: (line) => void logLines.push(line) } });
     const conn = createDatabase();
     db = conn.db;
     pool = conn.pool;
@@ -1007,13 +1024,21 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       const corrupt = remuxArchive(archive, (entries) => {
         const env = JSON.parse(Buffer.from(entries['data.json']!).toString('utf-8'));
         env.schema_version = 999999;
-        entries['data.json'] = new Uint8Array(Buffer.from(JSON.stringify(env)));
+        const data = Buffer.from(JSON.stringify(env));
+        entries['data.json'] = new Uint8Array(data);
+        // Carry the size and hash over, so the integrity check passes and
+        // the version gate is the one that refuses.
+        const manifest = JSON.parse(Buffer.from(entries['manifest.json']!).toString('utf-8'));
+        const entry = manifest.files.find((f: { zipPath: string }) => f.zipPath === 'data.json');
+        entry.sizeBytes = data.length;
+        entry.sha256 = crypto.createHash('sha256').update(data).digest('hex');
+        entries['manifest.json'] = new Uint8Array(Buffer.from(JSON.stringify(manifest)));
       });
 
       const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
       const terminal = await pollImportTerminal(ownerToken, jobId);
       expect(terminal.status).toBe('failed');
-      expect(terminal.errorDetail).toBeTruthy();
+      expect(terminal.errorDetail).toBe(STRINGS.errors.schemaVersionMismatch);
 
       // ZERO writes: the target counts are unchanged — the destructive
       // wipe never ran on a wrong-version archive (AC-593). The owner's
@@ -1050,7 +1075,8 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
       const terminal = await pollImportTerminal(ownerToken, jobId);
       expect(terminal.status).toBe('failed');
-      expect(terminal.errorDetail).toBeTruthy();
+      expect(terminal.errorDetail).toBe(STRINGS.dataExchange.importValidationFailed);
+      expect(importFailureHint(jobId)).toContain('SHA-256');
 
       expect(await countRows('customers')).toBe(before.customers);
       expect(await countRows('projects')).toBe(before.projects);
@@ -1099,9 +1125,10 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
       const terminal = await pollImportTerminal(ownerToken, jobId);
       expect(terminal.status).toBe('failed');
+      expect(terminal.errorDetail).toBe(STRINGS.dataExchange.importValidationFailed);
       // The failure is the enum gate specifically — not an incidental
-      // integrity trip — so the message names the invalid enum value.
-      expect(terminal.errorDetail).toContain('invalid enum value');
+      // integrity trip.
+      expect(importFailureHint(jobId)).toContain('invalid enum value');
 
       // ZERO writes: the wipe never ran (AC-593). Counts unchanged and the
       // owner's session still works (no users wipe).
@@ -1150,7 +1177,8 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
       const terminal = await pollImportTerminal(ownerToken, jobId);
       expect(terminal.status).toBe('failed');
-      expect(terminal.errorDetail).toContain('unsafe fileName');
+      expect(terminal.errorDetail).toBe(STRINGS.dataExchange.importValidationFailed);
+      expect(importFailureHint(jobId)).toContain('unsafe fileName');
 
       expect(await countRows('projects')).toBe(before.projects);
       expect(await countRows('attachments')).toBe(before.attachments);
@@ -1192,7 +1220,8 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
       const terminal = await pollImportTerminal(ownerToken, jobId);
       expect(terminal.status).toBe('failed');
-      expect(terminal.errorDetail).toContain('duplicate zipPath');
+      expect(terminal.errorDetail).toBe(STRINGS.dataExchange.importValidationFailed);
+      expect(importFailureHint(jobId)).toContain('duplicate zipPath');
 
       // ZERO destructive writes — the wipe never ran (AC-593).
       expect(await countRows('projects')).toBe(before.projects);
@@ -1284,7 +1313,8 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
         const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
         const terminal = await jobTerminal(jobId);
         expect(terminal.status).toBe('failed');
-        expect(terminal.errorDetail).toContain(ghost);
+        expect(terminal.errorDetail).toBe(STRINGS.dataExchange.importValidationFailed);
+        expect(importFailureHint(jobId)).toContain(ghost);
 
         expect(await targetCounts()).toEqual(before);
         const stillAuthed = await authGet(ownerToken, '/api/import-jobs');
@@ -1317,8 +1347,9 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
         const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
         const terminal = await jobTerminal(jobId);
         expect(terminal.status).toBe('failed');
-        expect(terminal.errorDetail).toContain(invoice.id);
-        expect(terminal.errorDetail).toContain(invoice.descriptorId);
+        expect(terminal.errorDetail).toBe(STRINGS.dataExchange.importValidationFailed);
+        expect(importFailureHint(jobId)).toContain(invoice.id);
+        expect(importFailureHint(jobId)).toContain(invoice.descriptorId);
 
         expect(await targetCounts()).toEqual(before);
         const stillAuthed = await authGet(ownerToken, '/api/import-jobs');
@@ -1349,7 +1380,8 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
         const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
         const terminal = await jobTerminal(jobId);
         expect(terminal.status).toBe('failed');
-        expect(terminal.errorDetail).toContain(invoice.id);
+        expect(terminal.errorDetail).toBe(STRINGS.dataExchange.importValidationFailed);
+        expect(importFailureHint(jobId)).toContain(invoice.id);
 
         expect(await targetCounts()).toEqual(before);
       });
@@ -1373,14 +1405,15 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
         const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
         const terminal = await jobTerminal(jobId);
         expect(terminal.status).toBe('failed');
-        expect(terminal.errorDetail).toContain(seeded.id);
+        expect(terminal.errorDetail).toBe(STRINGS.dataExchange.importValidationFailed);
+        expect(importFailureHint(jobId)).toContain(seeded.id);
 
         expect(await targetCounts()).toEqual(before);
       });
 
       it('a business row referencing a user outside the archive names the reference (#887)', async () => {
-        // AC-593: the failure names its reason — for a missing user, the
-        // referring path and the missing id, not only the generic message.
+        // The failure names, for a missing user, the referring path and the
+        // missing id, not only the generic message.
         const archive = await buildExportArchive(ownerToken);
         const before = await targetCounts();
         const ghost = crypto.randomUUID();
@@ -1556,7 +1589,13 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
   async function runImportJob(
     archive: Buffer,
     jobStorage: AttachmentStorageClient,
-  ): Promise<{ status: string; errorDetail: string | null; events: string[] }> {
+  ): Promise<{
+    jobId: string;
+    status: string;
+    errorDetail: string | null;
+    events: string[];
+    errorLog: ReturnType<typeof vi.fn>;
+  }> {
     const jobs = new DataExchangeJobService(db);
     const job = await jobs.create('import', null);
     const stagingDir = getEnv().TAKEOUT_STAGING_DIR;
@@ -1575,6 +1614,7 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       },
     };
     subscribe(subscriber);
+    const errorLog = vi.fn();
     try {
       await runTakeoutImport({
         db,
@@ -1582,7 +1622,7 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
         storage: jobStorage,
         jobId: job.id,
         stagedPath,
-        logger: { info: vi.fn(), error: vi.fn() },
+        logger: { info: vi.fn(), error: errorLog },
         binaryAgeRecipient: recipient,
         binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH!,
         invoiceObjectLockDays: INVOICE_LOCK_DAYS,
@@ -1592,7 +1632,7 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
     }
     const row = await jobs.get(job.id);
     const events = subscriber.chunks.join('').match(/^event: \S+/gm) ?? [];
-    return { status: row!.status, errorDetail: row!.errorDetail, events };
+    return { jobId: job.id, status: row!.status, errorDetail: row!.errorDetail, events, errorLog };
   }
 
   // -------------------------------------------------------------------
@@ -1642,7 +1682,6 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       const result = await runImportJob(archive, failingUploads);
 
       expect(result.status).toBe('failed');
-      expect(result.errorDetail).toContain('storage down'); // failed in Pass 2
       expectOneOfEachAtJobEnd(result.events);
       expect(await countRows('attachments')).toBe(0); // the wipe committed
     });
@@ -1687,6 +1726,54 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
 
       expect(uploads).toBe(2);
       expect(result.status).toBe('failed');
+      // The user learns the earlier data is gone, not only that it failed.
+      expect(result.errorDetail).toBe(STRINGS.dataExchange.importIncomplete);
+    });
+  });
+
+  describe('AC-809: a failed import shows no technical cause', () => {
+    it('an unexpected restore error gives the generic reason, not its text', async () => {
+      await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'k.pdf' });
+      const archive = await buildExportArchive(ownerToken);
+      const restore = vi
+        .spyOn(ImportService.prototype, 'import')
+        .mockRejectedValueOnce(new Error('relation "users" at /srv/app/dist/server.js'));
+
+      try {
+        const result = await runImportJob(archive, createStorageClientFromEnv(getEnv()));
+
+        expect(result.status).toBe('failed');
+        expect(result.errorDetail).toBe(STRINGS.dataExchange.failedInternal);
+      } finally {
+        restore.mockRestore();
+      }
+    });
+  });
+
+  describe('AC-810: a failed import logs the job and the technical cause', () => {
+    it('a Pass-2 storage failure logs its cause under the job id', async () => {
+      await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'j.pdf' });
+      const archive = await buildExportArchive(ownerToken);
+      const base = createStorageClientFromEnv(getEnv());
+      const failingUploads = new Proxy(base, {
+        get(target, prop) {
+          if (prop === 'upload') return () => Promise.reject(new Error('storage down'));
+          const value = Reflect.get(target, prop, target) as unknown;
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+
+      const result = await runImportJob(archive, failingUploads);
+
+      expect(result.status).toBe('failed');
+      expect(result.errorLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'takeout-import-failed',
+          jobId: result.jobId,
+          error_hint: expect.stringContaining('storage down'),
+        }),
+        'takeout-import-failed',
+      );
     });
   });
 });
