@@ -27,6 +27,7 @@ fi
 sha="$1"
 reason="${2:-}"
 api='https://api.github.com/repos/Projekt-Manager-Org/Projekt-Manager'
+log_tag='projekt-manager-deploy'
 
 get() { curl -fsS --max-time 20 --retry 2 --retry-all-errors "$api/$1"; }
 
@@ -59,13 +60,14 @@ fi
 
 if [[ -z "$reason" ]]; then
   echo "ERROR: deploy of $sha refused: $verdict." >&2
-  echo "An emergency, or a commit with no push run of its own: --accept-red-ci <reason>." >&2
+  echo "An emergency, or a commit with no push run of its own: --override-ci-check <reason>." >&2
   exit 1
 fi
 
 who="${SUDO_USER:-$(id -un)}"
-if ! logger -t projekt-manager-deploy "OVERRIDE by $who of $sha ($verdict): $reason"; then
+if ! logger -t "$log_tag" "OVERRIDE by $who of $sha ($verdict): $reason"; then
   echo "ERROR: deploy of $sha refused: could not log the override." >&2
   exit 1
 fi
 echo "OVERRIDE: deploying $sha although $verdict. Logged: $reason" >&2
+echo "Read back, as the admin user: sudo journalctl -t $log_tag" >&2
