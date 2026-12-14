@@ -29,6 +29,7 @@ import {
 import { isKnownWrappedDekVersion } from '../../domain/attachments.js';
 import { decryptInvoicePayload } from './invoice/payloadCrypto.js';
 import { KeyEnvelopeService } from './KeyEnvelopeService.js';
+import { createS3Client } from '../storage/client.js';
 import { AGE_KEYGEN_BIN } from '../storage/binaryIdentity.js';
 import { fromObjectMetadata } from '../storage/objectMetadata.js';
 import { parseObjectBody } from '../../domain/objectBody.js';
@@ -86,12 +87,7 @@ interface ListedVersion {
 export async function recoverObjects(opts: RecoverObjectsOptions): Promise<RecoverObjectsResult> {
   const { storage } = opts;
   const keyPrefix = storage.keyPrefix ?? '';
-  const s3 = new S3Client({
-    endpoint: storage.endpoint,
-    region: storage.region ?? 'us-east-1',
-    credentials: { accessKeyId: storage.accessKey, secretAccessKey: storage.secretKey },
-    forcePathStyle: true,
-  });
+  const s3 = createS3Client(storage);
   const outRoot = path.resolve(opts.outDir);
   let envelopes: KeyEnvelopeService | undefined;
   try {

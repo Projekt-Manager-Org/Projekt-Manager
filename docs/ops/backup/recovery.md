@@ -178,6 +178,7 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
    ```bash
    /opt/projekt-manager/scripts/deploy.sh
    ```
+   On start, the app returns attachments hidden since `TS` to the Papierkorb ([AC-802](../../spec/verification.md#1526-attachments)). If that fails, the app refuses to start ([AC-803](../../spec/verification.md#1526-attachments)): read `docker logs projekt-manager-app-1 --tail=50`, fix, re-run `deploy.sh` — moved rows stay moved.
 
 **(b) Targeted restore.** Not in scope. If a partial restore is required, open an issue with the affected tables and timestamp; do not attempt without a new runbook entry.
 
@@ -185,6 +186,7 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 
 - [ ] `curl https://${DOMAIN}/api/health` returns 200 from a WireGuard client.
 - [ ] Log in as the owner; confirm project counts match the manifest expectations.
+- [ ] Record the reconcile counts in the incident record: `docker logs projekt-manager-app-1 | grep attachment-hidden-content-reconcile` — one line per start; `moved_count` returned to the Papierkorb (sum them), the last `unlisted_count − moved_count` still show „Datei fehlt“.
 - [ ] `meta_backup_status` row exists and is fresh (the first post-restore scheduled tick will overwrite it).
 - [ ] Freshness badge renders green after the next backup run.
 - [ ] Shred the local copy: `shred -u ~/restore/${TS}.dump`.

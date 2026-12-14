@@ -434,20 +434,21 @@ sequenceDiagram
 
 Attachment upload and download never pass file bytes through the app: ciphertext travels between the browser and B2 over presigned URLs (`src/server/__tests__/attachments-architecture.test.ts`). The server-side byte paths are the export build, the import and the invoice PDF.
 
-| Concern                                                          | Where                                                                                                       |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Client re-encode, thumbnail, EXIF                                | `src/domain/imagePipeline.ts`, parameters in `src/config/attachmentPipeline.ts`                             |
-| State machine `pending → ready ↔ hidden`, bulk fetch             | `src/server/services/AttachmentService.ts`                                                                  |
-| DEK wrap / unwrap                                                | `src/server/services/KeyEnvelopeService.ts`                                                                 |
-| Decrypt-on-fetch and push, one Service Worker                    | `src/sw/index.ts`                                                                                           |
-| Storage client; internal vs browser-facing endpoint              | `src/server/storage/client.ts`                                                                              |
-| Self-describing objects; DB-less recovery (AC-439, AC-441)       | `src/domain/objectBody.ts`, `src/server/storage/objectMetadata.ts`, `src/server/services/recoverObjects.ts` |
-| Boot probes: bucket shape, credential capability, `age` identity | `src/server/storage/safety.ts`, `src/server/storage/binaryIdentity.ts`                                      |
-| No version-destroying delete anywhere (ADR-0022)                 | `src/server/__tests__/storage-architecture-detector.ts`                                                     |
-| Pending-row reaper                                               | `src/server/services/attachment-orphan-reaper.ts`                                                           |
-| Storage usage — trigger-maintained side table                    | `project_storage_usage` in `src/server/db/schema.ts`; `src/server/services/StorageUsageService.ts`          |
-| Envelope columns never reach the audit log (AC-240)              | `AUDIT_EXCLUDED_FIELDS` in `src/server/db/schema.ts`, applied in `src/server/services/mutate.ts`            |
-| Takeout export / import (server-side jobs)                       | `src/server/services/takeout-export-runner.ts`, `src/server/services/takeout-import-runner.ts`              |
+| Concern                                                                | Where                                                                                                       |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Client re-encode, thumbnail, EXIF                                      | `src/domain/imagePipeline.ts`, parameters in `src/config/attachmentPipeline.ts`                             |
+| State machine `pending → ready ↔ hidden`, bulk fetch                   | `src/server/services/AttachmentService.ts`                                                                  |
+| DEK wrap / unwrap                                                      | `src/server/services/KeyEnvelopeService.ts`                                                                 |
+| Decrypt-on-fetch and push, one Service Worker                          | `src/sw/index.ts`                                                                                           |
+| Storage client; internal vs browser-facing endpoint                    | `src/server/storage/client.ts`                                                                              |
+| Self-describing objects; DB-less recovery (AC-439, AC-441)             | `src/domain/objectBody.ts`, `src/server/storage/objectMetadata.ts`, `src/server/services/recoverObjects.ts` |
+| Boot probes: bucket shape, credential capability, `age` identity       | `src/server/storage/safety.ts`, `src/server/storage/binaryIdentity.ts`                                      |
+| No version-destroying delete anywhere (ADR-0022)                       | `src/server/__tests__/storage-architecture-detector.ts`                                                     |
+| Pending-row reaper                                                     | `src/server/services/attachment-orphan-reaper.ts`                                                           |
+| Boot reconcile: `ready` rows over hidden content → Papierkorb (AC-802) | `src/server/services/attachment-hidden-content-reconcile.ts`, `src/server/storage/keyHistory.ts`            |
+| Storage usage — trigger-maintained side table                          | `project_storage_usage` in `src/server/db/schema.ts`; `src/server/services/StorageUsageService.ts`          |
+| Envelope columns never reach the audit log (AC-240)                    | `AUDIT_EXCLUDED_FIELDS` in `src/server/db/schema.ts`, applied in `src/server/services/mutate.ts`            |
+| Takeout export / import (server-side jobs)                             | `src/server/services/takeout-export-runner.ts`, `src/server/services/takeout-import-runner.ts`              |
 
 ## Realtime Invalidation
 
