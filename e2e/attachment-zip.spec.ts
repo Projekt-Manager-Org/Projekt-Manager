@@ -30,9 +30,10 @@ const PHOTO_COUNT = 3;
 const MAX_DOCUMENT_BYTES = 1_000_000;
 /**
  * Per storage GET: 48 files take ~77 s, past the ~60 s a stock Firefox
- * lets an idle Service Worker run (30 s idle, 30 s extended). Playwright's
- * Firefox does not stop the worker even without the page's keep-alive, so
- * this proves a long download completes, not that the keep-alive is needed.
+ * lets an idle Service Worker run (30 s idle, 30 s extended). Neither
+ * Playwright's Firefox nor a stock one with DevTools open stops the worker
+ * without the page's keep-alive (checked manually, #1307), so this proves
+ * a long download completes, not that the keep-alive is needed.
  */
 const LONG_STORAGE_MS = 1_600;
 const LONG_DOWNLOAD_MS = 60_000;
