@@ -55,12 +55,12 @@ Have the backup identity's password-manager entry at hand before invoking the de
 /opt/projekt-manager/scripts/deploy.sh <sha>
 
 # Past the CI check (§ CI check)
-/opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" <ref>
+/opt/projekt-manager/scripts/deploy.sh --override-ci-check "<reason>" <ref>
 
 # From the workstation, as deploy (Operator scripts in index.md): quote the
 # whole remote command — the VPS shell parses it again, and a "#" in the
 # reason would start a comment there, dropping the ref after it
-ssh -t hetzner '/opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" <ref>'
+ssh -t hetzner '/opt/projekt-manager/scripts/deploy.sh --override-ci-check "<reason>" <ref>'
 ```
 
 After a deploy that recreated the containers it asks for two pastes, each only when its tmpfs is empty: the binary keyring, then the backup identity.
@@ -73,7 +73,7 @@ Finally — only after the stack is verified healthy — it garbage-collects sup
 
 `deploy.sh` requires the target SHA's `push` run on `main` to be green: that run scanned every image this deploy would run, at that commit. A red, unfinished or missing run refuses, and so does an API that does not answer.
 
-`--accept-red-ci "<reason>"` overrides and logs to the journal, readable by the admin user: `sudo journalctl -t projekt-manager-deploy`. It is needed for:
+`--override-ci-check "<reason>"` deploys anyway and logs to the journal, readable by the admin user: `sudo journalctl -t projekt-manager-deploy`. It is needed for:
 
 - **Commits with no push run of their own:** batch-intermediate, evicted and feature-branch SHAs.
 - **`docker-bump.sh`:** a PR branch has no push run, so it always passes the flag.

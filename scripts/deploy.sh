@@ -7,7 +7,7 @@
 #   /opt/projekt-manager/scripts/deploy.sh                                  # origin/main (default)
 #   /opt/projekt-manager/scripts/deploy.sh origin/<branch>                  # track a feature branch
 #   /opt/projekt-manager/scripts/deploy.sh 3721783abc                       # rollback to a specific SHA
-#   /opt/projekt-manager/scripts/deploy.sh --accept-red-ci "<reason>" [ref]  # past the CI check, logged
+#   /opt/projekt-manager/scripts/deploy.sh --override-ci-check "<reason>" [ref]  # past the CI check, logged
 #
 # The script replaces .github/workflows/deploy.yml. See ADR-0012
 # (docs/adr/0012-manual-pull-based-deploy-over-wireguard.md) for the
@@ -24,18 +24,18 @@
 set -euo pipefail
 
 usage() {
-  echo 'usage: deploy.sh [--accept-red-ci <reason>] [ref]' >&2
+  echo 'usage: deploy.sh [--override-ci-check <reason>] [ref]' >&2
   exit 2
 }
 
 REF=""
-ACCEPT_RED_CI=""
+OVERRIDE_CI_CHECK=""
 ARGS=("$@")
 while (($#)); do
   case "$1" in
-    --accept-red-ci)
+    --override-ci-check)
       if (($# < 2)) || [ -z "$2" ]; then usage; fi
-      ACCEPT_RED_CI="$2"
+      OVERRIDE_CI_CHECK="$2"
       shift 2
       ;;
     -*) usage ;;
@@ -78,7 +78,7 @@ if [ "${DEPLOY_REEXEC:-0}" != "1" ]; then
   # CI passed this commit: its push run scanned the images this would deploy.
   # Here, not in Phase 2: a refusal leaves the tree alone, and a target older
   # than this check cannot skip it.
-  "$REPO_DIR/scripts/ops/deploy-ci-gate.sh" "$EXPECTED_SHA" ${ACCEPT_RED_CI:+"$ACCEPT_RED_CI"}
+  "$REPO_DIR/scripts/ops/deploy-ci-gate.sh" "$EXPECTED_SHA" ${OVERRIDE_CI_CHECK:+"$OVERRIDE_CI_CHECK"}
 
   # Assert the checkout landed on the expected SHA. Without this, a silently
   # failed checkout (e.g. uncommitted local changes blocking the switch)

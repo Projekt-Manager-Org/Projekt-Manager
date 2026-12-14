@@ -121,7 +121,7 @@ for how in failure cancelled timed_out skipped; do
   fresh completed "$how"
   gate 1 "$how"
   says "$how: names the run" 'https://runs/7'
-  says "$how: names the override" '--accept-red-ci'
+  says "$how: names the override" '--override-ci-check'
 done
 fresh in_progress
 gate 1 "still running"
@@ -157,6 +157,7 @@ logged "the reason is logged" 'hotfix, see #1'
 logged "the commit is logged" "$SHA"
 logged "what it overrode is logged" 'failure'
 says "says so loudly" 'OVERRIDE'
+says "says where to read it back (#1320)" 'sudo journalctl -t projekt-manager-deploy'
 fresh none
 gate 0 "no run proceeds" 'feature branch'
 logged "logged" 'feature branch'
@@ -193,7 +194,7 @@ PATH="$TMP_ROOT/bin:$PATH" bash "$GATE" > "$FIX/out" 2>&1 || actual=$?
 [[ "$actual" == 2 ]] && record yes "no commit" "" || record no "no commit" "got $actual"
 
 echo "Case: deploy.sh refuses bad flags before touching anything"
-for args in '--accept-red-ci' '--accept-red-ci=' '--unknown' 'origin/a origin/b'; do
+for args in '--override-ci-check' '--override-ci-check=' '--unknown' 'origin/a origin/b'; do
   # shellcheck disable=SC2086  # word splitting wanted: the case's arguments
   out="$(DEPLOY_REEXEC=0 bash "$DEPLOY" $args 2>&1)"
   rc=$?
@@ -203,7 +204,7 @@ for args in '--accept-red-ci' '--accept-red-ci=' '--unknown' 'origin/a origin/b'
     record no "'$args'" "exit $rc: $out"
   fi
 done
-out="$(bash "$DEPLOY" --accept-red-ci '' 2>&1)"
+out="$(bash "$DEPLOY" --override-ci-check '' 2>&1)"
 rc=$?
 [[ "$rc" == 2 ]] && record yes "an empty reason" "" || record no "an empty reason" "exit $rc: $out"
 
@@ -253,7 +254,7 @@ run_deploy 0 "$target"
 [[ "$(git -C "$clone" rev-parse HEAD)" == "$target" && -e "$clone/converge.log" ]] \
   && record yes "a pass checks out and carries on in the target's script" "" \
   || record no "a pass checks out and carries on in the target's script" "$(cat "$clone/out")"
-run_deploy 0 --accept-red-ci 'a reason with spaces' "$target"
+run_deploy 0 --override-ci-check 'a reason with spaces' "$target"
 [[ "$(sed -n 1p "$clone/gate.log")" == 2 && "$(sed -n 3p "$clone/gate.log")" == 'a reason with spaces' ]] \
   && record yes "the reason reaches the gate as one argument" "" \
   || record no "the reason reaches the gate as one argument" "$(cat "$clone/gate.log")"

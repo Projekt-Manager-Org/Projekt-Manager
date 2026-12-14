@@ -31,7 +31,7 @@ nightly            OSV, repo advisories, inventory scan: main        ─▶ ci-r
 
 An advisory against what `main` already ships never blocks a PR: that removes no exposure and blocks the fix. Image vulnerabilities are judged once, on the commit that can be deployed; the image base comparison (`trivy-gate.sh` against `:main`, and ADR-0011's `base_ref`) is gone.
 
-**4. Deploy requires the scanned commit.** `deploy.sh` refuses a red or missing push run for the target SHA, and refuses when the API cannot answer. `--accept-red-ci <reason>` overrides and logs. A red nightly only warns: it flags a new advisory against what already runs, so refusing would stop the fix deploy.
+**4. Deploy requires the scanned commit.** `deploy.sh` refuses a red or missing push run for the target SHA, and refuses when the API cannot answer. `--override-ci-check <reason>` deploys anyway and logs. A red nightly only warns: it flags a new advisory against what already runs, so refusing would stop the fix deploy.
 
 **5. One alert path.** A red run goes through `notify.yml`: a PR is assigned to the maintainer, `main` opens a `ci-red` issue that closes on the next green. A repeat names the failed jobs and steps with their annotations; nothing compares runs. `check-notify-coverage.sh` keeps every unattended workflow hooked in. Besides that path: `deploy-asap` merges open a Deploy pending issue, and Dependabot emails critical and high alerts.
 

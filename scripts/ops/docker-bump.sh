@@ -19,7 +19,7 @@
 # drift guard; converge (revert --fresh-state: docker-fresh-state.sh);
 # `deploy.sh <sha>`, the SHA the first deploy checked out, even if the
 # branch moved since. A host already on the ref's pins deploys once. Both
-# pass --accept-red-ci: a PR branch has no push run, and a revert must not wait
+# pass --override-ci-check: a PR branch has no push run, and a revert must not wait
 # for main's. A refusal by that check would read as drift and move Docker.
 #
 # Acceptance, numbered as in the runbook:
@@ -81,7 +81,7 @@ backup_cycle() {
 # switch <ref> <converge|fresh-state> — sets $sha to the deployed SHA.
 switch() {
   local ref="$1" how="$2" head want after="$next"
-  local override=(--accept-red-ci "docker-bump switch to $ref")
+  local override=(--override-ci-check "docker-bump switch to $ref")
   next="$UNTOUCHED"
   echo "==> deploy.sh $ref (checks out its pins; refuses on drift)"
   if as_deploy "$REPO_DIR/scripts/deploy.sh" "${override[@]}" "$ref"; then
