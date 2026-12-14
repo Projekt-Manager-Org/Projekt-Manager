@@ -993,13 +993,8 @@ export const STRINGS = {
     selectAll: 'Alle auswählen',
     // ZIP download that left out files whose stored content is missing (AC-801)
     zipFilesMissing: (fileNames: string[]) => `Nicht im ZIP, Datei fehlt: ${fileNames.join(', ')}`,
-
-    /**
-     * Bulk-download cap violation message (AC-435) — MUST name both caps
-     * (file count AND summed bytes).
-     */
-    bulkLimitExceeded: (maxFiles: number, maxMb: number) =>
-      `Auswahl überschreitet das Limit: maximal ${maxFiles} Dateien und maximal ${maxMb} MB Gesamtgröße.`,
+    // ZIP download that failed for any other reason (AC-807)
+    zipDownloadFailed: 'Der ZIP-Download ist fehlgeschlagen. Bitte erneut versuchen.',
 
     // Table headers for the binary list
     colFileName: 'Dateiname',

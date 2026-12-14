@@ -23,6 +23,7 @@ import { act, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult } from '@/api/client';
+import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import type { Attachment, Customer, Project } from '@/domain/types';
 import type { Invoice } from '@/domain/invoice';
 
@@ -795,5 +796,35 @@ describe('ProjectDetailPage — permanent delete (AC-505)', () => {
     await userEvent.click(purge);
     await userEvent.click(screen.getByTestId('confirm-ok'));
     expect(projectPurgeMock).toHaveBeenCalledExactlyOnceWith('p-42');
+  });
+});
+
+describe('ProjectDetailPage — Alle herunterladen (AC-804)', () => {
+  it('downloads every ready attachment as one ZIP, past the bulk-download caps', async () => {
+    const ready = Array.from({ length: ATTACHMENT_CONFIG.bulkDownloadMaxFiles + 5 }, (_, i) =>
+      makeAttachment({ id: `att-${i}`, fileName: `plan-${i}.pdf` }),
+    );
+    attachmentListMock.mockResolvedValue({
+      ok: true,
+      data: { data: [...ready, makeAttachment({ id: 'att-pending', status: 'pending' })] },
+    });
+    const downloadZipStub = vi.fn().mockResolvedValue(undefined);
+    useAttachmentStore.setState({
+      downloadZip: downloadZipStub as unknown as ReturnType<
+        typeof useAttachmentStore.getState
+      >['downloadZip'],
+    });
+    setAuthUser(['owner']);
+    renderAt('/projects/p-42');
+
+    const button = await screen.findByTestId('project-download-all');
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+
+    await waitFor(() => expect(downloadZipStub).toHaveBeenCalledTimes(1));
+    const [projectId, ids, fileName] = downloadZipStub.mock.calls[0]!;
+    expect(projectId).toBe('p-42');
+    expect(new Set(ids)).toEqual(new Set(ready.map((a) => a.id)));
+    expect(fileName).toMatch(/\.zip$/);
   });
 });

@@ -27,9 +27,9 @@ export interface AttachmentConfig {
    * it — the original-side cap protects originals, not thumbs.
    */
   perThumbCapBytes: number;
-  /** Maximum attachment count per bulk-download zip stream. [C] */
+  /** Maximum attachment count per bulk-fetch request (AC-415); a ZIP spans as many as it needs. [C] */
   bulkDownloadMaxFiles: number;
-  /** Maximum summed sizeBytes per bulk-download zip stream. [C] */
+  /** Maximum summed sizeBytes per bulk-fetch request (AC-415). [C] */
   bulkDownloadMaxBytes: number;
   /** Pending-row age (minutes) past which the orphan reaper removes the row. [C] */
   orphanReaperTtlMinutes: number;

@@ -12,11 +12,8 @@
  * Any other failure (no code — e.g. the page is not SW-controlled) shows
  * `"Datei konnte nicht geladen werden"` and leaves the row usable (AC-437).
  *
- * Bulk-fetch caps live in `attachmentPipeline.ts` [C]; violation
- * produces a client-side message naming both caps before any request
- * is issued (AC-435). The store's `requestBulkZipBlob` decrypts each
- * ciphertext locally and assembles a streaming zip — this component
- * then triggers a Blob-URL download.
+ * `Auswahl als ZIP` hands the selection, of any size, to the store's
+ * `downloadZip` (AC-804), which streams the archive to disk.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -96,7 +93,7 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
     [rows],
   );
   const fetchForProject = useAttachmentStore((s) => s.fetchForProject);
-  const requestBulkZipBlob = useAttachmentStore((s) => s.requestBulkZipBlob);
+  const downloadZip = useAttachmentStore((s) => s.downloadZip);
   const hideAttachment = useAttachmentStore((s) => s.hideAttachment);
   const authUser = useAuthStore((s) => s.authUser);
 
@@ -113,7 +110,6 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
   // list refetches — the effect below prunes entries no
   // longer in the live binaries list.
   const [rowErrors, setRowErrors] = useState<Record<string, RowError>>({});
-  const [capError, setCapError] = useState<string | null>(null);
 
   useEffect(() => {
     void fetchForProject(projectId);
@@ -253,26 +249,7 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
   };
 
   const handleBulkDownload = async () => {
-    const ids = Array.from(effectiveSelected);
-    const selectedRows = binaries.filter((b) => ids.includes(b.id));
-    const totalBytes = selectedRows.reduce((acc, r) => acc + r.sizeBytes, 0);
-    const { bulkDownloadMaxFiles, bulkDownloadMaxBytes } = ATTACHMENT_CONFIG;
-    if (ids.length > bulkDownloadMaxFiles || totalBytes > bulkDownloadMaxBytes) {
-      setCapError(
-        STRINGS.attachments.bulkLimitExceeded(
-          bulkDownloadMaxFiles,
-          Math.round(bulkDownloadMaxBytes / (1024 * 1024)),
-        ),
-      );
-      return;
-    }
-    setCapError(null);
-    // Store-side: bulk-fetch + decrypt-each + streaming-zip → single
-    // Blob ready for download. `null` when nothing downloads — the store
-    // keeps the cause; the click is a no-op here.
-    const blob = await requestBulkZipBlob(projectId, ids);
-    if (!blob) return;
-    triggerBlobDownload(blob, bundleFileName);
+    await downloadZip(projectId, Array.from(effectiveSelected), bundleFileName);
   };
 
   return (
@@ -282,12 +259,6 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
       className={styles.binarySection}
     >
       <h3 className={styles.regionHeading}>{STRINGS.attachments.binaryList}</h3>
-
-      {capError && (
-        <div className={styles.errorBanner} data-testid="binary-bulk-limit-error">
-          {capError}
-        </div>
-      )}
 
       {binaries.length === 0 ? (
         <div className={styles.emptyState}>{STRINGS.ui.noResults}</div>

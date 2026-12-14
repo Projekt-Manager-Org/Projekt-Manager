@@ -294,112 +294,6 @@ test.describe('AC-404: Attachment upload preserves EXIF / GPS through the pipeli
   });
 });
 
-test.describe('Attachment bulk-fetch + browser-side streaming zip', () => {
-  test('AC-433, AC-434: Auswahl als ZIP bulk-fetches per-file payloads and downloads one archive with distinct entry names', async ({
-    page,
-  }) => {
-    // AC-433 (verification.md §15.26) — `Auswahl als ZIP` calls
-    // `POST /api/projects/:id/attachments/bulk-fetch`,
-    // receives one entry per requested attachment with per-file presigned
-    // GET URL + unwrapped DEK material, and the browser assembles a
-    // streaming zip locally so the user sees a single download.
-    //
-    // AC-434 — both uploads are `sample.pdf`, so the archive must rename
-    // one. Only entry names are asserted: the renaming scheme and entry
-    // order are implementation-defined, and payload assembly is pinned
-    // by `attachmentStore.test.ts` (`requestBulkZipBlob`).
-    await openProjectDetailViaPanel(page);
-
-    // Upload two PDFs so bulk-selection is meaningful. Re-uses the
-    // fixture; the binary list filters by `kind = 'binary'` so prior
-    // uploads from earlier tests in the same run also count, but
-    // explicitly uploading two here keeps the test self-contained and
-    // avoids ordering dependencies on the other tests in this file.
-    const uploadCta = page.getByTestId('project-detail-upload-cta');
-    await expect(uploadCta).toBeVisible();
-    const binaryInput = uploadCta.getByTestId('attachment-binary-input');
-    await binaryInput.setInputFiles(PDF_FIXTURE);
-    await binaryInput.setInputFiles(PDF_FIXTURE);
-
-    const binaryList = page.getByTestId('project-detail-binaries');
-    // Wait until at least two PDF rows are present. The list is
-    // re-queried on each upload's complete, so this can take a couple
-    // of round trips — same 15 s budget as the single-file test.
-    await expect
-      .poll(
-        async () =>
-          binaryList
-            .locator('[data-testid^="attachment-binary-row-"]')
-            .filter({ hasText: 'sample.pdf' })
-            .count(),
-        { timeout: 15_000 },
-      )
-      .toBeGreaterThanOrEqual(2);
-
-    // Select via the "select all" header checkbox — the per-row
-    // checkboxes have ids tied to attachment IDs, but selectAll covers
-    // every selectable row regardless of count.
-    await binaryList.getByTestId('binary-select-all').check();
-
-    // Capture the bulk-fetch network round trip. The waiter is set up
-    // BEFORE the click so the fulfillment race is impossible.
-    const bulkFetchPromise = page.waitForResponse(
-      (resp) =>
-        /\/api\/projects\/[^/]+\/attachments\/bulk-fetch$/.test(resp.url()) &&
-        resp.request().method() === 'POST',
-      { timeout: 10_000 },
-    );
-    const downloadPromise = page.waitForEvent('download', { timeout: 15_000 });
-
-    await binaryList.getByTestId('binary-bulk-download').click();
-
-    // 1. The wire endpoint is `bulk-fetch`, not the retired `bulk-download`
-    //    (the route was rewritten as part of ADR-0024).
-    const bulkFetchResponse = await bulkFetchPromise;
-    expect(bulkFetchResponse.ok()).toBe(true);
-
-    // 2. Response is `{ data: BulkFetchEntry[] }` with
-    //    per-file payloads `{ attachmentId, originalUrl, originalDekMaterial,
-    //    ciphertextSizeBytes, thumbUrl?, thumbDekMaterial?, ciphertextThumbSizeBytes? }`.
-    //    ≥ 2 entries given two selected rows.
-    const body = (await bulkFetchResponse.json()) as {
-      data: Array<{ attachmentId: string; originalUrl: string; originalDekMaterial: string }>;
-    };
-    const entries = body.data;
-    expect(Array.isArray(entries), 'bulk-fetch returns { data: BulkFetchEntry[] }').toBe(true);
-    expect(entries.length).toBeGreaterThanOrEqual(2);
-    for (const entry of entries) {
-      expect(entry.attachmentId, 'each entry carries the attachmentId').toBeTruthy();
-      expect(entry.originalUrl, 'each entry carries a presigned-GET URL').toBeTruthy();
-      expect(
-        entry.originalDekMaterial,
-        'each entry carries the unwrapped DEK material (base64)',
-      ).toBeTruthy();
-    }
-
-    // 3. A user-visible download fires after the streaming zip is
-    //    assembled. The browser sees one download — the zip — even
-    //    though the SW pulled multiple ciphertext objects under the
-    //    hood.
-    const download = await downloadPromise;
-    expect(download.suggestedFilename().endsWith('.zip')).toBe(true);
-
-    // 4. One archive entry per selected file, no two names equal
-    //    ignoring case (AC-434). `filter` sees every entry; the
-    //    returned map would collapse duplicates.
-    const downloadPath = await download.path();
-    const entryNames: string[] = [];
-    unzipSync(fs.readFileSync(downloadPath), {
-      filter: (file) => {
-        entryNames.push(file.name);
-        return false;
-      },
-    });
-    expect(entryNames.length).toBe(entries.length);
-    expect(new Set(entryNames.map((name) => name.toLowerCase())).size).toBe(entryNames.length);
-  });
-});
-
 test.describe('Attachment placeholder for unwrappable wrapped envelope', () => {
   test('AC-244: download-url DEK_UNWRAP_FAILED renders "Schlüssel nicht verfügbar" and disables download', async ({
     page,
@@ -615,8 +509,6 @@ const ATTACHMENT_LABEL_NAMES = {
  * src/config/attachmentConfig.ts, shared by client and server.
  */
 const PER_FILE_CAP_BYTES = 1024 * 1024;
-const BULK_MAX_FILES = 20;
-const BULK_MAX_MB = 20;
 
 /**
  * A PNG photo over the per-file cap as picked: 1600² pixels, partly
@@ -677,10 +569,8 @@ test.describe('Attachment and storage flows (owner on a fresh project)', () => {
       return (await res.json()) as StorageUsage;
     };
     const inits: string[] = [];
-    const bulkFetches: string[] = [];
     page.on('request', (req) => {
       if (req.url().endsWith('/attachments/init')) inits.push(req.url());
-      if (req.url().endsWith('/attachments/bulk-fetch')) bulkFetches.push(req.url());
     });
 
     await page.goto(`/projects/${projectId}`);
@@ -871,29 +761,6 @@ test.describe('Attachment and storage flows (owner on a fresh project)', () => {
       await expect(failedRowNamed('zweites.pdf')).toBeVisible();
       await failedRowNamed('zweites.pdf').getByRole('button', { name: 'Verwerfen' }).click();
       await expect(failedRows).toHaveCount(0);
-    });
-
-    await test.step('AC-435 a ZIP selection over a cap is blocked, naming both caps', async () => {
-      const binaries = async () => (await listAttachments()).filter((a) => a.kind === 'binary');
-      const missing = BULK_MAX_FILES + 1 - (await binaries()).length;
-      for (let i = 1; i <= missing; i++) {
-        await binaryInput.setInputFiles(pdfFile(`stapel-${String(i).padStart(2, '0')}.pdf`));
-      }
-      // 21 uploads: more than the default 5 s, below the 30 s test timeout.
-      await expect
-        .poll(async () => (await binaries()).length, { timeout: 20_000 })
-        .toBeGreaterThan(BULK_MAX_FILES);
-      await expect(binaryRows).toHaveCount((await binaries()).length);
-
-      await binaryList.getByRole('checkbox', { name: 'Alle auswählen' }).check();
-      const downloads: string[] = [];
-      page.on('download', (d) => downloads.push(d.suggestedFilename()));
-      await binaryList.getByRole('button', { name: 'Auswahl als ZIP' }).click();
-      const message = binaryList.getByTestId('binary-bulk-limit-error');
-      await expect(message).toContainText(`${BULK_MAX_FILES} Dateien`);
-      await expect(message).toContainText(`${BULK_MAX_MB} MB`);
-      expect(bulkFetches, 'blocked before any request').toEqual([]);
-      expect(downloads, 'no download').toEqual([]);
     });
 
     await page.goto('/daten');

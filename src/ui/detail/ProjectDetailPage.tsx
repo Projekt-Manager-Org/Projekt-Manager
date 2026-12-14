@@ -26,7 +26,6 @@ import { formatCalendarDateDE } from '@/domain/dateFormat';
 import { buildProjectBundleFilename } from '@/domain/filename';
 import { ActivityFeed } from '@/ui/audit/ActivityFeed';
 import { NotPermittedView } from '@/ui/common/NotPermittedView';
-import { triggerBlobDownload } from '@/ui/utils/downloadFile';
 import { CustomerEditForm } from '@/ui/management/CustomerEditForm';
 import { PhotoGallery } from './PhotoGallery';
 import { BinaryList } from './BinaryList';
@@ -104,7 +103,7 @@ export function ProjectDetailPage() {
   const reportMutationError = useProjectStore((s) => s.reportMutationError);
   const requestConfirm = useConfirmStore((s) => s.request);
 
-  const requestBulkZipBlob = useAttachmentStore((s) => s.requestBulkZipBlob);
+  const downloadZip = useAttachmentStore((s) => s.downloadZip);
   const attachmentsByProject = useAttachmentStore((s) => s.byProject[projectId]);
   const trashCount = useAttachmentStore((s) => s.hiddenByProject[projectId]?.length ?? 0);
   const fetchTrashForProject = useAttachmentStore((s) => s.fetchTrashForProject);
@@ -258,15 +257,11 @@ export function ProjectDetailPage() {
   const handleDownloadAll = async () => {
     const rows = (attachmentsByProject ?? []).filter((a) => a.status === 'ready');
     if (rows.length === 0) return;
-    // Store-side: bulk-fetch + decrypt-each + streaming-zip → single
-    // Blob (ADR-0024 § Bulk download). `null` when nothing downloads —
-    // the store keeps the cause; the click is a no-op here.
-    const blob = await requestBulkZipBlob(
+    await downloadZip(
       project.id,
       rows.map((a) => a.id),
+      bundleFileName,
     );
-    if (!blob) return;
-    triggerBlobDownload(blob, bundleFileName);
   };
 
   const readyAttachmentCount = (attachmentsByProject ?? []).filter(

@@ -17,23 +17,16 @@
  * retry).
  */
 
-import { downloadZip } from 'client-zip';
 import { create } from 'zustand';
 import { attachmentApi, type PresignedUpload } from '@/api/client';
 import { STRINGS } from '@/config/strings';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import { computeMd5Base64 } from '@/domain/attachmentChecksum';
-import {
-  decodeDekMaterial,
-  decryptBlob,
-  encodeDekMaterial,
-  encryptBlob,
-  generateDek,
-} from '@/domain/clientEncryption';
-import { ciphertextOf, decodeObjectHeader } from '@/domain/objectBody';
+import { encodeDekMaterial, encryptBlob, generateDek } from '@/domain/clientEncryption';
+import { decodeObjectHeader } from '@/domain/objectBody';
 import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
-import { createDistinctNamer } from '@/domain/filename';
+import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
@@ -144,18 +137,11 @@ interface AttachmentState {
     variant: 'original' | 'thumbnail',
   ) => Promise<{ url: string; dekMaterial: string } | null>;
   /**
-   * Bulk-download the requested attachments, decrypt each ciphertext
-   * locally, and assemble a streaming zip in the browser (ADR-0024
-   * §"Bulk download"). Returns the assembled zip as a `Blob` on success
-   * or `null` on cap breach / network error / decrypt failure (the
-   * `error` slot carries a German message for the UI banner). Files whose
-   * stored content is missing are left out and named in a toast; `null`
-   * when that leaves nothing (AC-801).
-   * Peak memory scales with the largest single file, not the whole batch
-   * — `client-zip` consumes the per-entry stream and serialises one file
-   * at a time into the zip output.
+   * Download the given attachments of the project as one ZIP, of any
+   * size (AC-804). Resolves once the download has ended; outcomes and
+   * their messages: `attachmentZipDownload.ts`.
    */
-  requestBulkZipBlob: (projectId: string, attachmentIds: string[]) => Promise<Blob | null>;
+  downloadZip: (projectId: string, attachmentIds: string[], fileName: string) => Promise<void>;
   clearError: () => void;
 }
 
@@ -180,9 +166,6 @@ interface PendingFileSlot {
   hasThumbnail: boolean;
   processed?: ProcessedUpload;
 }
-
-/** Storage's answer for an object that is gone (AC-436); the SW reads it the same way. */
-const STORAGE_OBJECT_ABSENT_STATUS = 404;
 
 const FILES_BY_CLIENT_ID = new Map<string, PendingFileSlot>();
 
@@ -896,102 +879,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       return { url: result.data.url, dekMaterial: result.data.dekMaterial };
     },
 
-    requestBulkZipBlob: async (projectId, attachmentIds) => {
-      // 1. Bulk-fetch the per-blob descriptors (presigned-GET URL +
-      //    unwrapped DEK + ciphertext byte count, ordered by request).
-      let result;
-      try {
-        result = await attachmentApi.bulkFetch(projectId, attachmentIds);
-      } catch {
-        set({ error: STRINGS.errors.mutationFailed });
-        return null;
-      }
-      if (!result.ok) {
-        if (result.sessionExpired) {
-          handleSessionExpired();
-          return null;
-        }
-        // BULK_LIMIT_EXCEEDED, NOT_PERMITTED, NOT_FOUND, validation
-        // failures all collapse here; the German message comes from the
-        // server (or the canonical fallback) so the UI banner picks it
-        // up via the shared `error` slot.
-        set({ error: result.error.message || STRINGS.errors.mutationFailed });
-        return null;
-      }
-      const entries = result.data.data;
-
-      // 2. Decrypt each ciphertext, wrap as a one-chunk ReadableStream,
-      //    and feed `client-zip` an async-iter of `{ name, input }`.
-      //    Walking `entries` in order preserves the request order.
-      //    `client-zip` consumes the iterator one
-      //    file at a time, so peak memory scales with the largest
-      //    in-flight file rather than the whole batch — see ADR-0024
-      //    §"Bulk download". Wrapping the decrypted `Uint8Array` as a
-      //    single-chunk stream (not chunking) is intentional: the per-
-      //    file streaming property is preserved by the zip generator's
-      //    serialisation, and chunking is overkill at the 20-file /
-      //    20-MB cap.
-      const liveAttachments = get().byProject[projectId] ?? [];
-      const fileNameById = new Map(liveAttachments.map((a) => [a.id, a.fileName]));
-      const distinctName = createDistinctNamer();
-      const fileNameOf = (attachmentId: string) => fileNameById.get(attachmentId) ?? attachmentId;
-      const missingFileNames: string[] = [];
-
-      async function* zipInputs(): AsyncIterable<{
-        name: string;
-        input: ReadableStream<Uint8Array>;
-      }> {
-        for (const entry of entries) {
-          const ciphertextResp = await fetch(entry.originalUrl);
-          if (ciphertextResp.status === STORAGE_OBJECT_ABSENT_STATUS) {
-            // AC-801: the rest of the archive still downloads.
-            missingFileNames.push(fileNameOf(entry.attachmentId));
-            continue;
-          }
-          if (!ciphertextResp.ok) {
-            throw new Error(`bulk-fetch GET failed: status=${ciphertextResp.status}`);
-          }
-          const body = new Uint8Array(await ciphertextResp.arrayBuffer());
-          const dek = decodeDekMaterial(entry.originalDekMaterial);
-          const plaintext = await decryptBlob(ciphertextOf(body, entry.wrappedDekVersion), dek);
-          // Fall back to the attachment id when the live list cache
-          // doesn't contain a name for this entry (e.g. the user
-          // dispatched bulk-fetch on a stale cache). `client-zip` writes
-          // duplicate names as-is, so collisions are renamed here.
-          const name = distinctName(fileNameOf(entry.attachmentId));
-          yield {
-            name,
-            input: new ReadableStream<Uint8Array>({
-              start(controller) {
-                controller.enqueue(plaintext);
-                controller.close();
-              },
-            }),
-          };
-        }
-      }
-
-      try {
-        const blob = await downloadZip(zipInputs()).blob();
-        if (missingFileNames.length === 0) return blob;
-        // Sticky: the user needs time to read the names.
-        useToastStore
-          .getState()
-          .show('error', STRINGS.attachments.zipFilesMissing(missingFileNames), { durationMs: 0 });
-        return missingFileNames.length < entries.length ? blob : null;
-      } catch (err) {
-        // Decrypt failure or transport error mid-iter — both surface
-        // here. The placeholder copy is the canonical mutation-failed
-        // string; logging the structured cause keeps developer triage
-        // cheap (matches the upload-failure logging discipline).
-        console.warn('[bulk-zip] failed', {
-          projectId,
-          count: attachmentIds.length,
-          details: err instanceof Error ? `${err.name}: ${err.message}` : err,
-        });
-        set({ error: STRINGS.errors.mutationFailed });
-        return null;
-      }
+    downloadZip: async (projectId, attachmentIds, fileName) => {
+      const byId = new Map((get().byProject[projectId] ?? []).map((a) => [a.id, a]));
+      const attachments = attachmentIds.flatMap((id) => byId.get(id) ?? []);
+      await downloadAttachmentsZip(projectId, attachments, fileName);
     },
 
     clearError: () => set({ error: null }),

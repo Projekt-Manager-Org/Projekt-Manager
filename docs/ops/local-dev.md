@@ -93,6 +93,8 @@ npm run test:watch        # watch mode
 npm run test:e2e          # Playwright E2E
 ```
 
+Before merging a change to the streamed download (`src/sw/streamDownload*`), run its e2e on Firefox too, locally only (`npx playwright install firefox` once): `PLAYWRIGHT_RUN_FIREFOX=1 npx playwright test --project=firefox`.
+
 Integration tests wipe and re-seed per file -- do not run against a database you care about.
 
 ## Common pitfalls
