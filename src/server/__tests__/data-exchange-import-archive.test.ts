@@ -1024,13 +1024,21 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       const corrupt = remuxArchive(archive, (entries) => {
         const env = JSON.parse(Buffer.from(entries['data.json']!).toString('utf-8'));
         env.schema_version = 999999;
-        entries['data.json'] = new Uint8Array(Buffer.from(JSON.stringify(env)));
+        const data = Buffer.from(JSON.stringify(env));
+        entries['data.json'] = new Uint8Array(data);
+        // Carry the size and hash over, so the integrity check passes and
+        // the version gate is the one that refuses.
+        const manifest = JSON.parse(Buffer.from(entries['manifest.json']!).toString('utf-8'));
+        const entry = manifest.files.find((f: { zipPath: string }) => f.zipPath === 'data.json');
+        entry.sizeBytes = data.length;
+        entry.sha256 = crypto.createHash('sha256').update(data).digest('hex');
+        entries['manifest.json'] = new Uint8Array(Buffer.from(JSON.stringify(manifest)));
       });
 
       const jobId = await uploadArchiveToNewJob(ownerToken, corrupt);
       const terminal = await pollImportTerminal(ownerToken, jobId);
       expect(terminal.status).toBe('failed');
-      expect(terminal.errorDetail).toBeTruthy();
+      expect(terminal.errorDetail).toBe(STRINGS.errors.schemaVersionMismatch);
 
       // ZERO writes: the target counts are unchanged — the destructive
       // wipe never ran on a wrong-version archive (AC-593). The owner's
