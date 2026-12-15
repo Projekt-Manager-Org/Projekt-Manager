@@ -202,7 +202,10 @@ export default defineConfig({
   // A retry turns a flake green and hides it. A flake fails the nightly and is
   // triaged like any red (docs/testing/e2e-triage.md).
   retries: 0,
-  workers: process.env.CI ? 1 : undefined,
+  // CI: 2 workers; setup and chromium-mutating pin their own 1. The 4-vCPU
+  // runner also hosts the app, Postgres and MinIO; 4 workers measured no
+  // faster (#1331).
+  workers: process.env.CI ? 2 : undefined,
   reporter: 'html',
   use: {
     baseURL: 'http://localhost:5174',
