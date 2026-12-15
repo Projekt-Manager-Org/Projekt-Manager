@@ -706,8 +706,11 @@ test('AC-585: an unreadable attachment fails the export in the UI — no downloa
   try {
     const projectRes = await page.request.get('/api/projects');
     expect(projectRes.ok()).toBe(true);
-    const projectId = ((await projectRes.json()) as { data: Array<{ id: string }> }).data[0]?.id;
-    if (!projectId) throw new Error('no projects in seed');
+    const project = (
+      (await projectRes.json()) as { data: Array<{ id: string; number: string; title: string }> }
+    ).data[0];
+    if (!project) throw new Error('no projects in seed');
+    const projectId = project.id;
 
     await db.execute(sql`
       INSERT INTO attachments
@@ -730,10 +733,15 @@ test('AC-585: an unreadable attachment fails the export in the UI — no downloa
     await page.getByTestId('export-job-start').click();
 
     // The job terminates `failed`; the dialog shows the error phase and names
-    // the offending row so the operator can act on it.
+    // the attachment by file name and project so the operator can find it.
     const error = page.getByTestId('export-job-error');
     await expect(error).toBeVisible({ timeout: 60_000 });
-    await expect(error).toContainText(badId);
+    await expect(error).toHaveText(
+      STRINGS.dataExchange.exportAttachmentUnreadable(
+        'unreadable.pdf',
+        `${project.number} ${project.title}`,
+      ),
+    );
 
     // The load-bearing assertion: NOTHING downloadable is offered anywhere.
     await expect(page.getByTestId('export-job-ready')).toHaveCount(0);
