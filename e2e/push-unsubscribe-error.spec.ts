@@ -29,10 +29,6 @@ import { STORAGE_STATES } from './storage-states';
  * .getRegistration` so that the native object's prototype method is
  * replaced — this avoids the "non-configurable/non-writable" problem
  * when trying to assign directly to `navigator.serviceWorker`.
- *
- * NOTE: playwright.config.ts MUTATING_TESTS must include
- * `push-unsubscribe-error` for this spec to run in `chromium-mutating`.
- * Until that update lands the spec runs in the `chromium` project.
  */
 
 test.describe.configure({ mode: 'serial' });

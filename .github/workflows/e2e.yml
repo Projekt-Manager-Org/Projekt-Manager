@@ -3,8 +3,8 @@ name: E2E
 # Playwright end-to-end tests: nightly on `main`, plus on demand from the
 # Actions tab ("Run workflow" button). Rationale:
 #
-#   Playwright stays OUT of the push/PR gate. It is a serial
-#   (`workers: 1`) suite costing 14-19 min (measured 2026-11), and the
+#   Playwright stays OUT of the push/PR gate. It costs 13-19 min
+#   (measured 2026-12, 2 workers; the mutating specs stay serial), and the
 #   local record is a long tail of flake-chasing — putting that on the
 #   merge path taxes every PR and blocks merges on failures that are not
 #   the PR's fault.
