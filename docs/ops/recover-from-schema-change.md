@@ -26,7 +26,7 @@ Fresh DB; baseline applies; live schema = `schema.ts`.
 
 ## 2. Reset local stack and reseed
 
-`down -v` removes both named volumes (`pgdata`, `miniodata`); `npm run dev` migrates + reseeds (`SEED=true` in `.env`):
+`down -v` removes both named volumes (`pgdata`, `storage-emulator-data`); `npm run dev` migrates + reseeds (`SEED=true` in `.env`):
 
 ```bash
 docker compose down -v
@@ -34,7 +34,7 @@ docker compose up -d
 npm run dev
 ```
 
-Both volumes go: `pgdata` carries the stale schema; `miniodata` carries orphan objects from prior runs that the sync's pollution gate (`2 × rows + 2`) would reject.
+Both volumes go: `pgdata` carries the stale schema; `storage-emulator-data` carries orphan objects from prior runs that the sync's pollution gate (`2 × rows + 2`) would reject.
 
 See [local-dev.md](local-dev.md) for the local stack overview.
 

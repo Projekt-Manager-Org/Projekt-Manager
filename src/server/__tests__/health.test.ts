@@ -77,7 +77,7 @@ describe('probeHealth', () => {
       throw new Error('db dead');
     });
     const storage = mockStorage(async () => {
-      throw new Error('minio dead');
+      throw new Error('storage dead');
     });
 
     const result = await probeHealth(pool, storage);

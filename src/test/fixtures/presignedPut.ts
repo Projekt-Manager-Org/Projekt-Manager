@@ -1,6 +1,6 @@
 /**
  * Shared helpers for tests that drive the real presigned-PUT flow against
- * MinIO with exactly the URL + headers the server returns from `sign`.
+ * the storage emulator with exactly the URL + headers the server returns from `sign`.
  */
 
 import crypto from 'node:crypto';

@@ -264,11 +264,11 @@ runs:
     #   - seed fixture readFileSync at module load (since fixed to an
     #     inlined JSON import so the specific ENOENT can't recur)
     #
-    # Cheap defence: boot the full stack with the in-stack MinIO standing
+    # Cheap defence: boot the full stack with the in-stack storage emulator standing
     # in as the backup target. Confirm the scheduler logged its
     # registered-jobs lines (catches a schedule-registration regression in
     # scheduleSubcommand), then run one `node backup-runner.js run` cycle
-    # end to end. MinIO is S3-compatible for every call the uploader makes
+    # end to end. The emulator is S3-compatible for every call the uploader makes
     # (PutObject / GetObject / ListObjectsV2), so this exercises the real
     # pipeline including the startup storage probe (AC-799, AC-800) and the
     # ephemeral-pg spawn under the postgres UID. An
@@ -293,24 +293,20 @@ runs:
         POSTGRES_PASSWORD: smoke
         MINIO_ROOT_USER: minioadmin
         MINIO_ROOT_PASSWORD: smoke123
-        # Capability-restricted MinIO app user (#45 / ADR-0022) —
-        # `:?`-gated in the minio overlay because the app must NEVER
-        # run as root. storage-init provisions this user.
-        MINIO_APP_ACCESS_KEY: pmappsmoke
-        MINIO_APP_SECRET_KEY: pmappsmokesecret
-        # Object-storage env consumed by the app. The minio overlay
+        # Object-storage env consumed by the app. The emulator overlay
         # overrides STORAGE_ENDPOINT / STORAGE_PUBLIC_ENDPOINT /
         # STORAGE_REGION for the in-compose target; the base file's
         # `:?` gates need values at parse time so we set them too.
-        # STORAGE_ACCESS_KEY / STORAGE_SECRET_KEY mirror MINIO_APP_*
-        # (the user the app actually runs as).
+        # STORAGE_ACCESS_KEY / STORAGE_SECRET_KEY name the
+        # capability-restricted user (#45 / ADR-0022) storage-init
+        # provisions and the app runs as — never root.
         STORAGE_ENDPOINT: http://storage:9000
         STORAGE_REGION: us-east-1
         STORAGE_BUCKET: projekt-manager
         STORAGE_ACCESS_KEY: pmappsmoke
         STORAGE_SECRET_KEY: pmappsmokesecret
         CLOUDFLARE_API_TOKEN: smoke
-        # Backup target: the app's MinIO bucket and restricted user —
+        # Backup target: the app's emulator bucket and restricted user —
         # the startup probe refuses a credential that can destroy
         # versions (AC-799), so root would crash-loop the container.
         # Endpoint and region come from STORAGE_* via compose.
@@ -321,11 +317,11 @@ runs:
         DOMAIN: smoke.invalid
         WG_BIND_IP: 127.0.0.1
         # COMPOSE_FILE makes every plain `docker compose` call below
-        # implicitly load BOTH the prod base file AND the MinIO mirror
+        # implicitly load BOTH the prod base file AND the storage emulator
         # overlay. The base file alone has no `storage` / `storage-init`
-        # services (prod talks to B2); the smoke test stands MinIO in
+        # services (prod talks to B2); the smoke test stands the emulator in
         # for B2. `:` is the file separator in COMPOSE_FILE on POSIX.
-        COMPOSE_FILE: docker-compose.yml:docker-compose.minio.yml
+        COMPOSE_FILE: docker-compose.yml:docker-compose.storage-emulator.yml
       run: |
         set -euo pipefail
         cleanup() {
@@ -364,7 +360,7 @@ runs:
         # would otherwise dominate the log with ACME retries. Backup
         # waits for storage-init: its startup probe needs the bucket and
         # the restricted user. COMPOSE_FILE in env: above picks up the
-        # minio overlay automatically.
+        # emulator overlay automatically.
         docker compose up -d db storage storage-init app
         echo "::endgroup::"
 
@@ -433,7 +429,7 @@ runs:
         echo "::endgroup::"
 
         echo "::group::Backup refuses a key that can destroy versions? (AC-799)"
-        # The negative half of the startup probe, against MinIO's real
+        # The negative half of the startup probe, against the emulator's real
         # answer: root may delete versions, so `schedule` must exit
         # non-zero before registering any job.
         set +e
@@ -500,7 +496,7 @@ runs:
 
         echo "::group::Run one backup cycle"
         # Full pipeline: env parse, pg_dump, ephemeral-pg verify,
-        # age encrypt, PutObject to MinIO. Expected rc=0 — MinIO
+        # age encrypt, PutObject to the emulator. Expected rc=0 — it
         # is S3-compatible for every call the uploader makes. A
         # non-zero rc here is a real runtime defect the image-build
         # phase did not catch.
@@ -519,7 +515,7 @@ runs:
         echo "$backup_out"
         echo "  exit code: $backup_rc"
         if [ "$backup_rc" != "0" ]; then
-          echo "::error::backup-runner run failed end-to-end against MinIO — see output above"
+          echo "::error::backup-runner run failed end-to-end against the storage emulator — see output above"
           exit 1
         fi
         echo "  backup-runner run completed end-to-end — smoke OK"
@@ -554,7 +550,7 @@ runs:
     # above named it — so this exercises the published bytes, not a
     # separate local build. Why a script and not a vitest case: its header.
     #
-    # It owns its own Postgres and MinIO on a private network with no
+    # It owns its own Postgres and storage emulator on a private network with no
     # published ports, so it needs nothing from the smoke, whose teardown
     # has already run. ~10s, entirely container-to-container.
     #

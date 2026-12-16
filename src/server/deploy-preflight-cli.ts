@@ -269,7 +269,7 @@ async function probeUploadVerb(storage: AttachmentStorageClient, bucket: string)
  * The cap requirement is documented at
  * `docs/ops/object-storage-provisioning.md` (App key table). MinIO
  * does not surface this quirk, so the same probe passes against the
- * dev mirror without any IAM-policy change.
+ * dev storage emulator without any IAM-policy change.
  *
  * Wiring choice — direct SDK rather than `storage.copyFromVersion`:
  * we want explicit per-call timeouts (`requestTimeout`,

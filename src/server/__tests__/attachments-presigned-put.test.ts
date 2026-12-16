@@ -1,5 +1,5 @@
 /**
- * End-to-end coverage of the presigned PUT flow against MinIO.
+ * End-to-end coverage of the presigned PUT flow against the storage emulator.
  *
  * Most integration tests seed bytes via `storage.upload()`; this file
  * fires real `fetch()` PUTs with exactly the URL + headers `sign`
@@ -14,7 +14,7 @@
  *      descriptor is rejected by storage. The metadata arm lives in
  *      `storage-object-metadata.test.ts`.
  *
- * MinIO must be running locally (docker compose up storage).
+ * The storage emulator must be running locally (docker compose up storage).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -54,7 +54,7 @@ async function seededProjectId(ownerToken: string): Promise<string> {
   return p.id;
 }
 
-describe('Attachment presigned PUT — real upload against MinIO', () => {
+describe('Attachment presigned PUT — real upload against the storage emulator', () => {
   let ownerToken: string;
   let projectId: string;
 

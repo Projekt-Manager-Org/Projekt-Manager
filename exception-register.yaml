@@ -36,18 +36,6 @@ exceptions:
     review_by: 2027-03-02
 
   - covers:
-      - renovate-disabled:ghcr.io/projekt-manager-org/minio
-      - renovate-disabled:ghcr.io/projekt-manager-org/mc
-    owner: '@vlzware'
-    reason: >-
-      Frozen self-hosted mirror of the last community MinIO images, the dev and
-      CI storage emulator. Unpatchable HIGH CVEs at that pin (CVE-2026-40344,
-      CVE-2026-41145, CVE-2025-62506), mitigated by scope: dev box and CI only,
-      no real data, loopback ports (ADR-0003 § Dep lifecycle health).
-    drop_when: The storage emulator is replaced; #191 lists the reopen triggers (last checked 2026-09-25).
-    review_by: 2026-12-24
-
-  - covers:
       - renovate-allowed-versions:@cantoo/pdf-lib
     owner: '@vlzware'
     reason: >-

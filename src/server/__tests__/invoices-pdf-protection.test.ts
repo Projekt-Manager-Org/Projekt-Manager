@@ -10,7 +10,7 @@
  *     404 and change nothing; bulk fetch rejects the batch with 422. The
  *     invoice's own PDF route keeps serving the bytes.
  *   - AC-710: its object is written with a per-object Compliance lock of
- *     `INVOICE_OBJECT_LOCK_DAYS`. The restricted MinIO user cannot read
+ *     `INVOICE_OBJECT_LOCK_DAYS`. The restricted emulator user cannot read
  *     retention back (no `s3:GetObjectRetention`, parity with the B2 app
  *     key), so the arm captures the outgoing `PutObjectCommand`; the
  *     issuance succeeding against that user proves the provider accepted

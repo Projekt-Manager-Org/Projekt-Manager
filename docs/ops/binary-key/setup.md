@@ -15,7 +15,7 @@ End-to-end provisioning for a fresh VPS. Rotation has its own walkthrough: [rota
 
 - Provisioned per [server-setup.md](../server-setup.md) — Docker Engine, `age`, `deploy` user, repo cloned at `/opt/projekt-manager`.
 - Backup identity already provisioned ([docs/ops/backup/setup.md](../backup/setup.md)) — the binary identity is the second of the two operator-loaded keys.
-- `docker compose` stack is running (`app`, `db`, `storage`, `storage-init`, `caddy`, `backup`).
+- `docker compose` stack is running (`app`, `db`, `caddy`, `backup`).
 - `/opt/projekt-manager/secrets.env.age` exists and is decryptable with the known passphrase.
 
 Runtime versions are not pinned here — [CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements) owns that.

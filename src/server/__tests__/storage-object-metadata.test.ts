@@ -16,7 +16,7 @@
  *
  * Objects are read with raw S3 commands (`storageObjectMetadata.ts`), not
  * the app's storage client, so the assertions are independent of the
- * code under test. Runs against MinIO.
+ * code under test. Runs against the storage emulator.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

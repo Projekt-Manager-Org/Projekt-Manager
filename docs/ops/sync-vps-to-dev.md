@@ -1,8 +1,8 @@
 # Sync VPS → Dev
 
-Destructively overwrites the operator's local dev Postgres database and MinIO bucket with whatever is on the VPS. Mirror of [sync-dev-to-vps.md](sync-dev-to-vps.md) for the opposite direction.
+Destructively overwrites the operator's local dev Postgres database and emulator bucket with whatever is on the VPS. Mirror of [sync-dev-to-vps.md](sync-dev-to-vps.md) for the opposite direction.
 
-The VPS bucket is Backblaze B2 since the ddff944 topology switch (ADR-0022); the local dev mirror is MinIO. The VPS-side dump helper reads B2 credentials from the running app container's env — no `secrets.env.age` decryption needed during a sync.
+The VPS bucket is Backblaze B2 since the ddff944 topology switch (ADR-0022); the local dev mirror is the storage emulator. The VPS-side dump helper reads B2 credentials from the running app container's env — no `secrets.env.age` decryption needed during a sync.
 
 ```
 VPS (over SSH)                                    operator workstation
@@ -18,7 +18,7 @@ VPS (over SSH)                                    operator workstation
     │                                                   │
     │                                    terminate stray backends
     │                                    psql < db.sql, drop hidden rows
-    │                                    restore-bucket-objects.py → MinIO
+    │                                    restore-bucket-objects.py → emulator
     │                                      (header + metadata from rows, version-id UPDATEs)
 ```
 
@@ -71,7 +71,7 @@ Overrides via env:
 5. `rsync -az` the VPS temp directory down to local.
 6. On VPS: [`rewrap-dek-envelopes.sh`](../../scripts/ops/rewrap-dek-envelopes.sh) re-wraps every DEK envelope to the dev `BINARY_AGE_RECIPIENT`; the UPDATEs are appended to the dump. Aborts unless every envelope was re-wrapped.
 7. Locally: `pg_terminate_backend` on every `projekt_manager` connection except our own, `psql -v ON_ERROR_STOP=1 < db.sql`, then drop `hidden` rows.
-8. Locally: [`restore-bucket-objects.py`](../../scripts/ops/restore-bucket-objects.py) writes the pulled bucket into local MinIO (root creds from the local `storage` container) and repoints `version_id` / `thumb_version_id` at the new versions.
+8. Locally: [`restore-bucket-objects.py`](../../scripts/ops/restore-bucket-objects.py) writes the pulled bucket into the local emulator (root creds from the local `storage` container) and repoints `version_id` / `thumb_version_id` at the new versions.
 9. Trap-based cleanup: removes `/tmp/pm-rsync-<ts>/` on both ends regardless of outcome.
 
 ### Binaries
@@ -87,7 +87,7 @@ The VPS-side dump holds a consistent snapshot (pg_dump's default single-transact
 ## What gets overwritten
 
 - Local Postgres database `projekt_manager` — every table dropped and recreated.
-- Local MinIO bucket `projekt-manager` — every synced object written as a new version; objects absent on VPS get a delete marker.
+- Local emulator bucket `projekt-manager` — every synced object written as a new version; objects absent on VPS get a delete marker.
 
 Untouched: local filesystem, `.env`, VAPID private key under `data/.vapid/`, any `npm run dev` process state (but its open connections are terminated).
 

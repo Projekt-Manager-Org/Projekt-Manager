@@ -1,6 +1,6 @@
-# Object storage provisioning (Backblaze B2 + MinIO dev parity)
+# Object storage provisioning (Backblaze B2 + storage emulator parity)
 
-[ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md) requires a versioned bucket with Compliance Object Lock plus a `daysFromHidingToDeleting` lifecycle rule. The app key cannot destroy versions — destruction is a provider-side lifecycle action only. This runbook captures the bucket and key configuration in prod (Backblaze B2) and the dev mirror (MinIO).
+[ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md) requires a versioned bucket with Compliance Object Lock plus a `daysFromHidingToDeleting` lifecycle rule. The app key cannot destroy versions — destruction is a provider-side lifecycle action only. This runbook captures the bucket and key configuration in prod (Backblaze B2) and the dev mirror (the storage emulator).
 
 ## Sizing dials
 
@@ -246,9 +246,9 @@ aws --endpoint-url "$EP" s3api copy-object \
 
 If every step matches the expected output, the bucket is provisioned correctly and the boot-time probe will pass on first request. If any step deviates: fix in the B2 console (Object Lock and Lifecycle have inline editors), then re-verify before deploying. The probe is fail-closed by design — there is no "deploy and patch in place" path.
 
-## Dev-MinIO parity
+## Storage emulator parity
 
-Local dev uses MinIO behind the same `STORAGE_*` env interface. The dev bucket mirrors the B2 surface — versioning, object-lock with default retention, lifecycle — AND the credential capability split, so dev tests catch divergence on either axis before prod.
+Dev and CI use the storage emulator ([ADR-0022 § Amendments](../adr/0022-binary-storage-b2-compliance-object-lock.md#amendments)) behind the same `STORAGE_*` env interface. The dev bucket mirrors the B2 surface — versioning, object-lock with default retention, lifecycle — AND the credential capability split, so dev tests catch divergence on either axis before prod.
 
 `docker/init-storage.sh` runs once on `docker compose up` and ensures:
 
@@ -256,9 +256,9 @@ Local dev uses MinIO behind the same `STORAGE_*` env interface. The dev bucket m
 - Versioning enabled.
 - Default Compliance retention = `R` days.
 - Lifecycle rule `daysFromHidingToDeleting = L`.
-- A capability-restricted MinIO user `${MINIO_APP_ACCESS_KEY}` exists with a bucket-scoped IAM policy named `projekt-manager-app` attached.
+- A capability-restricted user `${STORAGE_ACCESS_KEY}` exists with a bucket-scoped IAM policy named `projekt-manager-app` attached.
 
-The B2 prod recipe (separate restricted app key created via `b2 key create … readBuckets,readBucketLifecycleRules,readBucketRetentions,listFiles,readFiles,writeFiles`) and the MinIO dev recipe (separate restricted IAM user created via `mc admin user add` + `mc admin policy attach`) are now structurally parallel — both grant the boot probe enough access to read versioning + Object Lock + lifecycle, both deny version destruction at the credential layer, so the boot-time capability self-test in `src/server/storage/safety.ts` exercises the same defense in both environments. The app **never** runs as the MinIO root user; root credentials only exist to provision the MinIO process and the app user.
+The B2 prod recipe (separate restricted app key created via `b2 key create … readBuckets,readBucketLifecycleRules,readBucketRetentions,listFiles,readFiles,writeFiles`) and the emulator recipe (separate restricted IAM user created via `mc admin user add` + `mc admin policy attach`) are now structurally parallel — both grant the boot probe enough access to read versioning + Object Lock + lifecycle, both deny version destruction at the credential layer, so the boot-time capability self-test in `src/server/storage/safety.ts` exercises the same defense in both environments. The app **never** runs as the emulator root user; root credentials only exist to run the emulator and provision the app user.
 
 The IAM policy the init script applies (allow list mirrors the B2 app key's `readFiles, writeFiles, listFiles`):
 
@@ -305,11 +305,11 @@ Override per-developer in `.env`:
 ```bash
 STORAGE_OBJECT_LOCK_DAYS=7              # longer trash window during exploratory work
 STORAGE_LIFECYCLE_HIDE_TO_DELETE_DAYS=14
-MINIO_APP_ACCESS_KEY=pmapp              # username for the app user (default in .env.example)
-MINIO_APP_SECRET_KEY=pmappsecret        # password for the app user (default in .env.example)
+STORAGE_ACCESS_KEY=pmapp                # username for the app user (default in .env.example)
+STORAGE_SECRET_KEY=pmappsecret          # password for the app user (default in .env.example)
 ```
 
-`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` continue to provision the MinIO process and run the init script as the privileged caller — they are NEVER set as `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` on the app container. The compose file `:?`-gates `MINIO_APP_ACCESS_KEY` and `MINIO_APP_SECRET_KEY` so a missing value fails the deploy at parse time rather than booting the app under root credentials by accident.
+`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` run the emulator and the init script as the privileged caller — they are NEVER set as `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY`. The emulator overlay `:?`-gates `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY` so a missing value fails at parse time rather than booting the app under root credentials by accident.
 
 ## Boot-time safety probe
 

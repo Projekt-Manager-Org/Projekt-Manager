@@ -95,7 +95,7 @@ jobs:
       STORAGE_BUCKET: projekt-manager
       # Isolated bucket the Playwright suite targets via playwright.config.ts.
       # Provisioned alongside STORAGE_BUCKET by docker/init-storage.sh in the
-      # "Start MinIO" step below; the dev bucket exists only because the
+      # "Start storage emulator" step below; the dev bucket exists only because the
       # boot-time bucket-safety probe runs against it before playwright
       # overrides the value for the test runs themselves.
       STORAGE_BUCKET_E2E: projekt-manager-e2e
@@ -133,14 +133,14 @@ jobs:
       # by different `age` builds.
       - uses: ./.github/actions/install-age
 
-      # Storage — MinIO + full bucket/IAM provisioning. Rationale, image
+      # Storage — the emulator + full bucket/IAM provisioning. Rationale, image
       # pins and readiness handling live in the action; see
-      # .github/actions/start-minio/action.yml. The boot-time bucket-safety
+      # .github/actions/start-storage-emulator/action.yml. The boot-time bucket-safety
       # probe in src/server/storage/safety.ts runs in start.ts and refuses to
       # serve without the full bucket+user shape, so `npm run dev` (started by
       # Playwright's webServer block) cannot boot without this step.
-      - name: Start MinIO
-        uses: ./.github/actions/start-minio
+      - name: Start storage emulator
+        uses: ./.github/actions/start-storage-emulator
         with:
           storage_bucket: projekt-manager
           storage_bucket_e2e: projekt-manager-e2e

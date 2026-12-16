@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Destructively overwrite the local dev Postgres database and MinIO bucket
+# Destructively overwrite the local dev Postgres database and emulator bucket
 # with whatever is currently on the VPS. Mirror of scripts/sync-dev-to-vps.sh
 # for the opposite direction. See docs/ops/sync-vps-to-dev.md for the
 # runbook, preconditions, and failure modes.
@@ -12,15 +12,15 @@
 # Topology note: prod's bucket is on Backblaze B2 since ddff944 (ADR-0022);
 # the VPS-side dump helper reads B2 credentials from the running app
 # container's env and pulls the bucket via mc. The local restore writes
-# into the dev MinIO mirror (docker-compose.minio.yml).
+# into the dev storage emulator (docker-compose.storage-emulator.yml).
 #
 # Binaries stay usable on dev (#632): the DEK envelopes are re-wrapped to
 # the dev recipient on the VPS, inside the app container that holds the
 # operator-loaded identity (scripts/ops/rewrap-dek-envelopes.sh); only the
-# dev public recipient crosses SSH. The objects are written to MinIO
+# dev public recipient crosses SSH. The objects are written to the emulator
 # rebuilt from the restored rows (envelope header, metadata) with the dev
 # invoice lock, and
-# the rows point at the new MinIO versions
+# the rows point at the new emulator versions
 # (scripts/ops/restore-bucket-objects.py). Hidden (Papierkorb) rows are
 # dropped: the bucket dump holds no bytes for them.
 #
@@ -31,7 +31,7 @@
 # Preconditions (enforced):
 #   - ssh hetzner is reachable as the deploy user
 #   - local docker compose stack has `db` and `storage` running (the
-#     `storage` service is the dev MinIO mirror)
+#     `storage` service is the dev storage emulator)
 #   - the baseline migration hash matches between local and VPS, and the
 #     VPS DB's baseline ledger entry matches it
 #   - the VPS DB has at least one user (would be pointless to pull an
@@ -41,7 +41,7 @@
 #
 # What gets overwritten on LOCAL:
 #   - Postgres database `projekt_manager` (all tables DROPped and recreated)
-#   - Local MinIO bucket `projekt-manager` (every synced object written as
+#   - Local emulator bucket `projekt-manager` (every synced object written as
 #     a new version; objects absent on VPS get a delete marker)
 #
 # Stopping `npm run dev` first is optional. The script terminates any
@@ -56,16 +56,14 @@ set -euo pipefail
 
 SSH_TARGET="${SSH_TARGET:-hetzner}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-# Local MinIO bucket name — the VPS bucket name lives in the VPS app
+# Local emulator bucket name — the VPS bucket name lives in the VPS app
 # container's env (read by scripts/ops/sync-dump-vps.sh) since prod is
 # Backblaze B2 with an operator-chosen bucket name (typically
 # `prmng-object-storage`).
 LOCAL_BUCKET="projekt-manager"
 COMPOSE_PROJECT="projekt-manager"
-# Must match docker/init-storage.sh. Used on the VPS for the bucket dump.
-# Tag drift would break it silently; kept literal to match the forward
-# script.
-MC_IMAGE="ghcr.io/projekt-manager-org/mc:RELEASE.2025-08-13T08-35-41Z@sha256:eb4ea9884b77704230e2423e9004d2fa738dc272876b9cc41a297d29443b8780"
+# shellcheck source=scripts/lib/storage-emulator-images.sh
+. "$REPO_DIR/scripts/lib/storage-emulator-images.sh" "$REPO_DIR"
 
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 LOCAL_TMP="/tmp/pm-rsync-$TS"
@@ -209,8 +207,8 @@ if [ -z "$LOCAL_STORAGE_ENDPOINT" ]; then
   echo "ERROR: STORAGE_ENDPOINT is missing from .env." >&2
   exit 1
 fi
-LOCAL_MINIO_USER=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
-LOCAL_MINIO_PASS=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)
+LOCAL_EMULATOR_USER=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
+LOCAL_EMULATOR_PASS=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)
 if ! python3 -c 'import boto3' 2>/dev/null; then
   echo "ERROR: python3 with boto3 is required (python3-boto3, CONTRIBUTING.md § Runtime Requirements)." >&2
   exit 1
@@ -222,7 +220,7 @@ Preflight passed.
 
 This command will DESTRUCTIVELY OVERWRITE LOCAL:
   - Postgres database: projekt_manager (all tables dropped and recreated)
-  - MinIO bucket:      $LOCAL_BUCKET (objects absent on VPS get a delete
+  - Emulator bucket:   $LOCAL_BUCKET (objects absent on VPS get a delete
                        marker; invoice PDFs are locked for
                        INVOICE_OBJECT_LOCK_DAYS=$DEV_INVOICE_LOCK_DAYS (.env))
 
@@ -242,7 +240,7 @@ echo "[5/10] Dumping VPS state..."
 # db.sql and bucket/ under $REMOTE_TMP on the VPS.
 REMOTE_DUMP_STARTED=1
 ssh "$SSH_TARGET" \
-  "REMOTE_TMP='$REMOTE_TMP' MC_IMAGE='$MC_IMAGE' COMPOSE_PROJECT='$COMPOSE_PROJECT' bash -s" \
+  "REMOTE_TMP='$REMOTE_TMP' MC_IMAGE='$STORAGE_EMULATOR_MC_IMAGE' COMPOSE_PROJECT='$COMPOSE_PROJECT' bash -s" \
   < "$REMOTE_SCRIPT"
 
 echo "[6/10] Transferring from VPS..."
@@ -304,20 +302,20 @@ docker exec "${COMPOSE_PROJECT}-db-1" \
   >/dev/null
 
 echo "[9/10] Restoring local object storage..."
-# Write the bucket dump to local MinIO, each object rebuilt from the
+# Write the bucket dump to the local emulator, each object rebuilt from the
 # restored row (#632, as #627 for the forward direction): the dumped
 # envelope headers are wrapped to the VPS key, and the plain directory
 # holds no metadata. The helper writes new
 # versions and delete markers only, and emits the UPDATEs that point
-# version_id / thumb_version_id at the MinIO versions — the B2 ids from
+# version_id / thumb_version_id at the emulator versions — the B2 ids from
 # the dump mean nothing here. Connection values were read in [4/10].
 docker exec -i "${COMPOSE_PROJECT}-db-1" \
   psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 -tA -F $'\t' \
   < "$REPO_DIR/scripts/ops/restore-bucket-objects.sql" > "$LOCAL_TMP/objects.tsv"
 B2_ENDPOINT="$LOCAL_STORAGE_ENDPOINT" \
 B2_BUCKET="$LOCAL_BUCKET" \
-B2_KEY="$LOCAL_MINIO_USER" \
-B2_SECRET="$LOCAL_MINIO_PASS" \
+B2_KEY="$LOCAL_EMULATOR_USER" \
+B2_SECRET="$LOCAL_EMULATOR_PASS" \
 SOURCE_DIR="$LOCAL_TMP/bucket" \
 INVOICE_OBJECT_LOCK_DAYS="$DEV_INVOICE_LOCK_DAYS" \
 OBJECTS_TSV="$LOCAL_TMP/objects.tsv" \

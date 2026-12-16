@@ -37,7 +37,7 @@
  * routes additionally require BINARY_AGE_RECIPIENT. They only check
  * presence and construct an `S3Client` (no I/O at construction), so the
  * placeholder values below satisfy them — which is also why the CI check
- * needs no DB/MinIO services.
+ * needs no DB/storage services.
  *
  * The route reads this shares with `generate-api-surface.ts` — which gate
  * reaches a route, what rule it enforces, which HEAD routes are Fastify's

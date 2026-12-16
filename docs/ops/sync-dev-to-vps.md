@@ -2,14 +2,14 @@
 
 Destructively overwrites the VPS's Postgres database and object-storage bucket with whatever is in the operator's local dev stack. Useful while the VPS holds no production data and the iteration requires quickly mirroring local state (seed users, demo customers/projects, attachments) to a live deployment for end-to-end validation.
 
-The local dev mirror is MinIO (via `docker-compose.minio.yml`); the VPS bucket is Backblaze B2 since the ddff944 topology switch (ADR-0022). The script reads VPS B2 credentials from the running app container's env — no `secrets.env.age` decryption needed during a sync.
+The local dev mirror is the storage emulator (via `docker-compose.storage-emulator.yml`); the VPS bucket is Backblaze B2 since the ddff944 topology switch (ADR-0022). The script reads VPS B2 credentials from the running app container's env — no `secrets.env.age` decryption needed during a sync.
 
 ```
 operator workstation                              VPS (over SSH)
   docker compose running (dev overlay via .env COMPOSE_FILE)  docker compose running (deploy flow)
     │                                                   │
     │  pg_dump (plain SQL) ──┐                          │
-    │  mc mirror MinIO → dir │                          │
+    │  mc mirror emu → dir   │                          │
     │                        ├─ rsync ──►  /tmp/pm-sync-<ts>/
     │                                                   │
     │                           ssh bash -s ──► pause backup
@@ -70,14 +70,14 @@ End-to-end typical timing on a small dataset: ~40 seconds. The app container sta
 1. Preflight — SSH, local stack, schema parity (files and local DB ledger), non-empty local DB.
 2. Refuses without `--i-know`; prints exactly what will be overwritten.
 3. `pg_dump --clean --if-exists --no-owner --no-acl` into `/tmp/pm-sync-<ts>/db.sql`.
-4. `mc mirror --overwrite --remove` local MinIO bucket into `/tmp/pm-sync-<ts>/bucket/`.
+4. `mc mirror --overwrite --remove` local emulator bucket into `/tmp/pm-sync-<ts>/bucket/`.
 5. `rsync -az` the temp directory to the VPS.
 6. On VPS: read STORAGE\_\* from the running `app` container's env → pause `backup` if running → `pg_terminate_backend` on the app's connections to `projekt_manager` → `psql -v ON_ERROR_STOP=1 < db.sql` → write the dump to B2 (`scripts/ops/restore-bucket-objects.py`, below) and point `attachments.version_id` at the new versions → unpause `backup` → poll `/api/health` for 60s.
 7. Trap-based cleanup: unpauses `backup` even on failure; removes `/tmp/pm-sync-<ts>/` on both ends.
 
 A directory holds no S3 user metadata, and each dumped body opens with an envelope wrapped to the dev key, so the dump is not self-describing for the VPS (AC-439). The restore rebuilds each object from its restored row: the body header from the envelope re-wrapped to the VPS recipient, the format version, the number of the invoice rendering the PDF. A version-1 object (envelope in metadata) is converted to version 2, its row updated. Synced objects therefore decrypt with the VPS's binary identity alone, so the recovery tool works on them like on app-written ones. An invoice PDF also gets the VPS app's own `INVOICE_OBJECT_LOCK_DAYS` lock from the sync time, as on issuance; keep that value short on staging, or synced test invoices stay locked for as long. The sync refuses to run while it is unset, since the app then locks for its production default of 3650 days. A dumped file without an `attachments` row, or with a `pending` one, is not shipped (WARN); the `__probe/` deploy-probe namespace is neither shipped nor removed.
 
-Credentials on both ends are read from the running containers' env: local MinIO via `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` on the `storage` container; VPS B2 via `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` (and the bucket name + endpoint) on the `app` container. Neither side needs `secrets.env.age` decrypted during the sync.
+Credentials on both ends are read from the running containers' env: the local emulator via `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` on the `storage` container; VPS B2 via `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` (and the bucket name + endpoint) on the `app` container. Neither side needs `secrets.env.age` decrypted during the sync.
 
 ## What gets overwritten
 

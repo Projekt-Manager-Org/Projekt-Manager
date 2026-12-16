@@ -1,4 +1,4 @@
-# MinIO mirror overlay — adds an in-compose MinIO that stands in for
+# Storage emulator overlay — adds an in-compose S3 server that stands in for
 # Backblaze B2 in non-prod environments.
 #
 # Production uses `docker-compose.yml` alone and talks to a real B2
@@ -7,8 +7,8 @@
 # split) are exercised against the same S3-compatible surface in both.
 #
 # Loaded by:
-#   - dev: `-f docker-compose.yml -f docker-compose.minio.yml -f docker-compose.dev.yml`
-#   - CI runtime smoke (.github/workflows/ci.yml): `-f docker-compose.yml -f docker-compose.minio.yml`
+#   - dev: `-f docker-compose.yml -f docker-compose.storage-emulator.yml -f docker-compose.dev.yml`
+#   - CI runtime smoke (.github/workflows/ci.yml): `-f docker-compose.yml -f docker-compose.storage-emulator.yml`
 #
 # Without this overlay the base file's app service has no `storage-init`
 # dependency and `STORAGE_ENDPOINT` must be operator-supplied (e.g. the
@@ -18,7 +18,7 @@ services:
   app:
     environment:
       # Override the operator-supplied STORAGE_* values from the base
-      # file with the in-compose MinIO targets. Compose merges per-key,
+      # file with the in-compose emulator targets. Compose merges per-key,
       # so these win over the base file's `${STORAGE_ENDPOINT:?…}`
       # interpolation (which still has to resolve at base-parse time —
       # `.env.example` and the CI smoke step provide a placeholder).
@@ -32,29 +32,29 @@ services:
     depends_on:
       # Re-add the storage-init dependency that the base file omits in
       # the prod-against-B2 topology. The init container provisions the
-      # MinIO bucket (Object Lock, lifecycle, capability-restricted app
+      # emulator bucket (Object Lock, lifecycle, capability-restricted app
       # user) before the app boots its safety probe.
       storage-init:
         condition: service_completed_successfully
 
   storage:
-    image: ghcr.io/projekt-manager-org/minio:RELEASE.2025-09-07T16-13-09Z@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2
+    # Silo, a maintained MinIO fork (ADR-0022 § Amendments). Renovate keeps
+    # the `linux/amd64` digest. scripts/lib/storage-emulator-images.sh hands
+    # this pin and storage-init's to every other launcher.
+    image: docker.io/pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:9496bc4e1078e8e1e66d78dc61a4bea12a75b80593dac4bf46ec2080eaac9f0c
     mem_limit: 512m
-    # Every MinIO launcher pins `--console-address` (#524). Unset, MinIO picks a
+    # Every emulator launcher pins `--console-address` (#524). Unset, MinIO picks a
     # random free port and binds it later without holding it — anything taking
     # that port in between makes startup fatal ("port is already in use"). A
     # fixed port below the kernel's ephemeral range is never handed out that way.
     command: server /data --console-address ":9001"
     volumes:
-      - miniodata:/data
+      - storage-emulator-data:/data
     ports:
-      # S3 API — published so the host (browser, vitest, npm run dev) reaches MinIO.
+      # S3 API — published so the host (browser, vitest, npm run dev) reaches the emulator.
       #
-      # Loopback, NOT 0.0.0.0. The image is frozen on an archived upstream
-      # carrying write-access advisories with no OSS fix, so narrowing scope
-      # is the only mitigation available — see ADR-0003 § Dep lifecycle
-      # health for the advisories and the accepted residual risk.
-      #
+      # Loopback, NOT 0.0.0.0: dev credentials are public (`.env.example`,
+      # CI workflows), so nothing beyond this host should reach the port.
       # Costs nothing: every host-side consumer already uses `localhost:9000`.
       # Cross-machine dev needs `STORAGE_PUBLIC_ENDPOINT` retargeted anyway —
       # override the bind here in that case, and accept the exposure.
@@ -73,7 +73,7 @@ services:
     restart: unless-stopped
 
   storage-init:
-    image: ghcr.io/projekt-manager-org/mc:RELEASE.2025-08-13T08-35-41Z@sha256:eb4ea9884b77704230e2423e9004d2fa738dc272876b9cc41a297d29443b8780
+    image: docker.io/pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:4c0857dc33ddfbf0309e79f6cdd30ba6a71e74a2079dfffc57e11f0cfa0caef8
     depends_on:
       - storage
     entrypoint: /bin/sh
@@ -92,11 +92,9 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
       # Capability-restricted app user the init script provisions
-      # (#45 / ADR-0022). The script reads MINIO_APP_* and the app
-      # then runs as that user via the base file's STORAGE_ACCESS_KEY /
-      # STORAGE_SECRET_KEY (mirrored from these values in `.env`).
-      MINIO_APP_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY:?MINIO_APP_ACCESS_KEY must be set}
-      MINIO_APP_SECRET_KEY: ${MINIO_APP_SECRET_KEY:?MINIO_APP_SECRET_KEY must be set}
+      # (#45 / ADR-0022): the same credential the app runs as.
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY must be set}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY must be set}
       # Must match the app's STORAGE_BUCKET — both services point at
       # the same name so the init script provisions what the app reads.
       STORAGE_BUCKET: ${STORAGE_BUCKET:?STORAGE_BUCKET must be set}
@@ -123,4 +121,4 @@ services:
     restart: 'no'
 
 volumes:
-  miniodata:
+  storage-emulator-data:

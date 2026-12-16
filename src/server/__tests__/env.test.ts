@@ -93,7 +93,7 @@ function makeEnv(overrides: Partial<Env>): Env {
 }
 
 /**
- * `assertAppServerEnv` — the app-server-only presence check for the MinIO
+ * `assertAppServerEnv` — the app-server-only presence check for the S3
  * storage surface. The shared schema keeps STORAGE_* optional so the
  * backup-runner CLI can share validateEnvRuntime(); this guard restores the
  * fail-fast semantic where it matters (start.ts) without forcing the

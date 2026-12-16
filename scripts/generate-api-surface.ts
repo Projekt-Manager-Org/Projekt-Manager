@@ -63,7 +63,7 @@
  * Route registration requires a truthy `db`, and the placeholder env
  * below satisfies the presence checks registration performs without any
  * of it being dereferenced — the same seam `generate-openapi.ts`
- * documents at length, which is why this check needs no DB/MinIO either.
+ * documents at length, which is why this check needs no DB/storage either.
  *
  * Exit codes: 0 success / in-sync; 1 drift found (--check only); 2
  * toolchain error (doc file unreadable, markers missing, the app failed

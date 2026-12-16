@@ -133,8 +133,8 @@ jobs:
   # ---------------------------------------------------------------
   # Static-analysis pillar. Runs in parallel with `check-shard`
   # below — both are required gates, but they share no runner state.
-  # No postgres service, no MinIO; only the npm cache + the static
-  # checkers. Build also lives here because it has no DB/MinIO
+  # No postgres service, no storage emulator; only the npm cache + the static
+  # checkers. Build also lives here because it has no DB/storage
   # dependency and we want the test shards' critical path to be
   # tests only.
   #
@@ -413,7 +413,7 @@ jobs:
           POSTGRES_PASSWORD: placeholder
           # Object-storage env, all `:?`-gated in the base file because
           # values are operator-supplied per provider (B2 in prod, the
-          # in-compose MinIO mirror in dev). Real deploys source them
+          # in-compose storage emulator in dev). Real deploys source them
           # from `.env` (operator config) and `secrets.env.age` (the
           # secret half).
           STORAGE_ENDPOINT: http://placeholder:9000
@@ -421,13 +421,11 @@ jobs:
           STORAGE_BUCKET: placeholder
           STORAGE_ACCESS_KEY: placeholder
           STORAGE_SECRET_KEY: placeholder
-          # MinIO root + restricted-app credentials — only consumed by
-          # the minio overlay. `:?`-gated there for the same operator-
-          # must-supply reason.
+          # Emulator root credentials — only consumed by the emulator
+          # overlay. `:?`-gated there for the same operator-must-supply
+          # reason.
           MINIO_ROOT_USER: placeholder
           MINIO_ROOT_PASSWORD: placeholder
-          MINIO_APP_ACCESS_KEY: placeholder
-          MINIO_APP_SECRET_KEY: placeholder
           CLOUDFLARE_API_TOKEN: placeholder
           # APP_IMAGE_TAG is `:?`-gated — mutable branch tag defaults
           # were removed. A placeholder lets `docker compose config`
@@ -455,8 +453,8 @@ jobs:
             fi
           }
           check "prod compose" -f docker-compose.yml
-          check "prod + minio overlay" -f docker-compose.yml -f docker-compose.minio.yml
-          check "prod + minio + dev overlays" -f docker-compose.yml -f docker-compose.minio.yml -f docker-compose.dev.yml
+          check "prod + emulator overlay" -f docker-compose.yml -f docker-compose.storage-emulator.yml
+          check "prod + emulator + dev overlays" -f docker-compose.yml -f docker-compose.storage-emulator.yml -f docker-compose.dev.yml
           # Exercise the backup profile once so variable substitution
           # inside the backup service's environment block is covered.
           check "prod compose, backup profile" -f docker-compose.yml --profile backup
@@ -464,13 +462,13 @@ jobs:
           # service's `build:` stanza lives. The prod-only case above
           # never renders it, so a typo in its context/args would ship
           # unnoticed until a developer ran the build by hand.
-          check "dev overlays, backup profile" -f docker-compose.yml -f docker-compose.minio.yml -f docker-compose.dev.yml --profile backup
+          check "dev overlays, backup profile" -f docker-compose.yml -f docker-compose.storage-emulator.yml -f docker-compose.dev.yml --profile backup
           echo "Compose files validated."
 
           # Dev publishes on loopback only (#826, #838): a port without a
           # host IP listens on every interface, and Docker's published
           # ports bypass ufw. Every profile, so a gated service counts too.
-          exposed=$(docker compose -f docker-compose.yml -f docker-compose.minio.yml -f docker-compose.dev.yml \
+          exposed=$(docker compose -f docker-compose.yml -f docker-compose.storage-emulator.yml -f docker-compose.dev.yml \
             --profile '*' config --format json \
             | jq -r '.services | to_entries[] | .key as $s
                 | (.value.ports // [])[] | select(.host_ip != "127.0.0.1")
@@ -535,7 +533,7 @@ jobs:
       # action.yml files — auto-discovery skips them, and passing one
       # explicitly parses it as a workflow (`"jobs" section is missing`).
       # Nothing lints an inline `run:` body in an action.yml, so a
-      # composite's procedure belongs in a sibling .sh (start-minio,
+      # composite's procedure belongs in a sibling .sh (start-storage-emulator,
       # install-age) — the step above then covers it.
       #
       # --severity=warning matches the shellcheck step's threshold; without
@@ -578,14 +576,14 @@ jobs:
 
       # docs/api/openapi.json is generated from the native Fastify route
       # `schema:` blocks, not hand-authored. The generator self-provisions
-      # its env placeholders, so this needs no DB/MinIO.
+      # its env placeholders, so this needs no DB/storage.
       - name: OpenAPI doc drift check
         run: npm run check:openapi
 
       # The endpoint table in docs/api/README.md is generated from the
       # routes buildApp() registers, and its Auth / Access / Rate limit
       # columns are read off the gates themselves. Same self-provisioned
-      # env as the OpenAPI check, so no DB/MinIO here either.
+      # env as the OpenAPI check, so no DB/storage here either.
       - name: API surface drift check
         run: npm run check:api-surface
 
@@ -727,17 +725,17 @@ jobs:
       # pad the test shards' critical path. `npm run build` is
       # `tsc --noEmit && vite build && build:server` — the tsc step
       # duplicates the Type check above, accepted ~5s of dup for the
-      # cleaner job graph. No DB/MinIO needed.
+      # cleaner job graph. No DB/storage needed.
       - name: Build
         run: npm run build
 
   # ---------------------------------------------------------------
   # Test pillar — sharded across 2 runners to halve the wall-clock.
-  # Each shard owns its own postgres service + MinIO; per-fork DB
+  # Each shard owns its own postgres service + storage emulator; per-fork DB
   # isolation in src/test/integration-setup.ts already prevents
   # cross-fork collisions WITHIN a shard, and cross-shard collisions
   # are impossible because each shard runs on its own runner (= its
-  # own postgres / MinIO instances).
+  # own postgres / storage emulator instances).
   #
   # The aggregator job below (`check`) is the stable required-check
   # name the Ruleset depends on — shard-count changes only touch its
@@ -819,15 +817,15 @@ jobs:
       - name: Install python3-boto3
         run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-boto3
 
-      # Storage — MinIO + full bucket/IAM provisioning. Rationale, image
+      # Storage — the emulator + full bucket/IAM provisioning. Rationale, image
       # pins and readiness handling live in the action; see
-      # .github/actions/start-minio/action.yml. The boot-time bucket-safety
+      # .github/actions/start-storage-emulator/action.yml. The boot-time bucket-safety
       # probe in src/server/storage/safety.ts plus the integration arm of
       # src/server/__tests__/storage-safety.test.ts run end-to-end against
-      # this MinIO — without the full provisioning the probe correctly
+      # this emulator — without the full provisioning the probe correctly
       # fail-closes and CI stops before any test executes.
-      - name: Start MinIO
-        uses: ./.github/actions/start-minio
+      - name: Start storage emulator
+        uses: ./.github/actions/start-storage-emulator
         with:
           storage_bucket: projekt-manager
           # Isolated bucket the vitest integration suite targets via
@@ -838,7 +836,7 @@ jobs:
           storage_bucket_test: projekt-manager-test
           # Must match STORAGE_ACCESS_KEY / STORAGE_SECRET_KEY below — the
           # capability self-test asserts vitest runs as the restricted app
-          # user, not as MinIO root.
+          # user, not as emulator root.
           app_access_key: pmappci
           app_secret_key: pmappcisecret
 
@@ -866,7 +864,7 @@ jobs:
           STORAGE_BUCKET: projekt-manager
           # Isolated bucket the integration suite re-points STORAGE_BUCKET
           # at (src/test/integration-setup.ts §3). Set explicitly here —
-          # matching the docker-compose.minio.yml default — so the bucket
+          # matching the docker-compose.storage-emulator.yml default — so the bucket
           # name flows through one source of truth instead of relying on
           # the hardcoded fallback in integration-setup.ts.
           STORAGE_BUCKET_TEST: projekt-manager-test

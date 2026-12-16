@@ -34,22 +34,22 @@ The high-level entry point to the implementation: where things live and how they
 
 ## Tech Stack
 
-| Technology   | Version       | Purpose                                                                                                    | Docs                                                                |
-| ------------ | ------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| TypeScript   | 6.0           | Language (strict, shared client+server)                                                                    | [typescriptlang.org](https://www.typescriptlang.org/)               |
-| React        | 19            | UI rendering                                                                                               | [react.dev](https://react.dev/)                                     |
-| Vite         | 8             | Dev server, bundler, HMR                                                                                   | [vite.dev](https://vite.dev/)                                       |
-| Zustand      | 5             | Client-side state management                                                                               | [zustand](https://github.com/pmndrs/zustand)                        |
-| React Router | 8             | Client-side routing                                                                                        | [reactrouter.com](https://reactrouter.com/)                         |
-| Fastify      | 5             | HTTP server and API framework                                                                              | [fastify.dev](https://fastify.dev/)                                 |
-| Drizzle ORM  | 0.45          | Type-safe SQL, schema, migrations                                                                          | [orm.drizzle.team](https://orm.drizzle.team/)                       |
-| PostgreSQL   | 17            | Relational database                                                                                        | [postgresql.org](https://www.postgresql.org/)                       |
-| Backblaze B2 | S3-compatible | Object/file storage (prod) — versioning + Compliance Object Lock; binaries and DB backups, one bucket each | [backblaze.com/b2](https://www.backblaze.com/b2/cloud-storage.html) |
-| MinIO        | S3-compatible | Object/file storage (dev mirror)                                                                           | [min.io](https://min.io/)                                           |
-| Caddy        | 2             | Reverse proxy, automatic HTTPS                                                                             | [caddyserver.com](https://caddyserver.com/)                         |
-| Vitest       | 4             | Unit and component tests                                                                                   | [vitest.dev](https://vitest.dev/)                                   |
-| Playwright   | 1.60          | End-to-end tests                                                                                           | [playwright.dev](https://playwright.dev/)                           |
-| lychee       | 0.24          | Markdown link + anchor resolution in CI                                                                    | [lychee](https://github.com/lycheeverse/lychee)                     |
+| Technology   | Version       | Purpose                                                                                                                                 | Docs                                                                |
+| ------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| TypeScript   | 6.0           | Language (strict, shared client+server)                                                                                                 | [typescriptlang.org](https://www.typescriptlang.org/)               |
+| React        | 19            | UI rendering                                                                                                                            | [react.dev](https://react.dev/)                                     |
+| Vite         | 8             | Dev server, bundler, HMR                                                                                                                | [vite.dev](https://vite.dev/)                                       |
+| Zustand      | 5             | Client-side state management                                                                                                            | [zustand](https://github.com/pmndrs/zustand)                        |
+| React Router | 8             | Client-side routing                                                                                                                     | [reactrouter.com](https://reactrouter.com/)                         |
+| Fastify      | 5             | HTTP server and API framework                                                                                                           | [fastify.dev](https://fastify.dev/)                                 |
+| Drizzle ORM  | 0.45          | Type-safe SQL, schema, migrations                                                                                                       | [orm.drizzle.team](https://orm.drizzle.team/)                       |
+| PostgreSQL   | 17            | Relational database                                                                                                                     | [postgresql.org](https://www.postgresql.org/)                       |
+| Backblaze B2 | S3-compatible | Object/file storage (prod) — versioning + Compliance Object Lock; binaries and DB backups, one bucket each                              | [backblaze.com/b2](https://www.backblaze.com/b2/cloud-storage.html) |
+| Silo         | S3-compatible | Object/file storage emulator (dev/CI) — a MinIO fork ([ADR-0022](docs/adr/0022-binary-storage-b2-compliance-object-lock.md#amendments)) | [pgsty/silo](https://github.com/pgsty/silo)                         |
+| Caddy        | 2             | Reverse proxy, automatic HTTPS                                                                                                          | [caddyserver.com](https://caddyserver.com/)                         |
+| Vitest       | 4             | Unit and component tests                                                                                                                | [vitest.dev](https://vitest.dev/)                                   |
+| Playwright   | 1.60          | End-to-end tests                                                                                                                        | [playwright.dev](https://playwright.dev/)                           |
+| lychee       | 0.24          | Markdown link + anchor resolution in CI                                                                                                 | [lychee](https://github.com/lycheeverse/lychee)                     |
 
 Stack decisions are recorded in ADRs: [ADR-0002](docs/adr/0002-tech-stack-typescript-react-vite-zustand.md) (frontend), [ADR-0003](docs/adr/0003-deployment-infrastructure-vps-docker-compose-github-actions.md) (infra), [ADR-0004](docs/adr/0004-backend-stack-fastify-drizzle-node-postgres.md) (backend).
 
@@ -91,7 +91,7 @@ Each `Owns` cell is a one-line summary. Below it, [§ Directory Detail](#directo
 | `src/server/services/`         | Business logic orchestration — one service per entity, plus the audit, backup, notification, attachment, key-envelope, invoice and takeout subsystems. | Know about HTTP, Fastify, or request objects; query the database directly |
 | `src/server/services/invoice/` | The EN 16931 e-invoicing core (ADR-0026) — Factur-X builder, PDF/A-3 drawer, payload crypto, XSD validation.                                           | Know about HTTP, Fastify, or request objects                              |
 | `src/server/repositories/`     | Database queries, one module per entity or database-wide operation (export and restore, backup), plus the role-based read-scope predicates.            | Know about HTTP or contain business rules; export a table                 |
-| `src/server/storage/`          | S3/MinIO client, presign / upload / download / hide / restore ops, boot-time safety probes.                                                            | Import from services, middleware or routes                                |
+| `src/server/storage/`          | S3 client, presign / upload / download / hide / restore ops, boot-time safety probes.                                                                  | Import from services, middleware or routes                                |
 | `src/server/middleware/`       | Cookie parsing, session auth, request decoration.                                                                                                      | Contain route handlers or business logic                                  |
 | `src/server/routes/`           | Route definitions, request validation, response serialization.                                                                                         | Access repositories directly (must go through services)                   |
 | `src/server/sse/`              | In-process SSE bus — typed pub/sub fan-out to subscribed connections.                                                                                  | Know about HTTP, Fastify, or request objects                              |
@@ -374,19 +374,19 @@ flowchart LR
   backup -->|"age-encrypted dumps"| b2bk[("Backblaze B2<br/>backups")]
 ```
 
-| Service                   | Role                                                                                                           |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `app`                     | API + SPA. A tmpfs holds the operator-loaded binary `age` identity; boot refuses without it (ADR-0024).        |
-| `db`                      | Postgres 17 with page checksums (AC-366); upstream image plus Alpine's current fixes (`docker/db/Dockerfile`). |
-| `backup`                  | Encrypted B2 backups and restore drills on an in-process schedule (ADR-0020). `backup` compose profile.        |
-| `caddy`                   | Reverse proxy; custom xcaddy build for DNS-01 ACME.                                                            |
-| `storage`, `storage-init` | MinIO and its bucket bootstrap — dev/CI only (`docker-compose.minio.yml`); deployments use B2 (ADR-0022).      |
+| Service                   | Role                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `app`                     | API + SPA. A tmpfs holds the operator-loaded binary `age` identity; boot refuses without it (ADR-0024).                         |
+| `db`                      | Postgres 17 with page checksums (AC-366); upstream image plus Alpine's current fixes (`docker/db/Dockerfile`).                  |
+| `backup`                  | Encrypted B2 backups and restore drills on an in-process schedule (ADR-0020). `backup` compose profile.                         |
+| `caddy`                   | Reverse proxy; custom xcaddy build for DNS-01 ACME.                                                                             |
+| `storage`, `storage-init` | Storage emulator and its bucket bootstrap — dev/CI only (`docker-compose.storage-emulator.yml`); deployments use B2 (ADR-0022). |
 
 `app` and `backup` run Node under Docker's init (`init: true`): Node as PID 1 leaves orphaned processes as zombies (#1246).
 
 In `docker-compose.yml`, only `caddy` publishes a port, on the WireGuard address; `app` is reachable only through it. Every deployed environment runs the whole topology — a stack without the proxy or object storage is not a deployment.
 
-Overlays: `docker-compose.dev.yml` (DB + storage for `npm run dev`), `docker-compose.minio.yml` (MinIO for dev and CI).
+Overlays: `docker-compose.dev.yml` (DB + storage for `npm run dev`), `docker-compose.storage-emulator.yml` (storage emulator for dev and CI).
 
 ### CI/CD Pipeline
 

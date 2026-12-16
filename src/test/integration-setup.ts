@@ -42,7 +42,7 @@
  *    failing-tests review).
  *
  *    `age-keygen` is required on the dev box per CONTRIBUTING.md
- *    §Testing — same posture as MinIO.
+ *    §Testing — same posture as the storage emulator.
  *
  *    Dead-PID identity-file cleanup lives in `integration-globalsetup.ts`
  *    for the same `process.exit()` reason as the three below. The
@@ -183,7 +183,7 @@ process.on('exit', () => {
 
 // Honour the operator override when set — `.env` may already pin this to
 // a different bucket name. Default to `projekt-manager-test` to match
-// docker/init-storage.sh and docker-compose.minio.yml.
+// docker/init-storage.sh and docker-compose.storage-emulator.yml.
 process.env.STORAGE_BUCKET = process.env.STORAGE_BUCKET_TEST ?? 'projekt-manager-test';
 // `test-<pid>/` is the per-fork namespace inside the shared test bucket.
 // Shape matches the STORAGE_KEY_PREFIX schema in `config/env.ts`
