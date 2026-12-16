@@ -18,7 +18,7 @@
 #
 # Base digest pinned to the linux/amd64 manifest (docs/ops/dep-management.md
 # § Deploy urgency); Renovate bumps it.
-FROM postgres:17.12-alpine@sha256:a47ffc115cc828d446c940effea9911ff81d845434449b821e260fbeab6bbf11 AS runtime
+FROM postgres:17.12-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006 AS runtime
 
 RUN apk upgrade --no-cache
 
