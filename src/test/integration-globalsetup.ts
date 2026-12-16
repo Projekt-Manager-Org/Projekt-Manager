@@ -108,7 +108,7 @@ async function sweepOrphanDatabases(env: SweepEnv): Promise<void> {
  * through ListObjectsV2 + DeleteObject to delete-marker every key.
  *
  * Throws when storage is not configured: globalSetup runs only for the
- * integration project, which needs MinIO anyway, and a skipped sweep
+ * integration project, which needs the storage emulator anyway, and a skipped sweep
  * strands dead prefixes silently (#481).
  */
 export async function sweepOrphanStoragePrefixes(env: SweepEnv): Promise<void> {

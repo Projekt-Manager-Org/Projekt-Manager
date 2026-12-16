@@ -40,7 +40,7 @@ import { ciphertextOf } from '../../domain/objectBody.js';
  * CI. Running tests that skip themselves on missing config teaches you
  * nothing about whether the module works.
  *
- * Whether the endpoint points at real S3 or a local MinIO is a deployment
+ * Whether the endpoint points at real S3 or the local storage emulator is a deployment
  * choice, not a test concern — either way the env must be set.
  */
 

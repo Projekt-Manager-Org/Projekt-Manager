@@ -60,14 +60,14 @@ export interface StorageConfig {
    * and bulk-zip pickup). When present, the signing client substitutes
    * this URL so the browser receives a host it can actually resolve —
    * typically a reverse-proxied subdomain (`https://storage.<domain>`)
-   * that forwards to the internal MinIO endpoint. When absent, signing
-   * reuses `endpoint` — correct for local dev where MinIO is exposed
+   * that forwards to the internal storage endpoint. When absent, signing
+   * reuses `endpoint` — correct for local dev where the emulator is exposed
    * on the host, wrong for any deployment where `endpoint` is a
    * container-only hostname.
    *
    * The signature's canonical request binds the host at signing time, so
    * the browser's request to the public URL verifies correctly against
-   * MinIO behind the reverse proxy only when Caddy preserves the `Host`
+   * the storage behind the reverse proxy only when Caddy preserves the `Host`
    * header (Caddy's default).
    */
   publicEndpoint?: string;
@@ -222,7 +222,7 @@ export interface StorageClient {
   /**
    * Liveness probe — verifies the configured bucket is reachable and
    * accessible with the current credentials. Used by the /api/health
-   * endpoint (#48) so MinIO/S3 outages surface as "degraded" instead of
+   * endpoint (#48) so storage outages surface as "degraded" instead of
    * the old unconditional "ok" that masked real infrastructure problems.
    * Throws if the bucket is missing, credentials are wrong, or the
    * endpoint is unreachable.
@@ -597,8 +597,8 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
   //   - `s3Signing` (public endpoint) — used only by the presigning helpers,
   //     which compute the URL locally without making a network call. The
   //     URL is returned to the browser and must carry a host the browser
-  //     can reach. In dev both endpoints collapse to the same host (MinIO
-  //     exposed on localhost); in prod `publicEndpoint` is the
+  //     can reach. In dev both endpoints collapse to the same host (the
+  //     emulator exposed on localhost); in prod `publicEndpoint` is the
   //     reverse-proxied subdomain.
   // Collapsing into one client when `publicEndpoint` is absent is
   // intentional — keeps the code path identical for single-endpoint

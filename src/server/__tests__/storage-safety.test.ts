@@ -3,7 +3,7 @@
  * the pure validator, the orchestrator and the storage client's reading of
  * the provider's answers to the bucket-config reads and the capability
  * probe (S3 `send` mocked), plus one integration test confirming the real
- * MinIO surface satisfies the canonical shape that init-storage.sh produces.
+ * emulator surface satisfies the canonical shape that init-storage.sh produces.
  *
  * The validator is the load-bearing logic; the IO method on the storage
  * client just shapes SDK output into the snapshot shape. Table-driven
@@ -327,7 +327,7 @@ describe('assertStorageBucketSafe — orchestration', () => {
       // Catastrophic case — the credential has destroy capability.
       // This is the dev/prod drift the probe was added to catch
       // (e.g., re-issuing the app key with `deleteFiles` by mistake,
-      // or running with MinIO root credentials). Failure message must
+      // or running with emulator root credentials). Failure message must
       // name the capability and point at the runbook.
       await expect(
         assertStorageBucketSafe(makeReader(CANONICAL_CONFIG, { kind: 'unexpected-success' })),
@@ -365,22 +365,22 @@ describe('assertStorageBucketSafe — orchestration', () => {
 });
 
 // ---------------------------------------------------------------------
-// Integration — real MinIO surface, against the canonical bucket
+// Integration — real emulator surface, against the canonical bucket
 // init-storage.sh produces. Confirms the IO path matches the validator's
 // expected shape.
 // ---------------------------------------------------------------------
 
-describe('assertStorageBucketSafe — integration with the dev MinIO bucket', () => {
+describe('assertStorageBucketSafe — integration with the dev emulator bucket', () => {
   function makeClient() {
     return createStorageClientFromEnv(getEnv());
   }
 
-  it('the canonical dev MinIO bucket + restricted user satisfy the full probe', async () => {
-    // End-to-end exercise of the boot path against the real dev MinIO.
+  it('the canonical dev emulator bucket + restricted user satisfy the full probe', async () => {
+    // End-to-end exercise of the boot path against the real dev emulator.
     // `docker/init-storage.sh` settles the bucket to the shape the
     // runbook pins (Object Lock COMPLIANCE / R=1, lifecycle
     // NoncurrentDays=L=2, ExpiredObjectDeleteMarker=true) AND
-    // provisions a capability-restricted MinIO user with a bucket-scoped
+    // provisions a capability-restricted emulator user with a bucket-scoped
     // policy that allows write/read/list/hide but denies
     // `s3:DeleteObjectVersion` — mirroring the prod B2 app key. With
     // that pair in place `assertStorageBucketSafe(client, …)` must pass:

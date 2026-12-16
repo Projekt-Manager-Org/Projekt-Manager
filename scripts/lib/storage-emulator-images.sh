@@ -24,7 +24,7 @@ _storage_emulator_pin() {
   esac
 }
 
-_storage_emulator_overlay="$1/docker-compose.minio.yml"
+_storage_emulator_overlay="$1/docker-compose.storage-emulator.yml"
 # shellcheck disable=SC2034  # consumed by the sourcing script
 STORAGE_EMULATOR_IMAGE="$(_storage_emulator_pin "$_storage_emulator_overlay" storage)"
 # shellcheck disable=SC2034  # consumed by the sourcing script

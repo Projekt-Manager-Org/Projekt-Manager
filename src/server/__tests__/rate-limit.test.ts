@@ -236,8 +236,8 @@ describe('getRateLimit() login default selection', () => {
   const originalNodeEnv = process.env.NODE_ENV;
   const originalOverride = process.env.LOGIN_RATE_LIMIT_MAX;
   const originalPgPwd = process.env.POSTGRES_PASSWORD;
-  const originalMinioUser = process.env.MINIO_ROOT_USER;
-  const originalMinioPwd = process.env.MINIO_ROOT_PASSWORD;
+  const originalRootUser = process.env.MINIO_ROOT_USER;
+  const originalRootPwd = process.env.MINIO_ROOT_PASSWORD;
 
   /** Clear the dev-default compose vars so production-flavoured cases
    * do not trip the aggregated dev-credentials guard. */
@@ -254,10 +254,10 @@ describe('getRateLimit() login default selection', () => {
     else process.env.LOGIN_RATE_LIMIT_MAX = originalOverride;
     if (originalPgPwd === undefined) delete process.env.POSTGRES_PASSWORD;
     else process.env.POSTGRES_PASSWORD = originalPgPwd;
-    if (originalMinioUser === undefined) delete process.env.MINIO_ROOT_USER;
-    else process.env.MINIO_ROOT_USER = originalMinioUser;
-    if (originalMinioPwd === undefined) delete process.env.MINIO_ROOT_PASSWORD;
-    else process.env.MINIO_ROOT_PASSWORD = originalMinioPwd;
+    if (originalRootUser === undefined) delete process.env.MINIO_ROOT_USER;
+    else process.env.MINIO_ROOT_USER = originalRootUser;
+    if (originalRootPwd === undefined) delete process.env.MINIO_ROOT_PASSWORD;
+    else process.env.MINIO_ROOT_PASSWORD = originalRootPwd;
   });
 
   it('production with no override → 5/min', () => {

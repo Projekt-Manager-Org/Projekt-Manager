@@ -2,7 +2,7 @@
  * Health probe for the /api/health endpoint.
  *
  * Before #48 the endpoint returned `{status:'ok'}` unconditionally — a DB
- * outage, a MinIO outage, or a broken storage bucket would all be invisible
+ * outage, a storage outage, or a broken storage bucket would all be invisible
  * until the container actually died. This module adds liveness probes for
  * the two external dependencies the app cannot function without.
  *

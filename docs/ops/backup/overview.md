@@ -90,7 +90,7 @@ nothing else. Against any other tag, call the script directly:
 BACKUP_IMAGE=<tag> scripts/backup/verify-roundtrip.sh
 ```
 
-It owns its own Postgres and MinIO with no published ports, so it needs no
+It owns its own Postgres and storage emulator with no published ports, so it needs no
 dev stack and does not disturb a running one. Build order matters — see
 [docker-compose.dev.yml](../../../docker-compose.dev.yml). What it asserts,
 and why each assertion is non-vacuous, is in the script header.

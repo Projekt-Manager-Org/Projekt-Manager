@@ -46,5 +46,5 @@
 # Note: object storage is not reverse-proxied. Production talks to an
 # external provider (Backblaze B2) directly from both the app and the
 # browser; the previous `storage.${DOMAIN}` block was a reverse proxy
-# for the in-compose MinIO mirror, which now lives only in
-# docker-compose.dev.yml. See docs/ops/object-storage-provisioning.md.
+# for the in-compose storage emulator, which now lives only in
+# docker-compose.storage-emulator.yml. See docs/ops/object-storage-provisioning.md.

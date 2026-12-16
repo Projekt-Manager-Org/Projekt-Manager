@@ -57,7 +57,7 @@ services:
       DATABASE_URL: postgresql://pm:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/projekt_manager
       # Object storage endpoint. Operator-supplied per deployment because
       # the value is provider-specific: B2's S3-compat surface in prod
-      # (`https://s3.<region>.backblazeb2.com`), the in-compose MinIO
+      # (`https://s3.<region>.backblazeb2.com`), the in-compose storage emulator
       # service in dev (`http://storage:9000`, set by the dev overlay).
       # `:?`-gated so a missing value fails compose-parse rather than
       # silently substituting empty and crash-looping the SDK.
@@ -65,14 +65,14 @@ services:
       # Optional public endpoint the browser uses for presigned URLs.
       # When unset, the storage client signs against `STORAGE_ENDPOINT` —
       # correct for B2 prod (browser hits B2 directly) and for dev when
-      # MinIO is exposed on the host. Set to a reverse-proxied hostname
+      # the emulator is exposed on the host. Set to a reverse-proxied hostname
       # ONLY when `STORAGE_ENDPOINT` is a container-only host the browser
       # cannot reach. Defense-in-depth:
       # `assertStoragePublicEndpointInProduction()` refuses to boot when
       # `STORAGE_ENDPOINT` looks internal and this value is missing.
       STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-}
       # Bucket name. `:?`-gated because B2 buckets have operator-chosen
-      # globally-unique names (no sane default), and MinIO dev should
+      # globally-unique names (no sane default), and the dev emulator should
       # state its bucket explicitly via `.env` rather than relying on a
       # silent fallback that would diverge from the init script.
       STORAGE_BUCKET: ${STORAGE_BUCKET:?STORAGE_BUCKET must be set}
@@ -92,7 +92,7 @@ services:
       STORAGE_REGION: ${STORAGE_REGION:?STORAGE_REGION must be set}
       # Capability-restricted credential — writeFiles/readFiles/listFiles
       # only on B2 (per b2 key create in docs/ops/object-storage-provisioning.md);
-      # the equivalent restricted MinIO user in dev (per docker/init-storage.sh).
+      # the equivalent restricted emulator user in dev (per docker/init-storage.sh).
       # The boot-time capability self-test in src/server/storage/safety.ts
       # asserts this credential CANNOT destroy versions and refuses to
       # serve otherwise — so the app MUST run as the restricted user.
@@ -212,7 +212,7 @@ services:
         condition: service_healthy
       # No storage dependency in the base file: prod talks to an external
       # provider (B2). The dev overlay re-introduces a `storage-init`
-      # dependency for the in-compose MinIO mirror.
+      # dependency for the in-compose storage emulator.
     restart: unless-stopped
     logging: *default-logging
 
@@ -255,10 +255,10 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-  # Note: the in-compose MinIO services (`storage`, `storage-init`) live
-  # in `docker-compose.dev.yml`. Production deploys talk to an external
+  # Note: the in-compose storage emulator services (`storage`, `storage-init`) live
+  # in `docker-compose.storage-emulator.yml`. Production deploys talk to an external
   # provider (Backblaze B2) configured via `STORAGE_*` env vars; running
-  # MinIO alongside on the VPS would be dead infrastructure. See
+  # an emulator alongside on the VPS would be dead infrastructure. See
   # docs/ops/object-storage-provisioning.md.
 
   backup:

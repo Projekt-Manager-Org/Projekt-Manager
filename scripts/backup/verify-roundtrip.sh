@@ -35,7 +35,7 @@
 #      `verify` passes it (#1241).
 #
 # OWNS ITS OWN ENVIRONMENT
-#   Its own Postgres, its own MinIO, its own Docker network, no published
+#   Its own Postgres, its own storage emulator, its own Docker network, no published
 #   host ports — so it neither collides with a running dev stack nor needs
 #   one. Callers supply only a prebuilt image. It builds nothing:
 #   Dockerfile.backup's first stage is `FROM ghcr.io/.../projekt-manager:
@@ -116,7 +116,7 @@ done
 # Read rather than hardcoded, deliberately. The Postgres major here MUST
 # match the `db` image (pg_restore older→newer is the unsupported
 # direction, which is also why Dockerfile.backup's apk pin is
-# Renovate-tracked), and the MinIO pair MUST match the emulator the rest of
+# Renovate-tracked), and the emulator pair MUST match the one the rest of
 # dev and CI runs. Deriving them makes that drift impossible instead of
 # merely detectable, and adds no new pin for Renovate to track.
 
@@ -151,22 +151,22 @@ PG_DB="projekt_manager"
 PG_PASSWORD="roundtrip-pg"
 MINIO_ROOT_USER="roundtrip-root"
 MINIO_ROOT_PASSWORD="roundtrip-root-secret"
-MINIO_APP_ACCESS_KEY="roundtrip-app"
-MINIO_APP_SECRET_KEY="roundtrip-app-secret"
+STORAGE_ACCESS_KEY="roundtrip-app"
+STORAGE_SECRET_KEY="roundtrip-app-secret"
 STORAGE_BUCKET="pm-roundtrip-backups"
-export MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_APP_ACCESS_KEY MINIO_APP_SECRET_KEY STORAGE_BUCKET
+export MINIO_ROOT_USER MINIO_ROOT_PASSWORD STORAGE_ACCESS_KEY STORAGE_SECRET_KEY STORAGE_BUCKET
 
 # PID-suffixed so two runs on one host (two worktrees, two agents) do not
-# fight over container names. The MinIO container additionally answers to
+# fight over container names. The emulator container additionally answers to
 # the bare name `storage` via a network alias, because docker/init-storage.sh
-# hardcodes `mc alias set minio http://storage:9000` — reusing that script
+# hardcodes `mc alias set emulator http://storage:9000` — reusing that script
 # rather than forking a second provisioning path is what keeps this bucket
 # the same shape as the dev and CI ones (Object Lock, versioning,
 # capability-restricted app user; ADR-0022).
 SUFFIX="$$"
 NETWORK="pm-roundtrip-net-${SUFFIX}"
 DB_CONTAINER="pm-roundtrip-db-${SUFFIX}"
-MINIO_CONTAINER="pm-roundtrip-storage-${SUFFIX}"
+EMULATOR_CONTAINER="pm-roundtrip-storage-${SUFFIX}"
 
 WORKDIR="$(mktemp -d)"
 # The backup image runs as uid 70 (`postgres`, Dockerfile.backup USER) and
@@ -191,10 +191,10 @@ cleanup() {
     echo "--- container errors (empty = the failure was not inside a container) ---"
     docker logs "$DB_CONTAINER" 2>&1 | grep -E 'ERROR|FATAL|PANIC' | tail -20 |
       sed 's/^/  db    | /' || true
-    docker logs "$MINIO_CONTAINER" 2>&1 | grep -iE 'error|fatal' | tail -20 |
-      sed 's/^/  minio | /' || true
+    docker logs "$EMULATOR_CONTAINER" 2>&1 | grep -iE 'error|fatal' | tail -20 |
+      sed 's/^/  emulator | /' || true
   fi
-  docker rm -f "$DB_CONTAINER" "$MINIO_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -f "$DB_CONTAINER" "$EMULATOR_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
   rm -rf "$WORKDIR"
   return "$code"
@@ -205,7 +205,7 @@ step() { echo ""; echo "=== $* ==="; }
 
 # --- 1. Network + Postgres -------------------------------------------
 
-step "Starting Postgres ($PG_IMAGE) and MinIO ($STORAGE_EMULATOR_IMAGE)"
+step "Starting Postgres ($PG_IMAGE) and storage emulator ($STORAGE_EMULATOR_IMAGE)"
 docker network create "$NETWORK" >/dev/null
 
 # No `-p`: everything talks over $NETWORK by container name, so this never
@@ -217,8 +217,8 @@ docker run -d --name "$DB_CONTAINER" --network "$NETWORK" \
   -e POSTGRES_INITDB_ARGS=--data-checksums \
   "$PG_IMAGE" >/dev/null
 
-# `--console-address` pinned — see docker-compose.minio.yml `storage.command`.
-docker run -d --name "$MINIO_CONTAINER" --network "$NETWORK" \
+# `--console-address` pinned — see docker-compose.storage-emulator.yml `storage.command`.
+docker run -d --name "$EMULATOR_CONTAINER" --network "$NETWORK" \
   --network-alias storage \
   -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
   "$STORAGE_EMULATOR_IMAGE" server /data --console-address ":9001" >/dev/null
@@ -275,14 +275,14 @@ echo "Seeded rows: users=$(psql_query 'SELECT count(*) FROM users')" \
 # --- 3. Bucket -------------------------------------------------------
 
 step "Provisioning the bucket with $INIT_STORAGE"
-# Same script the dev compose stack and the CI start-minio action run, so
+# Same script the dev compose stack and the CI start-storage-emulator action run, so
 # this bucket carries the same Object Lock / versioning / lifecycle shape
 # and the same capability-restricted app user the app runs as. It polls
-# `mc alias set` for up to 30s, which doubles as the MinIO readiness wait.
+# `mc alias set` for up to 30s, which doubles as the emulator readiness wait.
 docker run --rm --network "$NETWORK" \
   -v "${REPO_ROOT}/${INIT_STORAGE}:/init-storage.sh:ro" \
   -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
-  -e MINIO_APP_ACCESS_KEY -e MINIO_APP_SECRET_KEY \
+  -e STORAGE_ACCESS_KEY -e STORAGE_SECRET_KEY \
   -e STORAGE_BUCKET \
   --entrypoint /bin/sh "$STORAGE_EMULATOR_MC_IMAGE" /init-storage.sh
 
@@ -329,8 +329,8 @@ docker run --rm --network "$NETWORK" \
   -e DATABASE_URL="postgresql://${PG_USER}:${PG_PASSWORD}@${DB_CONTAINER}:5432/${PG_DB}" \
   -e BACKUP_STORAGE_ENDPOINT="http://storage:9000" \
   -e BACKUP_STORAGE_BUCKET="$STORAGE_BUCKET" \
-  -e BACKUP_STORAGE_ACCESS_KEY="$MINIO_APP_ACCESS_KEY" \
-  -e BACKUP_STORAGE_SECRET_KEY="$MINIO_APP_SECRET_KEY" \
+  -e BACKUP_STORAGE_ACCESS_KEY="$STORAGE_ACCESS_KEY" \
+  -e BACKUP_STORAGE_SECRET_KEY="$STORAGE_SECRET_KEY" \
   -e BACKUP_STORAGE_REGION="us-east-1" \
   -e BACKUP_AGE_RECIPIENT="$BACKUP_AGE_RECIPIENT" \
   -e TZ="Europe/Berlin" \
@@ -366,10 +366,10 @@ echo "last_backup_ok=true, last_backup_error and mirror_error IS NULL"
 # the cost of a merge gate that reddens on a format nuance.
 step "Asserting the off-site status mirror"
 mirror="$(docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" \
-  -e MC_HOST_minio="http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@storage:9000" \
+  -e MC_HOST_emulator="http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@storage:9000" \
   --entrypoint mc "$STORAGE_EMULATOR_MC_IMAGE" \
   --config-dir /tmp/.mc \
-  cat "minio/${STORAGE_BUCKET}/status/latest.json")"
+  cat "emulator/${STORAGE_BUCKET}/status/latest.json")"
 for field in '"lastBackupOk":true' '"lastBackupError":null'; do
   if ! printf '%s' "$mirror" | grep -qF "$field"; then
     echo "ERROR: status mirror does not carry ${field}: ${mirror}" >&2
@@ -389,10 +389,10 @@ step "Fetching and decrypting the uploaded artifact"
 # The alias comes from MC_HOST_<name>, so no `mc alias set` is needed.
 docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" \
   -v "${WORKDIR}:/out" \
-  -e MC_HOST_minio="http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@storage:9000" \
+  -e MC_HOST_emulator="http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@storage:9000" \
   --entrypoint mc "$STORAGE_EMULATOR_MC_IMAGE" \
   --config-dir /tmp/.mc \
-  mirror --quiet "minio/${STORAGE_BUCKET}/daily" /out/daily
+  mirror --quiet "emulator/${STORAGE_BUCKET}/daily" /out/daily
 
 shopt -s nullglob
 dump_cipher=("${WORKDIR}"/daily/*.dump.age)
@@ -460,8 +460,8 @@ operator() {
     --read-only -v "${WORKDIR}:/w" \
     -e BACKUP_STORAGE_ENDPOINT="http://storage:9000" \
     -e BACKUP_STORAGE_BUCKET="$STORAGE_BUCKET" \
-    -e BACKUP_STORAGE_ACCESS_KEY="$MINIO_APP_ACCESS_KEY" \
-    -e BACKUP_STORAGE_SECRET_KEY="$MINIO_APP_SECRET_KEY" \
+    -e BACKUP_STORAGE_ACCESS_KEY="$STORAGE_ACCESS_KEY" \
+    -e BACKUP_STORAGE_SECRET_KEY="$STORAGE_SECRET_KEY" \
     -e BACKUP_STORAGE_REGION="us-east-1" \
     "$BACKUP_IMAGE" "$@"
 }

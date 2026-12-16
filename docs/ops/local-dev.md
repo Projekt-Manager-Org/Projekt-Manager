@@ -9,7 +9,7 @@ No Caddy, no TLS, plain HTTP on loopback. `http://localhost` is a W3C secure con
 - **`age`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required before the first `npm run dev` boots (`scripts/binary-key/init-local-key.sh`, ADR-0024).
 - **`shellcheck`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Checked by `.husky/pre-push` (local, warns if missing) and CI's `lint` job (hard fail).
 - **`python3-boto3`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `npm test` and [sync-vps-to-dev.md](sync-vps-to-dev.md).
-- Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (MinIO)
+- Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (storage emulator)
 - **Claude Code tooling** (only if developing with Claude Code) -- machine-level, not project dependencies:
   - `npx playwright install chrome` -- Chrome binary for the Playwright MCP browser tool. Separate from the project's own `chromium` E2E binary (see [§ Tests](#tests)); needs its own install. Needs root and only runs on Debian/Ubuntu (checks `/etc/os-release`'s `ID` literally) -- on a derivative like Linux Mint it refuses outright. There, install Google Chrome manually from [google.com/chrome](https://www.google.com/chrome/) instead; the MCP tool finds it at the same `/opt/google/chrome/chrome` path either way.
   - `npm install -g typescript-language-server` -- lets the LSP tool do go-to-definition/references/hover. Resolves this project's local `typescript` automatically, no project-side config needed.
@@ -42,7 +42,7 @@ The `.env.example` defaults are dev-ready: `NODE_ENV=development`, `SEED=true`, 
 ## Daily workflow
 
 ```bash
-# Start backing services (Postgres + MinIO)
+# Start backing services (Postgres + storage emulator)
 docker compose up -d
 
 # Run Vite (HMR) + Fastify (tsx watch)
@@ -51,7 +51,7 @@ npm run dev
 
 Open `http://localhost:5173`. Vite proxies `/api/*` to `http://localhost:3000`. Both listen on `127.0.0.1` only, never on the LAN (#826). So does every port compose publishes; CI enforces it (#838).
 
-`COMPOSE_FILE` in `.env.example` declares the dev overlay triple (`docker-compose.yml:docker-compose.minio.yml:docker-compose.dev.yml`), so bare `docker compose` commands pick up the right file set without `-f` flags. The dev overlay's `app` service is profile-gated (`containerised-app`) — bare `up` starts only `db`, `storage`, `storage-init` because the app runs on the host via `npm run dev`. To exercise the prod-shaped Dockerfile build locally, opt in with `docker compose --profile containerised-app up -d`.
+`COMPOSE_FILE` in `.env.example` declares the dev overlay triple (`docker-compose.yml:docker-compose.storage-emulator.yml:docker-compose.dev.yml`), so bare `docker compose` commands pick up the right file set without `-f` flags. The dev overlay's `app` service is profile-gated (`containerised-app`) — bare `up` starts only `db`, `storage`, `storage-init` because the app runs on the host via `npm run dev`. To exercise the prod-shaped Dockerfile build locally, opt in with `docker compose --profile containerised-app up -d`.
 
 ### Seed users
 

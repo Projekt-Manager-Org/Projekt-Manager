@@ -1,5 +1,5 @@
 #!/bin/sh
-# Configure the MinIO bucket to mirror the prod B2 surface — Object Lock,
+# Configure the storage emulator bucket to mirror the prod B2 surface — Object Lock,
 # Versioning, default Compliance retention, a lifecycle rule that reaps
 # hidden versions, AND a capability-restricted app user that mirrors
 # the prod B2 app key (writeFiles, readFiles, listFiles only — no
@@ -15,14 +15,14 @@ set -e
 TIMEOUT=30
 ELAPSED=0
 
-# Wait for MinIO to be ready (max ${TIMEOUT}s)
-until mc alias set minio http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null 2>&1; do
+# Wait for the emulator to be ready (max ${TIMEOUT}s)
+until mc alias set emulator http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null 2>&1; do
   ELAPSED=$((ELAPSED + 1))
   if [ "$ELAPSED" -ge "$TIMEOUT" ]; then
-    echo "ERROR: MinIO not ready after ${TIMEOUT}s"
+    echo "ERROR: storage emulator not ready after ${TIMEOUT}s"
     exit 1
   fi
-  echo "Waiting for MinIO... (${ELAPSED}/${TIMEOUT}s)"
+  echo "Waiting for the storage emulator... (${ELAPSED}/${TIMEOUT}s)"
   sleep 1
 done
 
@@ -61,25 +61,25 @@ fi
 configure_bucket() {
   bucket="$1"
 
-  if mc ls "minio/$bucket" >/dev/null 2>&1; then
-    if ! mc retention info "minio/$bucket" >/dev/null 2>&1; then
+  if mc ls "emulator/$bucket" >/dev/null 2>&1; then
+    if ! mc retention info "emulator/$bucket" >/dev/null 2>&1; then
       echo "WARN: bucket '$bucket' exists without Object Lock — recreating."
       echo "      Local attachment data will be destroyed. Re-seed if needed."
-      mc rb --force "minio/$bucket"
-      mc mb --with-lock --with-versioning "minio/$bucket"
+      mc rb --force "emulator/$bucket"
+      mc mb --with-lock --with-versioning "emulator/$bucket"
     fi
   else
-    mc mb --with-lock --with-versioning "minio/$bucket"
+    mc mb --with-lock --with-versioning "emulator/$bucket"
   fi
 
   # Belt-and-braces: --with-versioning at create-time enables it, but a
   # downstream operator could have suspended it. Idempotent re-enable.
-  mc version enable "minio/$bucket" >/dev/null
+  mc version enable "emulator/$bucket" >/dev/null
 
   # Default Compliance retention — auto-applied per upload, mirroring B2's
   # bucket-default. The PUT result returns the version id which the app
   # persists for restore.
-  mc retention set --default compliance "${LOCK_DAYS}d" "minio/$bucket"
+  mc retention set --default compliance "${LOCK_DAYS}d" "emulator/$bucket"
 
   # Lifecycle: reap noncurrent versions HIDE_TTL_DAYS days after they
   # become noncurrent. On a versioned bucket, DeleteObject without a
@@ -91,11 +91,11 @@ configure_bucket() {
   #
   # Idempotent: clear-all then add. Cheaper than diffing existing rules,
   # and dev-loop cost is irrelevant.
-  mc ilm rule remove --all --force "minio/$bucket" >/dev/null 2>&1 || true
+  mc ilm rule remove --all --force "emulator/$bucket" >/dev/null 2>&1 || true
   mc ilm rule add \
     --noncurrent-expire-days "$HIDE_TTL_DAYS" \
     --expire-delete-marker \
-    "minio/$bucket"
+    "emulator/$bucket"
 
   echo "Bucket '$bucket' ready: Object Lock=Compliance/${LOCK_DAYS}d, NoncurrentDays=${HIDE_TTL_DAYS}, expire-delete-marker=true."
 }
@@ -114,19 +114,19 @@ fi
 # Prod (B2) uses an app key with writeFiles, readFiles, listFiles only —
 # no deleteFiles. The boot-time capability self-test in
 # src/server/storage/safety.ts depends on the running credential lacking
-# the destroy capability, so dev MinIO must provision an equivalent user
+# the destroy capability, so the emulator must provision an equivalent user
 # instead of letting the app run as root. Without this, the probe
 # returns 'unexpected-success' on dev startup and the server refuses to
 # serve.
 #
 # Required env (compose-gated `:?` upstream so missing values fail the
 # deploy rather than producing an empty user/password here):
-#   MINIO_APP_ACCESS_KEY  — username for the app
-#   MINIO_APP_SECRET_KEY  — password for the app
+#   STORAGE_ACCESS_KEY  — username for the app
+#   STORAGE_SECRET_KEY  — password for the app
 # -----------------------------------------------------------------------
 
-if [ -z "${MINIO_APP_ACCESS_KEY:-}" ] || [ -z "${MINIO_APP_SECRET_KEY:-}" ]; then
-  echo "ERROR: MINIO_APP_ACCESS_KEY and MINIO_APP_SECRET_KEY must be set"
+if [ -z "${STORAGE_ACCESS_KEY:-}" ] || [ -z "${STORAGE_SECRET_KEY:-}" ]; then
+  echo "ERROR: STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY must be set"
   echo "       (gated by compose \`:?\` substitution; this branch should be unreachable)"
   exit 1
 fi
@@ -227,22 +227,22 @@ EOF
 
 # `mc admin policy create` overwrites an existing policy of the same
 # name, so re-running is safe.
-mc admin policy create minio "$POLICY_NAME" "$POLICY_FILE" >/dev/null
+mc admin policy create emulator "$POLICY_NAME" "$POLICY_FILE" >/dev/null
 
 # `mc admin user add` returns non-zero if the user already exists. Probe
 # first with `info` and skip the add when it's already there — re-running
-# init-storage on a populated MinIO must not fail.
-if mc admin user info minio "$MINIO_APP_ACCESS_KEY" >/dev/null 2>&1; then
-  echo "User '$MINIO_APP_ACCESS_KEY' already exists — skipping create."
+# init-storage on a populated emulator must not fail.
+if mc admin user info emulator "$STORAGE_ACCESS_KEY" >/dev/null 2>&1; then
+  echo "User '$STORAGE_ACCESS_KEY' already exists — skipping create."
 else
-  mc admin user add minio "$MINIO_APP_ACCESS_KEY" "$MINIO_APP_SECRET_KEY" >/dev/null
+  mc admin user add emulator "$STORAGE_ACCESS_KEY" "$STORAGE_SECRET_KEY" >/dev/null
 fi
 
 # Attach the policy. Idempotent on this mc version — re-attaching an
 # already-attached policy returns success. Suppress stderr just in case
 # a future mc version starts complaining; the subsequent `info` call
 # below verifies the attachment landed regardless.
-mc admin policy attach minio "$POLICY_NAME" --user "$MINIO_APP_ACCESS_KEY" >/dev/null 2>&1 || true
+mc admin policy attach emulator "$POLICY_NAME" --user "$STORAGE_ACCESS_KEY" >/dev/null 2>&1 || true
 
 # Verify: the user must show the projekt-manager-app policy attached.
 # A drift here (policy detached, missing, or replaced) means the boot-
@@ -252,11 +252,11 @@ mc admin policy attach minio "$POLICY_NAME" --user "$MINIO_APP_ACCESS_KEY" >/dev
 # info --json` through shell case-match on the policyName field. Output
 # is one line of JSON like
 #   {"status":"success","accessKey":"<u>","policyName":"<p>","userStatus":"enabled"}
-USER_INFO_JSON=$(mc admin user info --json minio "$MINIO_APP_ACCESS_KEY" 2>/dev/null || true)
+USER_INFO_JSON=$(mc admin user info --json emulator "$STORAGE_ACCESS_KEY" 2>/dev/null || true)
 case "$USER_INFO_JSON" in
   *"\"policyName\":\"${POLICY_NAME}\""*) : ;;
   *)
-    echo "ERROR: user '$MINIO_APP_ACCESS_KEY' is missing policy '$POLICY_NAME' after attach."
+    echo "ERROR: user '$STORAGE_ACCESS_KEY' is missing policy '$POLICY_NAME' after attach."
     echo "  Got: $USER_INFO_JSON"
     exit 1
     ;;
@@ -264,4 +264,4 @@ esac
 
 rm -f "$POLICY_FILE"
 
-echo "App user '$MINIO_APP_ACCESS_KEY' provisioned with bucket-scoped policy '$POLICY_NAME' (no DeleteObjectVersion)."
+echo "App user '$STORAGE_ACCESS_KEY' provisioned with bucket-scoped policy '$POLICY_NAME' (no DeleteObjectVersion)."

@@ -179,7 +179,7 @@ const scanFiles = readdirSync(workflowDir)
 // Everything YAML or `.sh` under `.github/actions/`. The `.sh` half is
 // where the pins actually sit: a composite's procedure goes in a sibling
 // script so CI's shellcheck gate covers it (`install-age.sh`,
-// `start-minio.sh`). `action.yml` stays in scope because a composite may
+// `start-storage-emulator.sh`). `action.yml` stays in scope because a composite may
 // still hold an inline `run:` block, and a pin hidden there is exactly as
 // untracked as one hidden in a script.
 //

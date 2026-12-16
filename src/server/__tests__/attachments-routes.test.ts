@@ -9,9 +9,9 @@
  * reaped upload, dekMaterial / MD5 shape rejects, `wrappedDekVersion`)
  * pin the internal HTTP API and stay as regression tests without an AC.
  *
- * Storage: the test harness points at the real MinIO endpoint
+ * Storage: the test harness points at the real storage emulator endpoint
  * (`startApp()` → `validateEnvRuntime()`). Direct-storage seeding uses the
- * pattern in backup.test.ts. MinIO is never mocked (CONTRIBUTING.md
+ * pattern in backup.test.ts. Storage is never mocked (CONTRIBUTING.md
  * §Testing "Integration prerequisites").
  *
  * Under ADR-0024 every PUT happens against ciphertext bytes, so the

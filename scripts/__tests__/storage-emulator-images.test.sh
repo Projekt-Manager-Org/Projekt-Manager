@@ -16,7 +16,7 @@ set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LIB="$REPO_ROOT/scripts/lib/storage-emulator-images.sh"
-OVERLAY="docker-compose.minio.yml"
+OVERLAY="docker-compose.storage-emulator.yml"
 
 TMP_DIRS=()
 # shellcheck disable=SC2317  # invoked via `trap cleanup EXIT`

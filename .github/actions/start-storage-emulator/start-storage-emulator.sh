@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts a pinned MinIO container and provisions it with
+# Starts the pinned storage emulator container and provisions it with
 # docker/init-storage.sh. Invoked by the sibling composite action
 # (action.yml), which supplies every variable read below.
 #
@@ -9,15 +9,15 @@
 # missing`), and the gate's `find` only walks real scripts.
 #
 # Required env — all set by action.yml:
-#   MINIO_ROOT_USER / MINIO_ROOT_PASSWORD   MinIO process + admin ops
-#   MINIO_APP_ACCESS_KEY / _SECRET_KEY      capability-restricted app user
+#   MINIO_ROOT_USER / MINIO_ROOT_PASSWORD   emulator process + admin ops
+#   STORAGE_ACCESS_KEY / _SECRET_KEY         capability-restricted app user
 #   STORAGE_BUCKET                          always provisioned
 #   STORAGE_BUCKET_TEST / _E2E              may be empty — init-storage.sh skips
 set -euo pipefail
 
 NETWORK="pm-storage-net"
 CONTAINER="storage"
-# MinIO answers in ~2s on a healthy runner. The 2026-07-27 flake
+# The emulator answers in ~2s on a healthy runner. The 2026-07-27 flake
 # (run 30244304682) showed ~62s of unbroken unavailability, so a wider
 # budget alone would NOT have rescued it — the retry below is what covers
 # that case. 60s only keeps a merely-slow runner out of the retry path.
@@ -39,7 +39,7 @@ fi
 # shellcheck source=scripts/lib/storage-emulator-images.sh
 . "${GITHUB_WORKSPACE}/scripts/lib/storage-emulator-images.sh" "$GITHUB_WORKSPACE"
 
-# Everything needed to tell "MinIO crashed" from "the runner's Docker
+# Everything needed to tell "the emulator crashed" from "the runner's Docker
 # networking is broken" apart after the fact. The 2026-07-27 flake
 # (run 30244304682) was undiagnosable precisely because none of this
 # was captured.
@@ -47,7 +47,7 @@ fi
 # Tolerant of a missing container: `docker run` may have failed before one
 # existed, and `docker ps -a` is still the useful signal in that case.
 dump_diagnostics() {
-  echo "::group::MinIO diagnostics"
+  echo "::group::Storage emulator diagnostics"
   echo "--- docker ps -a ---"
   docker ps -a || true
   echo "--- docker inspect ${CONTAINER} (.State) ---"
@@ -63,15 +63,15 @@ dump_diagnostics() {
 # already-created network.
 docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK"
 
-start_minio() {
+start_emulator() {
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  # Loopback for the same reason as the compose bind (docker-compose.minio.yml
+  # Loopback for the same reason as the compose bind (docker-compose.storage-emulator.yml
   # `storage.ports`). This runner path is where the STORAGE_ACCESS_KEY values
   # hardcoded in the public workflows are actually in use, so it needs the bind
   # at least as much as the dev box does. Every consumer here is either the
   # runner itself over localhost or a container on "$NETWORK".
   #
-  # `--console-address` pinned, unpublished — see docker-compose.minio.yml
+  # `--console-address` pinned, unpublished — see docker-compose.storage-emulator.yml
   # `storage.command`.
   docker run -d --name "$CONTAINER" \
     --network "$NETWORK" \
@@ -83,18 +83,18 @@ start_minio() {
 }
 
 # Poll the health endpoint, but bail out the moment the container is known
-# to have stopped — a crashed MinIO never answers, and burning the full
+# to have stopped — a crashed emulator never answers, and burning the full
 # timeout only delays the real error.
 wait_ready() {
   local started=$SECONDS state inspect_warned=0
   while [ $((SECONDS - started)) -lt "$READY_TIMEOUT" ]; do
     if curl -sf --max-time 5 http://localhost:9000/minio/health/live >/dev/null; then
-      echo "MinIO ready after $((SECONDS - started))s"
+      echo "Storage emulator ready after $((SECONDS - started))s"
       return 0
     fi
     if state="$(docker inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null)"; then
       if [ "$state" != "running" ]; then
-        echo "MinIO container is '${state}', not running"
+        echo "Storage emulator container is '${state}', not running"
         return 1
       fi
     elif [ "$inspect_warned" -eq 0 ]; then
@@ -108,7 +108,7 @@ wait_ready() {
     fi
     sleep 1
   done
-  echo "MinIO did not answer /minio/health/live within ${READY_TIMEOUT}s"
+  echo "Storage emulator did not answer /minio/health/live within ${READY_TIMEOUT}s"
   return 1
 }
 
@@ -118,29 +118,29 @@ for attempt in $(seq 1 "$START_ATTEMPTS"); do
   # case — belongs inside the retry envelope too,
   # not escaping via errexit with a bare docker error and no diagnostics.
   # `&&` short-circuits, and an `if` condition is exempt from `set -e`.
-  if start_minio && wait_ready; then
+  if start_emulator && wait_ready; then
     ready=true
     break
   fi
   dump_diagnostics
   if [ "$attempt" -lt "$START_ATTEMPTS" ]; then
-    echo "::warning::MinIO not ready on attempt ${attempt}/${START_ATTEMPTS} — retrying"
+    echo "::warning::Storage emulator not ready on attempt ${attempt}/${START_ATTEMPTS} — retrying"
   fi
 done
 
 if [ "$ready" != true ]; then
-  echo "::error::MinIO failed to start after ${START_ATTEMPTS} attempts — see the diagnostics above"
+  echo "::error::Storage emulator failed to start after ${START_ATTEMPTS} attempts — see the diagnostics above"
   exit 1
 fi
 
 # Mounted read-only; the script is idempotent. Network-attached so its
-# `mc alias set minio http://storage:9000` resolves.
+# `mc alias set emulator http://storage:9000` resolves.
 if ! docker run --rm --network "$NETWORK" \
   -v "${INIT_SCRIPT}:/init-storage.sh:ro" \
   -e MINIO_ROOT_USER \
   -e MINIO_ROOT_PASSWORD \
-  -e MINIO_APP_ACCESS_KEY \
-  -e MINIO_APP_SECRET_KEY \
+  -e STORAGE_ACCESS_KEY \
+  -e STORAGE_SECRET_KEY \
   -e STORAGE_BUCKET \
   -e STORAGE_BUCKET_TEST \
   -e STORAGE_BUCKET_E2E \

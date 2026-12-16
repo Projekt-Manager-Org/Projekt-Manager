@@ -43,7 +43,7 @@ process.env.DATABASE_URL = E2E_DATABASE_URL;
 // again in webServer.env below) so test attachments land in the
 // isolated `projekt-manager-e2e` bucket — leaving the dev bucket the
 // operator works against on `npm run dev` untouched. Provisioned by
-// docker/init-storage.sh; see docker-compose.minio.yml.
+// docker/init-storage.sh; see docker-compose.storage-emulator.yml.
 const E2E_STORAGE_BUCKET = process.env.STORAGE_BUCKET_E2E || 'projekt-manager-e2e';
 process.env.STORAGE_BUCKET = E2E_STORAGE_BUCKET;
 
@@ -203,7 +203,7 @@ export default defineConfig({
   // triaged like any red (docs/testing/e2e-triage.md).
   retries: 0,
   // CI: 2 workers; setup and chromium-mutating pin their own 1. The 4-vCPU
-  // runner also hosts the app, Postgres and MinIO; 4 workers measured no
+  // runner also hosts the app, Postgres and the storage emulator; 4 workers measured no
   // faster (#1331).
   workers: process.env.CI ? 2 : undefined,
   reporter: 'html',
@@ -371,7 +371,7 @@ export default defineConfig({
     // backend that is not yet listening. That raced the first login in
     // auth.setup.ts (the others passed because fastify finished while
     // owner's 15 s timeout was still running). `/api/health` returns
-    // 2xx only when the DB, MinIO, and fastify are all up, which is
+    // 2xx only when the DB, storage, and fastify are all up, which is
     // exactly the pre-test invariant the setup tests assume.
     url: 'http://localhost:5174/api/health',
     reuseExistingServer: false,

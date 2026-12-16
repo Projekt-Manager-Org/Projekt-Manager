@@ -107,13 +107,13 @@ export const envSchema = z.object({
   // See iteration 5 consolidation review C-2.
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-  // STORAGE_* is the app server's MinIO surface (attachments). The backup
+  // STORAGE_* is the app server's object storage (attachments). The backup
   // service (ADR-0020) doesn't touch it — it uses BACKUP_STORAGE_* instead. Optional
   // here so the shared validateEnvRuntime() call in backup-runner.ts doesn't
   // reject for vars the backup path never reads; `assertAppServerEnv()`
   // below (called only from start.ts) enforces presence for the app path.
   STORAGE_ENDPOINT: z.string().optional(),
-  // Optional public hostname the browser uses to reach MinIO. The app
+  // Optional public hostname the browser uses to reach object storage. The app
   // signs presigned PUT / GET URLs against this endpoint (not
   // STORAGE_ENDPOINT, which points at the Docker-internal hostname).
   // Required in production when STORAGE_ENDPOINT is a container-only
@@ -144,7 +144,7 @@ export const envSchema = z.object({
       )
       .optional(),
   ),
-  // MinIO SigV4 credentials. Optional in the shared schema so the
+  // S3 SigV4 credentials. Optional in the shared schema so the
   // backup-runner path (which never reads them) isn't rejected; mandatory
   // for the app server — presence enforced by `assertAppServerEnv()` /
   // `checkAppServerEnv()`.
@@ -660,7 +660,7 @@ function storagePublicEndpointMsg(endpoint: string): string {
 /**
  * App-server presence predicate: every STORAGE_* must be set. The
  * shared schema keeps these optional so the backup-runner CLI (which
- * doesn't use MinIO) can share `validateEnvRuntime()`; this guard
+ * doesn't use STORAGE_*) can share `validateEnvRuntime()`; this guard
  * restores the fail-fast semantic for the app server. Reports every
  * missing var in one message so an operator sees the full set, not
  * one-per-restart.
@@ -730,7 +730,7 @@ function checkBackupInProduction(source: GuardSource): GuardResult {
  * operator noticed attachments never saving.
  *
  * Dev (STORAGE_ENDPOINT = localhost or an IP) does not trip this guard
- * because dev exposes MinIO on the host; the browser reaches the same
+ * because dev exposes the storage emulator on the host; the browser reaches the same
  * endpoint the app reaches.
  */
 function checkStoragePublicEndpointInProduction(source: GuardSource): GuardResult {
@@ -843,7 +843,7 @@ export type AppServerEnv = Env & {
 };
 
 /**
- * App-server-only presence check for the MinIO-backed attachment storage
+ * App-server-only presence check for the S3-backed attachment storage
  * config. Narrows the Env type so downstream calls in start.ts don't need
  * `!` non-null assertions on the STORAGE_* fields.
  */

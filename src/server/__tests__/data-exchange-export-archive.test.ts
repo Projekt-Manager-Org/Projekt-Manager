@@ -30,7 +30,7 @@
  * SEEDING REAL CIPHERTEXT: the build unwraps each row's `wrappedDek`
  * against the per-fork binary `age` identity, fetches the ciphertext from
  * object storage, and AES-256-GCM-decrypts it. So a `ready` fixture needs
- * (1) a real ciphertext object in MinIO and (2) a real wrapped DEK on the
+ * (1) a real ciphertext object in the storage emulator and (2) a real wrapped DEK on the
  * row. `seedReadyAttachment` below builds both inline: it picks a fresh
  * 32-byte DEK, encrypts the chosen plaintext into the `nonce(12)||ct||
  * tag(16)` wire shape (mirrors src/server/services/invoice/payloadCrypto.ts

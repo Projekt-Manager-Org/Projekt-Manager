@@ -111,7 +111,7 @@ export interface LifecycleRuleSnapshot {
   /**
    * Expiration.ExpiredObjectDeleteMarker = true if present in the rule.
    * The validator does NOT require this — see file header. Tracked here
-   * because the field IS load-bearing in tests (and on MinIO it is set by
+   * because the field IS load-bearing in tests (and on the emulator it is set by
    * `docker/init-storage.sh`); the snapshot just doesn't enforce it.
    */
   expireDeleteMarker: boolean;

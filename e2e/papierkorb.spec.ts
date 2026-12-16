@@ -3,7 +3,7 @@
  *
  * Closes the issue's "smoke" deliverable: end-to-end, browser-driven
  * exercise of the soft-hide + restore loop, against the real app
- * (versioned MinIO bucket, presigned-POST upload, server-side
+ * (versioned emulator bucket, presigned-POST upload, server-side
  * `copyFromVersion` on restore). Two arms — photo (two version_ids:
  * original + thumb) and binary (one version_id, thumb null) — pin both
  * shapes the issue promises.

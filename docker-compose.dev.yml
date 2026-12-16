@@ -2,16 +2,16 @@
 # and backup images from source, and gates Caddy off (no DNS-01 token
 # in dev).
 #
-# The MinIO mirror that stands in for B2 in dev lives in its own file
-# (`docker-compose.minio.yml`) so the CI smoke test can attach the same
-# MinIO surface to the prod GHCR image without picking up the dev
+# The storage emulator that stands in for B2 in dev lives in its own file
+# (`docker-compose.storage-emulator.yml`) so the CI smoke test can attach the same
+# emulator to the prod GHCR image without picking up the dev
 # `build: .` override.
 #
 # `.env.example` declares COMPOSE_FILE for the dev overlay triple, so a
 # bare `docker compose up -d` in this repo merges all three files
 # automatically. Equivalent explicit form:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.minio.yml \
+#   docker compose -f docker-compose.yml -f docker-compose.storage-emulator.yml \
 #                  -f docker-compose.dev.yml up -d
 
 services:
@@ -96,12 +96,12 @@ services:
           create_host_path: false
 
   storage:
-    # MinIO console (the S3 API port lives in docker-compose.minio.yml,
+    # Emulator console (the S3 API port lives in docker-compose.storage-emulator.yml,
     # since both dev and CI smoke want it published). The console is a
     # developer convenience, not a CI need.
     #
     # Loopback-bound for the same reason as the S3 port — see the rationale
-    # on `storage.ports` in docker-compose.minio.yml. This one is the admin
+    # on `storage.ports` in docker-compose.storage-emulator.yml. This one is the admin
     # UI, so exposing it off-box is strictly worse than exposing the S3 API.
     ports:
       - '127.0.0.1:9001:9001'

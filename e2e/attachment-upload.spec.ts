@@ -16,7 +16,7 @@ import { STORAGE_STATES } from './storage-states';
  * via the `Herunterladen` action.
  *
  * Runs under `chromium-mutating` because the upload flow persists
- * `attachment` rows plus backing objects in MinIO — a parallel reader
+ * `attachment` rows plus backing objects in the storage emulator — a parallel reader
  * of the same project would observe those rows mid-flight.
  *
  * Worker `arbeiter1` (Jan Nowak) is assigned to project suffix `-007`

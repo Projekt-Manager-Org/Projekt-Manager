@@ -1,6 +1,6 @@
 /**
  * Off-site store adapter for Layer 2 backups: a B2 bucket in production,
- * MinIO in dev and CI (ADR-0020). Plain S3 API through
+ * the storage emulator in dev and CI (ADR-0020). Plain S3 API through
  * `@aws-sdk/client-s3`, the SDK `storage/client.ts` already uses.
  *
  * Architecture layering (ARCHITECTURE.md § Architecture Overview):

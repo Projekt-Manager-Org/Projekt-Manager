@@ -74,7 +74,7 @@ async function start(): Promise<void> {
 
   // --- Production safety checks ---
   // STORAGE_* are optional at schema level (the backup-runner CLI shares
-  // the same validator but doesn't use MinIO); the app server cannot run
+  // the same validator but doesn't use STORAGE_*); the app server cannot run
   // without them, so enforce here.
   assertAppServerEnv(env);
   // Refuse to start in production without a reverse-proxy trust boundary.
@@ -355,7 +355,7 @@ async function start(): Promise<void> {
 
   // Storage client for the health probe. Instantiated once at startup and
   // reused across health requests. The existing routes do not use storage
-  // yet (walking skeleton), but #48 still wants MinIO liveness surfaced by
+  // yet (walking skeleton), but #48 still wants storage liveness surfaced by
   // /api/health so operational outages show up before they cascade.
   const storageClient = createStorageClientFromEnv(env);
 

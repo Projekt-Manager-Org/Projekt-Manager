@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Prune local MinIO bucket objects that are not referenced by any row in the
+# Prune local emulator bucket objects that are not referenced by any row in the
 # `attachments` table. Used to clear E2E / abandoned-upload debris before
 # scripts/sync-dev-to-vps.sh, without taking down keys that the app still
 # considers live (status=ready / pending) or recoverable from the trash

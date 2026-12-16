@@ -1,6 +1,6 @@
 /**
  * The two server-side guards of the version-2 upload (ADR-0024 § Init
- * flow, § Complete() flow rework), against MinIO:
+ * flow, § Complete() flow rework), against the storage emulator:
  *
  * - AC-798: `sign` issues a PUT only for the caller's own pending upload,
  *   once, at least a minute before the orphan-reaper TTL — otherwise it

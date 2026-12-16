@@ -12,8 +12,8 @@
 # Dumping the whole DB sidesteps that entirely and also carries attachment
 # rows that match the bucket objects we mirror alongside it.
 #
-# Topology note: dev mirrors prod through MinIO via docker-compose.minio.yml
-# (ADR-0022 / ddff944). Locally we read the dump from MinIO; on the VPS we
+# Topology note: dev mirrors prod through the storage emulator via docker-compose.storage-emulator.yml
+# (ADR-0022 / ddff944). Locally we read the dump from the emulator; on the VPS we
 # write the mirror to B2. The dump-and-mirror logic stays bucket-shape-only;
 # the only provider-specific code lives in scripts/ops/sync-restore-vps.sh.
 #
@@ -24,9 +24,9 @@
 # Preconditions (enforced):
 #   - ssh hetzner is reachable as the deploy user
 #   - local docker compose stack has `db` and `storage` running (the
-#     `storage` service is the dev MinIO mirror)
+#     `storage` service is the dev storage emulator)
 #   - the local dev overlay is in use (docker-compose.dev.yml +
-#     docker-compose.minio.yml)
+#     docker-compose.storage-emulator.yml)
 #   - the baseline migration hash matches between local and VPS — i.e. the
 #     VPS is deployed at a commit with a compatible schema. If not, deploy
 #     the matching commit first (docs/ops/manual-deploy.md) and retry.
@@ -71,7 +71,7 @@ set -euo pipefail
 
 SSH_TARGET="${SSH_TARGET:-hetzner}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-# Local MinIO bucket name — the VPS bucket name lives in the VPS app
+# Local emulator bucket name — the VPS bucket name lives in the VPS app
 # container's env (read by scripts/ops/sync-restore-vps.sh) since prod is
 # Backblaze B2 with an operator-chosen bucket name (typically
 # `prmng-object-storage`).
@@ -189,7 +189,7 @@ ERR
 fi
 
 echo "[4/10] Bucket-pollution check..."
-# Refuse if the local MinIO bucket holds more current-version objects
+# Refuse if the local emulator bucket holds more current-version objects
 # than the DB can justify. Each live attachment row contributes AT MOST
 # `original_key` + `thumb_key` (2 objects); invoice binaries already
 # land in the same `attachments` table (status='ready', key under
@@ -230,7 +230,7 @@ if [ "$local_bucket_objects" -gt "$expected_max" ]; then
   ')
   bucket_other=$((local_bucket_objects - bucket_invoices - bucket_test_prefixed))
   cat <<ERR >&2
-ERROR: local MinIO bucket has more current-version objects than the
+ERROR: local emulator bucket has more current-version objects than the
 attachments table can justify.
 
   Bucket total:     $local_bucket_objects current-version objects
@@ -367,10 +367,10 @@ TARGET_RECIPIENT="$VPS_AGE_RECIPIENT" \
 echo "      db.sql: $(du -h "$LOCAL_TMP/db.sql" | awk '{print $1}')"
 
 echo "[7/10] Dumping local object storage..."
-# Read MinIO credentials from the running storage container's env. Same
+# Read emulator credentials from the running storage container's env. Same
 # pattern the remote side uses — avoids needing to parse .env here.
-LOCAL_MINIO_USER=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
-LOCAL_MINIO_PASS=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)
+LOCAL_EMULATOR_USER=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
+LOCAL_EMULATOR_PASS=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)
 
 mkdir -p "$LOCAL_TMP/bucket"
 # Run mc in a throwaway container joined to the dev compose network so
@@ -379,7 +379,7 @@ mkdir -p "$LOCAL_TMP/bucket"
 docker run --rm \
   --network "${COMPOSE_PROJECT}_default" \
   -v "$LOCAL_TMP/bucket:/data" \
-  -e MC_HOST_src="http://${LOCAL_MINIO_USER}:${LOCAL_MINIO_PASS}@storage:9000" \
+  -e MC_HOST_src="http://${LOCAL_EMULATOR_USER}:${LOCAL_EMULATOR_PASS}@storage:9000" \
   "$STORAGE_EMULATOR_MC_IMAGE" \
   mirror --overwrite --remove "src/$LOCAL_BUCKET" /data >/dev/null
 echo "      bucket: $(du -sh "$LOCAL_TMP/bucket" | awk '{print $1}') ($(find "$LOCAL_TMP/bucket" -type f | wc -l) files)"
