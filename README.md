@@ -149,7 +149,7 @@ scripts/binary-key/init-local-key.sh  # generates the dev `age` identity, writes
                                       # (age = the file-encryption tool used for attachments — ADR-0024)
 npm install
 # run:
-docker compose up -d                  # Postgres + MinIO (the app runs on the host via npm run dev)
+docker compose up -d                  # Postgres + storage emulator (Silo); the app runs on the host via npm run dev
 npm run dev                           # starts backend + frontend at http://localhost:5173 — seeds the DB on first run (§ Seed Data)
 
 # stop:
@@ -189,10 +189,10 @@ Check `docs/ops` for the full runbook.
 
 ## Tests
 
-Tests require the [local dev](#run-locally) setup (DB and MinIO exposed on host ports). They do not run against the full-stack Docker variants.
+Tests require the [local dev](#run-locally) setup: DB and storage emulator (Silo) exposed on host ports. They do not run against the full-stack Docker variants.
 
 ```bash
-npm test             # unit + component + integration (vitest; needs DB + MinIO up — see above)
+npm test             # unit + component + integration (vitest; needs DB + storage emulator (Silo) up, see above)
 npm run test:e2e     # Playwright E2E tests
 ```
 
