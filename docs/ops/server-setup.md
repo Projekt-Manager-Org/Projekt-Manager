@@ -464,23 +464,23 @@ Creates the first admin account on a fresh `pgdata` volume. The app's startup ho
 
 ### Phase 8.2 -- Reset pgdata (test VPS only)
 
-Wipes the Postgres and storage emulator volumes, then re-runs the first-login ritual on a clean DB. **Do not run on a VPS that holds real data** — this deletes all users, customers, projects, sessions, and every attachment (both the `attachment` rows and the stored objects). The test-VPS use case: a schema change or migration collapse has diverged from the deployed DB's ledger (see troubleshooting's `source <(age -d …)` entry and the 2026-04-18 session), and recreating is cheaper than reconciling.
+Wipes the Postgres volume, then re-runs the first-login ritual on a clean DB. **Do not run on a VPS that holds real data** — this deletes all users, customers, projects, sessions and `attachment` rows. The test-VPS use case: a schema change or migration collapse has diverged from the deployed DB's ledger (see troubleshooting's `source <(age -d …)` entry and the 2026-04-18 session), and recreating is cheaper than reconciling. To land dev's data instead of an empty DB, follow [recover-from-schema-change.md](recover-from-schema-change.md).
 
-The storage wipe matters because the attachment orphan reaper only handles `status='pending'` rows; once a row is gone, its backing object has no cleanup path and would accumulate forever (`src/server/services/AttachmentService.ts:468` comments aside). Wiping `storage-emulator-data` keeps the dev environment aligned to the planned production pattern (soft-delete + provider lifecycle), where a full-DB reset can't happen in the first place.
+The B2 bucket is not wiped: the app key cannot destroy versions (ADR-0022). The old objects stay, unreferenced. Until the first upload or the next [sync-dev-to-vps.md](sync-dev-to-vps.md), the app's daily orphan sweep logs a bucket/database mismatch refusal: expected here, see [object-storage-provisioning.md § Orphan reconciliation](object-storage-provisioning.md#orphan-reconciliation). After that, the sweep or the sync hides the old keys and the bucket lifecycle reaps them once any retention ends.
 
 Unlike Phase 8.1 (which writes `BOOTSTRAP_ADMIN_*` to `.env` and relies on a later scrub step), 8.2 injects them as shell env. The plaintext admin password never lands in `.env`, removing the risk of a forgotten scrub leaving it in the repo.
 
-1. Stop and remove app, db, and storage containers. Use `docker` directly rather than `docker compose down` — the latter requires all secret vars to interpolate, which aren't sourced at this point:
+1. Stop and remove the app and db containers. Use `docker` directly rather than `docker compose down` — the latter requires all secret vars to interpolate, which aren't sourced at this point:
 
    ```bash
-   docker stop projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1
-   docker rm   projekt-manager-app-1 projekt-manager-db-1 projekt-manager-storage-1
+   docker stop projekt-manager-app-1 projekt-manager-db-1
+   docker rm   projekt-manager-app-1 projekt-manager-db-1
    ```
 
-2. Remove both data volumes. `storage-init` re-creates the emulator bucket on the next `up`, so no separate bootstrap is needed for storage:
+2. Remove the data volume:
 
    ```bash
-   docker volume rm projekt-manager_pgdata projekt-manager_storage-emulator-data
+   docker volume rm projekt-manager_pgdata
    ```
 
 3. Bring the stack back up with inline bootstrap env. The `eval "$(age -d …)"` form avoids the process-substitution deadlock (troubleshooting.md):
