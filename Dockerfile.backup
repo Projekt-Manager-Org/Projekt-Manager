@@ -40,7 +40,7 @@ FROM ghcr.io/projekt-manager-org/projekt-manager:${APP_IMAGE_TAG} AS appsrc
 # Named so the build can exempt it from the layer cache
 # (`no-cache-filters` in .github/actions/build-scan-smoke), same as
 # Dockerfile's runtime stage — a cached `apk upgrade` upgrades nothing.
-FROM node:24.24.0-alpine@sha256:f20c179292581ef2924be1cd1ccbde34a37d485fe5fa4abeca0cb703c3b20b53 AS runtime
+FROM node:24.24.0-alpine@sha256:315dfd2667ee8871f17e3ff68ceb3712a85c42f50356853103d1d341e7b5fb70 AS runtime
 
 # Package roles:
 #   postgresql17         — server binaries (initdb, postgres) used by
