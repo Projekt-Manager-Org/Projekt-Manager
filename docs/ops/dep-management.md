@@ -354,7 +354,7 @@ The window clears 3 days after the blocking version's publish, not 3 days after 
 
 [#514](https://github.com/Projekt-Manager-Org/Projekt-Manager/pull/514) is the worked example of the checks — no provenance, so the tag match. [#413](https://github.com/Projekt-Manager-Org/Projekt-Manager/pull/413) is the worked example of row 2 — see [ADR-0027 § 2026-08-28 amendment](../adr/0027-continuous-dependency-updates-with-supply-chain-scanning.md#2026-08-28--release-age-cooldown-and-its-limits).
 
-**Outside npm:** Renovate also holds digest-pinned Actions, the checksum-pinned CLI binaries and Go modules for 3 days (`.github/renovate.json`). Docker images and Docker host packages have no delay: no release timestamp reaches Renovate for them — see [ADR-0027 § 2026-10-29](../adr/0027-continuous-dependency-updates-with-supply-chain-scanning.md#2026-10-29--security-releases-outside-npm).
+**Outside npm:** Renovate also holds digest-pinned Actions, the checksum-pinned CLI binaries and Go modules for 3 days (`.github/renovate.json`). Docker images and Docker host packages have no delay: no release timestamp reaches Renovate for them. The exception is the storage emulator images, held 3 days by their own rule: under 1,000 tags each, so Docker Hub reports their push time. See [ADR-0027 § 2026-10-29](../adr/0027-continuous-dependency-updates-with-supply-chain-scanning.md#2026-10-29--security-releases-outside-npm).
 
 ## Abandonment-flag verdicts
 
