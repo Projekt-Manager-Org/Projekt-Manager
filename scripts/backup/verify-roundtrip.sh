@@ -116,7 +116,7 @@ done
 # Read rather than hardcoded, deliberately. The Postgres major here MUST
 # match the `db` image (pg_restore older→newer is the unsupported
 # direction, which is also why Dockerfile.backup's apk pin is
-# Renovate-tracked), and the MinIO pair MUST match the mirror the rest of
+# Renovate-tracked), and the MinIO pair MUST match the emulator the rest of
 # dev and CI runs. Deriving them makes that drift impossible instead of
 # merely detectable, and adds no new pin for Renovate to track.
 
@@ -134,12 +134,8 @@ image_pin() {
 # The `db` image's upstream base: `apk upgrade` on top changes no
 # Postgres binary.
 PG_IMAGE="$(image_pin docker/db/Dockerfile 'postgres:[0-9]+(\.[0-9]+)*-alpine@sha256:[0-9a-f]{64}')"
-# The pattern spans the whole reference, registry through digest, on
-# purpose: `grep -oE` returns only the matched span. Starting later strips
-# the registry and silently resolves to Docker Hub, which no longer serves
-# MinIO; stopping at the tag drops the digest pin.
-MINIO_IMAGE="$(image_pin docker-compose.minio.yml 'ghcr\.io/projekt-manager-org/minio:RELEASE\.[0-9TZ-]+@sha256:[0-9a-f]{64}')"
-MC_IMAGE="$(image_pin docker-compose.minio.yml 'ghcr\.io/projekt-manager-org/mc:RELEASE\.[0-9TZ-]+@sha256:[0-9a-f]{64}')"
+# shellcheck source=scripts/lib/storage-emulator-images.sh
+. scripts/lib/storage-emulator-images.sh "$REPO_ROOT"
 
 # --- Fixed test parameters -------------------------------------------
 #
@@ -209,7 +205,7 @@ step() { echo ""; echo "=== $* ==="; }
 
 # --- 1. Network + Postgres -------------------------------------------
 
-step "Starting Postgres ($PG_IMAGE) and MinIO ($MINIO_IMAGE)"
+step "Starting Postgres ($PG_IMAGE) and MinIO ($STORAGE_EMULATOR_IMAGE)"
 docker network create "$NETWORK" >/dev/null
 
 # No `-p`: everything talks over $NETWORK by container name, so this never
@@ -225,7 +221,7 @@ docker run -d --name "$DB_CONTAINER" --network "$NETWORK" \
 docker run -d --name "$MINIO_CONTAINER" --network "$NETWORK" \
   --network-alias storage \
   -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
-  "$MINIO_IMAGE" server /data --console-address ":9001" >/dev/null
+  "$STORAGE_EMULATOR_IMAGE" server /data --console-address ":9001" >/dev/null
 
 READY_TIMEOUT=60
 started=$SECONDS
@@ -288,7 +284,7 @@ docker run --rm --network "$NETWORK" \
   -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
   -e MINIO_APP_ACCESS_KEY -e MINIO_APP_SECRET_KEY \
   -e STORAGE_BUCKET \
-  --entrypoint /bin/sh "$MC_IMAGE" /init-storage.sh
+  --entrypoint /bin/sh "$STORAGE_EMULATOR_MC_IMAGE" /init-storage.sh
 
 # --- 4. age keypair --------------------------------------------------
 #
@@ -371,7 +367,7 @@ echo "last_backup_ok=true, last_backup_error and mirror_error IS NULL"
 step "Asserting the off-site status mirror"
 mirror="$(docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" \
   -e MC_HOST_minio="http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@storage:9000" \
-  --entrypoint mc "$MC_IMAGE" \
+  --entrypoint mc "$STORAGE_EMULATOR_MC_IMAGE" \
   --config-dir /tmp/.mc \
   cat "minio/${STORAGE_BUCKET}/status/latest.json")"
 for field in '"lastBackupOk":true' '"lastBackupError":null'; do
@@ -394,7 +390,7 @@ step "Fetching and decrypting the uploaded artifact"
 docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" \
   -v "${WORKDIR}:/out" \
   -e MC_HOST_minio="http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@storage:9000" \
-  --entrypoint mc "$MC_IMAGE" \
+  --entrypoint mc "$STORAGE_EMULATOR_MC_IMAGE" \
   --config-dir /tmp/.mc \
   mirror --quiet "minio/${STORAGE_BUCKET}/daily" /out/daily
 

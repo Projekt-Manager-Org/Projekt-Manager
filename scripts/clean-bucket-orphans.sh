@@ -13,8 +13,8 @@
 # the delete markers off the affected version chains.
 #
 # Safety:
-#   - Refuses to run unless the storage container's image is
-#     ghcr.io/projekt-manager-org/minio, so it cannot point at B2 by accident.
+#   - Refuses to run unless the storage container runs the storage
+#     emulator's pinned image, so it cannot point at B2 by accident.
 #   - Refuses unless the compose project is `projekt-manager`.
 #   - Default mode is a dry-run — no deletions happen without --apply.
 #   - Deletes only at the current-version level (creates delete markers).
@@ -26,6 +26,7 @@
 
 set -euo pipefail
 
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 COMPOSE_PROJECT="projekt-manager"
 LOCAL_BUCKET="projekt-manager"
 DB_CONTAINER="${COMPOSE_PROJECT}-db-1"
@@ -47,19 +48,18 @@ for arg in "$@"; do
   esac
 done
 
-# Guard 1: storage container must be MinIO. The B2 path uses `mc` against an
-# alias pointing at api.backblazeb2.com; if someone runs this from inside an
-# environment whose `storage` service is a B2-pointing mc shim, we'd issue
-# real delete calls against B2. Asserting the local image prevents that.
+# Guard 1: storage container must be the emulator. The B2 path uses `mc`
+# against an alias pointing at api.backblazeb2.com; if someone runs this from
+# inside an environment whose `storage` service is a B2-pointing mc shim, we'd
+# issue real delete calls against B2. Asserting the local image prevents that.
+# shellcheck source=scripts/lib/storage-emulator-images.sh
+. "$REPO_DIR/scripts/lib/storage-emulator-images.sh" "$REPO_DIR"
 storage_image=$(docker inspect --format '{{.Config.Image}}' "$STORAGE_CONTAINER" 2>/dev/null || true)
-case "$storage_image" in
-  ghcr.io/projekt-manager-org/minio:*) ;;
-  *)
-    echo "ERROR: $STORAGE_CONTAINER image is '$storage_image', expected ghcr.io/projekt-manager-org/minio:*." >&2
-    echo "  This script must only run against the local dev MinIO mirror." >&2
-    exit 1
-    ;;
-esac
+if [ "$storage_image" != "$STORAGE_EMULATOR_IMAGE" ]; then
+  echo "ERROR: $STORAGE_CONTAINER image is '$storage_image', expected $STORAGE_EMULATOR_IMAGE." >&2
+  echo "  This script must only run against the local storage emulator (recreate it after a pin change)." >&2
+  exit 1
+fi
 
 # Guard 2: refuse if the DB container is missing (script can't compute the
 # preserved set without it, and a partial cleanup is worse than none).

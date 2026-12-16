@@ -15,13 +15,6 @@
 #   STORAGE_BUCKET_TEST / _E2E              may be empty — init-storage.sh skips
 set -euo pipefail
 
-# Pinned to match docker-compose.minio.yml (ADR-0009 — version pinning
-# across environments). Frozen, not Renovate-tracked: the org's own GHCR
-# copy of the last community images, digest-pinned to upstream's amd64
-# manifests, because no public registry serves them any more — see
-# ADR-0003 § Dep lifecycle health.
-MINIO_IMAGE="ghcr.io/projekt-manager-org/minio:RELEASE.2025-09-07T16-13-09Z@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2"
-MC_IMAGE="ghcr.io/projekt-manager-org/mc:RELEASE.2025-08-13T08-35-41Z@sha256:eb4ea9884b77704230e2423e9004d2fa738dc272876b9cc41a297d29443b8780"
 NETWORK="pm-storage-net"
 CONTAINER="storage"
 # MinIO answers in ~2s on a healthy runner. The 2026-07-27 flake
@@ -40,6 +33,11 @@ if [ ! -f "$INIT_SCRIPT" ]; then
   echo "::error::${INIT_SCRIPT} not found — check out the repository before this action"
   exit 1
 fi
+
+# The images the dev compose stack runs (ADR-0009 — version pinning across
+# environments).
+# shellcheck source=scripts/lib/storage-emulator-images.sh
+. "${GITHUB_WORKSPACE}/scripts/lib/storage-emulator-images.sh" "$GITHUB_WORKSPACE"
 
 # Everything needed to tell "MinIO crashed" from "the runner's Docker
 # networking is broken" apart after the fact. The 2026-07-27 flake
@@ -80,7 +78,7 @@ start_minio() {
     -p 127.0.0.1:9000:9000 \
     -e MINIO_ROOT_USER \
     -e MINIO_ROOT_PASSWORD \
-    "$MINIO_IMAGE" \
+    "$STORAGE_EMULATOR_IMAGE" \
     server /data --console-address ":9001"
 }
 
@@ -147,7 +145,7 @@ if ! docker run --rm --network "$NETWORK" \
   -e STORAGE_BUCKET_TEST \
   -e STORAGE_BUCKET_E2E \
   --entrypoint /bin/sh \
-  "$MC_IMAGE" \
+  "$STORAGE_EMULATOR_MC_IMAGE" \
   /init-storage.sh; then
   echo "::error::Bucket provisioning (docker/init-storage.sh) failed"
   dump_diagnostics

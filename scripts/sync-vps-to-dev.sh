@@ -62,10 +62,8 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # `prmng-object-storage`).
 LOCAL_BUCKET="projekt-manager"
 COMPOSE_PROJECT="projekt-manager"
-# Must match docker/init-storage.sh. Used on the VPS for the bucket dump.
-# Tag drift would break it silently; kept literal to match the forward
-# script.
-MC_IMAGE="ghcr.io/projekt-manager-org/mc:RELEASE.2025-08-13T08-35-41Z@sha256:eb4ea9884b77704230e2423e9004d2fa738dc272876b9cc41a297d29443b8780"
+# shellcheck source=scripts/lib/storage-emulator-images.sh
+. "$REPO_DIR/scripts/lib/storage-emulator-images.sh" "$REPO_DIR"
 
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 LOCAL_TMP="/tmp/pm-rsync-$TS"
@@ -242,7 +240,7 @@ echo "[5/10] Dumping VPS state..."
 # db.sql and bucket/ under $REMOTE_TMP on the VPS.
 REMOTE_DUMP_STARTED=1
 ssh "$SSH_TARGET" \
-  "REMOTE_TMP='$REMOTE_TMP' MC_IMAGE='$MC_IMAGE' COMPOSE_PROJECT='$COMPOSE_PROJECT' bash -s" \
+  "REMOTE_TMP='$REMOTE_TMP' MC_IMAGE='$STORAGE_EMULATOR_MC_IMAGE' COMPOSE_PROJECT='$COMPOSE_PROJECT' bash -s" \
   < "$REMOTE_SCRIPT"
 
 echo "[6/10] Transferring from VPS..."

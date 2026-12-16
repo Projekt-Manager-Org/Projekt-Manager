@@ -38,7 +38,10 @@ services:
         condition: service_completed_successfully
 
   storage:
-    image: ghcr.io/projekt-manager-org/minio:RELEASE.2025-09-07T16-13-09Z@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2
+    # Silo, a maintained MinIO fork (ADR-0022 § Amendments). Renovate keeps
+    # the `linux/amd64` digest. scripts/lib/storage-emulator-images.sh hands
+    # this pin and storage-init's to every other launcher.
+    image: docker.io/pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:9496bc4e1078e8e1e66d78dc61a4bea12a75b80593dac4bf46ec2080eaac9f0c
     mem_limit: 512m
     # Every MinIO launcher pins `--console-address` (#524). Unset, MinIO picks a
     # random free port and binds it later without holding it — anything taking
@@ -50,11 +53,8 @@ services:
     ports:
       # S3 API — published so the host (browser, vitest, npm run dev) reaches MinIO.
       #
-      # Loopback, NOT 0.0.0.0. The image is frozen on an archived upstream
-      # carrying write-access advisories with no OSS fix, so narrowing scope
-      # is the only mitigation available — see ADR-0003 § Dep lifecycle
-      # health for the advisories and the accepted residual risk.
-      #
+      # Loopback, NOT 0.0.0.0: dev credentials are public (`.env.example`,
+      # CI workflows), so nothing beyond this host should reach the port.
       # Costs nothing: every host-side consumer already uses `localhost:9000`.
       # Cross-machine dev needs `STORAGE_PUBLIC_ENDPOINT` retargeted anyway —
       # override the bind here in that case, and accept the exposure.
@@ -73,7 +73,7 @@ services:
     restart: unless-stopped
 
   storage-init:
-    image: ghcr.io/projekt-manager-org/mc:RELEASE.2025-08-13T08-35-41Z@sha256:eb4ea9884b77704230e2423e9004d2fa738dc272876b9cc41a297d29443b8780
+    image: docker.io/pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:4c0857dc33ddfbf0309e79f6cdd30ba6a71e74a2079dfffc57e11f0cfa0caef8
     depends_on:
       - storage
     entrypoint: /bin/sh

@@ -80,10 +80,12 @@
       "matchPackageNames": ["drizzle-orm", "drizzle-kit"]
     },
     {
-      "description": "MinIO `minio` and `mc` are a frozen, self-hosted copy of the last community images, digest-pinned — no upstream publishes images any more, so there is nothing to track (ADR-0003 § Dep lifecycle health)",
+      "description": "Storage emulator server and client (ADR-0022 § Amendments): one PR moves both, each to its own latest `RELEASE.<UTC timestamp>` tag. Docker versioning cannot order that tag; the regex reads it as year.month.day, so a new year waits in Pending Approval like any major. A 3-day release age, as for the other non-npm sources: a fork with one main maintainer, and `mc` receives the staging B2 key in the sync scripts. Its tags are few enough for Docker Hub to report timestamps (dry-run 2026-12-16).",
+      "groupName": "storage-emulator",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/projekt-manager-org/minio", "ghcr.io/projekt-manager-org/mc"],
-      "enabled": false
+      "matchPackageNames": ["docker.io/pgsty/silo", "docker.io/pgsty/mc"],
+      "minimumReleaseAge": "3 days",
+      "versioning": "regex:^RELEASE\\.(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})T(?<build>\\d{2})-\\d{2}-\\d{2}Z$"
     },
     {
       "description": "Caddy version appears in three places in docker/caddy/Dockerfile (FROM caddy:X-builder, FROM caddy:X, xcaddy build vX), all tracked against the `caddy` Docker image — the two FROM tags via the built-in dockerfile manager, the xcaddy build version via the customManager below. Group them so one PR advances all of them to the same version together; sharing one datasource is what makes that lockstep hold. The caddy-dns/cloudflare plugin tracks separately (go).",
@@ -154,7 +156,7 @@
       "pinDigests": false
     },
     {
-      "description": "Release-age cooldown outside npm, the same 3 days security:minimumReleaseAgeNpm sets for npm: the malicious-publish window. Only datasources whose release timestamps were verified (dry-run 2026-10-30; ADR-0027 § 2026-10-29): github-tags (Actions, digest updates age against the tag's release), github-release-attachments (CLI binaries) and go (the proxy's `Time`). Not docker: Docker Hub refuses anonymous tag paging past 1000 tags, so node and postgres carry no timestamp and timestamp-required would hold them forever. Never pin or lockFileMaintenance (see the top-level description). Vulnerability PRs skip the cooldown.",
+      "description": "Release-age cooldown outside npm, the same 3 days security:minimumReleaseAgeNpm sets for npm: the malicious-publish window. Only datasources whose release timestamps were verified (dry-run 2026-10-30; ADR-0027 § 2026-10-29): github-tags (Actions, digest updates age against the tag's release), github-release-attachments (CLI binaries) and go (the proxy's `Time`). Not docker: Docker Hub refuses anonymous tag paging past 1000 tags, so node and postgres carry no timestamp and timestamp-required would hold them forever; the storage emulator rule sets its own. Never pin or lockFileMaintenance (see the top-level description). Vulnerability PRs skip the cooldown.",
       "matchDatasources": ["github-tags", "github-release-attachments", "go"],
       "matchUpdateTypes": ["major", "minor", "patch", "digest"],
       "minimumReleaseAge": "3 days"

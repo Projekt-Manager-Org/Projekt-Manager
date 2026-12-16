@@ -34,22 +34,22 @@ The high-level entry point to the implementation: where things live and how they
 
 ## Tech Stack
 
-| Technology   | Version       | Purpose                                                                                                    | Docs                                                                |
-| ------------ | ------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| TypeScript   | 6.0           | Language (strict, shared client+server)                                                                    | [typescriptlang.org](https://www.typescriptlang.org/)               |
-| React        | 19            | UI rendering                                                                                               | [react.dev](https://react.dev/)                                     |
-| Vite         | 8             | Dev server, bundler, HMR                                                                                   | [vite.dev](https://vite.dev/)                                       |
-| Zustand      | 5             | Client-side state management                                                                               | [zustand](https://github.com/pmndrs/zustand)                        |
-| React Router | 8             | Client-side routing                                                                                        | [reactrouter.com](https://reactrouter.com/)                         |
-| Fastify      | 5             | HTTP server and API framework                                                                              | [fastify.dev](https://fastify.dev/)                                 |
-| Drizzle ORM  | 0.45          | Type-safe SQL, schema, migrations                                                                          | [orm.drizzle.team](https://orm.drizzle.team/)                       |
-| PostgreSQL   | 17            | Relational database                                                                                        | [postgresql.org](https://www.postgresql.org/)                       |
-| Backblaze B2 | S3-compatible | Object/file storage (prod) — versioning + Compliance Object Lock; binaries and DB backups, one bucket each | [backblaze.com/b2](https://www.backblaze.com/b2/cloud-storage.html) |
-| MinIO        | S3-compatible | Object/file storage (dev mirror)                                                                           | [min.io](https://min.io/)                                           |
-| Caddy        | 2             | Reverse proxy, automatic HTTPS                                                                             | [caddyserver.com](https://caddyserver.com/)                         |
-| Vitest       | 4             | Unit and component tests                                                                                   | [vitest.dev](https://vitest.dev/)                                   |
-| Playwright   | 1.60          | End-to-end tests                                                                                           | [playwright.dev](https://playwright.dev/)                           |
-| lychee       | 0.24          | Markdown link + anchor resolution in CI                                                                    | [lychee](https://github.com/lycheeverse/lychee)                     |
+| Technology   | Version       | Purpose                                                                                                                                 | Docs                                                                |
+| ------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| TypeScript   | 6.0           | Language (strict, shared client+server)                                                                                                 | [typescriptlang.org](https://www.typescriptlang.org/)               |
+| React        | 19            | UI rendering                                                                                                                            | [react.dev](https://react.dev/)                                     |
+| Vite         | 8             | Dev server, bundler, HMR                                                                                                                | [vite.dev](https://vite.dev/)                                       |
+| Zustand      | 5             | Client-side state management                                                                                                            | [zustand](https://github.com/pmndrs/zustand)                        |
+| React Router | 8             | Client-side routing                                                                                                                     | [reactrouter.com](https://reactrouter.com/)                         |
+| Fastify      | 5             | HTTP server and API framework                                                                                                           | [fastify.dev](https://fastify.dev/)                                 |
+| Drizzle ORM  | 0.45          | Type-safe SQL, schema, migrations                                                                                                       | [orm.drizzle.team](https://orm.drizzle.team/)                       |
+| PostgreSQL   | 17            | Relational database                                                                                                                     | [postgresql.org](https://www.postgresql.org/)                       |
+| Backblaze B2 | S3-compatible | Object/file storage (prod) — versioning + Compliance Object Lock; binaries and DB backups, one bucket each                              | [backblaze.com/b2](https://www.backblaze.com/b2/cloud-storage.html) |
+| Silo         | S3-compatible | Object/file storage emulator (dev/CI) — a MinIO fork ([ADR-0022](docs/adr/0022-binary-storage-b2-compliance-object-lock.md#amendments)) | [pgsty/silo](https://github.com/pgsty/silo)                         |
+| Caddy        | 2             | Reverse proxy, automatic HTTPS                                                                                                          | [caddyserver.com](https://caddyserver.com/)                         |
+| Vitest       | 4             | Unit and component tests                                                                                                                | [vitest.dev](https://vitest.dev/)                                   |
+| Playwright   | 1.60          | End-to-end tests                                                                                                                        | [playwright.dev](https://playwright.dev/)                           |
+| lychee       | 0.24          | Markdown link + anchor resolution in CI                                                                                                 | [lychee](https://github.com/lycheeverse/lychee)                     |
 
 Stack decisions are recorded in ADRs: [ADR-0002](docs/adr/0002-tech-stack-typescript-react-vite-zustand.md) (frontend), [ADR-0003](docs/adr/0003-deployment-infrastructure-vps-docker-compose-github-actions.md) (infra), [ADR-0004](docs/adr/0004-backend-stack-fastify-drizzle-node-postgres.md) (backend).
 
