@@ -180,7 +180,7 @@
 .formOverlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(var(--color-overlay-rgb), 0.4);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -360,7 +360,7 @@
 .cancelDialogOverlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(var(--color-overlay-rgb), 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
