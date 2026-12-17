@@ -18,9 +18,9 @@
  *   - Each value MUST meet WCAG AA (AC-748) as text on the surfaces it
  *     sits on (surface-base, -raised, -hover of its theme) and against
  *     `--color-text-on-accent` (labels on filled accent surfaces). Accent
- *     text stays off surface-muted: the default dark accent fails there. The
+ *     text stays off surface-muted and -sunken: the default fails there. The
  *     dark value also colors accents on the inverse chrome in both themes.
- *     `e2e/text-contrast.spec.ts` checks the rendered pairs.
+ *     `src/styles/__tests__/themeContrast.test.ts` checks these pairs.
  *
  * Brand mark contract:
  *   - `mark.bg` and `mark.bars` paint the generic fallback mark

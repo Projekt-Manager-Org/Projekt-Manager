@@ -329,6 +329,8 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-445 | infra   | `scripts/binary-key/load-binary-key.sh` refuses a non-tmpfs target; runbook review |
 | AC-544 | retired | —                                                                                  |
 | AC-548 | retired | —                                                                                  |
+| AC-742 | gap     | no e2e spec; token-level only: `themeContrast.test.ts` (#1153)                     |
+| AC-748 | gap     | no e2e spec; token-level only: `themeContrast.test.ts` (#1153)                     |
 | AC-756 | retired | —                                                                                  |
 | AC-765 | retired | —                                                                                  |
 | AC-766 | retired | —                                                                                  |
