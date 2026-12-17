@@ -102,7 +102,7 @@
     "@types/big.js": "7.0.0",
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@types/web-push": "3.6.4",
     "@vitejs/plugin-react": "6.3.1",
