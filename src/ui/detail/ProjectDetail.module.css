@@ -905,7 +905,7 @@
 
 .uploadDropZoneActive {
   border-color: var(--color-accent);
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 
 .uploadDropHint {
