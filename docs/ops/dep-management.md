@@ -278,8 +278,9 @@ git show origin/main:package-lock.json > /tmp/base-lock.json
 GITHUB_TOKEN="$(gh auth token)" node scripts/check-repo-advisories.mjs --base-lockfile /tmp/base-lock.json
 ```
 
-**Triage.** Bump past the patched version — that is nearly always the fix. Two wrinkles show up more often than with the global-DB scanners:
+**Triage.** Bump past the patched version — that is nearly always the fix. Three wrinkles show up more often than with the global-DB scanners:
 
+- **The fix is younger than the [release-age cooldown](#release-age-cooldown).** The bump ETARGETs; `npm view <pkg> time` shows the publish date. Reachable: bypass per [§ When resolution ETARGETs](#when-resolution-etargets), in a hand-written PR labelled [`security`](#release-age-cooldown) (mind when the label lands) and [`deploy-asap`](#deploy-urgency). Unreachable: wait for Renovate's aged non-major bump (a major: next bullet); the ci-red issue closes itself ([§ What reaches you](#what-reaches-you)).
 - **The fix may only exist on a newer major.** Publishers patch the current line and let old ones lapse; `@fastify/rate-limit`'s IPv6 bypass was fixed in 11.2.0 with no 10.x patch. Renovate never auto-merges majors, so this lands as manual work.
 - **A finding on a version the global DB considers patched.** Publishers split release lines but write each range unbounded below, so a `<= 2.x` written for the newer line also matches every `1.x` under semver. The curated global record adds the missing lower bound; when there is no global record — the case this gate exists for — nothing does, and the gate reds on a patched version. The finding says `NOTE: this advisory files N ranges` when that shape is in play. Verify the line you are on is really affected, then allowlist.
 

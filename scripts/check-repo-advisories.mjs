@@ -782,6 +782,9 @@ for (const f of findings) {
 }
 
 console.log('Fix by bumping the package past the patched version.');
+console.log("If the fix is younger than .npmrc's min-release-age, the bump ETARGETs:");
+console.log('bypass if reachable, else wait — see docs/ops/dep-management.md');
+console.log('§ Repo-level advisories.');
 console.log('If there is no fix yet, add the GHSA id to osv-scanner.toml with');
 console.log('owner + reason + effectiveUntil (<=90d) — see docs/ops/dep-management.md');
 console.log('§ Allowlist. Do not weaken this check to get past it.');
