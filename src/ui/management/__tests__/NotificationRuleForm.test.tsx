@@ -1,7 +1,8 @@
 /**
  * AC-757: the notification rule form is locked while its save is in flight,
  * the user picker's suggestions and chips included.
- * AC-792: a retry from the same form carries the same client-supplied id.
+ * A retry from the same form carries the same client-supplied id
+ * (ARCHITECTURE.md).
  * The API client is stubbed at the module boundary; real stores run.
  */
 
@@ -58,7 +59,8 @@ describe('NotificationRuleForm', () => {
     await act(async () => create.resolve({ ok: true, data: {} }));
   });
 
-  it('AC-792: a retry from the same form sends the same id', async () => {
+  // ARCHITECTURE.md: a create form holds its id for its lifetime.
+  it('a retry from the same form sends the same id', async () => {
     ruleCreateMock.mockReset();
     ruleCreateMock
       .mockResolvedValueOnce({

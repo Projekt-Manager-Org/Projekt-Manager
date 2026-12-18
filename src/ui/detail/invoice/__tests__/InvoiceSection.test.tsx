@@ -22,9 +22,10 @@
  * AC-757: the draft form and the cancel dialog are locked while their
  * request is in flight.
  *
- * AC-791: a retry from the same draft form carries the same client-supplied
- * id. AC-762: a create refused as an idempotency conflict refreshes the
- * invoices; the form closing with the message is pinned in e2e/invoices.spec.ts.
+ * A retry from the same draft form carries the same client-supplied id
+ * (ARCHITECTURE.md). AC-762: a create refused as an idempotency conflict
+ * refreshes the invoices; the form closing with the message is pinned in
+ * e2e/invoices.spec.ts.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -609,7 +610,8 @@ describe('InvoiceSection — retrying a new draft', () => {
     await userEvent.type(screen.getByTestId('invoice-line-unit-price-input'), '100');
   }
 
-  it('AC-791: a retry from the same form sends the same id', async () => {
+  // ARCHITECTURE.md: a create form holds its id for its lifetime.
+  it('a retry from the same form sends the same id', async () => {
     listByProjectMock.mockResolvedValue({ ok: true, data: { data: [], total: 0 } });
     vi.mocked(invoicesApi.createDraft).mockReset();
     vi.mocked(invoicesApi.createDraft)

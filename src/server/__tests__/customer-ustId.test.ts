@@ -2,8 +2,8 @@
  * API integration tests — customer ustId field + invoice-draft pre-fill.
  *
  *   1. Customer CRUD ustId surface (data-model.md §5.6): round-trip, PATCH
- *      semantics, null-clears (AC-518, AC-519); a replay with a divergent
- *      ustId conflicts (AC-124, AC-127).
+ *      semantics, null-clears (AC-518, AC-519). That a retry with a
+ *      divergent ustId conflicts (AC-127) is pinned in idempotency.test.ts.
  *
  *   2. Invoice draft pre-fill (AC-523): `POST /api/invoices` without a
  *      `recipient.ustId` takes it from the project's customer; an explicit
@@ -36,7 +36,7 @@ async function rechnungFaelligProjectId(ownerToken: string): Promise<string> {
   return rows[0]!.id;
 }
 
-describe('customer.ustId CRUD + idempotent-replay + invoice pre-fill', () => {
+describe('customer.ustId CRUD + invoice pre-fill', () => {
   let ownerToken: string;
 
   beforeAll(async () => {
@@ -120,42 +120,6 @@ describe('customer.ustId CRUD + idempotent-replay + invoice pre-fill', () => {
 
       expect(res.json().customer.ustId).toBe('DE123123123');
       expect(res.json().customer.notes).toBe('Kontakt über Empfehlung');
-    });
-  });
-
-  describe('Idempotent-replay comparison includes ustId', () => {
-    it('AC-124: same id + same body (ustId equal) → second call succeeds, no duplicate', async () => {
-      const id = crypto.randomUUID();
-      const name = `Idem-Same ${id.slice(0, 6)}`;
-      const body = { id, name, ustId: 'DE123456789' };
-      const first = await authPost(ownerToken, '/api/customers', body);
-      expect(first.statusCode).toBe(201);
-      const second = await authPost(ownerToken, '/api/customers', body);
-      expect(second.statusCode).toBe(201);
-      expect(second.json().id).toBe(id);
-    });
-
-    it('AC-127: same id + divergent ustId → 409 IDEMPOTENCY_CONFLICT', async () => {
-      const id = crypto.randomUUID();
-      const name = `Idem-Diff ${id.slice(0, 6)}`;
-      const first = await authPost(ownerToken, '/api/customers', {
-        id,
-        name,
-        ustId: 'DE111111111',
-      });
-      expect(first.statusCode).toBe(201);
-
-      const second = await authPost(ownerToken, '/api/customers', {
-        id,
-        name,
-        ustId: 'DE222222222',
-      });
-      expect(second.statusCode).toBe(409);
-      expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
-
-      // The stored row keeps the first body's ustId — not the replay's.
-      const get = await authGet(ownerToken, `/api/customers/${id}`);
-      expect(get.json().ustId).toBe('DE111111111');
     });
   });
 
