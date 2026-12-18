@@ -75,8 +75,9 @@ services:
     build: ./docker/db
     # Loopback only (#838): the seed superuser's password is public, and
     # Docker's published ports bypass ufw. CI fails a dev port off loopback.
+    # DB_HOST_PORT lets a second checkout bind another host port (#1356).
     ports:
-      - '127.0.0.1:5432:5432'
+      - '127.0.0.1:${DB_HOST_PORT:-5432}:5432'
     volumes:
       # Long-form bind with `create_host_path: false`. The default
       # daemon behaviour is to silently materialise a missing bind-mount
@@ -104,7 +105,9 @@ services:
     # on `storage.ports` in docker-compose.storage-emulator.yml. This one is the admin
     # UI, so exposing it off-box is strictly worse than exposing the S3 API.
     ports:
-      - '127.0.0.1:9001:9001'
+      # STORAGE_CONSOLE_HOST_PORT lets a second checkout bind another host
+      # port (#1356).
+      - '127.0.0.1:${STORAGE_CONSOLE_HOST_PORT:-9001}:9001'
 
   caddy:
     # Caddy requires CLOUDFLARE_API_TOKEN for DNS-01 TLS — not available
@@ -113,3 +116,10 @@ services:
     # overlay), so Caddy starts normally there.
     profiles:
       - production
+
+# Drop the base file's pinned subnet in dev so a second checkout's compose
+# network gets its own free subnet (#1356). Production keeps the pin because
+# TRUSTED_PROXY_CIDRS depends on it; dev has no reverse proxy.
+networks:
+  default:
+    ipam: !reset null
