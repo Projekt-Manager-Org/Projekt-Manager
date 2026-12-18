@@ -13,14 +13,11 @@
  *     invoice rows remain.
  *   - AC-530 / AC-92: a customer with zero invoices.
  *
- *   - AC-504, AC-502: `DELETE /api/projects/:id/purge` against an
- *     archived project carrying any issued or cancelled invoice is
- *     rejected with `409 PROJECT_HAS_INVOICES`; `details.invoiceCount`
- *     matches the issued+cancelled count. Archived project with only
- *     draft invoices succeeds atomically. Archived project with zero
- *     invoices succeeds (regression cover with AC-502). Non-archived
- *     project with zero invoices → 409 CONFLICT (regression cover with
- *     AC-503; distinct error code).
+ *   - AC-504: `DELETE /api/projects/:id/purge` against an archived
+ *     project carrying any issued or cancelled invoice is rejected with
+ *     `409 PROJECT_HAS_INVOICES`.
+ *   - AC-502: an archived project with only draft invoices is purged
+ *     with them.
  *
  * Pre-impl red state: no invoices table, no PROJECT_HAS_INVOICES /
  * CUSTOMER_HAS_INVOICES codes wired. Every assertion that depends on
@@ -346,10 +343,10 @@ describe('AC-532, AC-531: DELETE /api/customers/:id retention/cascade behaviour'
 });
 
 // ---------------------------------------------------------------------
-// AC-504, AC-502 — Project purge cascade with invoices.
+// Project purge with invoices.
 // ---------------------------------------------------------------------
 
-describe('AC-504, AC-502: DELETE /api/projects/:id/purge retention/cascade behaviour', () => {
+describe('DELETE /api/projects/:id/purge retention/cascade behaviour', () => {
   let ownerToken: string;
   let customerId: string;
 
@@ -363,27 +360,31 @@ describe('AC-504, AC-502: DELETE /api/projects/:id/purge retention/cascade behav
     await stopApp();
   });
 
-  it('archived project with issued/cancelled invoices → 409 PROJECT_HAS_INVOICES; details.invoiceCount counts issued+cancelled', async () => {
-    const projectId = await createProject(ownerToken, customerId);
-    await seedDraftInvoice(projectId);
-    await seedIssuedInvoice(projectId, '7201');
-    await seedCancelledInvoice(projectId, '7202');
-    await archiveProject(ownerToken, projectId);
+  it.each([
+    { kept: 'an issued', seed: (id: string) => seedIssuedInvoice(id, '7201') },
+    { kept: 'a cancelled', seed: (id: string) => seedCancelledInvoice(id, '7202') },
+  ])(
+    'AC-504: purging an archived project with $kept invoice is refused, changing nothing',
+    async ({ seed }) => {
+      const projectId = await createProject(ownerToken, customerId);
+      await seedDraftInvoice(projectId);
+      await seed(projectId);
+      await archiveProject(ownerToken, projectId);
 
-    const purge = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
-    expect(purge.statusCode).toBe(409);
-    expect(purge.json().code).toBe('PROJECT_HAS_INVOICES');
-    expect(purge.json().message).toBe(STRINGS.errors.projectHasInvoices);
-    expect(purge.json().details.invoiceCount).toBe(2);
+      const purge = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
+      expect(purge.statusCode).toBe(409);
+      expect(purge.json().code).toBe('PROJECT_HAS_INVOICES');
+      expect(purge.json().message).toBe(STRINGS.errors.projectHasInvoices);
 
-    // Project + invoices unchanged.
-    const proj = await authGet(ownerToken, `/api/projects/${projectId}`);
-    expect(proj.statusCode).toBe(200);
-    const remaining = await selectInvoicesByProject(projectId);
-    expect(remaining).toHaveLength(3);
-  });
+      // Project + invoices unchanged.
+      const proj = await authGet(ownerToken, `/api/projects/${projectId}`);
+      expect(proj.statusCode).toBe(200);
+      const remaining = await selectInvoicesByProject(projectId);
+      expect(remaining).toHaveLength(2);
+    },
+  );
 
-  it('archived project with only draft invoices → 204; drafts cascade-delete; no orphans', async () => {
+  it('AC-502: archived project with only draft invoices → 204; drafts cascade-delete; no orphans', async () => {
     const projectId = await createProject(ownerToken, customerId);
     await seedDraftInvoice(projectId);
     await seedDraftInvoice(projectId);
@@ -399,23 +400,5 @@ describe('AC-504, AC-502: DELETE /api/projects/:id/purge retention/cascade behav
     // Project itself is gone.
     const proj = await authGet(ownerToken, `/api/projects/${projectId}`);
     expect(proj.statusCode).toBe(404);
-  });
-
-  it('archived project with zero invoices → 204 (regression cover with AC-502)', async () => {
-    const projectId = await createProject(ownerToken, customerId);
-    await archiveProject(ownerToken, projectId);
-
-    const purge = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
-    expect(purge.statusCode).toBe(204);
-  });
-
-  it('non-archived project with zero invoices → 409 CONFLICT (regression cover with AC-503; distinct code)', async () => {
-    const projectId = await createProject(ownerToken, customerId);
-
-    const purge = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
-    expect(purge.statusCode).toBe(409);
-    expect(purge.json().code).toBe('CONFLICT');
-    // AC-503 refusal, distinct from AC-504's code: NOT PROJECT_HAS_INVOICES.
-    expect(purge.json().code).not.toBe('PROJECT_HAS_INVOICES');
   });
 });

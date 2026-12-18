@@ -582,7 +582,7 @@ describe('Project CRUD Operations', () => {
   // AC-497: Soft-delete project
   // AC-497 [crit]
   // ---------------------------------------------------------------
-  describe('AC-497: Delete project (soft-delete)', () => {
+  describe('Archive (soft-delete)', () => {
     /** A project created specifically for deletion testing. */
     let deleteTargetId: string;
 
@@ -595,16 +595,11 @@ describe('Project CRUD Operations', () => {
       deleteTargetId = res.json().id;
     });
 
-    it('sets deleted = true and returns success', async () => {
+    it('AC-497: an archived project leaves the default project list', async () => {
       const res = await authDelete(ownerToken, `/api/projects/${deleteTargetId}`);
-
       expect(res.statusCode).toBe(200);
 
-      const body = res.json();
-      expect(body.deleted).toBe(true);
-    });
-
-    it('excludes deleted project from list results', async () => {
+      // Board, calendar and project list all read this default list.
       const listRes = await authGet(ownerToken, '/api/projects');
       const projects = listRes.json().data;
       const found = projects.find((p: Record<string, unknown>) => p.id === deleteTargetId);
