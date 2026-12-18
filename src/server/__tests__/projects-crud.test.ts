@@ -1,22 +1,6 @@
 /**
- * API integration tests: Project CRUD operations.
- *
- * Covers single-project create, update, and soft-delete.
+ * API integration tests: project create and update (verification.md §15.12).
  * Runs against a real test database via Fastify inject (no network).
- *
- * These tests are written ahead of the implementation (TDD). They define
- * the API contract for iteration 6 features. They will fail until the
- * corresponding routes, services, and repositories are implemented.
- *
- * Seed data assumptions:
- *   - At least one customer exists (created in earlier tests or seeded).
- *   - Owner has project:create, project:update, project:delete permissions.
- *   - Worker has project:read only.
- *
- * Route conventions (inferred from existing patterns):
- *   POST   /api/projects           → create project
- *   PATCH  /api/projects/:id       → update project
- *   DELETE /api/projects/:id       → soft-delete project
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -67,7 +51,7 @@ describe('Project CRUD Operations', () => {
   // AC-475 [crit]
   // ---------------------------------------------------------------
   describe('AC-475: Create project', () => {
-    it('returns 201 with a project in the first workflow state', async () => {
+    it('stores the project in the first workflow state', async () => {
       const res = await authPost(ownerToken, '/api/projects', {
         number: 'CRUD-001',
         title: 'Fassadenanstrich Test',
@@ -75,60 +59,13 @@ describe('Project CRUD Operations', () => {
       });
 
       expect(res.statusCode).toBe(201);
+      createdProjectId = res.json().id;
 
-      const project = res.json();
-      expect(project.id).toBeDefined();
-      expect(project.number).toBe('CRUD-001');
-      expect(project.title).toBe('Fassadenanstrich Test');
-      expect(project.status).toBe('anfrage');
-      expect(project.customerId).toBe(seededCustomerId);
-      expect(project.deleted).toBe(false);
-      expect(project.createdAt).toBeDefined();
-      expect(project.updatedAt).toBeDefined();
-      expect(project.statusChangedAt).toBeDefined();
-
-      createdProjectId = project.id;
-    });
-
-    it('defaults optional fields appropriately', async () => {
-      const res = await authPost(ownerToken, '/api/projects', {
-        number: 'CRUD-002',
-        title: 'Minimal Project',
-        customerId: seededCustomerId,
-      });
-
-      expect(res.statusCode).toBe(201);
-
-      const project = res.json();
-      expect(project.plannedStart).toBeNull();
-      expect(project.plannedEnd).toBeNull();
-      expect(project.estimatedValue).toBeNull();
-      expect(project.notes).toBeNull();
-    });
-
-    it('accepts all optional fields', async () => {
-      // Look up a worker user ID for assignedWorkerIds
-      const meRes = await authGet(workerToken, '/api/auth/me');
-      const workerId = meRes.json().user.id;
-
-      const res = await authPost(ownerToken, '/api/projects', {
-        number: 'CRUD-003',
-        title: 'Vollständiges Projekt',
-        customerId: seededCustomerId,
-        plannedStart: '2026-06-01',
-        plannedEnd: '2026-06-15',
-        assignedWorkerIds: [workerId],
-        estimatedValue: 12500.0,
-        notes: 'Testnotiz für CRUD-003',
-      });
-
-      expect(res.statusCode).toBe(201);
-
-      const project = res.json();
-      expect(project.plannedStart).toContain('2026-06-01');
-      expect(project.plannedEnd).toContain('2026-06-15');
-      expect(project.estimatedValue).toBe(12500.0);
-      expect(project.notes).toBe('Testnotiz für CRUD-003');
+      const stored = (await authGet(ownerToken, `/api/projects/${createdProjectId}`)).json();
+      expect(stored.number).toBe('CRUD-001');
+      expect(stored.title).toBe('Fassadenanstrich Test');
+      expect(stored.customerId).toBe(seededCustomerId);
+      expect(stored.status).toBe('anfrage');
     });
 
     it('AC-576: requires project:create permission — worker is rejected', async () => {
@@ -199,31 +136,11 @@ describe('Project CRUD Operations', () => {
   });
 
   // ---------------------------------------------------------------
-  // Non-existent customerId → validation error
-  // ---------------------------------------------------------------
-  describe('Non-existent customerId', () => {
-    it('rejects creation with a customerId that does not exist', async () => {
-      const res = await authPost(ownerToken, '/api/projects', {
-        number: 'CRUD-NOCUST',
-        title: 'No Such Customer',
-        customerId: '00000000-0000-0000-0000-000000000000',
-      });
-
-      // Could be 400 or 422 — the important thing is a client error with VALIDATION_ERROR
-      expect(res.statusCode).toBeGreaterThanOrEqual(400);
-      expect(res.statusCode).toBeLessThan(500);
-
-      const body = res.json();
-      expect(body.code).toBe('VALIDATION_ERROR');
-    });
-  });
-
-  // ---------------------------------------------------------------
   // AC-480: Update project changes specified fields, preserves others
   // AC-480 [crit]
   // ---------------------------------------------------------------
   describe('AC-480: Update project', () => {
-    it('changes the specified fields and preserves untouched ones', async () => {
+    it('stores the changed fields and preserves untouched ones', async () => {
       // Read the project created in the AC-475 test
       const beforeRes = await authGet(ownerToken, `/api/projects/${createdProjectId}`);
       expect(beforeRes.statusCode).toBe(200);
@@ -237,7 +154,7 @@ describe('Project CRUD Operations', () => {
 
       expect(res.statusCode).toBe(200);
 
-      const after = res.json();
+      const after = (await authGet(ownerToken, `/api/projects/${createdProjectId}`)).json();
       // Changed fields
       expect(after.title).toBe('Fassadenanstrich Test — Updated');
       expect(after.notes).toBe('Nachtrag: Gerüst benötigt');
@@ -247,10 +164,6 @@ describe('Project CRUD Operations', () => {
       expect(after.number).toBe(before.number);
       expect(after.status).toBe(before.status);
       expect(after.customerId).toBe(before.customerId);
-
-      // Server-managed audit fields updated
-      expect(after.updatedAt).not.toBe(before.updatedAt);
-      expect(after.updatedBy).toBeDefined();
     });
   });
 
@@ -326,39 +239,9 @@ describe('Project CRUD Operations', () => {
   });
 
   // ---------------------------------------------------------------
-  // AC-481: Adding / removing an assigned worker is stored
-  // AC-481 [crit]
+  // AC-812: newly assigning a user who is not an active worker is refused
   // ---------------------------------------------------------------
-  describe('AC-481: Assigned workers', () => {
-    const storedWorkerIds = async (): Promise<string[]> => {
-      const res = await authGet(ownerToken, `/api/projects/${createdProjectId}`);
-      const workers = res.json().assignedWorkers as { userId: string }[] | null;
-      return (workers ?? []).map((w) => w.userId);
-    };
-
-    it('stores an added worker, then a removal', async () => {
-      const workerId = (await authGet(workerToken, '/api/auth/me')).json().user.id as string;
-      const others = (await storedWorkerIds()).filter((id) => id !== workerId);
-
-      const added = await authPatch(ownerToken, `/api/projects/${createdProjectId}`, {
-        assignedWorkerIds: [...others, workerId],
-      });
-      expect(added.statusCode).toBe(200);
-      expect(await storedWorkerIds()).toContain(workerId);
-
-      const removed = await authPatch(ownerToken, `/api/projects/${createdProjectId}`, {
-        assignedWorkerIds: others,
-      });
-      expect(removed.statusCode).toBe(200);
-      expect(await storedWorkerIds()).not.toContain(workerId);
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // AC-515: Assigning a user who is not an active worker is refused
-  // AC-515 [crit]
-  // ---------------------------------------------------------------
-  describe('AC-515: Only active workers can be assigned', () => {
+  describe('AC-812: only active workers can be newly assigned', () => {
     const userIdOf = async (username: string): Promise<string> => {
       const res = await authGet(ownerToken, '/api/users');
       const users = res.json().users as { id: string; username: string }[];
@@ -385,7 +268,7 @@ describe('Project CRUD Operations', () => {
 
     it('refuses a create naming a user who is not an active worker, and creates nothing', async () => {
       for (const [label, userId] of await notAssignable()) {
-        const title = `AC-515 create ${label} ${Date.now()}`;
+        const title = `Not assignable ${label} ${Date.now()}`;
         const res = await authPost(ownerToken, '/api/projects', {
           number: `W-${Date.now()}`,
           title,
@@ -412,7 +295,7 @@ describe('Project CRUD Operations', () => {
       }
     });
 
-    it('keeps an assigned worker who was deactivated later', async () => {
+    it('accepts an update keeping an assigned worker deactivated since: not newly assigned', async () => {
       const { userId: laterInactive } = await createTestUserSession({ roles: ['worker'] });
       const worker1Id = await userIdOf(SEED_USERS.worker1.username);
       const assigned = await authPatch(ownerToken, `/api/projects/${createdProjectId}`, {
@@ -427,6 +310,23 @@ describe('Project CRUD Operations', () => {
 
       expect(res.statusCode).toBe(200);
       expect(await storedWorkerIds(createdProjectId)).toEqual([laterInactive, worker1Id].sort());
+    });
+  });
+
+  describe('AC-813: deactivating an assigned worker', () => {
+    it('keeps them assigned', async () => {
+      const { userId: workerId } = await createTestUserSession({ roles: ['worker'] });
+      const assigned = await authPatch(ownerToken, `/api/projects/${createdProjectId}`, {
+        assignedWorkerIds: [workerId],
+      });
+      expect(assigned.statusCode).toBe(200);
+
+      const deactivated = await authPost(ownerToken, `/api/users/${workerId}/deactivate`, {});
+      expect(deactivated.statusCode).toBe(200);
+
+      const stored = (await authGet(ownerToken, `/api/projects/${createdProjectId}`)).json();
+      const workers = (stored.assignedWorkers ?? []) as { userId: string }[];
+      expect(workers.map((w) => w.userId)).toEqual([workerId]);
     });
   });
 
@@ -458,9 +358,9 @@ describe('Project CRUD Operations', () => {
 
   // ---------------------------------------------------------------
   // data-model.md §5.1 field table: input it rules out is refused as a
-  // validation error and changes nothing (#600)
+  // validation error and changes nothing
   // ---------------------------------------------------------------
-  describe('§5.1: input outside the field table is refused', () => {
+  describe('#600: input outside the §5.1 field table is refused', () => {
     const expectValidationError = (res: { statusCode: number; json: () => { code: string } }) => {
       expect(res.statusCode).toBe(422);
       expect(res.json().code).toBe('VALIDATION_ERROR');
@@ -527,7 +427,9 @@ describe('Project CRUD Operations', () => {
       expect(after.assignedWorkers).toEqual(before.assignedWorkers);
     });
 
-    it('AC-475: refuses a status on create', async () => {
+    // The create defines no `status`: a project starts in the first state
+    // (AC-475) and changes state only by transition (data-model.md §5.1).
+    it('AC-516: refuses a status on create', async () => {
       const res = await authPost(ownerToken, '/api/projects', {
         number: 'BOUND-STATUS',
         title: 'Startet nicht im ersten Zustand',

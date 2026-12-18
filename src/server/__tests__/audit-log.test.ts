@@ -240,6 +240,38 @@ describe('Mutation + audit row atomicity (AC-623, AC-624, AC-630)', () => {
     }
   });
 
+  it('AC-630: a project update records each changed field before and after', async () => {
+    const { db, pool } = createDatabase();
+    try {
+      const site = { street: 'Alte Str. 1', zip: '50667', city: 'Köln' };
+      const createRes = await authPost(ownerToken, '/api/projects', {
+        number: `AT630-${Date.now().toString(36)}`,
+        title: 'Vorher',
+        customerId: seededCustomerId,
+        siteAddress: site,
+      });
+      expect(createRes.statusCode).toBe(201);
+      const projectId = createRes.json().id as string;
+
+      const patchRes = await authPatch(ownerToken, `/api/projects/${projectId}`, {
+        title: 'Nachher',
+        siteAddress: null,
+      });
+      expect(patchRes.statusCode).toBe(200);
+
+      const rows = await db.execute(
+        sql`SELECT * FROM audit_log WHERE entity_id = ${projectId} AND action = 'update'`,
+      );
+      expect(rows.rows).toHaveLength(1);
+      expect((rows.rows[0] as unknown as AuditLogRow).payload).toMatchObject({
+        before: { title: 'Vorher', siteAddress: site },
+        after: { title: 'Nachher', siteAddress: null },
+      });
+    } finally {
+      await pool.end();
+    }
+  });
+
   // AC-623 — transition on `project`
   it('state transition on project produces a transition-action audit row', async () => {
     const { db, pool } = createDatabase();

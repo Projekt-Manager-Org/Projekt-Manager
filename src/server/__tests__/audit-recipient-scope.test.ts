@@ -226,7 +226,7 @@ describe('GET /api/audit recipientScope (AC-660)', () => {
   // The rule names no roles and no userIds — only `includeAssignedWorkers
   // = true`. The project_workers-join branch is the only path that can
   // admit the caller. The caller for this arm holds `audit:read` (office)
-  // and the worker role, so it can be assigned (AC-515) to the fixture
+  // and the worker role, so it can be assigned (AC-812) to the fixture
   // project. The worker1 assignment rows for a DIFFERENT project must
   // not appear (the caller is not on that project).
   it('includes rows only for projects where the caller is on project_workers', async () => {
