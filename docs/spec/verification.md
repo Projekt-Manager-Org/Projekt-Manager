@@ -12,6 +12,8 @@ Every criterion carries exactly one tier marker:
 - **`[infra]`** — **Infrastructure**: a property of the deployed environment. Verified by deployment procedures or review — not by tests against the running system.
 - **`[vis]`** — **Visual**: no new AC carries it; an AC that does is verified like `[crit]` ([ADR-0014](../adr/0014-ac-tier-system-critical-vs-design.md)).
 
+**A feature's level decides its ACs:** its core function — the job it exists for — is a `[crit]` AC; that a screen offers it is named in [ui/](ui/index.md); how exactly it works carries no AC, unless a flaw in it is `[crit]` by the definition above.
+
 **One test layer per `[crit]` AC**, chosen by where its failure lives:
 
 | Where the failure lives                                                                     | Test              |
@@ -22,8 +24,9 @@ Every criterion carries exactly one tier marker:
 
 **IDs.** An ID's meaning never changes, and an ID is never reused.
 
-- Split → the old ID retires; every part gets a new ID. A narrowed ID would keep stale citations resolving.
-- Merge of duplicates → the survivor keeps its ID; the other retires.
+- Split → the old ID retires; every part gets a new ID.
+- Narrow → the old ID retires; the narrowed text gets a new ID. A narrowed ID would keep stale citations resolving.
+- Merge of duplicates → the survivor keeps its ID; the other retires. Dropping a clause that another AC states is such a merge: the ID stays.
 - Delete → the ID retires.
 
 **Shape.** One AC states one behavior, in one of these forms (EARS):
