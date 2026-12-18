@@ -93,7 +93,7 @@ function projectUpdatableDiff(row: {
   };
 }
 
-/** Refuses the whole request unless every id names an active worker (AC-515). */
+/** Refuses the whole request unless every id names an active worker (AC-812). */
 async function assertAssignableWorkers(db: TransactionalDatabase, ids: string[]): Promise<void> {
   const assignable = await filterAssignableWorkerIds(db, ids);
   if (ids.some((id) => !assignable.has(id))) {
@@ -540,7 +540,7 @@ export class ProjectCrudService {
         if (data.assignedWorkerIds !== undefined) {
           const { toAdd, toRemove } = await diffProjectWorkers(tx, id, data.assignedWorkerIds);
           // Only new assignments are checked: a worker deactivated after
-          // assignment stays assigned (AC-515).
+          // assignment stays assigned (AC-813).
           await assertAssignableWorkers(tx, toAdd);
           for (const workerId of toRemove) {
             const res = await mutateInTx(tx, ctx, {

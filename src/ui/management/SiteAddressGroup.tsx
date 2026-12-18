@@ -1,15 +1,16 @@
 /**
  * Baustelle (site-address) form group used by both the project Create
  * form and the project Detail page edit surface. Rules: AC-483, AC-484,
- * AC-485, AC-486, AC-487, AC-488 and AC-510 (verification.md §15.12).
+ * AC-485, AC-816, AC-488 and AC-510 (verification.md §15.12).
  *
  * Owns its own draft state — toggle + street/zip/city — and never
  * dispatches a request as a side-effect of a toggle or input change.
  * The parent reads the draft via {@link SiteAddressGroupHandle} and
  * builds the submit body; commit is the parent's call.
  *
- * Toggle behavior (AC-487, AC-488; the discard on OFF → ON is this
- * component's choice, not a contract):
+ * Toggle behavior (AC-816, AC-488; the discard on OFF → ON and the
+ * preview of the customer's address are this component's choices, not
+ * a contract):
  *   - ON  : inputs disabled and visually muted; their displayed values
  *           mirror `customerAddress` so the operator can see which
  *           address the project will inherit. The submit body's

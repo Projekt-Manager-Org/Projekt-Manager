@@ -214,7 +214,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
     const trimmed = search.trim();
     if (!trimmed) return [];
     // Numbers are unique across all projects, so the create form's check
-    // must see archived ones too (AC-478).
+    // must see archived ones too (AC-815).
     const result = await projectApi.list({ search: trimmed, includeArchived: true });
     if (!result.ok) {
       if (result.sessionExpired) handleSessionExpired();

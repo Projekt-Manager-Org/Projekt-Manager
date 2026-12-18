@@ -8,7 +8,7 @@ interface Props {
   number: string;
 }
 
-/** Free / taken verdict under a project number field (AC-478). */
+/** Free / taken verdict under a project number field (AC-815). */
 export function ProjectNumberVerdict({ status, number }: Props) {
   if (status === 'taken') {
     return (

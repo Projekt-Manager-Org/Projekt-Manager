@@ -73,7 +73,7 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
   const [userIds, setUserIds] = useState<string[]>(rule?.recipientSpec.userIds ?? []);
   const [enabled, setEnabled] = useState<boolean>(rule?.enabled ?? true);
   const { inFlight, run, whenIdle } = useInFlight();
-  // Every create from this form instance carries the same id (AC-792).
+  // Every create from this form instance carries the same id (AC-811).
   const createIdRef = useRef(crypto.randomUUID());
 
   useEffect(() => {
