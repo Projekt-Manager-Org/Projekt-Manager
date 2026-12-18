@@ -2,9 +2,8 @@
 #
 # Traceability check — spec ACs ↔ tests ↔ exceptions (S-ACTR, S-TRAC).
 #
-# Tests are the test spec: an AC is covered when a test of its tier's
-# method names its ID (ADR-0014) — any test for `[crit]` and `[infra]`, an
-# e2e spec for `[vis]`. There is no hand-kept matrix.
+# Tests are the test spec: an AC is covered when a test names its ID
+# (ADR-0014), whatever its tier. There is no hand-kept matrix.
 #
 # Inputs:
 #   docs/spec/verification.md                AC definitions:
@@ -25,11 +24,9 @@
 #
 # Coverage: an ID in a test, describe or step name in a JS/TS test file
 # (`*.test.*`, `*.spec.*`), as scripts/lib/test-name-citations.mjs parses
-# it; e2e spec: `e2e/**/*.spec.*`, except the opt-in demo recordings. Any
-# other citation — a comment, an assertion message, an `it.each` row, a
-# shell self-test — must resolve but is not coverage (#1210). A component
-# test may name a `[vis]` AC as the PR-time regression catch, not
-# coverage: E2E runs nightly, off the PR gate.
+# it — not the opt-in demo recordings, which no CI workflow runs. Any other
+# citation — a comment, an assertion message, an `it.each` row, a shell
+# self-test — must resolve but is not coverage (#1210).
 #
 # Ratchet (#1153): these counts must equal scripts/traceability-baseline.txt;
 # a PR that moves one runs `--update`, so the diff shows the direction:
@@ -76,7 +73,7 @@ BASE="scripts/traceability-baseline.txt"
 NOT_REFERENCES=("$EXC" scripts/check-traceability.sh scripts/__tests__/check-traceability.test.sh)
 
 errors=()
-declare -A tier_of=() status_of=() covered=() e2e_cited=() layers_of=()
+declare -A tier_of=() status_of=() covered=() layers_of=()
 # DEMO_TESTS in playwright.config.ts — opt-in recordings, not in the nightly.
 demo_re='demo-.*\.spec\.ts'
 
@@ -167,25 +164,19 @@ declare -A citing_reason=()
 while IFS=: read -r file id; do
   [[ -n "$id" ]] && citing_reason[$file]=1
   [[ -n "$id" && -n "${tier_of[$id]:-}" ]] || continue # none, unknown or retired: reported above
-  covered[$id]=1
   [[ "$file" =~ $demo_re ]] && continue
-  [[ "$file" == e2e/*.spec.* ]] && e2e_cited[$id]=1
+  covered[$id]=1
   layer="$(layer_of "$file")"
   [[ " ${layers_of[$id]:-} " == *" $layer "* ]] || layers_of[$id]+=" $layer"
 done <<<"$names"
 
 for id in "${!tier_of[@]}"; do
   status="${status_of[$id]:-}"
-  if [[ "${tier_of[$id]}" == vis ]]; then
-    is_covered="${e2e_cited[$id]:-}" by="an e2e spec" none="[vis] cited by no e2e spec"
-  else
-    is_covered="${covered[$id]:-}" by="a test" none="cited by no test"
-  fi
-  if [[ -n "$is_covered" ]]; then
+  if [[ -n "${covered[$id]:-}" ]]; then
     [[ "$status" == infra || "$status" == gap ]] &&
-      errors+=("$EXC: $id is '$status' but $by cites it — drop the row")
+      errors+=("$EXC: $id is '$status' but a test cites it — drop the row")
   elif [[ "$status" != infra && "$status" != gap ]]; then
-    errors+=("$id: $none and has no exception row")
+    errors+=("$id: cited by no test and has no exception row")
   fi
 done
 
@@ -278,4 +269,4 @@ EOF
   $ratchet && echo "Baseline: bash scripts/check-traceability.sh --update" >&2
   exit 1
 fi
-echo "✓ Traceability clean — ${#tier_of[@]} ACs, ${#covered[@]} cited by tests, ${#e2e_cited[@]} by e2e specs."
+echo "✓ Traceability clean — ${#tier_of[@]} ACs, ${#covered[@]} cited by tests."

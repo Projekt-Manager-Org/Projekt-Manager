@@ -1,7 +1,7 @@
 # ADR-0014: AC tier system — critical, design, and infra coverage
 
 - **Status:** Accepted
-- **Date:** 2026-04-12 (original); updated 2026-04-14, 2026-04-15, 2026-10-21, 2026-11-21, 2026-11-26, 2026-12-03 (see [Updates](#updates))
+- **Date:** 2026-04-12 (original); updated 2026-04-14, 2026-04-15, 2026-10-21, 2026-11-21, 2026-11-26, 2026-12-03, 2026-12-18 (see [Updates](#updates))
 - **Confidence:** High
 
 ## Context
@@ -16,7 +16,7 @@ By iteration 5, the project had accumulated ~4,700 LOC of component and UI tests
 
 Classify every AC into one of three tiers by defect impact, and verify each with the strategy matching its risk.
 
-**Classification test:**
+**Classification test** (`[vis]` retired and one test layer per AC since 2026-12-18, see [Updates](#updates)):
 
 > If this breaks, does the user lose data, money, access, or act on wrong information?
 > **Yes → `[crit]`** — unit and/or integration test against the real stack.
@@ -59,8 +59,8 @@ Ruled out: same perverse incentive — the metric still optimizes for covered li
 
 ### Negative
 
-- Aesthetics of a `[vis]` AC depends on a human running Playwright UI mode. Slower than pixel-diff, but the stored-screenshot path failed (see [Updates](#updates)).
-- Every `[vis]` AC needs an E2E driving the scenario and asserting what is deterministic (see [Updates](#updates)). An uncovered `[vis]` AC is a gap, not a "design-only" exemption.
+- Aesthetics of a `[vis]` AC depends on a human running Playwright UI mode. Slower than pixel-diff, but the stored-screenshot path failed (superseded, see [Updates](#updates)).
+- Every `[vis]` AC needs an E2E driving the scenario and asserting what is deterministic (superseded, see [Updates](#updates)). An uncovered `[vis]` AC is a gap, not a "design-only" exemption.
 - AC citations are load-bearing. Drift = undetected gaps. `scripts/check-traceability.sh` gates the build (since 2026-10-21).
 
 ## Updates
@@ -85,7 +85,7 @@ The hand-kept traceability matrix drifted: tests cited ACs the spec had dropped,
 
 ### 2026-11-26 — `[vis]` coverage is an e2e spec
 
-The check counted a citation from any test, so `[vis]` ACs cited only by component tests passed as covered. `scripts/check-traceability.sh` now counts a `[vis]` AC as covered only when an `e2e/` spec the nightly runs cites it — not a demo recording. See [#566](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/566).
+The check counted a citation from any test, so `[vis]` ACs cited only by component tests passed as covered. `scripts/check-traceability.sh` now counts a `[vis]` AC as covered only when an `e2e/` spec the nightly runs cites it — not a demo recording. See [#566](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/566). Superseded by [2026-12-18](#2026-12-18--vis-retired-one-test-layer-per-ac).
 
 The e2e drives the scenario and asserts what is deterministic:
 
@@ -103,8 +103,19 @@ The e2e drives the scenario and asserts what is deterministic:
 
 The check counted any mention in a test file. A comment inside an unrelated test kept AC-436 green with no test asserting it; 46 ACs passed on comments or `it.each` rows alone. Only a name ties an ID to the test that verifies it: `scripts/check-traceability.sh` now counts an ID only in the name of a test, describe or step not marked skip, todo or fixme; [`scripts/lib/test-name-citations.mjs`](../../scripts/lib/test-name-citations.mjs) defines what counts. See [#1210](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/1210).
 
+### 2026-12-18 — `[vis]` retired; one test layer per AC
+
+`[vis]` grew to 162 ACs, much of it visual detail no user needs, often tested in two or three layers. The admission rules (S-NDET, T-NEED) did not stop the growth. The tier also contradicted this ADR: what only a human perceives is checked by a human. See [#1153](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/1153).
+
+- **`[vis]` is retired.** An AC stays only if a user is blocked from a legitimate task or misled into a wrong decision; it becomes `[crit]`. Every other `[vis]` AC is deleted. `[crit]` adds "a user blocked from a legitimate task".
+- **One test layer per AC,** chosen by where the failure lives: one component or module → unit or component test, at PR time; wiring → e2e; the server (API, persistence, background jobs) → integration. The table is in the [verification.md legend](../spec/verification.md#15-acceptance-criteria).
+- **Coverage is a test naming the AC, whatever its tier.** `scripts/check-traceability.sh` no longer requires an e2e spec for `[vis]`; a demo recording covers no tier, as no CI workflow runs it. Supersedes [2026-11-26](#2026-11-26--vis-coverage-is-an-e2e-spec).
+- **Visual quality** is a timeboxed manual walk on staging before promoting to the real deployment, over the slices the promotion touches. It looks for minor flaws and inconveniences only: a manual walk is unreliable by nature, so whatever blocks or misleads a user is a `[crit]` AC with a test.
+
+Considered: a Playwright UI-mode walk instead of a manual one. Ruled out: Playwright drives the local stack, not staging, and a deleted AC takes its e2e walk with it — nothing would be left to replay.
+
 ## References
 
 - [docs/spec/verification.md §15](../spec/verification.md#15-acceptance-criteria): the tier legend (definitions and classification test) and the tiered AC list
-- [CONTRIBUTING.md § Testing](../../CONTRIBUTING.md#testing): UI-mode workflow for `[vis]` review
+- [CONTRIBUTING.md § Testing](../../CONTRIBUTING.md#testing): the visual walk
 - [docs/testing/verification-exceptions.md](../testing/verification-exceptions.md): ACs verified outside the test suite, gaps, retired IDs

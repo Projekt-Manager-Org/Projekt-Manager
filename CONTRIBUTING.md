@@ -57,7 +57,9 @@ The trigger question: **"Does this change affect how the system authenticates, a
 | E2E interactive      | `npx playwright test --ui --project=<name>` |
 | Trace review         | `npx playwright show-trace <zip>`           |
 
-**Design ACs**: an E2E spec drives every scenario and asserts its observable behavior. E2E runs nightly on main and on demand, not on PRs (e2e.yml). For changes to covered flows, run it on the branch before requesting merge. What only a human can judge (layout, visual distinction) is checked in UI mode during PR review.
+**E2E** runs nightly on main and on demand, not on PRs (e2e.yml). For changes to covered flows, run it on the branch before requesting merge.
+
+**Visual quality**: before promoting to the real deployment, a timeboxed manual walk on staging over the slices the promotion touches, for minor flaws and inconveniences. Whatever blocks or misleads a user is a `[crit]` AC with a test ([ADR-0014](docs/adr/0014-ac-tier-system-critical-vs-design.md)).
 
 **UI Mode gotcha**: pass `--project=<name>` explicitly — `chromium` for read-only specs (including `permission-visibility`), `chromium-mutating` for serial tests that mutate DB state, `smoke` for the unauthenticated boot check. Without an explicit project, the filter defaults hide everything but the `setup` login and the test tree appears empty.
 

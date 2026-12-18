@@ -1,22 +1,12 @@
 /**
  * PushSubscriptionControls — component test for AC-201's activation
  * clause ("the prompt is raised only on user activation of
- * `Push-Benachrichtigungen aktivieren`").
+ * `Push-Benachrichtigungen aktivieren`"). The first clause ("no
+ * auto-request on page load") is covered by `e2e/push-permission.spec.ts`.
  *
- * ---------------------------------------------------------------------
- * Exception from the [vis] → E2E-only rule
- * ---------------------------------------------------------------------
- *
- * ADR-0014 defines `[vis]` ACs as verified by an E2E spec driving the scenario
- * (human review via `npx playwright test --ui`). The E2E spec must
- * exist — without it there is nothing to watch.
- *
- * AC-201 is `[vis]`, and its first clause ("no auto-request on page
- * load") IS covered by `e2e/push-permission.spec.ts:35` — a passing,
- * headless-compatible assertion.
- *
- * The second clause — "activation triggers exactly one prompt" —
- * cannot be E2E'd under our default headless Chromium:
+ * The second clause — "activation triggers exactly one prompt" — has
+ * its failure in this component's click handler, and cannot be E2E'd
+ * under our default headless Chromium:
  *
  *   - Headless Chromium pins `Notification.permission === 'denied'`
  *     regardless of `context.clearPermissions()` /
@@ -33,9 +23,9 @@
  * render. That shipped a fake-pass: a regression where the click
  * handler calls `requestPermission()` zero or two times would still
  * have passed because the DOM override masks the real browser state.
- * The e2e now self-skips with a documented reason; this component
- * test is the real regression gate for the "exactly one prompt per
- * click" contract.
+ * The e2e does not exercise this clause (see its header); this
+ * component test is the real regression gate for the "exactly one
+ * prompt per click" contract.
  *
  * Options evaluated before writing this file:
  *   1. `headless: false` + `xvfb-run` in CI — correct but adds CI
@@ -48,8 +38,7 @@
  *   3. This component test (chosen) — covers the regression surface
  *      (handler wiring, busy-gate against double-click).
  *
- * Human judgement gate (the `[vis]` reviewer) still applies: the
- * opt-in affordance's failure surface lives in
+ * The opt-in affordance's failure surface lives in
  * `e2e/push-opt-in-failure.spec.ts` (AC-653), the mute toggle in
  * `e2e/push-permission.spec.ts`. This file covers only the browser-API
  * call contract.

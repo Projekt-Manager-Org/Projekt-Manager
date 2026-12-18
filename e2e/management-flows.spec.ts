@@ -389,7 +389,7 @@ test.describe('Management flows', () => {
       await expect(rows).toHaveCount(total);
     });
 
-    // How distinct it looks is judged in UI mode; this pins that it differs.
+    // This pins that it differs, not how distinct it looks.
     await test.step('AC-571 a deactivated user reads Deaktiviert in another text colour than an active one', async () => {
       await expect(deactivatedRow).toContainText(STRINGS.ui.inactive);
       const activeRow = rows.filter({ hasText: 'inhaber' });

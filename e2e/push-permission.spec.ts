@@ -13,9 +13,8 @@ import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../src/test/seedAssumptions';
  * `Notification.permission === 'denied'` regardless of
  * `grantPermissions` / `clearPermissions`, so the opt-in affordance
  * never renders and cannot be clicked. Patching the DOM to force it
- * ships a fake-pass. Regression gate moved to
- * `src/ui/layout/__tests__/PushSubscriptionControls.test.tsx` —
- * documented exception from the `[vis]` → E2E-only rule. See that
+ * ships a fake-pass. The clause is tested in
+ * `src/ui/layout/__tests__/PushSubscriptionControls.test.tsx`; see that
  * file's header for the full rationale.
  *
  * AC-658 uses `chromium-mutating` because `Stummschalten` persists via
