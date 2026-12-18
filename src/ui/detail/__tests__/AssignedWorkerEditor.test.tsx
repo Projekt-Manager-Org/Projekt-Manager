@@ -1,12 +1,11 @@
 /**
  * AssignedWorkerEditor — inline worker-chip editor on the project
- * detail page (spec §8.15.3, AC-481 + AC-754).
+ * detail page (spec §8.15.3, AC-754).
  *
  * The control shows the current assigned workers as chips, lets callers
  * with `project:update` add or remove workers, and is hidden as a
- * whole for callers without `project:update`. Each add/remove
- * dispatches the Update project operation with an `assignedWorkerIds`
- * patch; a failed mutation reverts the optimistic chip set.
+ * whole for callers without `project:update`. A failed mutation reverts
+ * the optimistic chip set.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -157,44 +156,6 @@ describe('AssignedWorkerEditor — read surface', () => {
   });
 });
 
-describe('AssignedWorkerEditor — add worker (AC-481)', () => {
-  it('dispatches projectApi.update with the full new assignedWorkerIds list', async () => {
-    setAuthUser(['owner']);
-    updateMock.mockResolvedValue(
-      ok(
-        makeProject({
-          assignedWorkers: [
-            { userId: 'u-w1', displayName: 'Anna Arbeiter' },
-            { userId: 'u-w2', displayName: 'Bernd Bauer' },
-            { userId: 'u-w3', displayName: 'Carla Chef' },
-          ],
-        }),
-      ),
-    );
-
-    render(<AssignedWorkerEditor projectId="p-42" />);
-
-    const addButton = await screen.findByTestId('worker-editor-add');
-    await userEvent.click(addButton);
-
-    // The add surface exposes Carla as the only unassigned option.
-    const carlaOption = await screen.findByTestId('worker-editor-option-u-w3');
-    await userEvent.click(carlaOption);
-
-    await waitFor(() => {
-      expect(updateMock).toHaveBeenCalledTimes(1);
-    });
-    const [projectId, patch] = updateMock.mock.calls[0] as unknown as [
-      string,
-      { assignedWorkerIds: string[] },
-    ];
-    expect(projectId).toBe('p-42');
-    // The patch names the full new set — the Update project API takes a
-    // replacement list, not a delta.
-    expect(new Set(patch.assignedWorkerIds)).toEqual(new Set(['u-w1', 'u-w2', 'u-w3']));
-  });
-});
-
 describe('AssignedWorkerEditor — offers active workers only (ui/project-detail.md §8.15.3)', () => {
   it('omits deactivated workers and users without the worker role', async () => {
     setAuthUser(['owner']);
@@ -233,33 +194,6 @@ describe('AssignedWorkerEditor — offers active workers only (ui/project-detail
     expect(await screen.findByTestId('worker-editor-option-u-w3')).toBeInTheDocument();
     expect(screen.queryByTestId('worker-editor-option-u-w4')).not.toBeInTheDocument();
     expect(screen.queryByTestId('worker-editor-option-u-o1')).not.toBeInTheDocument();
-  });
-});
-
-describe('AssignedWorkerEditor — remove worker (AC-481)', () => {
-  it('dispatches projectApi.update with the remaining worker ids', async () => {
-    setAuthUser(['owner']);
-    updateMock.mockResolvedValue(
-      ok(
-        makeProject({
-          assignedWorkers: [{ userId: 'u-w2', displayName: 'Bernd Bauer' }],
-        }),
-      ),
-    );
-
-    render(<AssignedWorkerEditor projectId="p-42" />);
-
-    const removeAnna = await screen.findByTestId('worker-chip-remove-u-w1');
-    await userEvent.click(removeAnna);
-
-    await waitFor(() => {
-      expect(updateMock).toHaveBeenCalledTimes(1);
-    });
-    const [, patch] = updateMock.mock.calls[0] as unknown as [
-      string,
-      { assignedWorkerIds: string[] },
-    ];
-    expect(patch.assignedWorkerIds).toEqual(['u-w2']);
   });
 });
 

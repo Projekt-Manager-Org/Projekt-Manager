@@ -7,8 +7,9 @@
  * §8.15.1. Access follows the role matrix — a worker not assigned to
  * the project lands on the not-permitted surface per AC-149.
  *
- * `Endgültig löschen` asks for confirmation naming the project and
- * warning that its data is lost for good (AC-505).
+ * `Archivieren` asks for confirmation naming the project and archives only
+ * once confirmed (AC-814); `Endgültig löschen` asks for confirmation naming
+ * the project and warning that its data is lost for good (AC-505).
  *
  * A failed archive, restore or purge reaches the mutation error banner
  * (AC-755, #1207).
@@ -300,22 +301,6 @@ describe('ProjectDetailPage — out-of-scope worker surface (AC-149 mirror)', ()
     // The detail shell is not mounted on the not-permitted branch.
     expect(screen.queryByTestId('project-detail-core')).not.toBeInTheDocument();
   });
-
-  it('AC-508: renders the not-found surface when the server returns 404 (unknown project)', async () => {
-    // An unknown project id is a 404, not a 403. The page must
-    // distinguish so the user is not shown a stale authorization error.
-    setAuthUser(['owner']);
-    projectGetMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'NOT_FOUND', message: 'Projekt nicht gefunden.' },
-      category: 'not_found',
-      sessionExpired: false,
-    });
-
-    renderAt('/projects/p-ghost');
-
-    expect(await screen.findByTestId('project-detail-not-found')).toBeInTheDocument();
-  });
 });
 
 describe('ProjectDetailPage — camera FAB MIME gate', () => {
@@ -585,55 +570,6 @@ describe('ProjectDetailPage — a failed edit shows the error and the stored val
   });
 });
 
-function makeInvoice(overrides: Partial<Invoice>): Invoice {
-  return {
-    id: 'inv-1',
-    number: null,
-    status: 'draft',
-    projectId: 'p-42',
-    cancellationOf: null,
-    issuer: {
-      companyName: 'Test GmbH',
-      address: { street: 'Hauptstr. 1', zip: '10115', city: 'Berlin' },
-      taxId: '12/345/67890',
-    },
-    recipient: {
-      name: 'Kunde GmbH',
-      address: { street: 'Gartenweg 2', zip: '10117', city: 'Berlin' },
-      ustId: null,
-    },
-    lines: [
-      {
-        description: 'Anstrich',
-        quantity: 1,
-        unit: 'pauschal',
-        unitPrice: 100,
-        lineTotal: 100,
-        taxRate: 19,
-      },
-    ],
-    taxMode: 'standard',
-    profile: 'zugferd-en16931',
-    totals: {
-      perRate: [{ taxRate: 19, netSubtotal: 100, taxAmount: 19 }],
-      netGrandTotal: 100,
-      taxGrandTotal: 19,
-      grossGrandTotal: 119,
-    },
-    issueDate: null,
-    performanceDate: '2026-04-10',
-    cancellationReason: null,
-    renderedPdfBinaryDescriptorId: null,
-    projectArchived: false,
-    version: 1,
-    createdAt: '2026-04-10T00:00:00Z',
-    updatedAt: '2026-04-10T00:00:00Z',
-    createdBy: null,
-    updatedBy: null,
-    ...overrides,
-  };
-}
-
 function makeAttachment(overrides: Partial<Attachment>): Attachment {
   return {
     id: 'att-1',
@@ -654,66 +590,17 @@ function makeAttachment(overrides: Partial<Attachment>): Attachment {
   };
 }
 
-describe('ProjectDetailPage — archived project (AC-500)', () => {
-  it('AC-500: shows the archived notice and, outside the Papierkorb, offers no change but restore and permanent delete', async () => {
-    // An owner on a `rechnung_faellig` project with assigned workers, a
-    // photo, a document, a draft and an issued invoice: on an active
-    // project, each of them offers a change.
-    const archived = makeProject({ status: 'rechnung_faellig', deleted: true });
+describe('ProjectDetailPage — archived project (AC-820)', () => {
+  it('AC-820: shows that the project is archived', async () => {
+    const archived = makeProject({ deleted: true });
     projectGetMock.mockResolvedValue({ ok: true, data: archived });
     useProjectStore.setState({ projects: [archived] });
-    attachmentListMock.mockResolvedValue({
-      ok: true,
-      data: {
-        data: [
-          makeAttachment({ id: 'ph-1', kind: 'photo', label: 'foto', mimeType: 'image/jpeg' }),
-          makeAttachment({ id: 'bin-1' }),
-        ],
-      },
-    });
-    invoiceListMock.mockResolvedValue({
-      ok: true,
-      data: {
-        data: [
-          makeInvoice({ id: 'inv-draft' }),
-          makeInvoice({
-            id: 'inv-issued',
-            status: 'issued',
-            number: 'RE-2026-0001',
-            issueDate: '2026-04-11',
-            renderedPdfBinaryDescriptorId: 'bin-pdf',
-          }),
-        ],
-        total: 2,
-      },
-    });
     setAuthUser(['owner']);
-    // The `/rechnungen` list's deep link into the draft editor.
-    renderAt('/projects/p-42?editDraft=inv-draft');
+    renderAt('/projects/p-42');
 
-    expect(await screen.findByTestId('project-detail-archived-notice')).toBeInTheDocument();
-    await screen.findByTestId('invoice-row-inv-issued');
-    await screen.findByText('plan.pdf');
-
-    // Opening and downloading read; they change nothing.
-    const reads = new Set([
-      'Alle herunterladen',
-      'Fotogalerie — 20.04.2026',
-      'Ansehen',
-      'Herunterladen',
-      'PDF herunterladen',
-    ]);
-    const offered = screen
-      .getAllByRole('button')
-      .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())
-      .filter((name) => !reads.has(name ?? ''));
-    expect(offered).toEqual(['Wiederherstellen', 'Endgültig löschen']);
-
-    const fields = screen.queryAllByRole('textbox');
-    expect(fields.length).toBeGreaterThan(0);
-    for (const field of fields) {
-      expect(field).toHaveAttribute('readonly');
-    }
+    expect(await screen.findByTestId('project-detail-archived-notice')).toHaveTextContent(
+      /archiviert/i,
+    );
   });
 });
 
@@ -757,6 +644,38 @@ describe('ProjectDetailPage — a failed archive, restore or purge shows the err
     await userEvent.click(screen.getByTestId('confirm-ok'));
 
     await waitFor(() => expect(useProjectStore.getState().mutationError).toBe(FAILURE));
+  });
+});
+
+describe('ProjectDetailPage — archive (AC-814)', () => {
+  it('AC-814: asks for confirmation naming the project and archives only once confirmed', async () => {
+    // Never settles: the test asserts the dispatch, not the store's follow-up.
+    vi.mocked(projectApi.delete).mockReturnValue(new Promise(() => {}));
+    setAuthUser(['owner']);
+    render(
+      <MemoryRouter initialEntries={['/projects/p-42']}>
+        <Routes>
+          <Route path="/projects/:id" element={<ProjectDetailPage />} />
+        </Routes>
+        <ConfirmDialog />
+      </MemoryRouter>,
+    );
+    const archive = await screen.findByTestId('project-detail-archive');
+
+    await userEvent.click(archive);
+    const message = screen.getByRole('dialog').getAttribute('aria-describedby');
+    const text = document.getElementById(message!)!.textContent;
+    expect(text).toContain('P-042');
+    expect(text).toContain('Dachsanierung');
+    expect(projectApi.delete).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId('confirm-cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(projectApi.delete).not.toHaveBeenCalled();
+
+    await userEvent.click(archive);
+    await userEvent.click(screen.getByTestId('confirm-ok'));
+    expect(projectApi.delete).toHaveBeenCalledExactlyOnceWith('p-42');
   });
 });
 

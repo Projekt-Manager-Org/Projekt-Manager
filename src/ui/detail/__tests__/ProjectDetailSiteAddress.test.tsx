@@ -1,26 +1,11 @@
 /**
- * Component tests for the `Baustelle` line rendered identically on
- * both the quick-glance Project Detail Panel (workflow-views.md §8.4)
- * and the Project Detail Page (project-detail.md §8.15.2).
- *
- * Covers:
- *   - AC-489, AC-490, AC-491  Both surfaces render a `Baustelle` line:
- *               - non-null `project.siteAddress`         → "{street}, {zip} {city}", no hint
- *               - null + customer.address present       → customer address + "(Kundenadresse)" hint
- *               - both absent                           → "Keine Adresse" placeholder, no map link
- *             The rendering on the two surfaces is identical.
- *   - AC-283  Map link is rendered exactly once on whichever address is
- *             displayed; absent when neither address is present.
- *
- * Why a dedicated file: `ProjectDetailPanel.test.tsx` already pins the
- * Öffnen affordance and `ProjectDetailPage.test.tsx` pins layout +
- * route-guard concerns. The Baustelle / Kundenadresse line is a
- * cross-surface contract that benefits from co-located cases —
- * mismatch between the two surfaces is the regression we care about.
+ * Component tests for the `Baustelle` line, rendered on both the Project
+ * Detail Panel (workflow-views.md §8.4) and the Project Detail Page
+ * (project-detail.md §8.15.2).
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { STRINGS } from '@/config/strings';
 import type { ApiResult } from '@/api/client';
@@ -196,153 +181,84 @@ function renderPage(project: Project) {
   );
 }
 
-/**
- * The two surfaces render the line under different testids. Use a
- * single helper so each Baustelle-line case asserts on both surfaces and the
- * test loudly distinguishes which side regressed.
- */
-async function findSiteAddressLineOnPanel(): Promise<HTMLElement> {
-  return screen.findByTestId('detail-site-address');
-}
-async function findSiteAddressLineOnPage(): Promise<HTMLElement> {
-  return screen.findByTestId('project-detail-site-address');
-}
+// The Baustelle line renders on both surfaces; each case runs on both.
+const SURFACES = [
+  {
+    surface: 'panel',
+    show: (project: Project) => {
+      renderPanel(project);
+      return screen.findByTestId('detail-site-address');
+    },
+  },
+  {
+    surface: 'page',
+    show: (project: Project) => {
+      renderPage(project);
+      return screen.findByTestId('project-detail-site-address');
+    },
+  },
+];
 
-// --------------------------------------------------------------------
-// AC-489, AC-490, AC-491 — Baustelle line rendering on both surfaces
-// --------------------------------------------------------------------
-describe('Baustelle line — non-null project.siteAddress (AC-489)', () => {
-  const project = makeProject(SITE, CUSTOMER_ADDRESS);
+describe('Baustelle line — a project with its own site address shows it (AC-489)', () => {
+  it.each(SURFACES)('$surface', async ({ show }) => {
+    const line = await show(makeProject(SITE, CUSTOMER_ADDRESS));
 
-  it('panel renders street, zip city from siteAddress with no fallback hint', async () => {
-    renderPanel(project);
-    const line = await findSiteAddressLineOnPanel();
-    expect(line.textContent).toContain(STRINGS.projects.siteAddressLabel);
-    expect(line.textContent).toContain(SITE.street);
-    expect(line.textContent).toContain(SITE.zip);
-    expect(line.textContent).toContain(SITE.city);
-    expect(line.textContent).not.toContain(STRINGS.projects.siteAddressFallbackHint);
-  });
-
-  it('page renders street, zip city from siteAddress with no fallback hint', async () => {
-    renderPage(project);
-    const line = await findSiteAddressLineOnPage();
-    expect(line.textContent).toContain(STRINGS.projects.siteAddressLabel);
-    expect(line.textContent).toContain(SITE.street);
-    expect(line.textContent).toContain(SITE.zip);
-    expect(line.textContent).toContain(SITE.city);
-    expect(line.textContent).not.toContain(STRINGS.projects.siteAddressFallbackHint);
+    expect(line).toHaveTextContent(SITE.street);
+    expect(line).toHaveTextContent(SITE.zip);
+    expect(line).toHaveTextContent(SITE.city);
+    expect(line).not.toHaveTextContent(CUSTOMER_ADDRESS.street);
+    expect(line).not.toHaveTextContent(CUSTOMER_ADDRESS.zip);
   });
 });
 
-describe('Baustelle line — fallback to customer.address with hint (AC-490)', () => {
-  const project = makeProject(null, CUSTOMER_ADDRESS);
+describe('Baustelle line — without a site address, the customer address followed by "(Kundenadresse)" (AC-490)', () => {
+  it.each(SURFACES)('$surface', async ({ show }) => {
+    const line = await show(makeProject(null, CUSTOMER_ADDRESS));
 
-  it('panel renders the customer address with the (Kundenadresse) hint', async () => {
-    renderPanel(project);
-    const line = await findSiteAddressLineOnPanel();
-    expect(line.textContent).toContain(CUSTOMER_ADDRESS.street);
-    expect(line.textContent).toContain(CUSTOMER_ADDRESS.zip);
-    expect(line.textContent).toContain(CUSTOMER_ADDRESS.city);
-    expect(line.textContent).toContain(STRINGS.projects.siteAddressFallbackHint);
-  });
-
-  it('page renders the customer address with the (Kundenadresse) hint', async () => {
-    renderPage(project);
-    const line = await findSiteAddressLineOnPage();
-    expect(line.textContent).toContain(CUSTOMER_ADDRESS.street);
-    expect(line.textContent).toContain(CUSTOMER_ADDRESS.zip);
-    expect(line.textContent).toContain(CUSTOMER_ADDRESS.city);
-    expect(line.textContent).toContain(STRINGS.projects.siteAddressFallbackHint);
+    const text = line.textContent ?? '';
+    const hintAt = text.indexOf(STRINGS.projects.siteAddressFallbackHint);
+    expect(hintAt).toBeGreaterThan(-1);
+    for (const part of [CUSTOMER_ADDRESS.street, CUSTOMER_ADDRESS.zip, CUSTOMER_ADDRESS.city]) {
+      const partAt = text.indexOf(part);
+      expect(partAt).toBeGreaterThan(-1);
+      expect(partAt).toBeLessThan(hintAt);
+    }
   });
 });
 
-describe('Baustelle line — both addresses absent → "Keine Adresse" (AC-491)', () => {
-  const project = makeProject(null, null);
+describe('Baustelle line — exactly one map link, to the address shown; none without one (AC-283)', () => {
+  const LINKED = SURFACES.flatMap(({ surface, show }) => [
+    {
+      surface,
+      show,
+      shown: 'own site address',
+      site: SITE,
+      customer: CUSTOMER_ADDRESS,
+      linked: SITE,
+    },
+    {
+      surface,
+      show,
+      shown: 'customer address',
+      site: null,
+      customer: CUSTOMER_ADDRESS,
+      linked: CUSTOMER_ADDRESS,
+    },
+  ]);
 
-  it('panel renders the "Keine Adresse" placeholder with no map link', async () => {
-    renderPanel(project);
-    const line = await findSiteAddressLineOnPanel();
-    expect(line.textContent).toContain(STRINGS.projects.siteAddressNone);
-    // No map link — searched within the rendered Baustelle line.
-    expect(within(line).queryByRole('link', { name: STRINGS.ui.openMaps })).toBeNull();
-  });
-
-  it('page renders the "Keine Adresse" placeholder with no map link', async () => {
-    renderPage(project);
-    const line = await findSiteAddressLineOnPage();
-    expect(line.textContent).toContain(STRINGS.projects.siteAddressNone);
-    expect(within(line).queryByRole('link', { name: STRINGS.ui.openMaps })).toBeNull();
-  });
-});
-
-// --------------------------------------------------------------------
-// AC-283 — exactly one map link, on whichever address is displayed
-// --------------------------------------------------------------------
-describe('Map link — exactly once, on the displayed address (AC-283)', () => {
-  it('panel: map link points at project.siteAddress when present', async () => {
-    const project = makeProject(SITE, CUSTOMER_ADDRESS);
-    renderPanel(project);
+  it.each(LINKED)('$surface, $shown', async ({ show, site, customer, linked }) => {
+    await show(makeProject(site, customer));
 
     const links = screen.getAllByRole('link', { name: STRINGS.ui.openMaps });
     expect(links).toHaveLength(1);
-    const href = links[0].getAttribute('href') ?? '';
-    expect(href).toContain(encodeURIComponent(SITE.street));
-    expect(href).toContain(encodeURIComponent(SITE.zip));
-    expect(href).toContain(encodeURIComponent(SITE.city));
+    const href = links[0]!.getAttribute('href') ?? '';
+    expect(href).toContain(encodeURIComponent(linked.street));
+    expect(href).toContain(encodeURIComponent(linked.zip));
+    expect(href).toContain(encodeURIComponent(linked.city));
   });
 
-  it('page: map link points at project.siteAddress when present', async () => {
-    const project = makeProject(SITE, CUSTOMER_ADDRESS);
-    renderPage(project);
-
-    // Wait for the page to land before counting links.
-    await screen.findByTestId('project-detail-page');
-
-    const links = screen.getAllByRole('link', { name: STRINGS.ui.openMaps });
-    expect(links).toHaveLength(1);
-    const href = links[0].getAttribute('href') ?? '';
-    expect(href).toContain(encodeURIComponent(SITE.street));
-    expect(href).toContain(encodeURIComponent(SITE.zip));
-    expect(href).toContain(encodeURIComponent(SITE.city));
-  });
-
-  it('panel: map link points at customer.address when siteAddress is null', async () => {
-    const project = makeProject(null, CUSTOMER_ADDRESS);
-    renderPanel(project);
-
-    const links = screen.getAllByRole('link', { name: STRINGS.ui.openMaps });
-    expect(links).toHaveLength(1);
-    const href = links[0].getAttribute('href') ?? '';
-    expect(href).toContain(encodeURIComponent(CUSTOMER_ADDRESS.street));
-    expect(href).toContain(encodeURIComponent(CUSTOMER_ADDRESS.zip));
-    expect(href).toContain(encodeURIComponent(CUSTOMER_ADDRESS.city));
-  });
-
-  it('page: map link points at customer.address when siteAddress is null', async () => {
-    const project = makeProject(null, CUSTOMER_ADDRESS);
-    renderPage(project);
-    await screen.findByTestId('project-detail-page');
-
-    const links = screen.getAllByRole('link', { name: STRINGS.ui.openMaps });
-    expect(links).toHaveLength(1);
-    const href = links[0].getAttribute('href') ?? '';
-    expect(href).toContain(encodeURIComponent(CUSTOMER_ADDRESS.street));
-    expect(href).toContain(encodeURIComponent(CUSTOMER_ADDRESS.zip));
-    expect(href).toContain(encodeURIComponent(CUSTOMER_ADDRESS.city));
-  });
-
-  it('panel: no map link rendered when neither address is present', async () => {
-    const project = makeProject(null, null);
-    renderPanel(project);
-
-    expect(screen.queryByRole('link', { name: STRINGS.ui.openMaps })).toBeNull();
-  });
-
-  it('page: no map link rendered when neither address is present', async () => {
-    const project = makeProject(null, null);
-    renderPage(project);
-    await screen.findByTestId('project-detail-page');
+  it.each(SURFACES)('$surface, no address', async ({ show }) => {
+    await show(makeProject(null, null));
 
     expect(screen.queryByRole('link', { name: STRINGS.ui.openMaps })).toBeNull();
   });

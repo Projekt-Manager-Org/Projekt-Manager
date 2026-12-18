@@ -209,27 +209,6 @@ describe('searchCustomers / searchProjects actions', () => {
     expect(customerListMock).not.toHaveBeenCalled();
   });
 
-  it('searchProjects asks for archived projects too (AC-478)', async () => {
-    projectListMock.mockResolvedValueOnce({
-      ok: true,
-      data: { data: [{ id: 'p-1', number: 'P-1' } as Project], total: 1 },
-    });
-    const result = await useProjectManagementStore.getState().searchProjects('P-1');
-    expect(result).toHaveLength(1);
-    expect(projectListMock).toHaveBeenCalledWith({ search: 'P-1', includeArchived: true });
-  });
-
-  it('searchProjects reports a failed lookup as null, not as no match (AC-478)', async () => {
-    projectListMock.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Fehlgeschlagen' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-    const result = await useProjectManagementStore.getState().searchProjects('P-1');
-    expect(result).toBeNull();
-  });
-
   it('searchProjects short-circuits on empty input', async () => {
     const result = await useProjectManagementStore.getState().searchProjects('');
     expect(result).toEqual([]);

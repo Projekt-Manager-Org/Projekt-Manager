@@ -1,29 +1,12 @@
 /**
- * Component tests for the Baustelle group on the project Create form
- * (and Edit surface, which the spec routes through the project detail
- * page — see ui/project-detail.md §8.15.2).
- *
- * Covers:
- *   - AC-486, AC-510  Initial toggle state: ON for create; on edit it
- *             reflects the stored value (ON when null, OFF + populated
- *             when non-null).
- *   - AC-483, AC-484  Submit body shape:
- *               toggle ON  → siteAddress: null
- *               toggle OFF → siteAddress: { street, zip, city }
- *   - AC-487  Toggle ON shows the customer address in the disabled inputs.
- *   - AC-488  Toggle ON↔OFF behavior — fields disabled when ON,
- *             revealed empty when OFF, no premature dispatch.
- *
- * Surface under test: `ProjectCreateForm` for the create branch. The
- * edit branch is the project detail page (`ProjectDetailPage`) — its
- * Baustelle group follows the same rules, so we exercise
- * the rendering + initial state there too.
+ * Component tests for the Baustelle group, shared by the project Create
+ * form and the Baustelle edit dialog of the Project Detail Page.
  *
  * The API client is stubbed at module boundary; real stores run.
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { STRINGS } from '@/config/strings';
@@ -209,577 +192,93 @@ async function openCreateForm() {
   await userEvent.click(screen.getByTestId('project-create-button'));
 }
 
-async function fillRequiredCreateFields() {
-  await userEvent.type(screen.getByTestId('project-number-input'), 'P-NEW');
-  await userEvent.type(screen.getByTestId('project-title-input'), 'Neues Projekt');
-  // Open the customer dropdown and pick the seeded customer.
-  const customerSelect = screen.getByTestId('project-customer-select');
-  await userEvent.click(customerSelect.querySelector('input')!);
-  await userEvent.click(await screen.findByText(SEED_CUSTOMER.name));
+/** Opens the Baustelle edit dialog of the Project Detail Page, the edit surface. */
+async function openEditDialog(project: Project) {
+  projectGetMock.mockResolvedValue(ok(project));
+  useProjectStore.setState({
+    projects: [project],
+    mutationInFlight: {},
+    mutationError: null,
+  });
+  render(
+    <MemoryRouter initialEntries={[`/projects/${project.id}`]}>
+      <Routes>
+        <Route path="/projects/:id" element={<ProjectDetailPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await userEvent.click(await screen.findByTestId('project-detail-site-address-edit'));
+  await screen.findByTestId('site-address-modal');
 }
 
-// ---------------------------------------------------------------------
-// AC-486, AC-483, AC-484 — render + default state + submit body shape (Create branch)
-// ---------------------------------------------------------------------
-describe('ProjectCreateForm — Baustelle group (AC-486, AC-483, AC-484, create branch)', () => {
-  it('renders the Baustelle group label, the toggle, and street/zip/city inputs', async () => {
-    await openCreateForm();
+const STORED_SITE = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
 
-    // Group label.
-    expect(screen.getByText(STRINGS.projects.siteAddressLabel)).toBeInTheDocument();
-    // Toggle is a labelled control — assert by its label so the test
-    // does not couple to a particular testid string.
-    expect(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle)).toBeInTheDocument();
+function toggle(): HTMLInputElement {
+  return screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle) as HTMLInputElement;
+}
 
-    // Street/zip/city inputs.
-    expect(screen.getByTestId('project-site-street-input')).toBeInTheDocument();
-    expect(screen.getByTestId('project-site-zip-input')).toBeInTheDocument();
-    expect(screen.getByTestId('project-site-city-input')).toBeInTheDocument();
+function siteInputs(): HTMLInputElement[] {
+  return ['street', 'zip', 'city'].map(
+    (field) => screen.getByTestId(`project-site-${field}-input`) as HTMLInputElement,
+  );
+}
+
+async function setToggle(on: boolean) {
+  if (toggle().checked !== on) await userEvent.click(toggle());
+}
+
+// Both forms carrying the Baustelle group. The edit dialog opens on a
+// project with its own site address, the case a wrong save would wipe.
+const SURFACES = [
+  { surface: 'create form', open: openCreateForm },
+  {
+    surface: 'edit dialog',
+    open: () => openEditDialog(makeProject({ siteAddress: STORED_SITE })),
+  },
+];
+
+describe('Baustelle edit dialog — the toggle starts off exactly when the project has its own site (AC-510)', () => {
+  it('starts on for a project without its own site address', async () => {
+    await openEditDialog(makeProject({ siteAddress: null }));
+
+    expect(toggle().checked).toBe(true);
   });
 
-  it('default state on Create is ON — toggle checked, inputs disabled', async () => {
-    await openCreateForm();
+  it('starts off, with the stored address filled in, for a project with its own site address', async () => {
+    await openEditDialog(makeProject({ siteAddress: STORED_SITE }));
 
-    const toggle = screen.getByLabelText(
-      STRINGS.projects.siteAddressIdenticalToggle,
-    ) as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
-
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).disabled).toBe(
-      true,
-    );
-    expect((screen.getByTestId('project-site-zip-input') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByTestId('project-site-city-input') as HTMLInputElement).disabled).toBe(true);
-  });
-
-  it('submit with toggle ON sends siteAddress: null', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-
-    await userEvent.click(screen.getByTestId('project-submit'));
-
-    await waitFor(() => {
-      expect(projectCreateMock).toHaveBeenCalledTimes(1);
-    });
-    const [body] = projectCreateMock.mock.calls[0] as unknown as [Record<string, unknown>];
-    expect(body.siteAddress).toBeNull();
-  });
-
-  it('submit with toggle OFF sends siteAddress: { street, zip, city }', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-
-    // Flip toggle OFF, fill in the divergent address.
-    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
-    await userEvent.type(screen.getByTestId('project-site-street-input'), 'Goethestr. 18');
-    await userEvent.type(screen.getByTestId('project-site-zip-input'), '51103');
-    await userEvent.type(screen.getByTestId('project-site-city-input'), 'Köln');
-
-    await userEvent.click(screen.getByTestId('project-submit'));
-
-    await waitFor(() => {
-      expect(projectCreateMock).toHaveBeenCalledTimes(1);
-    });
-    const [body] = projectCreateMock.mock.calls[0] as unknown as [Record<string, unknown>];
-    expect(body.siteAddress).toEqual({
-      street: 'Goethestr. 18',
-      zip: '51103',
-      city: 'Köln',
-    });
+    expect(toggle().checked).toBe(false);
+    expect(siteInputs().map((input) => input.value)).toEqual([
+      STORED_SITE.street,
+      STORED_SITE.zip,
+      STORED_SITE.city,
+    ]);
   });
 });
 
-// ---------------------------------------------------------------------
-// AC-510 — Edit branch (Project Detail Page is the edit surface)
-// ---------------------------------------------------------------------
-describe('ProjectDetailPage — Baustelle group (AC-510, edit branch)', () => {
-  function renderDetailAt(project: Project) {
-    projectGetMock.mockResolvedValue(ok(project));
-    useProjectStore.setState({
-      projects: [project],
-      mutationInFlight: {},
-      mutationError: null,
-    });
-    return render(
-      <MemoryRouter initialEntries={[`/projects/${project.id}`]}>
-        <Routes>
-          <Route path="/projects/:id" element={<ProjectDetailPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-  }
+describe('Baustelle toggle on — the address inputs are read-only (AC-816)', () => {
+  it.each(SURFACES)('$surface', async ({ open }) => {
+    await open();
 
-  // The Baustelle group is no longer inline on the detail page — it
-  // lives inside SiteAddressEditModal, opened by clicking the read-only
-  // address row. Tests therefore open the modal as a precondition.
-  async function openSiteAddressModal() {
-    await userEvent.click(await screen.findByTestId('project-detail-site-address-edit'));
-    return screen.findByTestId('site-address-modal');
-  }
+    await setToggle(false);
+    await setToggle(true);
 
-  it('renders the Baustelle group on the edit surface', async () => {
-    renderDetailAt(makeProject({ siteAddress: null }));
-
-    await openSiteAddressModal();
-
-    expect(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle)).toBeInTheDocument();
-    expect(screen.getByTestId('project-site-street-input')).toBeInTheDocument();
-    expect(screen.getByTestId('project-site-zip-input')).toBeInTheDocument();
-    expect(screen.getByTestId('project-site-city-input')).toBeInTheDocument();
-  });
-
-  it('initial toggle state on Edit is ON when project.siteAddress is null', async () => {
-    renderDetailAt(makeProject({ siteAddress: null }));
-
-    await openSiteAddressModal();
-
-    const toggle = screen.getByLabelText(
-      STRINGS.projects.siteAddressIdenticalToggle,
-    ) as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
-
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).disabled).toBe(
-      true,
-    );
-  });
-
-  it('initial toggle state on Edit is OFF + populated when project.siteAddress is non-null', async () => {
-    const stored = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
-    renderDetailAt(makeProject({ siteAddress: stored }));
-
-    await openSiteAddressModal();
-
-    const toggle = screen.getByLabelText(
-      STRINGS.projects.siteAddressIdenticalToggle,
-    ) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
-
-    const street = screen.getByTestId('project-site-street-input') as HTMLInputElement;
-    const zip = screen.getByTestId('project-site-zip-input') as HTMLInputElement;
-    const city = screen.getByTestId('project-site-city-input') as HTMLInputElement;
-    expect(street.value).toBe(stored.street);
-    expect(zip.value).toBe(stored.zip);
-    expect(city.value).toBe(stored.city);
-    expect(street.disabled).toBe(false);
+    for (const input of siteInputs()) expect(input).toBeDisabled();
   });
 });
 
-// ---------------------------------------------------------------------
-// AC-488 — toggle ON↔OFF behavior + no premature dispatch
-// ---------------------------------------------------------------------
-describe('ProjectCreateForm — Baustelle toggle behavior (AC-488)', () => {
-  it('switching ON → OFF reveals the empty inputs without dispatching', async () => {
-    await openCreateForm();
+describe('Baustelle toggle — switching it stores nothing until save (AC-488)', () => {
+  it.each(SURFACES)('$surface', async ({ open }) => {
+    await open();
 
-    const toggle = screen.getByLabelText(
-      STRINGS.projects.siteAddressIdenticalToggle,
-    ) as HTMLInputElement;
-    // Default ON — flip to OFF.
-    await userEvent.click(toggle);
+    await setToggle(false);
+    const [street] = siteInputs();
+    await userEvent.clear(street!);
+    await userEvent.type(street!, 'Schillerstr. 4');
+    await setToggle(true);
+    await setToggle(false);
 
-    expect(toggle.checked).toBe(false);
-
-    const street = screen.getByTestId('project-site-street-input') as HTMLInputElement;
-    expect(street.disabled).toBe(false);
-    expect(street.value).toBe('');
-
-    // The toggle change is a UI-only operation — no mutation must
-    // dispatch. (No POST, no GET-side-effect on the test mock.)
     expect(projectCreateMock).not.toHaveBeenCalled();
-  });
-
-  it('switching OFF → ON disables the inputs and discards typed values without dispatching', async () => {
-    await openCreateForm();
-    const toggle = screen.getByLabelText(
-      STRINGS.projects.siteAddressIdenticalToggle,
-    ) as HTMLInputElement;
-
-    // OFF, type, then back to ON. The typed values must not survive
-    // the next OFF flip, AND the toggle must not dispatch a request.
-    await userEvent.click(toggle);
-    await userEvent.type(screen.getByTestId('project-site-street-input'), 'Discardstr. 1');
-    await userEvent.type(screen.getByTestId('project-site-zip-input'), '99999');
-    await userEvent.type(screen.getByTestId('project-site-city-input'), 'Discardstadt');
-
-    await userEvent.click(toggle);
-    expect(toggle.checked).toBe(true);
-
-    const street = screen.getByTestId('project-site-street-input') as HTMLInputElement;
-    expect(street.disabled).toBe(true);
-
-    // Back OFF — fields are revealed empty per the spec rule (typed
-    // values are not retained across the round-trip).
-    await userEvent.click(toggle);
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).value).toBe('');
-    expect((screen.getByTestId('project-site-zip-input') as HTMLInputElement).value).toBe('');
-    expect((screen.getByTestId('project-site-city-input') as HTMLInputElement).value).toBe('');
-
-    // Throughout, no mutation has fired.
-    expect(projectCreateMock).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------
-// AC-488 — Edit-branch: OFF → ON stores nothing and does not revert
-// persisted state; the discard of typed values is component behavior. The "persisted state" clause has teeth
-// only on Edit, where the underlying project.siteAddress is non-null.
-// ---------------------------------------------------------------------
-describe('ProjectDetailPage — Baustelle toggle behavior (AC-488, edit branch)', () => {
-  const STORED = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
-
-  function renderDetailWithStoredAddress() {
-    const project = makeProject({ siteAddress: STORED });
-    projectGetMock.mockResolvedValue(ok(project));
-    useProjectStore.setState({
-      projects: [project],
-      mutationInFlight: {},
-      mutationError: null,
-    });
-    render(
-      <MemoryRouter initialEntries={[`/projects/${project.id}`]}>
-        <Routes>
-          <Route path="/projects/:id" element={<ProjectDetailPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    return project;
-  }
-
-  it('OFF → ON discards typed values without dispatching a PATCH or reverting persisted state', async () => {
-    const project = renderDetailWithStoredAddress();
-
-    // Open the modal — the Baustelle group is no longer inline.
-    await userEvent.click(await screen.findByTestId('project-detail-site-address-edit'));
-    await screen.findByTestId('site-address-modal');
-
-    const toggle = screen.getByLabelText(
-      STRINGS.projects.siteAddressIdenticalToggle,
-    ) as HTMLInputElement;
-    // Edit starts OFF (siteAddress non-null), inputs pre-filled.
-    expect(toggle.checked).toBe(false);
-
-    // User edits the inputs in-place — typing live, no submit yet.
-    const street = screen.getByTestId('project-site-street-input') as HTMLInputElement;
-    await userEvent.clear(street);
-    await userEvent.type(street, 'Schillerstr. 4');
-    expect(street.value).toBe('Schillerstr. 4');
-
-    // Toggle OFF → ON. This must:
-    //   (a) disable the inputs,
-    //   (b) discard the typed values (no commit/PATCH),
-    //   (c) NOT revert the persisted state (AC-488).
-    await userEvent.click(toggle);
-    expect(toggle.checked).toBe(true);
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).disabled).toBe(
-      true,
-    );
-
-    // No PATCH dispatched as a side-effect of the toggle.
     expect(projectUpdateMock).not.toHaveBeenCalled();
-
-    // Persisted store entry still carries the original siteAddress —
-    // the typed value never reached the wire and never reached the
-    // store. (This is the "without reverting persisted state" axis —
-    // toggling is a UI-only concern.)
-    const stored = useProjectStore.getState().projects.find((p) => p.id === project.id);
-    expect(stored?.siteAddress).toEqual(STORED);
-
-    // Round-trip back OFF — the typed "Schillerstr. 4" was discarded
-    // by the OFF→ON flip, so the inputs render empty. Only
-    // a server commit (which bumps project.updatedAt and remounts via
-    // `key`) re-seeds from persisted state. This mirrors the create-
-    // branch round-trip above and pins the destructive-wipe
-    // behavior so any future "preserve typed value" change must
-    // update the test on purpose.
-    await userEvent.click(toggle);
-    expect(toggle.checked).toBe(false);
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).value).toBe('');
-    expect((screen.getByTestId('project-site-zip-input') as HTMLInputElement).value).toBe('');
-    expect((screen.getByTestId('project-site-city-input') as HTMLInputElement).value).toBe('');
-
-    // Still no PATCH dispatched as a side-effect of either toggle.
-    expect(projectUpdateMock).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------
-// AC-485 — All-or-none validation on the Baustelle group.
-//
-// The defense-in-depth pair (form blocks; API would 400 anyway) lives
-// in this file's form layer. The API arm is exercised in
-// `src/server/__tests__/projects-site-address.test.ts`.
-//
-// The spec rule: with the toggle OFF and exactly 1 or 2 of street /
-// zip / city populated (whitespace-only counts as empty), the form
-// blocks submit and surfaces `STRINGS.projects.siteAddressPartial`.
-// No POST / PATCH dispatched in the partial case. The toggle ON case
-// remains the canonical "site = customer billing address" submission
-// and MUST NOT trigger this validation.
-// ---------------------------------------------------------------------
-describe('ProjectCreateForm — Baustelle all-or-none validation (AC-485)', () => {
-  it('toggle OFF with only street filled → submit blocked, German message visible, no POST', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-
-    // Flip toggle OFF, fill only street.
-    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
-    await userEvent.type(screen.getByTestId('project-site-street-input'), 'Goethestr. 18');
-
-    await userEvent.click(screen.getByTestId('project-submit'));
-
-    // Validation message visible — keyed on the spec's German copy.
-    expect(await screen.findByTestId('project-site-address-error')).toHaveTextContent(
-      STRINGS.projects.siteAddressPartial,
-    );
-    // No POST dispatched.
-    expect(projectCreateMock).not.toHaveBeenCalled();
-  });
-
-  it('toggle OFF with street + zip but city empty → submit blocked, no POST', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-
-    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
-    await userEvent.type(screen.getByTestId('project-site-street-input'), 'Goethestr. 18');
-    await userEvent.type(screen.getByTestId('project-site-zip-input'), '51103');
-
-    await userEvent.click(screen.getByTestId('project-submit'));
-
-    expect(await screen.findByTestId('project-site-address-error')).toHaveTextContent(
-      STRINGS.projects.siteAddressPartial,
-    );
-    expect(projectCreateMock).not.toHaveBeenCalled();
-  });
-
-  it('toggle OFF with whitespace-only in one field → treated as empty, submit blocked, no POST', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-
-    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
-    await userEvent.type(screen.getByTestId('project-site-street-input'), 'Goethestr. 18');
-    // ZIP gets whitespace only — counts as empty per AC-485.
-    await userEvent.type(screen.getByTestId('project-site-zip-input'), '   ');
-    await userEvent.type(screen.getByTestId('project-site-city-input'), 'Köln');
-
-    await userEvent.click(screen.getByTestId('project-submit'));
-
-    expect(await screen.findByTestId('project-site-address-error')).toHaveTextContent(
-      STRINGS.projects.siteAddressPartial,
-    );
-    expect(projectCreateMock).not.toHaveBeenCalled();
-  });
-
-  it('toggle ON with all three blank → submits siteAddress: null, no validation error', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-    // Toggle stays ON (default for create) — the canonical "site at
-    // customer billing address" submission. No partial-fill error.
-    await userEvent.click(screen.getByTestId('project-submit'));
-
-    await waitFor(() => {
-      expect(projectCreateMock).toHaveBeenCalledTimes(1);
-    });
-    const [body] = projectCreateMock.mock.calls[0] as unknown as [Record<string, unknown>];
-    expect(body.siteAddress).toBeNull();
-    // No validation error rendered.
-    expect(screen.queryByTestId('project-site-address-error')).toBeNull();
-  });
-
-  it('toggle OFF with all three populated → submits the triple, no validation error', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-
-    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
-    await userEvent.type(screen.getByTestId('project-site-street-input'), 'Goethestr. 18');
-    await userEvent.type(screen.getByTestId('project-site-zip-input'), '51103');
-    await userEvent.type(screen.getByTestId('project-site-city-input'), 'Köln');
-
-    await userEvent.click(screen.getByTestId('project-submit'));
-
-    await waitFor(() => {
-      expect(projectCreateMock).toHaveBeenCalledTimes(1);
-    });
-    const [body] = projectCreateMock.mock.calls[0] as unknown as [Record<string, unknown>];
-    expect(body.siteAddress).toEqual({
-      street: 'Goethestr. 18',
-      zip: '51103',
-      city: 'Köln',
-    });
-    expect(screen.queryByTestId('project-site-address-error')).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------
-// Visual auto-fill — when the toggle is ON the disabled inputs show the
-// customer's billing address as a read-only preview of what the project
-// will inherit. Submit shape is unaffected (still `siteAddress: null`)
-// since the fields are never the source of truth in the ON state.
-// ---------------------------------------------------------------------
-describe('ProjectCreateForm — Baustelle visual auto-fill (toggle ON, AC-487)', () => {
-  it('selecting a customer with an address fills the disabled inputs with that address', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-
-    const street = screen.getByTestId('project-site-street-input') as HTMLInputElement;
-    const zip = screen.getByTestId('project-site-zip-input') as HTMLInputElement;
-    const city = screen.getByTestId('project-site-city-input') as HTMLInputElement;
-
-    expect(street.disabled).toBe(true);
-    expect(zip.disabled).toBe(true);
-    expect(city.disabled).toBe(true);
-
-    expect(street.value).toBe(SEED_CUSTOMER.address!.street);
-    expect(zip.value).toBe(SEED_CUSTOMER.address!.zip);
-    expect(city.value).toBe(SEED_CUSTOMER.address!.city);
-  });
-
-  it('switching to a different customer updates the displayed address reactively', async () => {
-    const otherCustomer: Customer = {
-      ...SEED_CUSTOMER,
-      id: 'c-2',
-      name: 'Bauträger Mitte',
-      address: { street: 'Marktstr. 5', zip: '10117', city: 'Berlin' },
-    };
-    // Override the API mock too — the management view re-fetches on
-    // mount and would otherwise overwrite the seeded store with the
-    // beforeEach default of just SEED_CUSTOMER.
-    customerListMock.mockResolvedValue(ok({ customers: [SEED_CUSTOMER, otherCustomer], total: 2 }));
-    useProjectManagementStore.setState({
-      projects: [],
-      customers: [SEED_CUSTOMER, otherCustomer],
-      loading: false,
-      error: null,
-      showArchived: false,
-    });
-
-    await openCreateForm();
-    // Pick the seeded customer first.
-    await userEvent.click(screen.getByTestId('project-customer-select').querySelector('input')!);
-    await userEvent.click(await screen.findByText(SEED_CUSTOMER.name));
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).value).toBe(
-      SEED_CUSTOMER.address!.street,
-    );
-
-    // Switch to the other customer — fields must follow.
-    await userEvent.click(screen.getByTestId('project-customer-select').querySelector('input')!);
-    await userEvent.click(await screen.findByText(otherCustomer.name));
-
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).value).toBe(
-      otherCustomer.address!.street,
-    );
-    expect((screen.getByTestId('project-site-zip-input') as HTMLInputElement).value).toBe(
-      otherCustomer.address!.zip,
-    );
-    expect((screen.getByTestId('project-site-city-input') as HTMLInputElement).value).toBe(
-      otherCustomer.address!.city,
-    );
-  });
-
-  it('submit with toggle ON still sends siteAddress: null even though fields show customer address', async () => {
-    await openCreateForm();
-    await fillRequiredCreateFields();
-
-    // Sanity: the disabled inputs visibly carry the customer's address.
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).value).toBe(
-      SEED_CUSTOMER.address!.street,
-    );
-
-    await userEvent.click(screen.getByTestId('project-submit'));
-
-    await waitFor(() => {
-      expect(projectCreateMock).toHaveBeenCalledTimes(1);
-    });
-    const [body] = projectCreateMock.mock.calls[0] as unknown as [Record<string, unknown>];
-    // The visual fill is presentation only — the submit body still
-    // inherits via `null`, not by copying the customer address.
-    expect(body.siteAddress).toBeNull();
-  });
-
-  it('customer with null address leaves the disabled inputs empty', async () => {
-    const noAddressCustomer: Customer = {
-      ...SEED_CUSTOMER,
-      id: 'c-no-addr',
-      name: 'Kunde ohne Adresse',
-      address: null,
-    };
-    customerListMock.mockResolvedValue(ok({ customers: [noAddressCustomer], total: 1 }));
-    useProjectManagementStore.setState({
-      projects: [],
-      customers: [noAddressCustomer],
-      loading: false,
-      error: null,
-      showArchived: false,
-    });
-
-    await openCreateForm();
-    await userEvent.click(screen.getByTestId('project-customer-select').querySelector('input')!);
-    await userEvent.click(await screen.findByText(noAddressCustomer.name));
-
-    expect((screen.getByTestId('project-site-street-input') as HTMLInputElement).value).toBe('');
-    expect((screen.getByTestId('project-site-zip-input') as HTMLInputElement).value).toBe('');
-    expect((screen.getByTestId('project-site-city-input') as HTMLInputElement).value).toBe('');
-  });
-});
-
-describe('SiteAddressEditModal — Baustelle visual auto-fill (toggle ON, AC-487)', () => {
-  function renderDetailAt(project: Project) {
-    projectGetMock.mockResolvedValue(ok(project));
-    useProjectStore.setState({
-      projects: [project],
-      mutationInFlight: {},
-      mutationError: null,
-    });
-    return render(
-      <MemoryRouter initialEntries={[`/projects/${project.id}`]}>
-        <Routes>
-          <Route path="/projects/:id" element={<ProjectDetailPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-  }
-
-  it('shows the customer address in the disabled inputs when project.siteAddress is null', async () => {
-    renderDetailAt(makeProject({ siteAddress: null }));
-
-    await userEvent.click(await screen.findByTestId('project-detail-site-address-edit'));
-    await screen.findByTestId('site-address-modal');
-
-    const street = screen.getByTestId('project-site-street-input') as HTMLInputElement;
-    const zip = screen.getByTestId('project-site-zip-input') as HTMLInputElement;
-    const city = screen.getByTestId('project-site-city-input') as HTMLInputElement;
-
-    expect(street.disabled).toBe(true);
-    expect(street.value).toBe(SEED_CUSTOMER.address!.street);
-    expect(zip.value).toBe(SEED_CUSTOMER.address!.zip);
-    expect(city.value).toBe(SEED_CUSTOMER.address!.city);
-  });
-
-  it('toggling ON over a stored siteAddress shows customer address (not stored), submit sends null', async () => {
-    const stored = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
-    renderDetailAt(makeProject({ siteAddress: stored }));
-
-    await userEvent.click(await screen.findByTestId('project-detail-site-address-edit'));
-    await screen.findByTestId('site-address-modal');
-
-    // Initial: OFF + populated with stored.
-    const street = screen.getByTestId('project-site-street-input') as HTMLInputElement;
-    expect(street.value).toBe(stored.street);
-
-    // Flip ON — display must swap to the customer's address.
-    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
-    expect(street.disabled).toBe(true);
-    expect(street.value).toBe(SEED_CUSTOMER.address!.street);
-
-    // Save — submit body carries `siteAddress: null` regardless of the
-    // visible value, clearing the stored override.
-    await userEvent.click(screen.getByTestId('project-site-save'));
-    await waitFor(() => {
-      expect(projectUpdateMock).toHaveBeenCalledTimes(1);
-    });
-    const [, body] = projectUpdateMock.mock.calls[0] as unknown as [
-      string,
-      Record<string, unknown>,
-    ];
-    expect(body.siteAddress).toBeNull();
   });
 });

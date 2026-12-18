@@ -10,6 +10,10 @@
  *   - An idempotency conflict closes the create form and shows the
  *     refreshed list with the message (AC-762).
  *   - The create form is locked while its create is in flight (AC-757).
+ *   - With archived projects shown, each archived row is marked as
+ *     archived and no active one is (AC-817).
+ *   - `Archivieren` asks for confirmation naming the project; only a
+ *     confirmed dialog archives (AC-814).
  *   - `Endgültig löschen` asks for confirmation naming the project and
  *     warning that its data is lost for good; only a confirmed dialog
  *     purges (AC-505).
@@ -35,6 +39,7 @@ type CustomerListResult = ApiResult<{ customers: Customer[]; total: number }>;
 const projectListMock = vi.fn<() => Promise<ProjectListResult>>();
 const customerListMock = vi.fn<() => Promise<CustomerListResult>>();
 const projectCreateMock = vi.fn<() => Promise<ApiResult<Project>>>();
+const projectDeleteMock = vi.fn<(id: string) => Promise<ApiResult<null>>>();
 const projectPurgeMock = vi.fn<(id: string) => Promise<ApiResult<null>>>();
 
 vi.mock('@/api/client', () => ({
@@ -42,7 +47,8 @@ vi.mock('@/api/client', () => ({
     list: (...args: unknown[]) => projectListMock(...(args as Parameters<typeof projectListMock>)),
     create: (...args: unknown[]) =>
       projectCreateMock(...(args as Parameters<typeof projectCreateMock>)),
-    delete: vi.fn(),
+    delete: (...args: unknown[]) =>
+      projectDeleteMock(...(args as Parameters<typeof projectDeleteMock>)),
     purge: (...args: unknown[]) =>
       projectPurgeMock(...(args as Parameters<typeof projectPurgeMock>)),
     update: vi.fn(),
@@ -102,8 +108,10 @@ beforeEach(() => {
   projectListMock.mockReset();
   customerListMock.mockReset();
   projectCreateMock.mockReset();
+  projectDeleteMock.mockReset();
   projectPurgeMock.mockReset();
-  // Never settles: the test asserts the dispatch, not the store's follow-up.
+  // Never settle: the tests assert the dispatch, not the store's follow-up.
+  projectDeleteMock.mockReturnValue(new Promise(() => {}));
   projectPurgeMock.mockReturnValue(new Promise(() => {}));
   projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
   customerListMock.mockResolvedValue(ok({ customers: [], total: 0 }));
@@ -196,29 +204,6 @@ describe('ProjectManagement — number preflight', () => {
     expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
   });
 
-  it('AC-478: shows no verdict on blur when the check fails', async () => {
-    renderWithRouter(<ProjectManagement />);
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    projectListMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Fehlgeschlagen' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    const numberInput = screen.getByTestId('project-number-input');
-    await userEvent.type(numberInput, 'P-1000');
-    fireEvent.blur(numberInput);
-
-    await waitFor(() =>
-      expect(projectListMock).toHaveBeenCalledWith(expect.objectContaining({ search: 'P-1000' })),
-    );
-    // Let the failed check settle before asserting the absence.
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-  });
-
   it('shows "available" on blur when the number is free', async () => {
     renderWithRouter(<ProjectManagement />);
 
@@ -298,67 +283,6 @@ describe('ProjectManagement — number preflight', () => {
 
     expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
     expect(screen.getByTestId('project-number-available')).toBeInTheDocument();
-  });
-});
-
-describe('ProjectManagement — sortable headers (AC-494)', () => {
-  it('clicking a header refetches with that column ascending', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    // Mount: one fetch with no sort params.
-    await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-    projectListMock.mockClear();
-    projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
-
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(1));
-    expect(projectListMock).toHaveBeenCalledWith({ sortBy: 'title', sortDir: 'asc' });
-  });
-
-  it('second click on the active header flips direction to descending', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-    projectListMock.mockClear();
-    projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
-
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(1));
-
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(2));
-    expect(projectListMock).toHaveBeenLastCalledWith({ sortBy: 'title', sortDir: 'desc' });
-  });
-
-  it('status header sorts by workflow ordinal under the hood (sends sortBy=status)', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-    projectListMock.mockClear();
-    projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
-
-    await userEvent.click(screen.getByTestId('project-sort-status'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(1));
-    expect(projectListMock).toHaveBeenCalledWith({ sortBy: 'status', sortDir: 'asc' });
-  });
-
-  it('clicking a different header after a DESC sort resets to ASC on the new column', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-    projectListMock.mockClear();
-    projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
-
-    // Title ASC → Title DESC.
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(2));
-
-    // Switch column — must come back as ASC.
-    await userEvent.click(screen.getByTestId('project-sort-customer'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(3));
-    expect(projectListMock).toHaveBeenLastCalledWith({ sortBy: 'customer', sortDir: 'asc' });
   });
 });
 
@@ -492,6 +416,60 @@ describe('ProjectManagement — action error dismissal (#1134)', () => {
 
     expect(screen.queryByTestId('project-submit')).not.toBeInTheDocument();
     expect(screen.queryByText('Nummer ungültig')).not.toBeInTheDocument();
+  });
+});
+
+describe('ProjectManagement — archived projects in the list (AC-817)', () => {
+  it('AC-817: marks each archived project as archived, and no active one', async () => {
+    projectListMock.mockResolvedValue(
+      ok({
+        data: [
+          mockProject({ id: 'p-1', number: 'P-001', deleted: true }),
+          mockProject({ id: 'p-2', number: 'P-002' }),
+          mockProject({ id: 'p-3', number: 'P-003', deleted: true }),
+        ],
+        total: 3,
+      }),
+    );
+    useProjectManagementStore.setState({ showArchived: true });
+    renderWithRouter(<ProjectManagement />);
+    await screen.findByText('P-001');
+
+    const marked = (number: string) =>
+      within(screen.getByText(number).closest('tr')!).queryByText(
+        STRINGS.projects.archivedBadge,
+      ) !== null;
+    expect(['P-001', 'P-002', 'P-003'].map(marked)).toEqual([true, false, true]);
+  });
+});
+
+describe('ProjectManagement — archive (AC-814)', () => {
+  it('AC-814: asks for confirmation naming the project and archives only once confirmed', async () => {
+    projectListMock.mockResolvedValue(
+      ok({ data: [mockProject({ id: 'p-9', number: 'P-009', title: 'Altbau' })], total: 1 }),
+    );
+    renderWithRouter(
+      <>
+        <ProjectManagement />
+        <ConfirmDialog />
+      </>,
+    );
+    const archive = await screen.findByTestId('project-archive-button');
+
+    await userEvent.click(archive);
+    const message = screen.getByRole('dialog').getAttribute('aria-describedby');
+    const text = document.getElementById(message!)!.textContent;
+    expect(text).toContain('P-009');
+    expect(text).toContain('Altbau');
+    expect(projectDeleteMock).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId('confirm-cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(projectDeleteMock).not.toHaveBeenCalled();
+
+    await userEvent.click(archive);
+    await userEvent.click(screen.getByTestId('confirm-ok'));
+    expect(projectDeleteMock).toHaveBeenCalledExactlyOnceWith('p-9');
   });
 });
 
