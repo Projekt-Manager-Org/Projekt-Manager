@@ -207,35 +207,13 @@ covered "a describe.each name" "$T" "describe.each([[1]])('AC-6: draft %s', () =
 covered "a name on its own line" "$T" $'it(\n  \'AC-6: keeps a draft\',\n  () => {},\n);'
 covered "a template-literal name" "$T" 'it(`AC-6: keeps ${"a"} draft`, () => {});'
 covered "a name in a .tsx test" src/__tests__/Draft.test.tsx "it('AC-6: keeps a draft', () => { render(<Draft />); });"
-d="$(stage)"
-add_line "$d" "$SPEC" '- **AC-6** `[vis]`: The card shows its state.'
-add_line "$d" e2e/card.spec.ts $'// AC-6\ntest(\'shows the state\', async () => {});'
-assert_case 1 "a comment in an e2e spec is not [vis] coverage" "$d" "AC-6: [vis] cited by no e2e spec"
+not_covered "a demo recording" e2e/board/demo-01-intake.spec.ts "test('AC-6: keeps a draft', async () => {});"
 
-echo "Case: [vis] coverage is an e2e spec"
+echo "Case: a [vis] AC is covered like any other"
 d="$(stage)"
 add_line "$d" "$SPEC" '- **AC-6** `[vis]`: The card shows its state.'
 add_line "$d" src/__tests__/card.test.tsx "it('AC-6: state', () => {});"
-assert_case 1 "a component test is not [vis] coverage" "$d" "AC-6: [vis] cited by no e2e spec"
-d="$(stage)"
-add_line "$d" "$SPEC" '- **AC-6** `[vis]`: The card shows its state.'
-add_line "$d" src/__tests__/card.spec.tsx "it('AC-6: state', () => {});"
-assert_case 1 "a spec outside e2e/ is not [vis] coverage" "$d" "AC-6: [vis] cited by no e2e spec"
-d="$(stage)"
-add_line "$d" "$SPEC" '- **AC-6** `[vis]`: The card shows its state.'
-add_line "$d" e2e/board/demo-01-intake.spec.ts "test('AC-6: state', () => {});"
-assert_case 1 "a demo recording is not [vis] coverage" "$d" "AC-6: [vis] cited by no e2e spec"
-d="$(stage)"
-add_line "$d" "$SPEC" '- **AC-6** `[vis]`: The card shows its state.'
-add_line "$d" e2e/board/card.spec.ts "test('AC-6: state', () => {});"
-assert_case 0 "an e2e spec in a subdirectory is [vis] coverage" "$d"
-d="$(stage)"
-add_line "$d" src/__tests__/card.test.tsx "it('AC-4: age', () => {});"
-assert_case 0 "a component test beside a [vis] gap row" "$d"
-d="$(stage)"
-add_line "$d" "$SPEC" '- **AC-6** `[crit]`: Only an e2e covers this.'
-add_line "$d" e2e/kanban.spec.ts "test('AC-6: persists', () => {});"
-assert_case 0 "an e2e spec still covers a [crit] AC" "$d"
+assert_case 0 "a component test covers a [vis] AC" "$d"
 
 d="$(stage)"
 printf "it('persists', () => {});\n" >"$d/src/__tests__/project.test.ts"
@@ -252,8 +230,8 @@ d="$(stage)"
 add_line "$d" src/__tests__/image.test.ts "it('AC-3: builds', () => {});"
 assert_case 1 "infra row for an AC a test now covers" "$d" "AC-3 is 'infra' but a test cites it"
 d="$(stage)"
-add_line "$d" e2e/kanban.spec.ts "test('AC-4: age', () => {});"
-assert_case 1 "gap row for a [vis] AC an e2e spec now covers" "$d" "AC-4 is 'gap' but an e2e spec cites it"
+add_line "$d" src/__tests__/card.test.tsx "it('AC-4: age', () => {});"
+assert_case 1 "gap row for a [vis] AC a component test now covers" "$d" "AC-4 is 'gap' but a test cites it"
 d="$(stage)"
 add_line "$d" "$SPEC" '- **AC-6** `[crit]`: Not tested yet.'
 add_line "$d" "$EXC" "| AC-6 | gap | needs a server test |"

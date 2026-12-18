@@ -8,9 +8,17 @@ The system is accepted when all of the following are true. Each test cites the I
 
 Every criterion carries exactly one tier marker:
 
-- **`[crit]`** — **Critical**: a defect means data corruption, financial impact, authentication/authorization failure, data integrity violation, or misleading state that causes wrong user decisions. Verified by automated test. The method matches the contract's surface — unit, integration, E2E or a mix thereof.
-- **`[vis]`** — **Visual / Design**: specifies expected behavior that does not guard a critical path. Verified by structural E2E as well as regular human review.
+- **`[crit]`** — **Critical**: a defect means data corruption, financial impact, authentication/authorization failure, data integrity violation, misleading state that causes wrong user decisions, or a user blocked from a legitimate task. Verified by automated test.
 - **`[infra]`** — **Infrastructure**: a property of the deployed environment. Verified by deployment procedures or review — not by tests against the running system.
+- **`[vis]`** — **Visual**: no new AC carries it; an AC that does is verified like `[crit]` ([ADR-0014](../adr/0014-ac-tier-system-critical-vs-design.md)).
+
+**One test layer per `[crit]` AC**, chosen by where its failure lives:
+
+| Where the failure lives                                                                     | Test              |
+| ------------------------------------------------------------------------------------------- | ----------------- |
+| Inside one component or module                                                              | Unit or component |
+| In the wiring: live updates, cross-view navigation, viewport breakpoints, real browser APIs | E2E               |
+| In the server: API, persistence, background jobs                                            | Integration       |
 
 **IDs.** An ID's meaning never changes, and an ID is never reused.
 

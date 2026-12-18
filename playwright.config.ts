@@ -209,11 +209,10 @@ export default defineConfig({
   reporter: 'html',
   use: {
     baseURL: 'http://localhost:5174',
-    // Design ACs are verified by running Playwright in UI mode and reviewing
-    // by eye (see CONTRIBUTING.md § Testing) — stored-screenshot baselines
-    // were dropped as brittle friction. `retain-on-failure` captures a
-    // full trace on any failing run so the failure can be inspected via
-    // `npx playwright show-trace <zip>` without needing a retry to trigger.
+    // Stored-screenshot baselines were dropped as brittle (ADR-0014).
+    // `retain-on-failure` captures a full trace on any failing run so the
+    // failure can be inspected via `npx playwright show-trace <zip>`
+    // without needing a retry to trigger.
     trace: 'retain-on-failure',
     // Re-enable Chromium's sandbox only when the SUID helper is available
     // (Playwright disables it by default). See the CHROME_DEVEL_SANDBOX

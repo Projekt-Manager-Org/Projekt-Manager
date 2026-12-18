@@ -15,7 +15,6 @@ import type { BackupStatus } from '../src/domain/backupBadge';
  *      the badge on any route.
  *
  * Verified structurally (presence / absence of `[data-testid="backup-badge"]`).
- * Structural assertions are the project convention for `[vis]` ACs.
  *
  * AC-785 [vis] — the states told apart by more than colour — compares the
  * badge's colourless silhouettes in its four colour states with each other,

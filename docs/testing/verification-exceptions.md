@@ -1,11 +1,11 @@
 # Verification Exceptions
 
-Tests are the test spec: an AC is covered when a test of its tier's method — an e2e spec for `[vis]`, any test otherwise — has its ID in a test, describe or step name; a comment is not coverage ([ADR-0014](../adr/0014-ac-tier-system-critical-vs-design.md)). This file lists only what a test name cannot show. [`scripts/check-traceability.sh`](../../scripts/check-traceability.sh) enforces it ([S-ACTR, S-TRAC](../../review/conventions-spec.md)).
+Tests are the test spec: an AC is covered when a test has its ID in a test, describe or step name; a comment is not coverage ([ADR-0014](../adr/0014-ac-tier-system-critical-vs-design.md)). This file lists only what a test name cannot show. [`scripts/check-traceability.sh`](../../scripts/check-traceability.sh) enforces it ([S-ACTR, S-TRAC](../../review/conventions-spec.md)).
 
 | Status    | Meaning                                                                                           |
 | --------- | ------------------------------------------------------------------------------------------------- |
 | `infra`   | An `[infra]` AC verified outside the test suite — the column names how                            |
-| `gap`     | Not covered by its tier's method yet — the column names what is missing                           |
+| `gap`     | Not covered by a test yet — the column names what is missing                                      |
 | `retired` | The ID no longer exists and is never reused; every number up to the highest is defined or retired |
 
 A row goes when the AC is covered; the check fails on a stale row.
@@ -329,8 +329,6 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-445 | infra   | `scripts/binary-key/load-binary-key.sh` refuses a non-tmpfs target; runbook review |
 | AC-544 | retired | —                                                                                  |
 | AC-548 | retired | —                                                                                  |
-| AC-742 | gap     | no e2e spec; token-level only: `themeContrast.test.ts` (#1153)                     |
-| AC-748 | gap     | no e2e spec; token-level only: `themeContrast.test.ts` (#1153)                     |
 | AC-756 | retired | —                                                                                  |
 | AC-765 | retired | —                                                                                  |
 | AC-766 | retired | —                                                                                  |
