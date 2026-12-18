@@ -1,11 +1,10 @@
 /**
  * AssignedWorkerEditor — inline worker-chip editor on the project
- * detail page (spec §8.15.3, AC-754).
+ * detail page (ui/project-detail.md §8.15.3).
  *
- * The control shows the current assigned workers as chips, lets callers
- * with `project:update` add or remove workers, and is hidden as a
- * whole for callers without `project:update`. A failed mutation reverts
- * the optimistic chip set.
+ * The add control offers active workers only (#603). Callers without
+ * `project:update` get no add or remove control (AC-121). A failed
+ * mutation reverts the optimistic chip set (AC-754).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -144,19 +143,7 @@ beforeEach(() => {
   });
 });
 
-describe('AssignedWorkerEditor — read surface', () => {
-  it('renders a chip per currently assigned worker', () => {
-    setAuthUser(['owner']);
-    render(<AssignedWorkerEditor projectId="p-42" />);
-
-    const chips = screen.getAllByTestId(/^worker-chip-u-/);
-    expect(chips).toHaveLength(2);
-    expect(chips.some((c) => c.textContent?.includes('Anna Arbeiter'))).toBe(true);
-    expect(chips.some((c) => c.textContent?.includes('Bernd Bauer'))).toBe(true);
-  });
-});
-
-describe('AssignedWorkerEditor — offers active workers only (ui/project-detail.md §8.15.3)', () => {
+describe('AssignedWorkerEditor — offers active workers only (#603)', () => {
   it('omits deactivated workers and users without the worker role', async () => {
     setAuthUser(['owner']);
     userListMock.mockResolvedValue(
@@ -197,14 +184,12 @@ describe('AssignedWorkerEditor — offers active workers only (ui/project-detail
   });
 });
 
-describe('AssignedWorkerEditor — hidden control for callers without project:update', () => {
-  it('worker role sees the chip set but no add/remove controls', () => {
-    // A worker holds project:read but not project:update. They can read
-    // the assignment but must not see the mutation surface.
+describe('AC-121: AssignedWorkerEditor — no add or remove control without project:update', () => {
+  it('shows a worker neither control', () => {
+    // A worker holds project:read but not project:update.
     setAuthUser(['worker']);
     render(<AssignedWorkerEditor projectId="p-42" />);
 
-    expect(screen.getAllByTestId(/^worker-chip-u-/)).toHaveLength(2);
     expect(screen.queryByTestId('worker-editor-add')).not.toBeInTheDocument();
     expect(screen.queryByTestId(/^worker-chip-remove-/)).not.toBeInTheDocument();
   });

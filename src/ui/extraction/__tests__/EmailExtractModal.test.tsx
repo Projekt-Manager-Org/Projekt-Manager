@@ -11,6 +11,7 @@
  * Also covers AC-521: extraction often yields only part of an address, and
  * AC-735: each save path (new customer, selected customer, no title).
  * AC-757: the review form is locked while its save is in flight.
+ * #1017: an empty number field saves the generated number it shows.
  * #1357: a late customer-match response for replaced text is dropped.
  */
 
@@ -267,7 +268,7 @@ describe('EmailExtractModal — project number', () => {
     return (await screen.findByTestId('extract-project-number')) as HTMLInputElement;
   }
 
-  it('saves the generated number it shows while the field is left empty', async () => {
+  it('saves the generated number it shows while the field is left empty (#1017)', async () => {
     customerCreateMock.mockResolvedValue(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer));
     projectCreateMock.mockResolvedValue(ok({ id: 'proj-1' } as Project));
     const input = await reachReview();

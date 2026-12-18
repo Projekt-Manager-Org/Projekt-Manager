@@ -13,9 +13,9 @@
  *      cycle (the auth-gated App.tsx lifecycle; no singleton dedupe that
  *      would silently swallow a re-login).
  *
- * Mocks mirror projectSseSubscription.test.ts: a typed-bus stub exposes
- * the registered handler so the test dispatches through it; the store's
- * fetch actions are spied so the test asserts the fan-out shape.
+ * Mocks: a typed-bus stub exposes the registered handler so the test
+ * dispatches through it; the store's fetch actions are spied so the test
+ * asserts the fan-out shape.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

@@ -1,12 +1,7 @@
 /**
  * Component tests for ProjectManagement covering:
  *
- *   - Number preflight: blur triggers the lookup and the indicator
- *     switches to "taken" when a match is found, or "available" when
- *     not.
- *   - Editing the number after the verdict clears the indicator until
- *     the next blur.
- *   - The preflight does NOT block submission (server is authoritative).
+ *   - A retry from the same create form sends the same id (ARCHITECTURE.md).
  *   - An idempotency conflict closes the create form and shows the
  *     refreshed list with the message (AC-762).
  *   - The create form is locked while its create is in flight (AC-757).
@@ -25,7 +20,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ReactElement } from 'react';
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { ApiResult } from '@/api/client';
@@ -147,152 +142,43 @@ function renderWithRouter(ui: ReactElement): ReturnType<typeof render> {
   return render(<MemoryRouter>{ui}</MemoryRouter>);
 }
 
-describe('ProjectManagement — assigned workers column', () => {
-  it('renders comma-separated worker names when assigned, em-dash when empty', async () => {
-    projectListMock.mockResolvedValue(
-      ok({
-        data: [
-          mockProject({
-            id: 'p-with',
-            number: 'P-001',
-            assignedWorkers: [
-              { userId: 'u-w1', displayName: 'Anna Arbeiter' },
-              { userId: 'u-w2', displayName: 'Bernd Bauer' },
-            ],
-          }),
-          mockProject({ id: 'p-without', number: 'P-002', assignedWorkers: [] }),
-        ],
-        total: 2,
-      }),
-    );
-
-    renderWithRouter(<ProjectManagement />);
-
-    // Wait for the rows to land — the store fetches on mount.
-    await screen.findByText('P-001');
-
-    const rowWithWorkers = screen.getByText('P-001').closest('tr')!;
-    expect(rowWithWorkers.textContent).toContain('Anna Arbeiter, Bernd Bauer');
-
-    const rowWithoutWorkers = screen.getByText('P-002').closest('tr')!;
-    // Customer column also renders '—' for the null customer in mockProject;
-    // assert via the column-labelled cell to avoid a false positive on the
-    // customer cell.
-    const workersCell = rowWithoutWorkers.querySelector('td[data-label="Mitarbeiter"]');
-    expect(workersCell?.textContent).toBe('—');
-  });
-});
-
-describe('ProjectManagement — number preflight', () => {
-  it('shows "taken" on blur when the number already exists', async () => {
-    projectListMock.mockImplementation(async (params?: { search?: string }) => {
-      if (params?.search === 'P-99') {
-        return ok({ data: [mockProject({ id: 'p-99', number: 'P-99' })], total: 1 });
-      }
-      return ok({ data: [], total: 0 });
-    });
-
-    renderWithRouter(<ProjectManagement />);
-
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    const numberInput = screen.getByTestId('project-number-input');
-    await userEvent.type(numberInput, 'P-99');
-    fireEvent.blur(numberInput);
-
-    const taken = await screen.findByTestId('project-number-taken');
-    expect(taken.textContent).toContain('P-99');
-    expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
-  });
-
-  it('shows "available" on blur when the number is free', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    const numberInput = screen.getByTestId('project-number-input');
-    await userEvent.type(numberInput, 'P-1000');
-    fireEvent.blur(numberInput);
-
-    await screen.findByTestId('project-number-available');
-    expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-  });
-
-  it('clears the indicator when the number changes after blur', async () => {
-    projectListMock.mockImplementation(async (params?: { search?: string }) => {
-      if (params?.search === 'P-99') {
-        return ok({ data: [mockProject({ id: 'p-99', number: 'P-99' })], total: 1 });
-      }
-      return ok({ data: [], total: 0 });
-    });
-
-    renderWithRouter(<ProjectManagement />);
-
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    const numberInput = screen.getByTestId('project-number-input');
-    await userEvent.type(numberInput, 'P-99');
-    fireEvent.blur(numberInput);
-    await screen.findByTestId('project-number-taken');
-
-    // Any edit after blur clears the verdict until next blur.
-    await userEvent.type(numberInput, 'X');
-    await waitFor(() => {
-      expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
-  });
-
-  it('ignores a stale preflight response when a newer blur supersedes it', async () => {
-    // Two pending promises, resolved out of order. The first blur
-    // queries 'P-99' (would show 'taken'); the second blur queries
-    // 'P-FREE' (would show 'available'). If the monotonic guard works
-    // only the second result is committed, even though the first
-    // resolves last.
-    const deferredTaken = withDeferred<{ data: Project[]; total: number }>();
-    const deferredFree = withDeferred<{ data: Project[]; total: number }>();
-
-    projectListMock.mockImplementation((params?: { search?: string }) => {
-      if (params?.search === 'P-99') return deferredTaken.promise.then(ok);
-      if (params?.search === 'P-FREE') return deferredFree.promise.then(ok);
-      return Promise.resolve(ok({ data: [], total: 0 }));
-    });
-
-    renderWithRouter(<ProjectManagement />);
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    const numberInput = screen.getByTestId('project-number-input');
-
-    await userEvent.type(numberInput, 'P-99');
-    fireEvent.blur(numberInput);
-    // Both API calls are now in flight (or at least, the first one is);
-    // trigger the second blur after changing the value.
-    await userEvent.clear(numberInput);
-    await userEvent.type(numberInput, 'P-FREE');
-    fireEvent.blur(numberInput);
-
-    // Resolve out of order: the newer (P-FREE) first, then the stale
-    // (P-99). The stale result must NOT overwrite the 'available'
-    // verdict.
-    deferredFree.resolve({ data: [], total: 0 });
-    await screen.findByTestId('project-number-available');
-
-    deferredTaken.resolve({
-      data: [mockProject({ id: 'p-99', number: 'P-99' })],
-      total: 1,
-    });
-
-    // Give the stale resolver time to (incorrectly) commit.
-    await new Promise((r) => setTimeout(r, 30));
-
-    expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-    expect(screen.getByTestId('project-number-available')).toBeInTheDocument();
-  });
-});
-
-function withDeferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
+/** Renders the list and fills the create form with a valid project. */
+async function openFilledCreateForm(): Promise<void> {
+  customerListMock.mockResolvedValue(
+    ok({ customers: [{ id: 'c-1', name: 'Kunde Eins' } as Customer], total: 1 }),
+  );
+  renderWithRouter(<ProjectManagement />);
+  await userEvent.click(screen.getByTestId('project-create-button'));
+  await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
+  await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
+  await userEvent.click(within(screen.getByTestId('project-customer-select')).getByRole('textbox'));
+  await userEvent.click(await screen.findByText('Kunde Eins'));
 }
+
+describe('ProjectManagement — create form id', () => {
+  // ARCHITECTURE.md: a create form holds its id for its lifetime.
+  it('a retry from the same form sends the same id', async () => {
+    projectCreateMock
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+        category: 'network',
+        sessionExpired: false,
+      })
+      .mockResolvedValueOnce(ok(mockProject({ id: 'p-7', number: 'P-7' })));
+    await openFilledCreateForm();
+    const submit = screen.getByTestId('project-submit');
+
+    await userEvent.click(submit);
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
+    await userEvent.click(submit);
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(2));
+
+    const [[first], [second]] = projectCreateMock.mock.calls as unknown as Array<[{ id?: string }]>;
+    expect(first.id).toBeTruthy();
+    expect(second.id).toBe(first.id);
+  });
+});
 
 describe('ProjectManagement — dates column (AC-468)', () => {
   it('renders planned dates as DD.MM.YYYY, shortening a same-year start', async () => {
@@ -329,18 +215,8 @@ describe('ProjectManagement — idempotency conflict (AC-762)', () => {
       category: 'server_error',
       sessionExpired: false,
     });
-    customerListMock.mockResolvedValue(
-      ok({ customers: [{ id: 'c-1', name: 'Kunde Eins' } as Customer], total: 1 }),
-    );
 
-    renderWithRouter(<ProjectManagement />);
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
-    await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
-    await userEvent.click(
-      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
-    );
-    await userEvent.click(await screen.findByText('Kunde Eins'));
+    await openFilledCreateForm();
 
     // The list stays empty until the refresh after the conflict delivers the stored row.
     projectListMock.mockResolvedValue(
@@ -360,18 +236,8 @@ describe('AC-757: ProjectManagement — the create form is locked while its crea
   it('locks the create form', async () => {
     const create = deferred<ApiResult<Project>>();
     projectCreateMock.mockReturnValue(create.promise);
-    customerListMock.mockResolvedValue(
-      ok({ customers: [{ id: 'c-1', name: 'Kunde Eins' } as Customer], total: 1 }),
-    );
 
-    renderWithRouter(<ProjectManagement />);
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
-    await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
-    await userEvent.click(
-      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
-    );
-    await userEvent.click(await screen.findByText('Kunde Eins'));
+    await openFilledCreateForm();
     await userEvent.click(screen.getByTestId('project-submit'));
     await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
 

@@ -25,7 +25,7 @@
  *
  * Lives under `src/state/__tests__/` so vitest's `unit` project picks
  * it up alongside the other SSE-aware unit tests
- * (`projectSseSubscription.test.ts`, `storageUsageStore.test.ts`).
+ * (e.g. `storageUsageStore.test.ts`).
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
