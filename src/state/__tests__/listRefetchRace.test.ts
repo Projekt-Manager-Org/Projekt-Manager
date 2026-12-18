@@ -1,6 +1,7 @@
 /**
- * Concurrent list-fetch correctness for `customerStore.fetchCustomers`
- * and `projectManagementStore.fetchProjects`:
+ * Concurrent list-fetch correctness for `customerStore.fetchCustomers`,
+ * `projectManagementStore.fetchProjects` and (item 2 only, #1357)
+ * `invoiceListStore.fetch` / `fetchMore`:
  *
  *   1. The store's current `search` / `sortBy` / `sortDir` (and the
  *      project-store's `showArchived` / `assignedWorkerIds` /
@@ -17,9 +18,12 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ApiResult } from '@/api/client';
+import type { Invoice } from '@/domain/invoice';
+import { deferred } from '@/test/dialogInFlight';
 
 const customerListMock = vi.fn();
 const projectListMock = vi.fn();
+const invoiceListMock = vi.fn();
 
 vi.mock('@/api/client', () => ({
   authApi: { me: vi.fn(), login: vi.fn(), logout: vi.fn() },
@@ -42,16 +46,19 @@ vi.mock('@/api/client', () => ({
     delete: vi.fn(),
     get: vi.fn(),
   },
+  invoicesApi: { list: (...args: unknown[]) => invoiceListMock(...args) },
   workerApi: { list: vi.fn() },
   userApi: { list: vi.fn() },
 }));
 
 const { useCustomerStore } = await import('@/state/customerStore');
 const { useProjectManagementStore } = await import('@/state/projectManagementStore');
+const { useInvoiceListStore } = await import('@/state/invoiceListStore');
 
 beforeEach(() => {
   customerListMock.mockReset();
   projectListMock.mockReset();
+  invoiceListMock.mockReset();
   useCustomerStore.setState({
     customers: [],
     total: 0,
@@ -239,5 +246,43 @@ describe('projectManagementStore.fetchProjects — drops superseded responses', 
     await first;
 
     expect(useProjectManagementStore.getState().projects).toEqual([{ id: 'fresh-1' }]);
+  });
+});
+
+describe('#1357: invoiceListStore — drops superseded responses', () => {
+  type InvoicePage = ApiResult<{ data: Invoice[]; total: number }>;
+  const page = (id: string, total: number): InvoicePage => ({
+    ok: true,
+    data: { data: [{ id } as Invoice], total },
+  });
+  const listedIds = () => useInvoiceListStore.getState().invoices.map((i) => i.id);
+
+  beforeEach(() => {
+    useInvoiceListStore.setState({ invoices: [], total: 0, loading: false, error: null });
+  });
+
+  it('fetch: an older response that arrives last does not replace the newer list', async () => {
+    const older = deferred<InvoicePage>();
+    invoiceListMock.mockReturnValueOnce(older.promise).mockResolvedValueOnce(page('fresh', 1));
+
+    const first = useInvoiceListStore.getState().fetch();
+    await useInvoiceListStore.getState().fetch();
+    older.resolve(page('stale', 1));
+    await first;
+
+    expect(listedIds()).toEqual(['fresh']);
+  });
+
+  it('fetchMore: a page requested before a newer fetch is not appended to its list', async () => {
+    const olderPage = deferred<InvoicePage>();
+    invoiceListMock.mockReturnValueOnce(olderPage.promise).mockResolvedValueOnce(page('fresh', 1));
+    useInvoiceListStore.setState({ invoices: [{ id: 'first-page' } as Invoice], total: 2 });
+
+    const more = useInvoiceListStore.getState().fetchMore();
+    await useInvoiceListStore.getState().fetch();
+    olderPage.resolve(page('stale', 2));
+    await more;
+
+    expect(listedIds()).toEqual(['fresh']);
   });
 });

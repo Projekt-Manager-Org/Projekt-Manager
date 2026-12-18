@@ -22,6 +22,10 @@ import { handleSessionExpired } from './sessionExpired';
 
 export const INVOICE_LIST_PAGE_SIZE = 50;
 
+// Shared by fetch and fetchMore: a newer request of either kind supersedes
+// the one in flight. See customerStore's `customerFetchSeq`.
+let invoiceFetchSeq = 0;
+
 export interface InvoiceListFilters {
   /** Calendar year of `issueDate` (drafts excluded by the year filter server-side). */
   year: number | null;
@@ -173,9 +177,14 @@ export const useInvoiceListStore = create<InvoiceListState>((set, get) => ({
   },
 
   fetch: async () => {
+    const seq = ++invoiceFetchSeq;
     set({ loading: true, error: null });
     const params = buildParams(get().filters, 0);
     const result = await invoicesApi.list(params);
+    if (seq !== invoiceFetchSeq) {
+      set({ hasInitialized: true });
+      return;
+    }
     if (!result.ok) {
       if (result.sessionExpired) {
         handleSessionExpired();
@@ -196,9 +205,11 @@ export const useInvoiceListStore = create<InvoiceListState>((set, get) => ({
     const { invoices, total, loading } = get();
     if (loading) return;
     if (invoices.length >= total) return;
+    const seq = ++invoiceFetchSeq;
     set({ loading: true, error: null });
     const params = buildParams(get().filters, invoices.length);
     const result = await invoicesApi.list(params);
+    if (seq !== invoiceFetchSeq) return;
     if (!result.ok) {
       if (result.sessionExpired) {
         handleSessionExpired();
