@@ -125,12 +125,11 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 
 - **AC-518** `[crit]`: When a user creates a customer with a name, the system stores it.
 - **AC-539** `[vis]`: When a user has created a customer, the customer list shows it, unless the active search excludes it.
-- **AC-124** `[crit]`: When a customer create is retried after its response was lost, the system stores the customer once and reports it as created.
 - **AC-519** `[crit]`: When a user saves the customer edit form, the system stores the entered values, an emptied phone, email, USt-IdNr. or notes as empty, and an address with all three fields emptied as no address.
 - **AC-520** `[crit]`: If a save would leave a customer without a name, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-537** `[crit]`: If a save would store a customer name of only whitespace, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-538** `[crit]`: If a save would exceed a customer field limit ([§5.6](data-model.md#56-customer-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) with a German message and changes nothing.
-- **AC-521** `[crit]`: If a save would store a customer address missing its street, zip or city, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) with a German message and changes nothing.
+- **AC-538** `[crit]`: If a save would exceed a customer field limit ([§5.6](data-model.md#56-customer-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
+- **AC-521** `[crit]`: If a save would store a customer address missing its street, zip or city, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-522** `[vis]`: The customer create and edit forms offer USt-IdNr. and notes.
 - **AC-524** `[vis]`: When a user types in the customer list search, the system shows only customers whose name contains the text, ignoring letter case.
 - **AC-525** `[vis]`: When a user clicks a column header of the customer list, the system sorts the list by that column; clicking it again reverses the order.
@@ -145,7 +144,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-540** `[crit]`: When a customer delete removes archived projects, the system deletes their attachments and hides their stored objects ([ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md)).
 - **AC-541** `[crit]`: If a customer delete fails part-way, the system changes nothing.
 - **AC-92** `[crit]`: If a customer has an active project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-532** `[crit]`: If a customer without an active project has an issued or cancelled invoice on an archived project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a German message saying why and changes nothing ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
+- **AC-532** `[crit]`: If a customer without an active project has an issued or cancelled invoice on an archived project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message saying why and changes nothing ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
 - **AC-534** `[crit]`: When a user starts deleting a customer with archived projects, the confirmation warns that they will be permanently deleted with it and names their count.
 - **AC-535** `[vis]`: When a user starts deleting a customer without archived projects, the confirmation names the customer.
 - **AC-533** `[crit]`: If the archived-project count cannot be loaded when a user starts deleting a customer, the system shows the error and opens no confirmation.
@@ -155,47 +154,39 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens show: [ui/management.md §8.8](ui/management.md#88-project-management-view), [ui/project-detail.md §8.15](ui/project-detail.md#815-project-detail-page). Who may do what: [api.md §14.3](api.md#143-authorization-rules).
 
 - **AC-475** `[crit]`: When a user creates a project with a number, title and customer, the system stores it in the first workflow state.
-- **AC-476** `[crit]`: If a user creates a project with a number another project already has, archived ones included, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a German message naming the number, and creates nothing.
-- **AC-477** `[crit]`: When a project create is retried after its response was lost, the system stores the project once and reports it as created.
-- **AC-478** `[vis]`: When a user leaves the number field of the create form or of the email intake review form, or that review form opens, the system shows whether another project, archived ones included, already uses the number the form would save; if the check fails, it shows no verdict.
-- **AC-479** `[vis]`: The free / taken verdict of the number field always refers to the number the form would save.
+- **AC-476** `[crit]`: If a user creates a project with a number another project already has, archived ones included, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message naming the number, and creates nothing.
+- **AC-815** `[crit]`: When a user leaves the number field of the create form or of the email intake review form, the system shows whether another project, archived ones included, already uses the number the form would save.
 - **AC-480** `[crit]`: When a user edits the title, a planned date, the estimated value or the notes on the Project Detail Page, the system stores the change.
-- **AC-511** `[vis]`: When a user clears the planned start on the Project Detail Page while a planned end is set, the system clears both.
-- **AC-482** `[crit]`: If a date change would leave a planned end without a planned start, or before it, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) with a German message and changes nothing.
+- **AC-482** `[crit]`: If a date change would leave a planned end without a planned start, or before it, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-481** `[crit]`: When a user adds or removes an assigned worker on the Project Detail Page, the system stores the new assignment.
-- **AC-515** `[crit]`: If a project create or edit would assign a user who is not an active worker, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) with a German message and changes nothing. A worker already assigned stays assigned after deactivation.
+- **AC-812** `[crit]`: If a project create or edit would newly assign a user who is not an active worker, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-483** `[crit]`: When a user saves the Baustelle group with "Identisch mit Kundenadresse" on, the system stores no site address for the project.
 - **AC-484** `[crit]`: When a user saves the Baustelle group with the toggle off, the system stores the entered street, zip and city as the project's site address.
-- **AC-485** `[crit]`: If a save would store a site address missing its street, zip or city, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) with a German message and changes nothing.
-- **AC-486** `[vis]`: The create form's Baustelle toggle starts on.
-- **AC-510** `[vis]`: When a user edits a project's Baustelle, the toggle starts off, with the address filled in, exactly when the project has its own site address.
-- **AC-487** `[vis]`: While the Baustelle toggle is on, the address inputs are disabled and show the customer's address.
-- **AC-488** `[vis]`: When a user switches the Baustelle toggle, the system changes nothing stored until the user saves.
-- **AC-489** `[vis]`: While a project has its own site address, its Baustelle line shows it.
-- **AC-490** `[vis]`: While a project has no site address and its customer has an address, the Baustelle line shows the customer's address followed by "(Kundenadresse)".
-- **AC-491** `[vis]`: While neither the project nor its customer has an address, the Baustelle line reads "Keine Adresse".
-- **AC-283** `[vis]`: The Baustelle line carries exactly one map link, to the address it shows; with no address shown, it carries none.
-- **AC-492** `[vis]`: While "Archivierte einblenden" is on, the project list also shows archived projects.
-- **AC-153** `[vis]`: While "Archivierte einblenden" is on, the project list marks each archived project with an `Archiviert` badge and muted text; active projects carry neither.
-- **AC-493** `[vis]`: When a user types in the project list search, the system shows only projects whose number, title or customer name contains the text, ignoring letter case.
-- **AC-494** `[vis]`: When a user clicks a sortable column header of the project list, the system sorts the list by that column; clicking it again reverses the order.
-- **AC-495** `[vis]`: When a user selects workers or "Nicht zugewiesen" in the Mitarbeiter filter, the system shows only projects assigned to a selected worker, plus those without workers if "Nicht zugewiesen" is selected.
-- **AC-496** `[vis]`: When a user clicks a project row in the project list, the system opens its Project Detail Page.
+- **AC-485** `[crit]`: If a save would store a site address missing its street, zip or city, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
+- **AC-816** `[crit]`: While the Baustelle toggle is on, the system keeps the address inputs read-only.
+- **AC-510** `[crit]`: When a user edits a project's Baustelle, the toggle starts off, with the address filled in, exactly when the project has its own site address.
+- **AC-488** `[crit]`: When a user switches the Baustelle toggle, the system changes nothing stored until the user saves.
+- **AC-489** `[crit]`: While a project has its own site address, its Baustelle line shows it.
+- **AC-490** `[crit]`: While a project has no site address and its customer has an address, the Baustelle line shows the customer's address followed by "(Kundenadresse)".
+- **AC-283** `[crit]`: The Baustelle line carries exactly one map link, to the address it shows; with no address shown, it carries none.
+- **AC-492** `[crit]`: While "Archivierte einblenden" is on, the project list also shows archived projects.
+- **AC-817** `[crit]`: While "Archivierte einblenden" is on, the system marks each archived project in the project list as archived, and no active one.
+- **AC-818** `[crit]`: When a user types in the project list search, the system shows only projects whose number, title or customer name contains the text.
+- **AC-819** `[crit]`: When a user clicks a sortable column header of the project list, the system sorts the list by that column.
+- **AC-495** `[crit]`: When a user selects workers or "Nicht zugewiesen" in the Mitarbeiter filter, the system shows only projects assigned to a selected worker, plus those without workers if "Nicht zugewiesen" is selected.
+- **AC-496** `[crit]`: When a user clicks a project row in the project list, the system opens its Project Detail Page.
 - **AC-497** `[crit]`: When a user archives a project, the system removes it from the board, the calendar and the default project list.
 - **AC-498** `[crit]`: When a user restores an archived project, the system makes it active again, in the state it had.
 - **AC-512** `[crit]`: If a user restores a project that is not archived, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-499** `[crit]`: If a request would change an archived project — a transition, an edit, its dates, its workers, or archiving it again — the system refuses it as not found ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-506** `[vis]`: When a user clicks `Archivieren` or `Wiederherstellen`, the system asks for confirmation naming the project.
-- **AC-501** `[vis]`: The system offers `Endgültig löschen` only on archived projects.
+- **AC-814** `[crit]`: When a user clicks `Archivieren`, the system asks for confirmation naming the project and archives it only once confirmed.
 - **AC-505** `[crit]`: When a user clicks `Endgültig löschen`, the system asks for confirmation naming the project and warning that its data is lost for good.
 - **AC-502** `[crit]`: When a user permanently deletes an archived project, the system removes it with its worker assignments and draft invoices; its attachments go per [AC-428](#1526-attachments).
 - **AC-503** `[crit]`: If a user permanently deletes a project that is not archived, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-504** `[crit]`: If an archived project has an issued or cancelled invoice, the system refuses its permanent deletion as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a German message giving that reason, and changes nothing.
-- **AC-509** `[vis]`: When a user who may read a project ([api.md §14.3](api.md#143-authorization-rules), [AC-581](#1521-role-scoping)) opens its Project Detail Page, the system shows it.
-- **AC-507** `[vis]`: If a worker opens the Project Detail Page of a project they are not assigned to, the system shows the not-permitted surface ([AC-149](#1521-role-scoping)).
-- **AC-508** `[vis]`: If a user opens the Project Detail Page of a project that does not exist, the system shows a not-found message.
-- **AC-500** `[vis]`: While a project is archived, its Project Detail Page shows an archived notice and offers no change other than `Wiederherstellen`, `Endgültig löschen` and restoring from its Papierkorb ([AC-425](#1526-attachments)).
-- **AC-207** `[vis]`: While the detail panel is open, it offers `Öffnen`, which opens the project's Project Detail Page.
+- **AC-504** `[crit]`: If an archived project has an issued or cancelled invoice, the system refuses its permanent deletion as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message giving that reason, and changes nothing.
+- **AC-509** `[crit]`: When a user who may read a project ([api.md §14.3](api.md#143-authorization-rules), [AC-581](#1521-role-scoping)) opens its Project Detail Page, the system shows it.
+- **AC-820** `[crit]`: While a project is archived, the system shows on its Project Detail Page that it is archived.
+- **AC-207** `[crit]`: While the detail panel is open, it offers `Öffnen`, which opens the project's Project Detail Page.
 - **AC-277** `[crit]`: When a project changes — its customer and assigned workers included — every open view showing the project shows the change within 2 seconds, without a reload.
 
 ### 15.13 User Management
@@ -211,12 +202,13 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 - **AC-554** `[vis]`: The user panel offers display name, roles and email for editing.
 - **AC-555** `[crit]`: When an owner deactivates a user, the system marks the account inactive.
 - **AC-570** `[crit]`: When an owner deactivates a user, the system ends all that user's sessions.
+- **AC-813** `[crit]`: When an owner deactivates an assigned worker, the system keeps them assigned.
 - **AC-556** `[crit]`: When an owner resets a user's password, the system stores the new password without asking for the current one.
 - **AC-557** `[crit]`: When an owner resets a user's password, the system ends all that user's sessions.
 - **AC-558** `[crit]`: If a user tries to delete their own account, the system refuses it and changes nothing.
 - **AC-559** `[crit]`: When an owner deletes a user, the system removes the account with its sessions and worker assignments.
 - **AC-567** `[crit]`: When an owner deletes a user, the system keeps the records that user created or last edited and clears those references, except on other user accounts ([data-model.md §6.6](data-model.md#66-referential-integrity)).
-- **AC-560** `[crit]`: If an owner deletes a user whom an issued or cancelled invoice names as creator or last editor, the system refuses it with a German message pointing to deactivation and changes nothing.
+- **AC-560** `[crit]`: If an owner deletes a user whom an issued or cancelled invoice names as creator or last editor, the system refuses it with a message pointing to deactivation and changes nothing.
 - **AC-561** `[crit]`: When an owner deletes a user whom only draft invoices name, the system deletes the user and clears those references on the drafts.
 - **AC-562** `[vis]`: The system admits only users with `user:manage` to the user management view; `user:read` alone is not enough.
 - **AC-563** `[vis]`: The user management view lists all users, including deactivated ones.
@@ -286,13 +278,14 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 
 - **AC-94** `[crit]`: If a user transitions a project whose state is no longer the one they loaded, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-375** `[crit]`: If a user saves a customer, saves or discards an invoice draft, or saves the company profile, and another change was saved to it after they loaded it, the system refuses it as a conflict and changes nothing ([data-model.md §6.4](data-model.md#64-concurrency)).
-- **AC-379** `[crit]`: If a user saves a customer, invoice draft or company profile form whose record changed after the form opened, the system shows a German message saying so and the current values, and sends nothing more.
+- **AC-379** `[crit]`: If a user saves a customer, invoice draft or company profile form whose record changed after the form opened, the system shows a message saying so and the current values, and sends nothing more.
 - **AC-381** `[crit]`: If two saves, discards or issues of the same customer, invoice draft or company profile run at once from the same loaded state, the system applies exactly one and refuses the other, which changes nothing.
 - **AC-763** `[crit]`: If a stale change is also refused because its target is archived ([AC-499](#1512-projects), [AC-513](#1530-invoices)) or frozen ([AC-709](#1530-invoices)), the system reports that refusal, not the stale one.
 - **AC-770** `[crit]`: If another user changed a project after a user loaded it, the system applies the user's later edit of its title, site address, estimated value, notes, planned dates or assigned workers rather than refusing it as stale.
 - **AC-96** `[crit]`: The system never holds a project whose status is not a workflow state, a database write bypassing the application included.
 - **AC-97** `[crit]`: The system never holds a project whose planned end precedes its planned start, a database write bypassing the application included.
 - **AC-99** `[crit]`: If assigning the workers fails while a project is created, the system creates no project.
+- **AC-811** `[crit]`: When a customer, project, invoice draft or notification rule create is retried after its response was lost, the system stores the record once and reports it as created.
 - **AC-127** `[crit]`: If a customer, project, invoice draft or notification rule create carries the ID of an existing record that differs from what the create would store — values taken from another record aside — the system refuses it as an idempotency conflict and changes nothing.
 - **AC-762** `[vis]`: If saving the Create Project ([ui/management.md §8.8.2](ui/management.md#882-create-project)), Create Customer ([§8.9.2](ui/management.md#892-create-customer)), new invoice draft ([ui/invoices.md §8.16.2](ui/invoices.md#8162-draft-form)) or new notification rule ([ui/management.md §8.14](ui/management.md#814-notification-rules-view)) form is refused as an idempotency conflict, the system closes the form and shows the current list — for a draft, the project's invoices — with a German message.
 - **AC-516** `[crit]`: If a request body carries a field the operation does not define, at any depth, the system refuses it as a validation error and changes nothing.
@@ -419,7 +412,6 @@ Pushes to users' devices, by the notification rules; design in [ADR-0023](../adr
 Rules and recipients:
 
 - **AC-190** `[crit]`: If a rule save breaks a rule constraint ([data-model.md §5.11](data-model.md#511-notification-rule)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-792** `[crit]`: When a rule create is retried after its response was lost, the system stores the rule once and reports it as created.
 - **AC-643** `[crit]`: When the change a project event class names ([data-model.md §5.11](data-model.md#511-notification-rule)) takes effect, the system fires one event of that class.
 - **AC-192** `[crit]`: The recipients of an event are the active users named by an enabled rule for its class — a rule whose `Ziel-Status`, if set, is the project's new status — each user once.
 - **AC-644** `[crit]`: When a rule change takes effect, the system applies it to every event fired afterwards.
@@ -586,7 +578,6 @@ Drafts:
 - **AC-683** `[crit]`: When a user creates an invoice draft for a project, the system stores it without a number or issue date, with the tax mode the user chose or, failing that, the company profile's default tax mode.
 - **AC-523** `[crit]`: When a user creates an invoice draft, each recipient field the user did not set — name, address, USt-IdNr. — holds the project customer's current value.
 - **AC-545** `[crit]`: If a user creates an invoice draft while a customer edit is uncommitted, each recipient field the user did not set holds the customer's committed value: the edited one if the edit commits, the prior one if it rolls back.
-- **AC-791** `[crit]`: When an invoice draft create is retried after its response was lost, the system stores the draft once and reports it as created.
 - **AC-684** `[crit]`: When a user saves an invoice draft, the system stores its recipient, lines, tax mode and performance date as entered.
 - **AC-685** `[crit]`: The system derives each line total and the totals of an invoice from its lines and tax mode, as [data-model.md §5.15](data-model.md#515-invoice-entity) defines.
 - **AC-686** `[crit]`: If a draft save violates an invoice field constraint ([data-model.md §5.15](data-model.md#515-invoice-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.

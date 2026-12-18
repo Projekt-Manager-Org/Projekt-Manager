@@ -8,7 +8,7 @@ Shell and navigation live in [index.md](index.md); cross-cutting interaction rul
 
 ## 8.15 Project Detail Page
 
-Reached by URL, from a project list row ([AC-496](../verification.md#1512-projects)), from the panel's `Öffnen` ([AC-207](../verification.md#1512-projects)), and on narrow viewports from the board and calendar ([AC-474](../verification.md#151-workflow-board)). Access: [AC-509](../verification.md#1512-projects), [AC-507](../verification.md#1512-projects), [AC-508](../verification.md#1512-projects). An archived project: [AC-500](../verification.md#1512-projects). Controls a caller may not use are hidden ([AC-121](../verification.md#1521-role-scoping)); who may do what: [api.md §14.3](../api.md#143-authorization-rules).
+Reached by URL, from a project list row ([AC-496](../verification.md#1512-projects)), from the panel's `Öffnen` ([AC-207](../verification.md#1512-projects)), and on narrow viewports from the board and calendar ([AC-474](../verification.md#151-workflow-board)). Access: [AC-509](../verification.md#1512-projects). Controls a caller may not use are hidden ([AC-121](../verification.md#1521-role-scoping)); who may do what: [api.md §14.3](../api.md#143-authorization-rules).
 
 ### 8.15.1 Layout
 
@@ -28,14 +28,14 @@ Reached by URL, from a project list row ([AC-496](../verification.md#1512-projec
 └──────────────────────────────────────────────────────────┘
 ```
 
-- **Header** — number; title, editable in place ([AC-480](../verification.md#1512-projects)); status badge; `Archiviert` badge and notice on an archived project. Actions: `Alle herunterladen` — the ready attachments as one ZIP ([AC-801](../verification.md#1526-attachments), [AC-804](../verification.md#1526-attachments), [AC-805](../verification.md#1526-attachments), [AC-806](../verification.md#1526-attachments), [AC-807](../verification.md#1526-attachments)); `Archivieren` on an active project, `Wiederherstellen` and `Endgültig löschen` on an archived one ([AC-497](../verification.md#1512-projects), [AC-498](../verification.md#1512-projects), [AC-501](../verification.md#1512-projects), [AC-505](../verification.md#1512-projects), [AC-506](../verification.md#1512-projects)).
+- **Header** — number; title, editable in place ([AC-480](../verification.md#1512-projects)); status badge; `Archiviert` badge and notice on an archived project ([AC-820](../verification.md#1512-projects)). Actions: `Alle herunterladen` — the ready attachments as one ZIP ([AC-801](../verification.md#1526-attachments), [AC-804](../verification.md#1526-attachments), [AC-805](../verification.md#1526-attachments), [AC-806](../verification.md#1526-attachments), [AC-807](../verification.md#1526-attachments)); `Archivieren` on an active project, `Wiederherstellen` and `Endgültig löschen` on an archived one ([AC-497](../verification.md#1512-projects), [AC-498](../verification.md#1512-projects), [AC-505](../verification.md#1512-projects), [AC-814](../verification.md#1512-projects)).
 - **Camera button** — on touch devices, for a caller who may upload (§8.15.4).
 
 ### 8.15.2 Core Fields
 
 - **Customer** — name; phone and email as links, for a worker on a soft-deleted project the name only ([AC-542](../verification.md#1521-role-scoping)). A caller who may edit customers opens the customer's edit form from it ([management.md §8.9.3](management.md#893-edit-customer)); the project's customer itself does not change ([data-model.md §5.1](../data-model.md#51-project-entity)).
-- **`Baustelle` line** — the site address, or its fallback ([AC-489](../verification.md#1512-projects), [AC-490](../verification.md#1512-projects), [AC-491](../verification.md#1512-projects)), with one map link ([AC-283](../verification.md#1512-projects)); the same on the panel. Clicking it opens a dialog with the Baustelle group and `Speichern` ([AC-483](../verification.md#1512-projects), [AC-484](../verification.md#1512-projects), [AC-485](../verification.md#1512-projects), [AC-486](../verification.md#1512-projects), [AC-487](../verification.md#1512-projects), [AC-488](../verification.md#1512-projects), [AC-510](../verification.md#1512-projects)).
-- **Planned start, planned end, estimated value, notes** — editable in place ([AC-480](../verification.md#1512-projects), [AC-511](../verification.md#1512-projects), [AC-482](../verification.md#1512-projects)).
+- **`Baustelle` line** — the site address, or its fallback ([AC-489](../verification.md#1512-projects), [AC-490](../verification.md#1512-projects)), with one map link ([AC-283](../verification.md#1512-projects)); the same on the panel. Clicking it opens a dialog with the Baustelle group and `Speichern` ([AC-483](../verification.md#1512-projects), [AC-484](../verification.md#1512-projects), [AC-485](../verification.md#1512-projects), [AC-816](../verification.md#1512-projects), [AC-488](../verification.md#1512-projects), [AC-510](../verification.md#1512-projects)).
+- **Planned start, planned end, estimated value, notes** — editable in place ([AC-480](../verification.md#1512-projects), [AC-482](../verification.md#1512-projects)).
 
 ### 8.15.3 Assigned-Worker Editor
 
