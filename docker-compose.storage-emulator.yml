@@ -23,10 +23,10 @@ services:
       # interpolation (which still has to resolve at base-parse time —
       # `.env.example` and the CI smoke step provide a placeholder).
       STORAGE_ENDPOINT: http://storage:9000
-      # The browser hits localhost:9000 (port published below); the app
-      # signs presigned URLs against this so they are reachable from
-      # outside the compose network.
-      STORAGE_PUBLIC_ENDPOINT: http://localhost:9000
+      # The browser hits the host-published port below; the app signs
+      # presigned URLs against this so they are reachable from outside
+      # the compose network.
+      STORAGE_PUBLIC_ENDPOINT: http://localhost:${STORAGE_HOST_PORT:-9000}
       # MinIO accepts any region; us-east-1 is the SDK default.
       STORAGE_REGION: us-east-1
     depends_on:
@@ -55,10 +55,11 @@ services:
       #
       # Loopback, NOT 0.0.0.0: dev credentials are public (`.env.example`,
       # CI workflows), so nothing beyond this host should reach the port.
-      # Costs nothing: every host-side consumer already uses `localhost:9000`.
+      # Costs nothing: every host-side consumer already uses `localhost:9000`;
+      # STORAGE_HOST_PORT lets a second checkout bind another host port (#1356).
       # Cross-machine dev needs `STORAGE_PUBLIC_ENDPOINT` retargeted anyway —
       # override the bind here in that case, and accept the exposure.
-      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:${STORAGE_HOST_PORT:-9000}:9000'
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
