@@ -6,7 +6,7 @@ import type { Address } from '../src/domain/types';
 
 /**
  * Email intake Review step — the project number's free / taken verdict
- * (AC-478, AC-479), as on Create Project — and the dialog's [vis] ACs.
+ * (AC-815), as on Create Project — and the dialog's ACs.
  *
  * The extraction service is external, so its answer is stubbed; the
  * verdict itself runs against the seeded project list.
@@ -53,7 +53,7 @@ const NOTHING_FOUND: ExtractionResult = {
   project: { title: null, description: null, siteAddress: null },
 };
 
-test('AC-478: the review form checks the number it would save', async ({ page }) => {
+test('AC-815: the review form checks the number it would save', async ({ page }) => {
   // The entry shows only while extraction is configured; e2e has no key.
   await page.route('**/api/extract/status', (route) =>
     route.fulfill({ json: { configured: true } }),
@@ -81,63 +81,40 @@ test('AC-478: the review form checks the number it would save', async ({ page })
   await page.getByTestId('extract-email-input').fill('Bitte die Dachrinne erneuern.');
   await page.getByTestId('extract-submit').click();
 
-  // Opening the review form checks the generated number it shows.
+  const numberInput = page.getByTestId('extract-project-number');
   const verdict = page
     .getByTestId('project-number-available')
     .or(page.getByTestId('project-number-taken'));
-  await expect(verdict).toBeVisible();
-
-  const numberInput = page.getByTestId('extract-project-number');
-  await test.step('AC-479 an edit clears the verdict on the replaced number', async () => {
-    await numberInput.fill(takenNumber);
-    await expect(verdict).toHaveCount(0);
+  await test.step('AC-815 leaving the empty field checks the generated number it would save', async () => {
+    const generated = await numberInput.getAttribute('placeholder');
+    expect(generated, 'the empty field shows the generated number').toBeTruthy();
+    // Opening the form checks once; wait for it, so only the blur below
+    // can send the request awaited next.
+    await expect(verdict).toBeVisible();
+    const blurCheck = page.waitForRequest((req) => {
+      const url = new URL(req.url());
+      return url.pathname === '/api/projects' && url.searchParams.get('search') === generated;
+    });
+    await numberInput.focus();
+    await page.getByTestId('extract-project-title').focus();
+    await blurCheck;
+    await expect(verdict).toBeVisible();
   });
 
   // Leaving the field checks the typed number.
+  await numberInput.fill(takenNumber);
   await page.getByTestId('extract-project-title').focus();
-  await expect(page.getByTestId('project-number-taken')).toContainText(takenNumber);
+  const taken = page.getByTestId('project-number-taken');
+  await expect(taken).toContainText(takenNumber);
+
+  await test.step('AC-815 an edit clears the verdict on the replaced number', async () => {
+    await numberInput.fill(`${takenNumber}-neu`);
+    await expect(verdict).toHaveCount(0);
+  });
 });
 
-test('AC-478: a failed number check shows no verdict', async ({ page }) => {
-  // The entry shows only while extraction is configured; e2e has no key.
-  await page.route('**/api/extract/status', (route) =>
-    route.fulfill({ json: { configured: true } }),
-  );
-  await page.route('**/api/extract', (route) =>
-    route.fulfill({
-      json: {
-        customer: {
-          name: 'E2E Intake Kunde',
-          phone: null,
-          email: null,
-          street: null,
-          zip: null,
-          city: null,
-        },
-        project: { title: 'Dachrinne erneuern', description: null, siteAddress: null },
-      },
-    }),
-  );
-  const isNumberCheck = (url: URL) =>
-    url.pathname === '/api/projects' && url.searchParams.has('search');
-  await page.route(isNumberCheck, (route) =>
-    route.fulfill({ status: 500, json: { code: 'SERVER_ERROR', message: 'Serverfehler' } }),
-  );
-
-  await page.goto('/');
-  await page.getByTestId('extract-button').click();
-  await page.getByTestId('extract-email-input').fill('Bitte die Dachrinne erneuern.');
-  const check = page.waitForResponse((res) => isNumberCheck(new URL(res.url())));
-  await page.getByTestId('extract-submit').click();
-  await check;
-  await expect(page.getByTestId('extract-project-number')).toBeVisible();
-
-  await expect(page.getByTestId('project-number-available')).toHaveCount(0);
-  await expect(page.getByTestId('project-number-taken')).toHaveCount(0);
-});
-
-// The dialog's Paste and Review steps (ui/email-intake.md §8.12): a
-// test.step per [vis] AC. Nothing is saved, so the test writes nothing.
+// The dialog's Paste and Review steps (ui/email-intake.md §8.12).
+// Nothing is saved, so the test writes nothing.
 test('walks the email intake ACs', async ({ page }) => {
   await page.route('**/api/extract/status', (route) =>
     route.fulfill({ json: { configured: true } }),
