@@ -3,7 +3,9 @@
  *
  * `siteAddress` is the Baustellen-/Leistungsadresse — distinct from
  * `customer.address` (Rechnungsadresse). `null` means the site is at the
- * customer's billing address (data-model.md §5.1); PATCH-null clears it.
+ * customer's billing address (data-model.md §5.1). That a save stores
+ * what the Baustelle group shows (AC-483, AC-484) is an e2e test: the
+ * form and the server must both work (archive-flows.spec.ts).
  */
 
 import { randomUUID } from 'node:crypto';
@@ -53,43 +55,6 @@ describe('Project siteAddress (Baustelle) — POST + PATCH', () => {
 
   const storedSite = async (id: string): Promise<unknown> =>
     (await authGet(ownerToken, `/api/projects/${id}`)).json().siteAddress;
-
-  describe('AC-484: the entered site address is stored', () => {
-    it('on create', async () => {
-      const id = await createProject('SET', SITE_BERLIN);
-      expect(await storedSite(id)).toEqual(SITE_BERLIN);
-    });
-
-    it('on edit', async () => {
-      const id = await createProject('PATCHSET');
-
-      const patchRes = await authPatch(ownerToken, `/api/projects/${id}`, {
-        siteAddress: SITE_BERLIN,
-      });
-      expect(patchRes.statusCode).toBe(200);
-      expect(await storedSite(id)).toEqual(SITE_BERLIN);
-    });
-  });
-
-  describe('AC-483: no site address is stored', () => {
-    it.each([
-      ['omitted', undefined],
-      ['null', null],
-    ] as const)('on create with siteAddress %s', async (label, siteAddress) => {
-      const id = await createProject(`NONE-${label}`, siteAddress);
-      expect(await storedSite(id)).toBeNull();
-    });
-
-    it('on edit with siteAddress null, clearing the stored one', async () => {
-      const id = await createProject('PATCHNULL', SITE_BERLIN);
-
-      const patchRes = await authPatch(ownerToken, `/api/projects/${id}`, {
-        siteAddress: null,
-      });
-      expect(patchRes.statusCode).toBe(200);
-      expect(await storedSite(id)).toBeNull();
-    });
-  });
 
   describe('AC-480: an edit of another field', () => {
     it('stores it and leaves the stored site address untouched', async () => {

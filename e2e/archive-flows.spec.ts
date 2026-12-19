@@ -206,6 +206,7 @@ test.describe('Archive flows', () => {
 interface ApiProject {
   number: string;
   title: string;
+  siteAddress: { street: string; zip: string; city: string } | null;
 }
 
 test.describe('Project Detail Page (owner on fresh projects)', () => {
@@ -213,8 +214,8 @@ test.describe('Project Detail Page (owner on fresh projects)', () => {
   let createdCustomers: string[] = [];
   let createdProjects: string[] = [];
 
-  const createCustomer = async (page: Page, name: string) => {
-    const res = await page.request.post('/api/customers', { data: { name } });
+  const createCustomer = async (page: Page, name: string, extra: Record<string, unknown> = {}) => {
+    const res = await page.request.post('/api/customers', { data: { name, ...extra } });
     expect(res.status(), await res.text()).toBe(201);
     const id = (await res.json()).id as string;
     createdCustomers.push(id);
@@ -325,5 +326,82 @@ test.describe('Project Detail Page (owner on fresh projects)', () => {
     ]);
     expect(removed.ok(), `PATCH ${removed.status()}`).toBe(true);
     await expectAssigned([b.userId]);
+  });
+
+  test('AC-484, AC-483: the Baustelle toggle decides the stored site address', async ({ page }) => {
+    const customerName = `Baustellen-Kunde ${stamp}`;
+    // The customer's own address, so a form that saved the toggle's
+    // preview as the site would store something the test can see.
+    await createCustomer(page, customerName, {
+      address: { street: 'Kundenstr. 1', zip: '10115', city: 'Berlin' },
+    });
+    type Site = { street: string; zip: string; city: string };
+    const toggle = page.getByRole('checkbox', {
+      name: STRINGS.projects.siteAddressIdenticalToggle,
+    });
+    /** Toggle off and type a site, or leave the toggle on for `null`. */
+    const enterSite = async (site: Site | null) => {
+      if (!site) return toggle.check();
+      await toggle.uncheck();
+      await page.getByTestId('project-site-street-input').fill(site.street);
+      await page.getByTestId('project-site-zip-input').fill(site.zip);
+      await page.getByTestId('project-site-city-input').fill(site.city);
+    };
+    /** Creates a project through the create form; returns its id. */
+    const createThroughForm = async (suffix: string, site: Site | null) => {
+      await page.goto('/');
+      await page.getByTestId('view-toggle-projekte').click();
+      await page.getByTestId('project-create-button').click();
+      await page.getByTestId('project-number-input').fill(`PD-${stamp}-${suffix}`);
+      await page.getByTestId('project-title-input').fill(`Baustelle ${suffix}`);
+      await page.getByTestId('project-customer-select').click();
+      await page.getByTestId('project-customer-select').getByText(customerName).click();
+      await enterSite(site);
+      const [created] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/projects',
+        ),
+        page.getByTestId('project-submit').click(),
+      ]);
+      expect(created.status(), await created.text()).toBe(201);
+      const id = (await created.json()).id as string;
+      createdProjects.push(id);
+      return id;
+    };
+    /** Saves the Baustelle group through the edit dialog. */
+    const saveThroughDialog = async (id: string, site: Site | null) => {
+      await page.goto(`/projects/${id}`);
+      await page.getByTestId('project-detail-site-address-edit').click();
+      await enterSite(site);
+      const [saved] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/projects/${id}`,
+        ),
+        page.getByTestId('project-site-save').click(),
+      ]);
+      expect(saved.ok(), `PATCH ${saved.status()}`).toBe(true);
+    };
+    const storedSite = async (id: string) => (await fetchProject(page, id)).siteAddress;
+
+    const site = { street: 'Baustellenweg 7', zip: '50667', city: 'Köln' };
+    const moved = { street: 'Hafenstr. 2', zip: '50668', city: 'Köln' };
+
+    await test.step('AC-484 the create form stores the entered address', async () => {
+      const id = await createThroughForm('S', site);
+      expect(await storedSite(id)).toEqual(site);
+
+      await test.step('AC-483 the edit dialog with the toggle on stores none', async () => {
+        await saveThroughDialog(id, null);
+        expect(await storedSite(id)).toBeNull();
+      });
+      await test.step('AC-484 the edit dialog stores the entered address', async () => {
+        await saveThroughDialog(id, moved);
+        expect(await storedSite(id)).toEqual(moved);
+      });
+    });
+    await test.step('AC-483 the create form with the toggle on stores none', async () => {
+      expect(await storedSite(await createThroughForm('N', null))).toBeNull();
+    });
   });
 });
