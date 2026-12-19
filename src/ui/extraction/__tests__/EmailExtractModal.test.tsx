@@ -11,7 +11,7 @@
  * Also covers AC-521: extraction often yields only part of an address, and
  * AC-735: each save path (new customer, selected customer, no title).
  * AC-757: the review form is locked while its save is in flight.
- * #1357: the customer match offers only customers found for the current text.
+ * #1357: a late customer-match response for replaced text is dropped.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
