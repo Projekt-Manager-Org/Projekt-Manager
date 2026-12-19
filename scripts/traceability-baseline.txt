@@ -3,10 +3,10 @@ acs.cited-from-several-layers 142
 acs.crit 324
 acs.infra 14
 acs.vis 162
-test-files.citing-no-reason 81
-test-lines.component 11977
+test-files.citing-no-reason 80
+test-lines.component 12011
 test-lines.e2e 15343
 test-lines.other 914
 test-lines.scripts 11718
 test-lines.server 60081
-test-lines.src-other 12096
+test-lines.src-other 12141

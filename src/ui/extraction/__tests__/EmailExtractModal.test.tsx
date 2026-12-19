@@ -11,6 +11,7 @@
  * Also covers AC-521: extraction often yields only part of an address, and
  * AC-735: each save path (new customer, selected customer, no title).
  * AC-757: the review form is locked while its save is in flight.
+ * #1357: a late customer-match response for replaced text is dropped.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -422,5 +423,38 @@ describe('AC-735: EmailExtractModal — save paths', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(customerCreateMock).toHaveBeenCalledTimes(1);
     expect(projectCreateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('#1357: EmailExtractModal — customer match', () => {
+  it('a late response for replaced text does not replace the offered customers', async () => {
+    extractMock.mockResolvedValue(
+      ok({
+        customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
+        project: { title: null, description: null, siteAddress: null },
+      }),
+    );
+    const found = (name: string) => ok({ customers: [{ id: name, name } as Customer], total: 1 });
+    const older = deferred<ReturnType<typeof found>>();
+    customerListMock.mockImplementation(({ search }: { search: string }) =>
+      search === 'Kramer' ? older.promise : Promise.resolve(found('Weber Immobilien')),
+    );
+
+    render(<EmailExtractModal onClose={() => {}} />);
+    await userEvent.type(screen.getByTestId('extract-email-input'), 'Some email body.');
+    await userEvent.click(screen.getByTestId('extract-submit'));
+    const search = await screen.findByTestId('extract-customer-search');
+
+    await userEvent.type(search, 'Kramer');
+    await waitFor(() =>
+      expect(customerListMock).toHaveBeenCalledWith(expect.objectContaining({ search: 'Kramer' })),
+    );
+    await userEvent.clear(search);
+    await userEvent.type(search, 'Weber');
+    await screen.findByText('Weber Immobilien');
+    await act(async () => older.resolve(found('Autohaus Kramer')));
+
+    expect(screen.getByText('Weber Immobilien')).toBeInTheDocument();
+    expect(screen.queryByText('Autohaus Kramer')).not.toBeInTheDocument();
   });
 });

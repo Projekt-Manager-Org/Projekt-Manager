@@ -106,11 +106,16 @@ export function EmailExtractModal({ onClose }: Props) {
   // to avoid synchronous setState inside the effect body.
   useEffect(() => {
     if (!matchSearch.trim()) return;
+    // A response for replaced text must not offer its customers (#1357).
+    let superseded = false;
     const timer = setTimeout(async () => {
       const results = await searchCustomers(matchSearch);
-      setMatchResults(results);
+      if (!superseded) setMatchResults(results);
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      superseded = true;
+      clearTimeout(timer);
+    };
   }, [matchSearch]);
 
   // When search is empty, suppress stale results without a synchronous setState.
