@@ -136,38 +136,6 @@ describe('Project CRUD Operations', () => {
   });
 
   // ---------------------------------------------------------------
-  // AC-480: Update project changes specified fields, preserves others
-  // AC-480 [crit]
-  // ---------------------------------------------------------------
-  describe('AC-480: Update project', () => {
-    it('stores the changed fields and preserves untouched ones', async () => {
-      // Read the project created in the AC-475 test
-      const beforeRes = await authGet(ownerToken, `/api/projects/${createdProjectId}`);
-      expect(beforeRes.statusCode).toBe(200);
-      const before = beforeRes.json();
-
-      const res = await authPatch(ownerToken, `/api/projects/${createdProjectId}`, {
-        title: 'Fassadenanstrich Test — Updated',
-        notes: 'Nachtrag: Gerüst benötigt',
-        estimatedValue: 8500.0,
-      });
-
-      expect(res.statusCode).toBe(200);
-
-      const after = (await authGet(ownerToken, `/api/projects/${createdProjectId}`)).json();
-      // Changed fields
-      expect(after.title).toBe('Fassadenanstrich Test — Updated');
-      expect(after.notes).toBe('Nachtrag: Gerüst benötigt');
-      expect(after.estimatedValue).toBe(8500.0);
-
-      // Preserved fields
-      expect(after.number).toBe(before.number);
-      expect(after.status).toBe(before.status);
-      expect(after.customerId).toBe(before.customerId);
-    });
-  });
-
-  // ---------------------------------------------------------------
   // AC-770 [crit]: project edits are last-write-wins
   // ---------------------------------------------------------------
   describe('AC-770: a project edit after another user changed the project', () => {

@@ -206,7 +206,12 @@ test.describe('Archive flows', () => {
 interface ApiProject {
   number: string;
   title: string;
+  customerId: string;
   siteAddress: { street: string; zip: string; city: string } | null;
+  plannedStart: string | null;
+  plannedEnd: string | null;
+  estimatedValue: number | null;
+  notes: string | null;
 }
 
 test.describe('Project Detail Page (owner on fresh projects)', () => {
@@ -326,6 +331,59 @@ test.describe('Project Detail Page (owner on fresh projects)', () => {
     ]);
     expect(removed.ok(), `PATCH ${removed.status()}`).toBe(true);
     await expectAssigned([b.userId]);
+  });
+
+  test('AC-480: edits on the Project Detail Page are stored', async ({ page }) => {
+    const customerId = await createCustomer(page, `Bearbeiten-Kunde ${stamp}`);
+    // Undated, so the first start is a start alone.
+    const id = await createProject(page, 'E', {
+      customerId,
+      siteAddress: { street: 'Baustellenweg 9', zip: '50667', city: 'Köln' },
+    });
+    const before = await fetchProject(page, id);
+    await page.goto(`/projects/${id}`);
+    await expect(page.getByTestId('project-detail-page')).toBeVisible();
+
+    /** Fills a field, leaves it, and waits for the save that triggers. */
+    const edit = async (testId: string, value: string, path = `/api/projects/${id}`) => {
+      const field = page.getByTestId(testId);
+      await field.fill(value);
+      const [res] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.request().method() !== 'GET' && new URL(r.url()).pathname === path,
+        ),
+        field.blur(),
+      ]);
+      expect(res.ok(), `${testId}: ${res.status()}`).toBe(true);
+    };
+    const dates = `/api/projects/${id}/dates`;
+    await edit('project-detail-start', '2027-03-10', dates);
+    expect((await fetchProject(page, id)).plannedStart).toBe('2027-03-10');
+    await edit('project-detail-end', '2027-03-20', dates);
+    await edit('project-title-edit', 'Neuer Titel');
+    await edit('project-value-edit', '1234,5');
+    await edit('project-notes-input', 'Gerüst bestellt');
+    await edit('project-detail-start', '2027-03-01', dates);
+
+    // Each change is stored, and only the change: what the page did not
+    // edit keeps its value.
+    expect(await fetchProject(page, id)).toMatchObject({
+      title: 'Neuer Titel',
+      plannedStart: '2027-03-01',
+      plannedEnd: '2027-03-20',
+      estimatedValue: 1234.5,
+      notes: 'Gerüst bestellt',
+      siteAddress: before.siteAddress,
+      number: before.number,
+      customerId: before.customerId,
+    });
+
+    // Clearing a date is an edit too.
+    await edit('project-detail-end', '', dates);
+    expect(await fetchProject(page, id)).toMatchObject({
+      plannedStart: '2027-03-01',
+      plannedEnd: null,
+    });
   });
 
   test('AC-484, AC-483: the Baustelle toggle decides the stored site address', async ({ page }) => {

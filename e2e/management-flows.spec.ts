@@ -16,7 +16,7 @@ import { loseNextCreateResponse } from './lost-response';
  *
  * Tests run serially because each step depends on the previous:
  *   18. Create customer → 19. Create project referencing that customer →
- *   20. Verify in Kanban → 21. Edit project → 22. Create user →
+ *   20. Verify in Kanban → 21. Search and open project → 22. Create user →
  *   23. Deactivate user → 24. Reactivate user
  *
  * Seed data assumptions (inherited from auth.setup.ts):
@@ -255,10 +255,9 @@ test.describe('Management flows', () => {
   });
 
   // ---------------------------------------------------------------
-  // Step 21: Search and edit project notes
-  // AC-480
+  // Step 21: Search the project list and open a project
   // ---------------------------------------------------------------
-  test('step 21: search project in management view and edit notes', async ({ page }) => {
+  test('step 21: search the project list and open a project', async ({ page }) => {
     // Navigate to Project Management view
     await page.getByTestId('view-toggle-projekte').click();
     await expect(page.getByTestId('project-table')).toBeVisible();
@@ -301,22 +300,6 @@ test.describe('Management flows', () => {
       await expect(detail.getByTestId('project-detail-header')).toContainText(testProjectNumber);
       await expect(detail.getByTestId('project-title-edit')).toHaveValue(testProjectTitle);
     });
-
-    // Notes live on the detail page as an editable textarea that saves
-    // on blur.
-    const notes = page.getByTestId('project-notes-input');
-    await notes.waitFor({ state: 'visible' });
-    await notes.fill('Gerüst bestellt, Lieferung Montag');
-    // Save-on-blur: move focus off the field to trigger the PATCH.
-    await page.getByTestId('project-title-edit').focus();
-
-    // Navigate away and back; the notes value must persist across the
-    // round-trip.
-    await page.getByTestId('view-toggle-projekte').click();
-    await page.getByText(testProjectTitle).click();
-    await expect(page.getByTestId('project-notes-input')).toHaveValue(
-      'Gerüst bestellt, Lieferung Montag',
-    );
   });
 
   // ---------------------------------------------------------------

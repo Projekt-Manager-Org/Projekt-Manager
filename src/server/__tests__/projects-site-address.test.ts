@@ -56,21 +56,6 @@ describe('Project siteAddress (Baustelle) — POST + PATCH', () => {
   const storedSite = async (id: string): Promise<unknown> =>
     (await authGet(ownerToken, `/api/projects/${id}`)).json().siteAddress;
 
-  describe('AC-480: an edit of another field', () => {
-    it('stores it and leaves the stored site address untouched', async () => {
-      const id = await createProject('PATCHOMIT', SITE_BERLIN);
-
-      const patchRes = await authPatch(ownerToken, `/api/projects/${id}`, {
-        notes: 'Notiz ohne Adresseingriff',
-      });
-      expect(patchRes.statusCode).toBe(200);
-
-      const stored = (await authGet(ownerToken, `/api/projects/${id}`)).json();
-      expect(stored.notes).toBe('Notiz ohne Adresseingriff');
-      expect(stored.siteAddress).toEqual(SITE_BERLIN);
-    });
-  });
-
   describe('AC-127: a retried create with a different siteAddress', () => {
     it.each([
       ['a divergent address', SITE_BERLIN_DIVERGENT],
