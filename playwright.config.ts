@@ -11,9 +11,9 @@ const __dirname = path.dirname(__filename);
 
 // Preload `.env` into this config process so the webServer command
 // inherits MINIO_*, POSTGRES_PASSWORD, and any other secrets the dev
-// environment relies on. The E2E-specific overrides below (PORT,
-// DATABASE_URL, VITE_DEV_PORT) then beat the file values because
-// `webServer.env` is merged on top of process.env.
+// environment relies on. The E2E-specific overrides below (the API/Vite
+// ports, DATABASE_URL) then beat the file values because `webServer.env`
+// is merged on top of process.env.
 //
 // `dev:e2e:server` (see package.json) intentionally skips Node's
 // `--env-file-if-exists=.env` — otherwise Node would re-read the file
@@ -25,15 +25,25 @@ try {
   // .env missing — rely on the ambient environment.
 }
 
+// E2E host ports. Defaults keep the suite off `npm run dev`'s ports
+// (3000/5173); `.env` overrides them so two checkouts can run
+// `npx playwright test` at the same time (#1356).
+const E2E_VITE_PORT = Number(process.env.E2E_VITE_PORT) || 5174;
+const E2E_API_PORT = Number(process.env.E2E_API_PORT) || 3100;
+const E2E_BASE_URL = `http://localhost:${E2E_VITE_PORT}`;
+const E2E_DB_HOST_PORT = process.env.DB_HOST_PORT || '5432';
+
 // The Playwright process itself needs DATABASE_URL pointed at the
 // isolated E2E database — auth.setup.ts opens a direct DB handle
 // (createDatabase → process.env.DATABASE_URL) to run `migrate()` +
 // `seed(force: true)`. Without this override, the setup would
 // truncate-and-reseed the developer's main `projekt_manager` DB,
-// defeating the whole point of the isolation.
+// defeating the whole point of the isolation. The default port follows
+// DB_HOST_PORT (the dev compose host bind) so a second checkout targets its
+// own Postgres; E2E_DATABASE_URL still overrides the whole URL.
 const E2E_DATABASE_URL =
   process.env.E2E_DATABASE_URL ||
-  `postgresql://pm:${process.env.POSTGRES_PASSWORD || 'changeme'}@localhost:5432/projekt_manager_e2e`;
+  `postgresql://pm:${process.env.POSTGRES_PASSWORD || 'changeme'}@localhost:${E2E_DB_HOST_PORT}/projekt_manager_e2e`;
 process.env.DATABASE_URL = E2E_DATABASE_URL;
 
 // Same isolation argument for the object store: the Playwright process
@@ -208,7 +218,7 @@ export default defineConfig({
   workers: process.env.CI ? 2 : undefined,
   reporter: 'html',
   use: {
-    baseURL: 'http://localhost:5174',
+    baseURL: E2E_BASE_URL,
     // Stored-screenshot baselines were dropped as brittle (ADR-0014).
     // `retain-on-failure` captures a full trace on any failing run so the
     // failure can be inspected via `npx playwright show-trace <zip>`
@@ -363,29 +373,29 @@ export default defineConfig({
   webServer: {
     command: 'npm run dev:e2e',
     // Probe the backend via vite's /api proxy so readiness covers BOTH
-    // processes started by `concurrently` — vite on 5174 and fastify on
-    // 3100. Polling just `http://localhost:5174` only waits for vite:
-    // the proxy answers with a 502 while fastify is still migrating +
+    // processes started by `concurrently` — vite on E2E_VITE_PORT and
+    // fastify on E2E_API_PORT. Polling just the Vite root only waits for
+    // vite: the proxy answers with a 502 while fastify is still migrating +
     // seeding, and Playwright has happily started firing tests against a
     // backend that is not yet listening. That raced the first login in
     // auth.setup.ts (the others passed because fastify finished while
     // owner's 15 s timeout was still running). `/api/health` returns
     // 2xx only when the DB, storage, and fastify are all up, which is
     // exactly the pre-test invariant the setup tests assume.
-    url: 'http://localhost:5174/api/health',
+    url: `${E2E_BASE_URL}/api/health`,
     reuseExistingServer: false,
     // 2-minute budget covers vite's first-time dep prebundle on a
     // cold node_modules/.vite cache; the default 60 s was tight enough
     // that a slow disk + canvas install could push us past it.
     timeout: 120_000,
     env: {
-      // Fastify listens on 3100 (defaults to 3000); vite on 5174
-      // (defaults to 5173). Both are overridden via env so the
-      // long-standing `npm run dev` on 3000/5173 can keep running
-      // alongside `npx playwright test` without port or DB collisions.
-      PORT: '3100',
-      VITE_DEV_PORT: '5174',
-      VITE_API_PROXY_TARGET: 'http://localhost:3100',
+      // Fastify defaults to 3000 and vite to 5173 in `npm run dev`; the
+      // e2e ports default to 3100/5174 (override with E2E_API_PORT /
+      // E2E_VITE_PORT in .env) so a long-running `npm run dev` can keep
+      // running alongside `npx playwright test`.
+      PORT: String(E2E_API_PORT),
+      VITE_DEV_PORT: String(E2E_VITE_PORT),
+      VITE_API_PROXY_TARGET: `http://localhost:${E2E_API_PORT}`,
       DATABASE_URL: E2E_DATABASE_URL,
       STORAGE_BUCKET: E2E_STORAGE_BUCKET,
       BINARY_AGE_RECIPIENT: E2E_BINARY_RECIPIENT,
