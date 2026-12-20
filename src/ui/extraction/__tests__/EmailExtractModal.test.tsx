@@ -247,6 +247,65 @@ describe('EmailExtractModal — partial customer address', () => {
   });
 });
 
+describe('EmailExtractModal — Baustelle', () => {
+  const SITE = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
+
+  async function reachReview(): Promise<void> {
+    extractMock.mockResolvedValue(
+      ok({
+        customer: {
+          name: 'Neue Firma',
+          phone: null,
+          email: null,
+          street: 'Kundenstr. 1',
+          zip: '10115',
+          city: 'Berlin',
+        },
+        project: { title: 'Dachsanierung', description: null, siteAddress: SITE },
+      }),
+    );
+    customerCreateMock.mockResolvedValue(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer));
+    projectCreateMock.mockResolvedValue(ok({ id: 'proj-1' } as Project));
+    render(<EmailExtractModal onClose={() => {}} />);
+    await userEvent.type(screen.getByTestId('extract-email-input'), 'Baustelle in Köln.');
+    await userEvent.click(screen.getByTestId('extract-submit'));
+    await screen.findByTestId('extract-save');
+  }
+
+  it('AC-484: sends the site address the form shows', async () => {
+    await reachReview();
+    await userEvent.click(screen.getByTestId('extract-save'));
+
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
+    expect(projectCreateMock.mock.lastCall).toEqual([
+      expect.objectContaining({ siteAddress: SITE }),
+    ]);
+  });
+
+  it('AC-483: sends no site address with the toggle on, not the customer address', async () => {
+    await reachReview();
+    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
+    await userEvent.click(screen.getByTestId('extract-save'));
+
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
+    expect(projectCreateMock.mock.lastCall).toEqual([
+      expect.objectContaining({ siteAddress: null }),
+    ]);
+  });
+
+  it('AC-485: names a partial site address and creates neither customer nor project', async () => {
+    await reachReview();
+    await userEvent.clear(screen.getByTestId('project-site-city-input'));
+    await userEvent.click(screen.getByTestId('extract-save'));
+
+    expect(await screen.findByTestId('extract-project-site-address-error')).toHaveTextContent(
+      STRINGS.projects.siteAddressPartial,
+    );
+    expect(customerCreateMock).not.toHaveBeenCalled();
+    expect(projectCreateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('EmailExtractModal — project number', () => {
   async function reachReview(): Promise<HTMLInputElement> {
     extractMock.mockResolvedValue(

@@ -184,6 +184,29 @@ describe('AssignedWorkerEditor — offers active workers only (#603)', () => {
   });
 });
 
+// The update replaces the stored set, so a list missing a worker unassigns
+// them. That the server stores it is projects-crud.test.ts.
+describe('AssignedWorkerEditor — a change sends the full new set (AC-481)', () => {
+  it.each([
+    {
+      change: 'adding keeps the others',
+      clicks: ['worker-editor-add', 'worker-editor-option-u-w3'],
+      sent: ['u-w1', 'u-w2', 'u-w3'],
+    },
+    { change: 'removing drops only that one', clicks: ['worker-chip-remove-u-w1'], sent: ['u-w2'] },
+  ])('$change', async ({ clicks, sent }) => {
+    setAuthUser(['owner']);
+    updateMock.mockResolvedValue(ok(makeProject()));
+    render(<AssignedWorkerEditor projectId="p-42" />);
+
+    for (const testId of clicks) await userEvent.click(await screen.findByTestId(testId));
+
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledExactlyOnceWith('p-42', { assignedWorkerIds: sent }),
+    );
+  });
+});
+
 describe('AC-121: AssignedWorkerEditor — no add or remove control without project:update', () => {
   it('shows a worker neither control', () => {
     // A worker holds project:read but not project:update.

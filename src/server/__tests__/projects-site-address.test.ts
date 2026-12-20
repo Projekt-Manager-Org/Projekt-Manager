@@ -3,9 +3,8 @@
  *
  * `siteAddress` is the Baustellen-/Leistungsadresse — distinct from
  * `customer.address` (Rechnungsadresse). `null` means the site is at the
- * customer's billing address (data-model.md §5.1). That a save stores
- * what the Baustelle group shows (AC-483, AC-484) is an e2e test: the
- * form and the server must both work (archive-flows.spec.ts).
+ * customer's billing address (data-model.md §5.1). That an edit
+ * stores it (AC-483, AC-484) is projects-crud.test.ts.
  */
 
 import { randomUUID } from 'node:crypto';

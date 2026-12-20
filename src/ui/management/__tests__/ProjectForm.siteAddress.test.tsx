@@ -6,12 +6,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { STRINGS } from '@/config/strings';
 import type { ApiResult } from '@/api/client';
-import type { Customer, Project } from '@/domain/types';
+import type { Address, Customer, Project } from '@/domain/types';
 
 type ProjectListResult = ApiResult<{ data: Project[]; total: number }>;
 type CustomerListResult = ApiResult<{ customers: Customer[]; total: number }>;
@@ -21,9 +21,9 @@ type ProjectUpdateResult = ApiResult<Project>;
 
 const projectListMock = vi.fn<() => Promise<ProjectListResult>>();
 const customerListMock = vi.fn<() => Promise<CustomerListResult>>();
-const projectCreateMock = vi.fn<() => Promise<ProjectCreateResult>>();
+const projectCreateMock = vi.fn<(data: unknown) => Promise<ProjectCreateResult>>();
 const projectGetMock = vi.fn<() => Promise<ProjectGetResult>>();
-const projectUpdateMock = vi.fn<() => Promise<ProjectUpdateResult>>();
+const projectUpdateMock = vi.fn<(id: string, data: unknown) => Promise<ProjectUpdateResult>>();
 
 vi.mock('@/api/client', async (importActual) => {
   const actual = (await importActual()) as Record<string, unknown>;
@@ -183,6 +183,7 @@ beforeEach(() => {
   });
 });
 
+/** Opens the create form with its required fields filled, so only the Baustelle group can stop a save. */
 async function openCreateForm() {
   render(
     <MemoryRouter>
@@ -190,6 +191,11 @@ async function openCreateForm() {
     </MemoryRouter>,
   );
   await userEvent.click(screen.getByTestId('project-create-button'));
+  await userEvent.type(screen.getByTestId('project-number-input'), '2026-900');
+  await userEvent.type(screen.getByTestId('project-title-input'), 'Dachsanierung');
+  const customerSelect = within(screen.getByTestId('project-customer-select'));
+  await userEvent.click(customerSelect.getByRole('textbox'));
+  await userEvent.click(customerSelect.getByText(SEED_CUSTOMER.name));
 }
 
 /** Opens the Baustelle edit dialog of the Project Detail Page, the edit surface. */
@@ -227,15 +233,82 @@ async function setToggle(on: boolean) {
   if (toggle().checked !== on) await userEvent.click(toggle());
 }
 
+/** Switches the toggle off and enters an address; an empty value clears the field. */
+async function enterSite(...values: [street: string, zip: string, city: string]) {
+  await setToggle(false);
+  for (const [i, input] of siteInputs().entries()) {
+    await userEvent.clear(input);
+    if (values[i]) await userEvent.type(input, values[i]);
+  }
+}
+
 // Both forms carrying the Baustelle group. The edit dialog opens on a
 // project with its own site address, the case a wrong save would wipe.
 const SURFACES = [
-  { surface: 'create form', open: openCreateForm },
+  {
+    surface: 'create form',
+    open: openCreateForm,
+    save: 'project-submit',
+    expectSent: (siteAddress: Address | null) =>
+      expect(projectCreateMock.mock.calls).toEqual([[expect.objectContaining({ siteAddress })]]),
+  },
   {
     surface: 'edit dialog',
     open: () => openEditDialog(makeProject({ siteAddress: STORED_SITE })),
+    save: 'project-site-save',
+    // The whole request: anything else in it would overwrite another field.
+    expectSent: (siteAddress: Address | null) =>
+      expect(projectUpdateMock.mock.calls).toEqual([['p-1', { siteAddress }]]),
   },
 ];
+
+// The form half of a save: what the Baustelle group sends. That the server
+// stores it is projects-crud.test.ts.
+describe('Baustelle save — toggle off sends the entered address (AC-484)', () => {
+  it.each(SURFACES)('$surface', async ({ open, save, expectSent }) => {
+    await open();
+    await enterSite('Schillerstr. 4', '50667', 'Bonn');
+    await userEvent.click(screen.getByTestId(save));
+
+    await waitFor(() => expectSent({ street: 'Schillerstr. 4', zip: '50667', city: 'Bonn' }));
+  });
+});
+
+describe('Baustelle save — toggle on sends no site address (AC-483)', () => {
+  it.each(SURFACES)('$surface', async ({ open, save, expectSent }) => {
+    await open();
+    await enterSite('Schillerstr. 4', '50667', 'Bonn');
+    await setToggle(true);
+    await userEvent.click(screen.getByTestId(save));
+
+    await waitFor(() => expectSent(null));
+  });
+});
+
+// The server cannot catch this: a form that sends a partial address as
+// `null` asks for a valid save, and the typed or stored site is lost.
+describe('Baustelle save — a partial address is refused, not sent as none (AC-485)', () => {
+  const [createForm, editDialog] = SURFACES;
+
+  // Which address is partial is decided once, in SiteAddressGroup; each form
+  // must act on it.
+  it.each<(typeof SURFACES)[number] & { missing: string; address: Parameters<typeof enterSite> }>([
+    { ...createForm, missing: 'street', address: ['', '50667', 'Bonn'] },
+    { ...createForm, missing: 'zip', address: ['Schillerstr. 4', '', 'Bonn'] },
+    { ...createForm, missing: 'city', address: ['Schillerstr. 4', '50667', '  '] },
+    { ...editDialog, missing: 'all three', address: ['', '', ''] },
+  ])('$surface, missing: $missing', async ({ open, save, address }) => {
+    await open();
+    await enterSite(...address);
+    await userEvent.click(screen.getByTestId(save));
+
+    expect(await screen.findByTestId('project-site-address-error')).toHaveTextContent(
+      STRINGS.projects.siteAddressPartial,
+    );
+    expect(projectCreateMock).not.toHaveBeenCalled();
+    expect(projectUpdateMock).not.toHaveBeenCalled();
+  });
+});
 
 describe('Baustelle edit dialog — the toggle starts off exactly when the project has its own site (AC-510)', () => {
   it('starts on for a project without its own site address', async () => {

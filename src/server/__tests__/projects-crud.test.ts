@@ -3,7 +3,8 @@
  * Runs against a real test database via Fastify inject (no network).
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import {
   startApp,
   stopApp,
@@ -295,6 +296,93 @@ describe('Project CRUD Operations', () => {
       const stored = (await authGet(ownerToken, `/api/projects/${createdProjectId}`)).json();
       const workers = (stored.assignedWorkers ?? []) as { userId: string }[];
       expect(workers.map((w) => w.userId)).toEqual([workerId]);
+    });
+  });
+
+  // ---------------------------------------------------------------
+  // The server half of an edit: it stores the sent field and leaves the
+  // rest. What the forms send is tested with each form (component).
+  // ---------------------------------------------------------------
+  describe('an edit is stored and changes nothing else', () => {
+    const SITE = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
+    let projectId: string;
+    let worker1: string;
+    let worker2: string;
+
+    beforeAll(async () => {
+      worker1 = (await createTestUserSession({ roles: ['worker'] })).userId;
+      worker2 = (await createTestUserSession({ roles: ['worker'] })).userId;
+    });
+
+    // Every editable field is set, so an edit that wipes another one shows.
+    beforeEach(async () => {
+      const res = await authPost(ownerToken, '/api/projects', {
+        number: `E-${randomUUID().slice(0, 18)}`,
+        title: 'Vor der Änderung',
+        customerId: seededCustomerId,
+        siteAddress: SITE,
+        plannedStart: '2027-03-10',
+        plannedEnd: '2027-03-20',
+        estimatedValue: 5000,
+        notes: 'Gerüst bestellt',
+        assignedWorkerIds: [worker1],
+      });
+      expect(res.statusCode).toBe(201);
+      projectId = res.json().id;
+    });
+
+    const read = async (): Promise<Record<string, unknown>> => {
+      const { updatedAt: _updatedAt, ...project } = (
+        await authGet(ownerToken, `/api/projects/${projectId}`)
+      ).json();
+      return {
+        ...project,
+        assignedWorkers: ((project.assignedWorkers ?? []) as { userId: string }[])
+          .map((w) => w.userId)
+          .sort(),
+      };
+    };
+
+    const expectStored = async (
+      path: string,
+      edit: Record<string, unknown>,
+      stored: Record<string, unknown> = edit,
+    ) => {
+      const before = await read();
+      expect(before, 'the edit changes something').not.toMatchObject(stored);
+      const res = await authPatch(ownerToken, `/api/projects/${projectId}${path}`, edit);
+      expect(res.statusCode).toBe(200);
+      expect(await read()).toEqual({ ...before, ...stored });
+    };
+
+    it.each([
+      ['', { title: 'Neuer Titel' }],
+      ['', { estimatedValue: 1234.5 }],
+      ['', { estimatedValue: null }],
+      ['', { notes: 'Neue Notiz' }],
+      ['', { notes: null }],
+      ['/dates', { plannedStart: '2027-03-01' }],
+      ['/dates', { plannedEnd: '2027-03-25' }],
+      ['/dates', { plannedEnd: null }],
+      ['/dates', { plannedStart: null, plannedEnd: null }],
+    ])('AC-480: PATCH %s %j', async (path, edit) => {
+      await expectStored(path, edit);
+    });
+
+    it('AC-481: a new set of assigned workers', async () => {
+      const added = [worker1, worker2].sort();
+      await expectStored('', { assignedWorkerIds: added }, { assignedWorkers: added });
+      await expectStored('', { assignedWorkerIds: [worker2] }, { assignedWorkers: [worker2] });
+    });
+
+    it('AC-484: an entered site address', async () => {
+      await expectStored('', {
+        siteAddress: { street: 'Hafenstr. 2', zip: '50668', city: 'Köln' },
+      });
+    });
+
+    it('AC-483: no site address', async () => {
+      await expectStored('', { siteAddress: null });
     });
   });
 

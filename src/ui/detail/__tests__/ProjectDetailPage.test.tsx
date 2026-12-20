@@ -335,6 +335,43 @@ describe('AC-121: ProjectDetailPage — the Kunde and Baustelle edit forms only 
   });
 });
 
+// The form half of an edit: the page saves on blur. That the server stores it
+// is projects-crud.test.ts.
+describe('ProjectDetailPage — leaving an edited field sends that field and no other (AC-480)', () => {
+  beforeEach(() => {
+    for (const request of [projectApi.update, projectApi.updateDates]) {
+      vi.mocked(request).mockReset();
+      vi.mocked(request).mockResolvedValue({ ok: true, data: makeProject() });
+    }
+    setAuthUser(['owner']);
+  });
+
+  it.each([
+    { testId: 'project-title-edit', typed: 'Neuer Titel', sent: { title: 'Neuer Titel' } },
+    { testId: 'project-value-edit', typed: '1234,5', sent: { estimatedValue: 1234.5 } },
+    { testId: 'project-value-edit', typed: '', sent: { estimatedValue: null } },
+    { testId: 'project-notes-input', typed: 'Neue Notiz', sent: { notes: 'Neue Notiz' } },
+    { testId: 'project-notes-input', typed: '', sent: { notes: null } },
+    { testId: 'project-detail-start', typed: '2026-05-10', sent: { plannedStart: '2026-05-10' } },
+    { testId: 'project-detail-end', typed: '2026-06-10', sent: { plannedEnd: '2026-06-10' } },
+    { testId: 'project-detail-end', typed: '', sent: { plannedEnd: null } },
+  ])('$testId: "$typed"', async ({ testId, typed, sent }) => {
+    renderAt('/projects/p-42');
+    const input = await screen.findByTestId(testId);
+
+    await userEvent.clear(input);
+    if (typed) await userEvent.type(input, typed);
+    await userEvent.tab();
+
+    const isDate = 'plannedStart' in sent || 'plannedEnd' in sent;
+    const [request, other] = isDate
+      ? [projectApi.updateDates, projectApi.update]
+      : [projectApi.update, projectApi.updateDates];
+    await waitFor(() => expect(request).toHaveBeenCalledExactlyOnceWith('p-42', sent));
+    expect(other).not.toHaveBeenCalled();
+  });
+});
+
 describe('ProjectDetailPage — a failed edit shows the error and the stored value (AC-754, AC-755)', () => {
   const FAILURE = 'Ein interner Fehler ist aufgetreten.';
 

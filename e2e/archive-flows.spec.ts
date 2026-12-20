@@ -206,12 +206,7 @@ test.describe('Archive flows', () => {
 interface ApiProject {
   number: string;
   title: string;
-  customerId: string;
   siteAddress: { street: string; zip: string; city: string } | null;
-  plannedStart: string | null;
-  plannedEnd: string | null;
-  estimatedValue: number | null;
-  notes: string | null;
 }
 
 test.describe('Project Detail Page (owner on fresh projects)', () => {
@@ -219,8 +214,8 @@ test.describe('Project Detail Page (owner on fresh projects)', () => {
   let createdCustomers: string[] = [];
   let createdProjects: string[] = [];
 
-  const createCustomer = async (page: Page, name: string, extra: Record<string, unknown> = {}) => {
-    const res = await page.request.post('/api/customers', { data: { name, ...extra } });
+  const createCustomer = async (page: Page, name: string) => {
+    const res = await page.request.post('/api/customers', { data: { name } });
     expect(res.status(), await res.text()).toBe(201);
     const id = (await res.json()).id as string;
     createdCustomers.push(id);
@@ -284,182 +279,53 @@ test.describe('Project Detail Page (owner on fresh projects)', () => {
     await expect(trashTab).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('AC-481: adding and removing an assigned worker stores the new assignment', async ({
-    page,
-  }) => {
-    const workers = await page.request.get('/api/workers');
-    expect(workers.ok(), `GET /api/workers returned ${workers.status()}`).toBe(true);
-    const [a, b] = ((await workers.json()) as { data: { userId: string }[] }).data;
-    expect(b, 'needs two active workers').toBeDefined();
-    const customerId = await createCustomer(page, `Zuweisungskunde ${stamp}`);
-    const id = await createProject(page, 'W', { customerId, assignedWorkerIds: [a.userId] });
-
-    /** Waits for the editor's save of the assignment. */
-    const saved = () =>
-      page.waitForResponse(
-        (r) =>
-          r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/projects/${id}`,
-      );
-    /** The stored assignment, shown by the page after a reload. */
-    const expectAssigned = async (userIds: string[]) => {
-      await page.reload();
-      const chips = page
-        .getByTestId('project-detail-assigned-workers')
-        .locator('li[data-testid^="worker-chip-"]');
-      await expect(chips).toHaveCount(userIds.length);
-      for (const userId of userIds) {
-        await expect(page.getByTestId(`worker-chip-${userId}`)).toBeVisible();
-      }
-    };
-
-    await page.goto(`/projects/${id}`);
-    await expect(page.getByTestId(`worker-chip-${a.userId}`)).toBeVisible();
-
-    // Adding B keeps A: an editor that sends only the added worker would
-    // unassign A.
-    await page.getByTestId('worker-editor-add').click();
-    const [added] = await Promise.all([
-      saved(),
-      page.getByTestId(`worker-editor-option-${b.userId}`).click(),
-    ]);
-    expect(added.ok(), `PATCH ${added.status()}`).toBe(true);
-    await expectAssigned([a.userId, b.userId]);
-
-    const [removed] = await Promise.all([
-      saved(),
-      page.getByTestId(`worker-chip-remove-${a.userId}`).click(),
-    ]);
-    expect(removed.ok(), `PATCH ${removed.status()}`).toBe(true);
-    await expectAssigned([b.userId]);
-  });
-
-  test('AC-480: edits on the Project Detail Page are stored', async ({ page }) => {
-    const customerId = await createCustomer(page, `Bearbeiten-Kunde ${stamp}`);
-    // Undated, so the first start is a start alone.
-    const id = await createProject(page, 'E', {
-      customerId,
-      siteAddress: { street: 'Baustellenweg 9', zip: '50667', city: 'Köln' },
-    });
-    const before = await fetchProject(page, id);
-    await page.goto(`/projects/${id}`);
-    await expect(page.getByTestId('project-detail-page')).toBeVisible();
-
-    /** Fills a field, leaves it, and waits for the save that triggers. */
-    const edit = async (testId: string, value: string, path = `/api/projects/${id}`) => {
-      const field = page.getByTestId(testId);
-      await field.fill(value);
-      const [res] = await Promise.all([
-        page.waitForResponse(
-          (r) => r.request().method() !== 'GET' && new URL(r.url()).pathname === path,
-        ),
-        field.blur(),
-      ]);
-      expect(res.ok(), `${testId}: ${res.status()}`).toBe(true);
-    };
-    const dates = `/api/projects/${id}/dates`;
-    await edit('project-detail-start', '2027-03-10', dates);
-    expect((await fetchProject(page, id)).plannedStart).toBe('2027-03-10');
-    await edit('project-detail-end', '2027-03-20', dates);
-    await edit('project-title-edit', 'Neuer Titel');
-    await edit('project-value-edit', '1234,5');
-    await edit('project-notes-input', 'Gerüst bestellt');
-    await edit('project-detail-start', '2027-03-01', dates);
-
-    // Each change is stored, and only the change: what the page did not
-    // edit keeps its value.
-    expect(await fetchProject(page, id)).toMatchObject({
-      title: 'Neuer Titel',
-      plannedStart: '2027-03-01',
-      plannedEnd: '2027-03-20',
-      estimatedValue: 1234.5,
-      notes: 'Gerüst bestellt',
-      siteAddress: before.siteAddress,
-      number: before.number,
-      customerId: before.customerId,
-    });
-
-    // Clearing a date is an edit too.
-    await edit('project-detail-end', '', dates);
-    expect(await fetchProject(page, id)).toMatchObject({
-      plannedStart: '2027-03-01',
-      plannedEnd: null,
-    });
-  });
-
-  test('AC-484, AC-483: the Baustelle toggle decides the stored site address', async ({ page }) => {
+  // The only test where the app itself sends PATCH /api/projects/:id: the
+  // component tests mock the API client, the integration tests skip it.
+  test('AC-480, AC-483, AC-484: saves made in the app are stored', async ({ page }) => {
     const customerName = `Baustellen-Kunde ${stamp}`;
-    // The customer's own address, so a form that saved the toggle's
-    // preview as the site would store something the test can see.
-    await createCustomer(page, customerName, {
-      address: { street: 'Kundenstr. 1', zip: '10115', city: 'Berlin' },
-    });
-    type Site = { street: string; zip: string; city: string };
+    await createCustomer(page, customerName);
+    const site = { street: 'Baustellenweg 7', zip: '50667', city: 'Köln' };
     const toggle = page.getByRole('checkbox', {
       name: STRINGS.projects.siteAddressIdenticalToggle,
     });
-    /** Toggle off and type a site, or leave the toggle on for `null`. */
-    const enterSite = async (site: Site | null) => {
-      if (!site) return toggle.check();
-      await toggle.uncheck();
-      await page.getByTestId('project-site-street-input').fill(site.street);
-      await page.getByTestId('project-site-zip-input').fill(site.zip);
-      await page.getByTestId('project-site-city-input').fill(site.city);
-    };
-    /** Creates a project through the create form; returns its id. */
-    const createThroughForm = async (suffix: string, site: Site | null) => {
-      await page.goto('/');
-      await page.getByTestId('view-toggle-projekte').click();
-      await page.getByTestId('project-create-button').click();
-      await page.getByTestId('project-number-input').fill(`PD-${stamp}-${suffix}`);
-      await page.getByTestId('project-title-input').fill(`Baustelle ${suffix}`);
-      await page.getByTestId('project-customer-select').click();
-      await page.getByTestId('project-customer-select').getByText(customerName).click();
-      await enterSite(site);
-      const [created] = await Promise.all([
-        page.waitForResponse(
-          (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/projects',
-        ),
-        page.getByTestId('project-submit').click(),
-      ]);
-      expect(created.status(), await created.text()).toBe(201);
-      const id = (await created.json()).id as string;
-      createdProjects.push(id);
-      return id;
-    };
-    /** Saves the Baustelle group through the edit dialog. */
-    const saveThroughDialog = async (id: string, site: Site | null) => {
-      await page.goto(`/projects/${id}`);
-      await page.getByTestId('project-detail-site-address-edit').click();
-      await enterSite(site);
-      const [saved] = await Promise.all([
+    /** Runs `action` and returns the server's answer to the save it triggers. */
+    const save = async (action: () => Promise<void>) => {
+      const [res] = await Promise.all([
         page.waitForResponse(
           (r) =>
-            r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/projects/${id}`,
+            r.request().method() !== 'GET' && new URL(r.url()).pathname.startsWith('/api/projects'),
         ),
-        page.getByTestId('project-site-save').click(),
+        action(),
       ]);
-      expect(saved.ok(), `PATCH ${saved.status()}`).toBe(true);
+      expect(res.ok(), `${res.url()}: ${res.status()}`).toBe(true);
+      return res;
     };
-    const storedSite = async (id: string) => (await fetchProject(page, id)).siteAddress;
 
-    const site = { street: 'Baustellenweg 7', zip: '50667', city: 'Köln' };
-    const moved = { street: 'Hafenstr. 2', zip: '50668', city: 'Köln' };
+    await page.goto('/');
+    await page.getByTestId('view-toggle-projekte').click();
+    await page.getByTestId('project-create-button').click();
+    await page.getByTestId('project-number-input').fill(`PD-${stamp}-S`);
+    await page.getByTestId('project-title-input').fill('Baustelle');
+    await page.getByTestId('project-customer-select').click();
+    await page.getByTestId('project-customer-select').getByText(customerName).click();
+    await toggle.uncheck();
+    await page.getByTestId('project-site-street-input').fill(site.street);
+    await page.getByTestId('project-site-zip-input').fill(site.zip);
+    await page.getByTestId('project-site-city-input').fill(site.city);
+    const id = (await (await save(() => page.getByTestId('project-submit').click())).json())
+      .id as string;
+    createdProjects.push(id);
+    expect((await fetchProject(page, id)).siteAddress).toEqual(site);
 
-    await test.step('AC-484 the create form stores the entered address', async () => {
-      const id = await createThroughForm('S', site);
-      expect(await storedSite(id)).toEqual(site);
+    // A title edit leaves the site address alone.
+    await page.goto(`/projects/${id}`);
+    await page.getByTestId('project-title-edit').fill('Neuer Titel');
+    await save(() => page.getByTestId('project-title-edit').blur());
+    expect(await fetchProject(page, id)).toMatchObject({ title: 'Neuer Titel', siteAddress: site });
 
-      await test.step('AC-483 the edit dialog with the toggle on stores none', async () => {
-        await saveThroughDialog(id, null);
-        expect(await storedSite(id)).toBeNull();
-      });
-      await test.step('AC-484 the edit dialog stores the entered address', async () => {
-        await saveThroughDialog(id, moved);
-        expect(await storedSite(id)).toEqual(moved);
-      });
-    });
-    await test.step('AC-483 the create form with the toggle on stores none', async () => {
-      expect(await storedSite(await createThroughForm('N', null))).toBeNull();
-    });
+    await page.getByTestId('project-detail-site-address-edit').click();
+    await toggle.check();
+    await save(() => page.getByTestId('project-site-save').click());
+    expect((await fetchProject(page, id)).siteAddress).toBeNull();
   });
 });
