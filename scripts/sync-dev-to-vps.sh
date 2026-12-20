@@ -71,12 +71,8 @@ set -euo pipefail
 
 SSH_TARGET="${SSH_TARGET:-hetzner}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-# Local emulator bucket name — the VPS bucket name lives in the VPS app
-# container's env (read by scripts/ops/sync-restore-vps.sh) since prod is
-# Backblaze B2 with an operator-chosen bucket name (typically
-# `prmng-object-storage`).
-LOCAL_BUCKET="projekt-manager"
-COMPOSE_PROJECT="projekt-manager"
+# Compose project on the VPS. The local one follows the checkout (local-stack.sh).
+VPS_PROJECT="projekt-manager"
 # shellcheck source=scripts/lib/storage-emulator-images.sh
 . "$REPO_DIR/scripts/lib/storage-emulator-images.sh" "$REPO_DIR"
 
@@ -121,6 +117,8 @@ echo "[2/10] Local stack check..."
 # running against a partial stack. The dev `.env` sets COMPOSE_FILE so bare
 # `docker compose` picks up the dev overlay triple automatically.
 cd "$REPO_DIR"
+# shellcheck source=scripts/lib/local-stack.sh
+. "$REPO_DIR/scripts/lib/local-stack.sh" "$REPO_DIR"
 running_services=$(docker compose ps --services --status running 2>/dev/null || true)
 for svc in db storage; do
   if ! echo "$running_services" | grep -qx "$svc"; then
@@ -154,14 +152,14 @@ fi
 # `npm run dev`'d since the last `docker compose down -v`, the DB is bare
 # and syncing it would nuke the VPS. Checking users > 0 is a cheap proxy
 # for "the app has booted at least once against this DB".
-local_user_count=$(docker exec "${COMPOSE_PROJECT}-db-1" \
+local_user_count=$(docker exec "${LOCAL_PROJECT}-db-1" \
   psql -U pm -d projekt_manager -tAc \
   "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'users';")
 if [ "$local_user_count" != "1" ]; then
   echo "ERROR: local DB has no users table — start the app ('npm run dev') to run migrations + seed, then retry." >&2
   exit 1
 fi
-local_users=$(docker exec "${COMPOSE_PROJECT}-db-1" \
+local_users=$(docker exec "${LOCAL_PROJECT}-db-1" \
   psql -U pm -d projekt_manager -tAc "SELECT COUNT(*) FROM users;")
 if [ "$local_users" -lt 1 ]; then
   echo "ERROR: local users table is empty — nothing to sync. Seed the DB (SEED=force in .env, then restart the app) and retry." >&2
@@ -173,7 +171,7 @@ fi
 # restore does not restart the app, so its boot guard never sees it; the
 # next deploy aborts. Same comparison as deploy.sh's baseline schema-state
 # guard, except an empty ledger refuses too.
-local_ledger=$(docker exec "${COMPOSE_PROJECT}-db-1" \
+local_ledger=$(docker exec "${LOCAL_PROJECT}-db-1" \
   psql -U pm -d projekt_manager -tAc \
   "SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id ASC LIMIT 1;" \
   2>/dev/null | tr -d '[:space:]' || true)
@@ -207,10 +205,10 @@ echo "[4/10] Bucket-pollution check..."
 # root-cause rather than a hard-coded guess (the previous "E2E runs"
 # attribution was wrong — E2E and integration tests run against
 # isolated buckets per init-storage.sh).
-local_attachment_rows=$(docker exec "${COMPOSE_PROJECT}-db-1" \
+local_attachment_rows=$(docker exec "${LOCAL_PROJECT}-db-1" \
   psql -U pm -d projekt_manager -tAc \
   "SELECT COUNT(*) FROM attachments WHERE status IN ('pending', 'ready');")
-local_bucket_objects=$(docker exec "${COMPOSE_PROJECT}-storage-1" sh -c '
+local_bucket_objects=$(docker exec "${LOCAL_PROJECT}-storage-1" sh -c '
   mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null 2>&1
   mc ls --recursive --summarize "local/'"$LOCAL_BUCKET"'" 2>/dev/null
 ' | awk '/^Total Objects:/ {print $3+0; found=1} END {if(!found) print 0}')
@@ -220,11 +218,11 @@ if [ "$local_bucket_objects" -gt "$expected_max" ]; then
   # test prefixes (defensive: shouldn't exist on dev bucket post-fix
   # for integration test isolation, but flag them if they do), and
   # everything else (attachment originals + thumbs + stragglers).
-  bucket_invoices=$(docker exec "${COMPOSE_PROJECT}-storage-1" sh -c '
+  bucket_invoices=$(docker exec "${LOCAL_PROJECT}-storage-1" sh -c '
     mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null 2>&1
     mc ls --recursive "local/'"$LOCAL_BUCKET"'/invoices/" 2>/dev/null | wc -l
   ')
-  bucket_test_prefixed=$(docker exec "${COMPOSE_PROJECT}-storage-1" sh -c '
+  bucket_test_prefixed=$(docker exec "${LOCAL_PROJECT}-storage-1" sh -c '
     mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null 2>&1
     mc ls --recursive --json "local/'"$LOCAL_BUCKET"'" 2>/dev/null | grep -c "\"key\":\"test-[0-9]*/" || true
   ')
@@ -279,7 +277,7 @@ echo "[5/10] VPS KEK recipient check..."
 # transmitting it across SSH is fine; the matching private identity stays
 # on the VPS where the operator pasted it.
 VPS_AGE_RECIPIENT=$(ssh "$SSH_TARGET" \
-  "docker exec ${COMPOSE_PROJECT}-app-1 printenv BINARY_AGE_RECIPIENT" 2>/dev/null || true)
+  "docker exec ${VPS_PROJECT}-app-1 printenv BINARY_AGE_RECIPIENT" 2>/dev/null || true)
 if [ -z "$VPS_AGE_RECIPIENT" ]; then
   echo "ERROR: could not read BINARY_AGE_RECIPIENT from VPS app container." >&2
   echo "  Is the app booted with the operator-loaded identity? See ADR-0024." >&2
@@ -299,7 +297,7 @@ esac
 # value. Empty is refused: the app then locks for its production default
 # (3650 days), too long for staging seed data to inherit unasked.
 if ! VPS_INVOICE_LOCK_DAYS=$(ssh "$SSH_TARGET" \
-  "docker exec ${COMPOSE_PROJECT}-app-1 printenv INVOICE_OBJECT_LOCK_DAYS"); then
+  "docker exec ${VPS_PROJECT}-app-1 printenv INVOICE_OBJECT_LOCK_DAYS"); then
   echo "ERROR: could not read INVOICE_OBJECT_LOCK_DAYS from VPS app container." >&2
   exit 1
 fi
@@ -319,7 +317,8 @@ if [ "$I_KNOW" != "1" ]; then
   cat <<MSG >&2
 Preflight passed.
 
-This command will DESTRUCTIVELY OVERWRITE on $SSH_TARGET:
+This command will DESTRUCTIVELY OVERWRITE on $SSH_TARGET, with the data of
+the local stack $LOCAL_PROJECT (bucket $LOCAL_BUCKET):
   - Postgres database: projekt_manager (all tables dropped and recreated)
   - Object storage:    the VPS B2 bucket configured as STORAGE_BUCKET in
                        the app container env. Keys absent locally get a
@@ -349,7 +348,7 @@ echo "[6/10] Dumping local database..."
 # and --no-acl skip ALTER OWNER and GRANT/REVOKE statements so the dump does
 # not try to re-grant to dev-side roles that do not exist on the VPS (the
 # VPS's `pm` role already owns the DB from docker-compose init).
-docker exec -i "${COMPOSE_PROJECT}-db-1" \
+docker exec -i "${LOCAL_PROJECT}-db-1" \
   pg_dump -U pm -d projekt_manager \
   --clean --if-exists --no-owner --no-acl \
   > "$LOCAL_TMP/db.sql"
@@ -359,7 +358,7 @@ docker exec -i "${COMPOSE_PROJECT}-db-1" \
 # the resulting UPDATE statements to db.sql so the VPS-side restore lands
 # the rewrapped rows in a single psql apply. The rewrap script reads the
 # local DB read-only; nothing here mutates dev state.
-COMPOSE_PROJECT="$COMPOSE_PROJECT" \
+COMPOSE_PROJECT="$LOCAL_PROJECT" \
 BINARY_AGE_IDENTITY_PATH="$LOCAL_AGE_IDENTITY_PATH" \
 TARGET_RECIPIENT="$VPS_AGE_RECIPIENT" \
 "$REPO_DIR/scripts/ops/rewrap-dek-envelopes.sh" >> "$LOCAL_TMP/db.sql"
@@ -369,15 +368,15 @@ echo "      db.sql: $(du -h "$LOCAL_TMP/db.sql" | awk '{print $1}')"
 echo "[7/10] Dumping local object storage..."
 # Read emulator credentials from the running storage container's env. Same
 # pattern the remote side uses — avoids needing to parse .env here.
-LOCAL_EMULATOR_USER=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
-LOCAL_EMULATOR_PASS=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)
+LOCAL_EMULATOR_USER=$(docker exec "${LOCAL_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
+LOCAL_EMULATOR_PASS=$(docker exec "${LOCAL_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)
 
 mkdir -p "$LOCAL_TMP/bucket"
 # Run mc in a throwaway container joined to the dev compose network so
 # `storage:9000` resolves. --remove on the target (a local dir) keeps it an
 # exact mirror of the bucket even across repeated runs of this script.
 docker run --rm \
-  --network "${COMPOSE_PROJECT}_default" \
+  --network "${LOCAL_PROJECT}_default" \
   -v "$LOCAL_TMP/bucket:/data" \
   -e MC_HOST_src="http://${LOCAL_EMULATOR_USER}:${LOCAL_EMULATOR_PASS}@storage:9000" \
   "$STORAGE_EMULATOR_MC_IMAGE" \
@@ -406,7 +405,7 @@ echo "[9/10] Restoring on VPS..."
 # copy and the committed version. Env vars pass configuration; `bash -s`
 # reads the script from stdin and runs it in a fresh login shell.
 ssh "$SSH_TARGET" \
-  "REMOTE_TMP='$REMOTE_TMP' COMPOSE_PROJECT='$COMPOSE_PROJECT' bash -s" \
+  "REMOTE_TMP='$REMOTE_TMP' COMPOSE_PROJECT='$VPS_PROJECT' bash -s" \
   < "$REMOTE_SCRIPT"
 
 echo "[10/10] Done — VPS synced at $(date -u -Iseconds)"

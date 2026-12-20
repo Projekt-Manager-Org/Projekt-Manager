@@ -51,6 +51,7 @@ EOF
   cat >"$d/bin/docker" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
+  "compose config --environment") printf 'COMPOSE_PROJECT_NAME=dev\nSTORAGE_BUCKET=dev\n' ;;
   "compose ps --services --status running") printf 'db\nstorage\n' ;;
   *__drizzle_migrations*) printf '%s\n' "\${LOCAL_LEDGER:-}" ;;
   *information_schema.tables*) echo 1 ;;

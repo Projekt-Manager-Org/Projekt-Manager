@@ -15,7 +15,8 @@
 # Safety:
 #   - Refuses to run unless the storage container runs the storage
 #     emulator's pinned image, so it cannot point at B2 by accident.
-#   - Refuses unless the compose project is `projekt-manager`.
+#   - Acts only on the stack of the checkout it runs from; refuses if that
+#     stack is missing.
 #   - Default mode is a dry-run — no deletions happen without --apply.
 #   - Deletes only at the current-version level (creates delete markers).
 #     Object Lock + lifecycle reap historical versions in their own time.
@@ -27,17 +28,13 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-COMPOSE_PROJECT="projekt-manager"
-LOCAL_BUCKET="projekt-manager"
-DB_CONTAINER="${COMPOSE_PROJECT}-db-1"
-STORAGE_CONTAINER="${COMPOSE_PROJECT}-storage-1"
 
 APPLY=0
 for arg in "$@"; do
   case "$arg" in
     --apply) APPLY=1 ;;
     -h|--help)
-      sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -48,23 +45,30 @@ for arg in "$@"; do
   esac
 done
 
-# Guard 1: storage container must be the emulator. The B2 path uses `mc`
+# shellcheck source=scripts/lib/local-stack.sh
+. "$REPO_DIR/scripts/lib/local-stack.sh" "$REPO_DIR"
+DB_CONTAINER="${LOCAL_PROJECT}-db-1"
+STORAGE_CONTAINER="${LOCAL_PROJECT}-storage-1"
+
+# Guard 1: both containers must exist. Without the DB the script can't compute
+# the preserved set, and a partial cleanup is worse than none.
+for container in "$DB_CONTAINER" "$STORAGE_CONTAINER"; do
+  if ! docker inspect "$container" >/dev/null 2>&1; then
+    echo "ERROR: $container not running. Start the dev stack and retry." >&2
+    exit 1
+  fi
+done
+
+# Guard 2: storage container must be the emulator. The B2 path uses `mc`
 # against an alias pointing at api.backblazeb2.com; if someone runs this from
 # inside an environment whose `storage` service is a B2-pointing mc shim, we'd
 # issue real delete calls against B2. Asserting the local image prevents that.
 # shellcheck source=scripts/lib/storage-emulator-images.sh
 . "$REPO_DIR/scripts/lib/storage-emulator-images.sh" "$REPO_DIR"
-storage_image=$(docker inspect --format '{{.Config.Image}}' "$STORAGE_CONTAINER" 2>/dev/null || true)
+storage_image=$(docker inspect --format '{{.Config.Image}}' "$STORAGE_CONTAINER")
 if [ "$storage_image" != "$STORAGE_EMULATOR_IMAGE" ]; then
   echo "ERROR: $STORAGE_CONTAINER image is '$storage_image', expected $STORAGE_EMULATOR_IMAGE." >&2
   echo "  This script must only run against the local storage emulator (recreate it after a pin change)." >&2
-  exit 1
-fi
-
-# Guard 2: refuse if the DB container is missing (script can't compute the
-# preserved set without it, and a partial cleanup is worse than none).
-if ! docker inspect "$DB_CONTAINER" >/dev/null 2>&1; then
-  echo "ERROR: $DB_CONTAINER not running. Start the dev stack and retry." >&2
   exit 1
 fi
 

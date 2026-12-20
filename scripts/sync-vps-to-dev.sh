@@ -39,9 +39,9 @@
 #   - the VPS app has its binary identity loaded; .env carries the dev
 #     BINARY_AGE_RECIPIENT; python3 with boto3 is installed
 #
-# What gets overwritten on LOCAL:
+# What gets overwritten on LOCAL (the stack of the checkout this runs from):
 #   - Postgres database `projekt_manager` (all tables DROPped and recreated)
-#   - Local emulator bucket `projekt-manager` (every synced object written as
+#   - Local emulator bucket STORAGE_BUCKET (every synced object written as
 #     a new version; objects absent on VPS get a delete marker)
 #
 # Stopping `npm run dev` first is optional. The script terminates any
@@ -56,12 +56,8 @@ set -euo pipefail
 
 SSH_TARGET="${SSH_TARGET:-hetzner}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-# Local emulator bucket name — the VPS bucket name lives in the VPS app
-# container's env (read by scripts/ops/sync-dump-vps.sh) since prod is
-# Backblaze B2 with an operator-chosen bucket name (typically
-# `prmng-object-storage`).
-LOCAL_BUCKET="projekt-manager"
-COMPOSE_PROJECT="projekt-manager"
+# Compose project on the VPS. The local one follows the checkout (local-stack.sh).
+VPS_PROJECT="projekt-manager"
 # shellcheck source=scripts/lib/storage-emulator-images.sh
 . "$REPO_DIR/scripts/lib/storage-emulator-images.sh" "$REPO_DIR"
 
@@ -108,6 +104,8 @@ echo "[2/10] Local stack check..."
 # The dev `.env` sets COMPOSE_FILE so bare `docker compose` picks up the dev
 # overlay triple automatically — no `-f` flags needed here.
 cd "$REPO_DIR"
+# shellcheck source=scripts/lib/local-stack.sh
+. "$REPO_DIR/scripts/lib/local-stack.sh" "$REPO_DIR"
 running_services=$(docker compose ps --services --status running 2>/dev/null || true)
 for svc in db storage; do
   if ! echo "$running_services" | grep -qx "$svc"; then
@@ -136,7 +134,7 @@ fi
 # pull from an empty/uninitialised VPS, which would silently wipe local
 # state for nothing.
 vps_users=$(ssh "$SSH_TARGET" \
-  "docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -tAc 'SELECT COUNT(*) FROM users;' 2>/dev/null || echo 0")
+  "docker exec ${VPS_PROJECT}-db-1 psql -U pm -d projekt_manager -tAc 'SELECT COUNT(*) FROM users;' 2>/dev/null || echo 0")
 if [ -z "$vps_users" ] || [ "$vps_users" -lt 1 ]; then
   echo "ERROR: VPS users table is empty or DB is not initialised — nothing to pull." >&2
   exit 1
@@ -146,7 +144,7 @@ fi
 # older baseline would overwrite dev, ledger row included, and dev would
 # learn only at its next boot.
 vps_ledger=$(ssh "$SSH_TARGET" \
-  "docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -tAc 'SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id ASC LIMIT 1;' 2>/dev/null" \
+  "docker exec ${VPS_PROJECT}-db-1 psql -U pm -d projekt_manager -tAc 'SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id ASC LIMIT 1;' 2>/dev/null" \
   | tr -d '[:space:]' || true)
 if [ "$vps_ledger" != "$local_hash" ]; then
   cat <<ERR >&2
@@ -165,7 +163,7 @@ echo "[4/10] Binary key and restore prerequisites..."
 # decrypt. Checked here so a missing paste fails before anything local
 # is touched.
 if ! ssh "$SSH_TARGET" \
-  "docker exec ${COMPOSE_PROJECT}-app-1 test -r $VPS_AGE_IDENTITY_PATH"; then
+  "docker exec ${VPS_PROJECT}-app-1 test -r $VPS_AGE_IDENTITY_PATH"; then
   echo "ERROR: the VPS app has no readable binary identity at $VPS_AGE_IDENTITY_PATH." >&2
   echo "  Load it (docs/ops/binary-key/load.md), then retry." >&2
   exit 1
@@ -200,15 +198,12 @@ if ! [[ "$DEV_INVOICE_LOCK_DAYS" =~ ^[0-9]+$ ]]; then
   echo "ERROR: INVOICE_OBJECT_LOCK_DAYS in .env is not an integer: $DEV_INVOICE_LOCK_DAYS" >&2
   exit 1
 fi
-# Endpoint from .env (the dev app's own); root credentials from the
-# running local storage container.
-LOCAL_STORAGE_ENDPOINT=$(grep -E '^STORAGE_ENDPOINT=' "$REPO_DIR/.env" | cut -d= -f2- || true)
-if [ -z "$LOCAL_STORAGE_ENDPOINT" ]; then
-  echo "ERROR: STORAGE_ENDPOINT is missing from .env." >&2
-  exit 1
-fi
-LOCAL_EMULATOR_USER=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
-LOCAL_EMULATOR_PASS=$(docker exec "${COMPOSE_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)
+# Endpoint and root credentials from this checkout's running storage
+# container: STORAGE_ENDPOINT in .env, left behind a changed
+# STORAGE_HOST_PORT, names another checkout's bucket (#1359).
+LOCAL_STORAGE_ENDPOINT="http://$(docker compose port storage 9000)"
+LOCAL_EMULATOR_USER=$(docker exec "${LOCAL_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
+LOCAL_EMULATOR_PASS=$(docker exec "${LOCAL_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)
 if ! python3 -c 'import boto3' 2>/dev/null; then
   echo "ERROR: python3 with boto3 is required (python3-boto3, CONTRIBUTING.md § Runtime Requirements)." >&2
   exit 1
@@ -218,7 +213,7 @@ if [ "$I_KNOW" != "1" ]; then
   cat <<MSG >&2
 Preflight passed.
 
-This command will DESTRUCTIVELY OVERWRITE LOCAL:
+This command will DESTRUCTIVELY OVERWRITE the local stack $LOCAL_PROJECT:
   - Postgres database: projekt_manager (all tables dropped and recreated)
   - Emulator bucket:   $LOCAL_BUCKET (objects absent on VPS get a delete
                        marker; invoice PDFs are locked for
@@ -240,7 +235,7 @@ echo "[5/10] Dumping VPS state..."
 # db.sql and bucket/ under $REMOTE_TMP on the VPS.
 REMOTE_DUMP_STARTED=1
 ssh "$SSH_TARGET" \
-  "REMOTE_TMP='$REMOTE_TMP' MC_IMAGE='$STORAGE_EMULATOR_MC_IMAGE' COMPOSE_PROJECT='$COMPOSE_PROJECT' bash -s" \
+  "REMOTE_TMP='$REMOTE_TMP' MC_IMAGE='$STORAGE_EMULATOR_MC_IMAGE' COMPOSE_PROJECT='$VPS_PROJECT' bash -s" \
   < "$REMOTE_SCRIPT"
 
 echo "[6/10] Transferring from VPS..."
@@ -252,9 +247,9 @@ echo "[7/10] Re-wrapping DEK envelopes to the dev recipient (on VPS)..."
 # plaintext DEK never leaves it. The UPDATEs land after the dump in
 # db.sql, so the restore applies them in the same psql pass.
 vps_envelopes=$(ssh "$SSH_TARGET" \
-  "docker exec ${COMPOSE_PROJECT}-db-1 psql -U pm -d projekt_manager -tAc 'SELECT COUNT(*) FROM attachments WHERE wrapped_dek IS NOT NULL;'")
+  "docker exec ${VPS_PROJECT}-db-1 psql -U pm -d projekt_manager -tAc 'SELECT COUNT(*) FROM attachments WHERE wrapped_dek IS NOT NULL;'")
 ssh "$SSH_TARGET" \
-  "COMPOSE_PROJECT='$COMPOSE_PROJECT' AGE_CONTAINER='${COMPOSE_PROJECT}-app-1' BINARY_AGE_IDENTITY_PATH='$VPS_AGE_IDENTITY_PATH' TARGET_RECIPIENT='$DEV_AGE_RECIPIENT' bash -s" \
+  "COMPOSE_PROJECT='$VPS_PROJECT' AGE_CONTAINER='${VPS_PROJECT}-app-1' BINARY_AGE_IDENTITY_PATH='$VPS_AGE_IDENTITY_PATH' TARGET_RECIPIENT='$DEV_AGE_RECIPIENT' bash -s" \
   < "$REWRAP_SCRIPT" > "$LOCAL_TMP/rewrap.sql"
 # Catches a re-wrap that stopped short: a row left out would keep an
 # envelope dev cannot open, and nothing later would say so. A concurrent
@@ -282,12 +277,12 @@ echo "[8/10] Restoring local database..."
 # pg_terminate_backend would crash the tsx watch process and force a
 # manual `npm run dev` restart on every sync. Same contract the prod
 # side relies on in scripts/ops/sync-restore-vps.sh.
-docker exec "${COMPOSE_PROJECT}-db-1" \
+docker exec "${LOCAL_PROJECT}-db-1" \
   psql -U pm -d postgres -tAc \
   "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='projekt_manager' AND pid <> pg_backend_pid();" \
   >/dev/null
 
-docker exec -i "${COMPOSE_PROJECT}-db-1" \
+docker exec -i "${LOCAL_PROJECT}-db-1" \
   psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 --quiet \
   < "$LOCAL_TMP/db.sql" >/dev/null
 
@@ -296,7 +291,7 @@ docker exec -i "${COMPOSE_PROJECT}-db-1" \
 # hidden row's delete-markered object arrives without bytes. The
 # attachments_storage_usage_delta trigger keeps the usage side-table
 # consistent.
-docker exec "${COMPOSE_PROJECT}-db-1" \
+docker exec "${LOCAL_PROJECT}-db-1" \
   psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 -tAc \
   "DELETE FROM attachments WHERE status = 'hidden';" \
   >/dev/null
@@ -309,7 +304,7 @@ echo "[9/10] Restoring local object storage..."
 # versions and delete markers only, and emits the UPDATEs that point
 # version_id / thumb_version_id at the emulator versions — the B2 ids from
 # the dump mean nothing here. Connection values were read in [4/10].
-docker exec -i "${COMPOSE_PROJECT}-db-1" \
+docker exec -i "${LOCAL_PROJECT}-db-1" \
   psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 -tA -F $'\t' \
   < "$REPO_DIR/scripts/ops/restore-bucket-objects.sql" > "$LOCAL_TMP/objects.tsv"
 B2_ENDPOINT="$LOCAL_STORAGE_ENDPOINT" \
@@ -321,7 +316,7 @@ INVOICE_OBJECT_LOCK_DAYS="$DEV_INVOICE_LOCK_DAYS" \
 OBJECTS_TSV="$LOCAL_TMP/objects.tsv" \
   python3 "$REPO_DIR/scripts/ops/restore-bucket-objects.py" > "$LOCAL_TMP/versionids.sql"
 if [ -s "$LOCAL_TMP/versionids.sql" ]; then
-  docker exec -i "${COMPOSE_PROJECT}-db-1" \
+  docker exec -i "${LOCAL_PROJECT}-db-1" \
     psql -U pm -d projekt_manager -v ON_ERROR_STOP=1 --quiet \
     < "$LOCAL_TMP/versionids.sql" >/dev/null
 fi

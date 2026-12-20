@@ -48,6 +48,8 @@ VPS (over SSH)                                    operator workstation
 
 ## Run
 
+The target is the dev stack of the checkout you run it from; without one running, the script refuses.
+
 ```bash
 # Preflight only — refuses without the flag
 ./scripts/sync-vps-to-dev.sh
@@ -71,7 +73,7 @@ Overrides via env:
 5. `rsync -az` the VPS temp directory down to local.
 6. On VPS: [`rewrap-dek-envelopes.sh`](../../scripts/ops/rewrap-dek-envelopes.sh) re-wraps every DEK envelope to the dev `BINARY_AGE_RECIPIENT`; the UPDATEs are appended to the dump. Aborts unless every envelope was re-wrapped.
 7. Locally: `pg_terminate_backend` on every `projekt_manager` connection except our own, `psql -v ON_ERROR_STOP=1 < db.sql`, then drop `hidden` rows.
-8. Locally: [`restore-bucket-objects.py`](../../scripts/ops/restore-bucket-objects.py) writes the pulled bucket into the local emulator (root creds from the local `storage` container) and repoints `version_id` / `thumb_version_id` at the new versions.
+8. Locally: [`restore-bucket-objects.py`](../../scripts/ops/restore-bucket-objects.py) writes the pulled bucket into the local emulator (address and root creds from the local `storage` container) and repoints `version_id` / `thumb_version_id` at the new versions.
 9. Trap-based cleanup: removes `/tmp/pm-rsync-<ts>/` on both ends regardless of outcome.
 
 ### Binaries
@@ -87,7 +89,7 @@ The VPS-side dump holds a consistent snapshot (pg_dump's default single-transact
 ## What gets overwritten
 
 - Local Postgres database `projekt_manager` — every table dropped and recreated.
-- Local emulator bucket `projekt-manager` — every synced object written as a new version; objects absent on VPS get a delete marker.
+- Local emulator bucket (`STORAGE_BUCKET`) — every synced object written as a new version; objects absent on VPS get a delete marker.
 
 Untouched: local filesystem, `.env`, VAPID private key under `data/.vapid/`, any `npm run dev` process state (but its open connections are terminated).
 
