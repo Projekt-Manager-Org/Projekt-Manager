@@ -44,7 +44,9 @@ import { useInFlight } from '@/hooks/useInFlight';
 import { LockFieldset } from '@/ui/common/LockFieldset';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import { useInvoiceStore } from '@/state/invoiceStore';
+import { decimalInputValue, parseDecimalInput } from '@/ui/utils/decimalInput';
 import { dateInputValue } from '../dateInputValue';
+import { InvoiceLineNumberInput } from './InvoiceLineNumberInput';
 import styles from './InvoiceSection.module.css';
 
 const TITLE_ID = 'invoice-draft-form-title';
@@ -102,9 +104,9 @@ function linesFromInvoice(inv: Invoice): LineDraft[] {
   if (inv.lines.length === 0) return [emptyLine()];
   return inv.lines.map((l) => ({
     description: l.description,
-    quantity: String(l.quantity),
+    quantity: decimalInputValue(l.quantity),
     unit: l.unit,
-    unitPrice: String(l.unitPrice),
+    unitPrice: decimalInputValue(l.unitPrice),
     taxRate: String(l.taxRate),
   }));
 }
@@ -119,26 +121,32 @@ function recipientFromInvoice(inv: Invoice): RecipientDraft {
   };
 }
 
-function parseNumber(value: string): number {
-  const n = Number(value.replace(',', '.'));
-  return Number.isFinite(n) ? n : 0;
+/**
+ * A typed quantity or unit price; `null` is no number (AC-822). Empty counts as
+ * 0, which the server refuses as a quantity (AC-686).
+ */
+function parseLineNumber(text: string): number | null {
+  return text.trim() === '' ? 0 : parseDecimalInput(text);
 }
 
-function toWireLines(lines: LineDraft[]): InvoiceLineInput[] {
-  return lines
-    .filter((l) => l.description.trim().length > 0 || parseNumber(l.unitPrice) !== 0)
-    .map((l) => {
-      const quantity = parseNumber(l.quantity);
-      const unitPrice = parseNumber(l.unitPrice);
-      const taxRate = parseNumber(l.taxRate);
-      return {
-        description: l.description.trim(),
-        quantity,
-        unit: l.unit.trim(),
-        unitPrice,
-        taxRate,
-      };
+/** `null` while a line holds a quantity or unit price that is no number. */
+function toWireLines(lines: LineDraft[]): InvoiceLineInput[] | null {
+  const wire: InvoiceLineInput[] = [];
+  for (const l of lines) {
+    const description = l.description.trim();
+    const quantity = parseLineNumber(l.quantity);
+    const unitPrice = parseLineNumber(l.unitPrice);
+    if (quantity === null || unitPrice === null) return null;
+    if (description.length === 0 && unitPrice === 0) continue;
+    wire.push({
+      description,
+      quantity,
+      unit: l.unit.trim(),
+      unitPrice,
+      taxRate: Number(l.taxRate),
     });
+  }
+  return wire;
 }
 
 function toWireRecipient(r: RecipientDraft): InvoiceRecipientSnapshot {
@@ -214,17 +222,18 @@ export function InvoiceDraftForm({
   // Read-only totals preview, recomputed while typing (ui/invoices.md
   // §8.16.2). The server derives them on every write (AC-685) and
   // remains authoritative.
-  // `null` while a typed value overflows a double; the server rejects it.
+  // `null` while a typed value is no number (AC-822) or a total overflows a
+  // double; the server rejects the latter.
   const previewTotals = useMemo(() => {
-    const derived = toWireLines(lines).map(deriveInvoiceLine);
+    const derived = toWireLines(lines)?.map(deriveInvoiceLine);
+    if (!derived) return null;
     if (!derived.every((l) => Number.isFinite(l.lineTotal))) return null;
     const totals = computeInvoiceTotals(derived, taxMode);
     return invoiceTotalsAreFinite(totals) ? totals : null;
   }, [lines, taxMode]);
 
   const allowedRates = taxRatesFor(taxMode);
-  const rateInvalid = (line: { taxRate: string }) =>
-    !allowedRates.includes(parseNumber(line.taxRate));
+  const rateInvalid = (line: { taxRate: string }) => !allowedRates.includes(Number(line.taxRate));
   // A line keeps a rate the mode does not allow until the user picks one.
   const rateOptions = (line: { taxRate: string }) => [
     ...(rateInvalid(line) ? [line.taxRate] : []),
@@ -234,16 +243,15 @@ export function InvoiceDraftForm({
   const handleSave = async () => {
     setErrorMessage(null);
 
-    // A rate the mode does not allow (a 0 % line switched to Regulär)
-    // carries its inline error; the server would reject it (AC-686).
-    // Focus the first one so the error is in view.
-    const invalidIdx = lines.findIndex(rateInvalid);
-    if (invalidIdx !== -1) {
-      document.getElementById(`invoice-line-tax-rate-${invalidIdx}`)?.focus();
+    // A rate the mode does not allow (AC-726) and a quantity or price that
+    // is no number (AC-822) carry their inline error. Focus the first one
+    // so the error is in view.
+    const wireLines = toWireLines(lines);
+    if (wireLines === null || lines.some(rateInvalid)) {
+      dialogRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
 
-    const wireLines = toWireLines(lines);
     const wirePerformanceDate = performanceDate ? performanceDate : null;
 
     // Client-side aggregate validation: block the submit if no line
@@ -427,13 +435,12 @@ export function InvoiceDraftForm({
                             />
                           </td>
                           <td>
-                            <input
-                              className={styles.formInput}
+                            <InvoiceLineNumberInput
                               value={line.quantity}
-                              onChange={(e) => updateLine(idx, { quantity: e.target.value })}
-                              inputMode="decimal"
-                              aria-label={STRINGS.invoices.formLineQuantity}
-                              data-testid={`invoice-line-quantity-input${suffix}`}
+                              invalid={parseLineNumber(line.quantity) === null}
+                              onChange={(quantity) => updateLine(idx, { quantity })}
+                              label={STRINGS.invoices.formLineQuantity}
+                              testId={`invoice-line-quantity-input${suffix}`}
                             />
                           </td>
                           <td>
@@ -446,13 +453,12 @@ export function InvoiceDraftForm({
                             />
                           </td>
                           <td>
-                            <input
-                              className={styles.formInput}
+                            <InvoiceLineNumberInput
                               value={line.unitPrice}
-                              onChange={(e) => updateLine(idx, { unitPrice: e.target.value })}
-                              inputMode="decimal"
-                              aria-label={STRINGS.invoices.formLineUnitPrice}
-                              data-testid={`invoice-line-unit-price-input${suffix}`}
+                              invalid={parseLineNumber(line.unitPrice) === null}
+                              onChange={(unitPrice) => updateLine(idx, { unitPrice })}
+                              label={STRINGS.invoices.formLineUnitPrice}
+                              testId={`invoice-line-unit-price-input${suffix}`}
                             />
                           </td>
                           <td>
@@ -460,7 +466,6 @@ export function InvoiceDraftForm({
                               className={styles.formSelect}
                               value={line.taxRate}
                               onChange={(e) => updateLine(idx, { taxRate: e.target.value })}
-                              id={`invoice-line-tax-rate-${idx}`}
                               aria-label={STRINGS.invoices.formLineTaxRate}
                               aria-invalid={rateInvalid(line) || undefined}
                               aria-describedby={

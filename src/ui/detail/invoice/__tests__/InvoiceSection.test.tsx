@@ -19,6 +19,10 @@
  * That the server refuses and changes nothing is pinned in
  * `src/server/__tests__/stale-write.test.ts`.
  *
+ * AC-821, AC-822: quantity and unit price in German notation; a value that is
+ * no number is marked and not saved. The notation itself is pinned in
+ * `src/ui/utils/__tests__/decimalInput.test.ts`.
+ *
  * AC-757: the draft form and the cancel dialog are locked while their
  * request is in flight.
  *
@@ -29,7 +33,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
 import type { ApiResult, InvoiceCancelResult } from '@/api/client';
@@ -308,12 +312,94 @@ describe('InvoiceSection — draft editor totals preview', () => {
 
     const quantity = screen.getAllByTestId(/^invoice-line-quantity-input/)[0]!;
     const unitPrice = screen.getAllByTestId(/^invoice-line-unit-price-input/)[0]!;
-    await userEvent.clear(quantity);
-    await userEvent.type(quantity, '1e200');
-    await userEvent.clear(unitPrice);
-    await userEvent.type(unitPrice, '1e200');
+    // Each is a finite double, their product is not.
+    fireEvent.change(quantity, { target: { value: '9'.repeat(200) } });
+    fireEvent.change(unitPrice, { target: { value: '9'.repeat(200) } });
 
     expect(screen.getByTestId('invoice-totals-net')).toHaveTextContent('—');
+  });
+});
+
+describe('InvoiceSection — quantity and unit price entry', () => {
+  const quantity = () => screen.getByTestId('invoice-line-quantity-input');
+  const unitPrice = () => screen.getByTestId('invoice-line-unit-price-input');
+  const save = () => userEvent.click(screen.getByTestId('invoice-form-save'));
+  const sentLine = () => vi.mocked(invoicesApi.updateDraft).mock.calls[0]![2].lines![0]!;
+
+  beforeEach(() => {
+    vi.mocked(invoicesApi.updateDraft).mockReset();
+    vi.mocked(invoicesApi.updateDraft).mockResolvedValue({ ok: true, data: makeDraft() });
+  });
+
+  async function openDraft(line: { quantity: number; unitPrice: number }) {
+    const draft = makeDraft();
+    draft.lines = [{ ...draft.lines[0]!, ...line }];
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [draft], total: 1 } });
+    renderSection();
+    await screen.findByTestId('invoice-form');
+  }
+
+  async function retype(input: HTMLElement, text: string) {
+    await userEvent.clear(input);
+    await userEvent.type(input, text);
+  }
+
+  it('AC-821: sends and totals what was typed in German notation', async () => {
+    await openDraft({ quantity: 1, unitPrice: 1500 });
+    await retype(quantity(), '1.000');
+    await retype(unitPrice(), '1.250,50');
+    expect(screen.getByTestId('invoice-totals-net')).toHaveTextContent('1.250.500,00');
+
+    await save();
+    await waitFor(() => expect(invoicesApi.updateDraft).toHaveBeenCalledTimes(1));
+    expect(sentLine()).toMatchObject({ quantity: 1000, unitPrice: 1250.5 });
+  });
+
+  // Three decimals: with a decimal point, the pre-fill would read as thousands.
+  it('AC-821: saving an untouched draft sends its stored numbers', async () => {
+    await openDraft({ quantity: 1.125, unitPrice: 2.375 });
+    await save();
+    await waitFor(() => expect(invoicesApi.updateDraft).toHaveBeenCalledTimes(1));
+    expect(sentLine()).toMatchObject({ quantity: 1.125, unitPrice: 2.375 });
+  });
+
+  it.each([
+    { field: 'quantity', input: quantity, other: unitPrice },
+    { field: 'unit price', input: unitPrice, other: quantity },
+  ])('AC-822: marks a $field that is no number and does not save', async ({ input, other }) => {
+    await openDraft({ quantity: 2, unitPrice: 1500 });
+    await retype(input(), '12abc');
+
+    expect(input()).toHaveAttribute('aria-invalid', 'true');
+    expect(input()).toHaveAccessibleDescription(STRINGS.errors.invalidNumber);
+    expect(other()).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByTestId('invoice-totals-net')).toHaveTextContent('—');
+    await save();
+    expect(invoicesApi.updateDraft).not.toHaveBeenCalled();
+
+    await retype(input(), '12');
+    expect(input()).not.toHaveAttribute('aria-invalid');
+    await save();
+    await waitFor(() => expect(invoicesApi.updateDraft).toHaveBeenCalledTimes(1));
+  });
+
+  // Without a description or price the form leaves a line out of the save.
+  it('AC-822: a line without a description does not lose its unreadable price silently', async () => {
+    await openDraft({ quantity: 1, unitPrice: 1500 });
+    await userEvent.click(screen.getByRole('button', { name: STRINGS.invoices.formAddLine }));
+    await userEvent.type(screen.getByTestId('invoice-line-unit-price-input-1'), '12abc');
+    await save();
+    expect(invoicesApi.updateDraft).not.toHaveBeenCalled();
+  });
+
+  it('AC-822: an empty price counts as 0', async () => {
+    await openDraft({ quantity: 1, unitPrice: 1500 });
+    await userEvent.click(screen.getByRole('button', { name: STRINGS.invoices.formAddLine }));
+    await userEvent.type(screen.getByTestId('invoice-line-description-input-1'), 'Kulanz');
+    await save();
+    await waitFor(() => expect(invoicesApi.updateDraft).toHaveBeenCalledTimes(1));
+    const sent = vi.mocked(invoicesApi.updateDraft).mock.calls[0]![2].lines!;
+    expect(sent[1]).toMatchObject({ description: 'Kulanz', unitPrice: 0 });
   });
 });
 

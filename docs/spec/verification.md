@@ -269,6 +269,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-753** `[vis]`: The Meine Projekte view lists the worker's assigned projects under `Heute` (a planned date is today, or the planned span covers today), `Demnächst` (planned start after today) and `Weitere` (the rest); each group by planned start, undated last.
 - **AC-754** `[crit]`: If a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
 - **AC-755** `[crit]`: If a user's change fails, the system shows a German error message.
+- **AC-821** `[crit]`: The system shows and reads a decimal number in an input field in German notation: a comma is the decimal separator; dots that group the whole part in threes are thousands separators (`12.500`); otherwise a single dot is the decimal separator (`12.50`, `0.125`). A trailing `€` is ignored. Any other text is not a number and is not stored.
 - **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
 - **AC-758** `[vis]`: When the user presses Escape, the system closes the topmost open dialog or side panel and discards its unsaved input.
 - **AC-759** `[vis]`: When the user presses Enter in a single-line field of a create or edit dialog, the system submits the dialog.
@@ -585,6 +586,7 @@ Drafts:
 - **AC-686** `[crit]`: If a draft save violates an invoice field constraint ([data-model.md §5.15](data-model.md#515-invoice-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-726** `[vis]`: While a draft form under `Regulär` holds a 0 % line, the form marks that line's rate with a German message and does not save the draft.
 - **AC-731** `[vis]`: If a user saves a draft form without a line that has a description and a price other than 0, the form says so in German and does not save the draft.
+- **AC-822** `[crit]`: While a draft form's line holds a quantity or price that is not a number ([AC-821](#1515-navigation-and-interaction)), the form marks that field with a German message, shows no totals and does not save the draft. An empty price counts as 0.
 - **AC-687** `[crit]`: When a user discards an invoice draft, the system deletes it.
 
 Customer corrections:

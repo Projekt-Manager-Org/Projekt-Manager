@@ -27,6 +27,7 @@ import { buildProjectBundleFilename } from '@/domain/filename';
 import { ActivityFeed } from '@/ui/audit/ActivityFeed';
 import { NotPermittedView } from '@/ui/common/NotPermittedView';
 import { CustomerEditForm } from '@/ui/management/CustomerEditForm';
+import { decimalInputValue, parseDecimalInput } from '@/ui/utils/decimalInput';
 import { PhotoGallery } from './PhotoGallery';
 import { BinaryList } from './BinaryList';
 import { Papierkorb } from './Papierkorb';
@@ -541,6 +542,7 @@ export function ProjectDetailPage() {
               readOnly={!canUpdate || isArchived}
               testId="project-value-edit"
               onCommit={(value) => updateProject(project.id, { estimatedValue: value })}
+              onUnreadable={() => reportMutationError(STRINGS.errors.invalidNumber)}
             />
           </div>
           <div className={styles.coreFieldFull}>
@@ -805,13 +807,15 @@ function InlineNumberField({
   readOnly,
   testId,
   onCommit,
+  onUnreadable,
 }: {
   initial: number | null;
   readOnly: boolean;
   testId: string;
   onCommit: (next: number | null) => Promise<boolean>;
+  onUnreadable: () => void;
 }) {
-  const initialText = initial != null ? String(initial) : '';
+  const initialText = initial != null ? decimalInputValue(initial) : '';
   const [draft, setDraft] = useState(initialText);
   const [lastSeen, setLastSeen] = useState(initialText);
   const stored = useRef(initialText);
@@ -826,8 +830,14 @@ function InlineNumberField({
   const commit = () => {
     const trimmed = draft.trim();
     if (trimmed === lastSeen) return;
-    const parsed = trimmed ? parseFloat(trimmed.replace(',', '.')) : null;
-    if (Number.isNaN(parsed)) {
+    const parsed = trimmed ? parseDecimalInput(trimmed) : null;
+    if (trimmed && parsed === null) {
+      // Not a number: a failed change (AC-754, AC-755).
+      setDraft(lastSeen);
+      onUnreadable();
+      return;
+    }
+    if (parsed === initial) {
       setDraft(lastSeen);
       return;
     }

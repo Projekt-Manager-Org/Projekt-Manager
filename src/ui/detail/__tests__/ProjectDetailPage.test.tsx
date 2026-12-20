@@ -22,6 +22,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult } from '@/api/client';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
+import { STRINGS } from '@/config/strings';
 import type { Attachment, Customer, Project } from '@/domain/types';
 import type { Invoice } from '@/domain/invoice';
 
@@ -467,6 +468,59 @@ function makeAttachment(overrides: Partial<Attachment>): Attachment {
     ...overrides,
   };
 }
+
+// The notation itself is pinned in src/ui/utils/__tests__/decimalInput.test.ts.
+describe('ProjectDetailPage — estimated value entry (AC-821)', () => {
+  const valueInput = () => screen.findByTestId('project-value-edit');
+
+  beforeEach(() => {
+    vi.mocked(projectApi.update).mockReset();
+    vi.mocked(projectApi.update).mockResolvedValue({ ok: true, data: makeProject() });
+    setAuthUser(['owner']);
+  });
+
+  it('sends what was typed in German notation', async () => {
+    renderAt('/projects/p-42');
+    const input = await valueInput();
+    await userEvent.clear(input);
+    await userEvent.type(input, '8.500,00');
+    await userEvent.tab();
+
+    await waitFor(() =>
+      expect(projectApi.update).toHaveBeenCalledExactlyOnceWith('p-42', { estimatedValue: 8500 }),
+    );
+  });
+
+  it('shows the stored value with a decimal comma', async () => {
+    const project = makeProject({ estimatedValue: 15000.5 });
+    projectGetMock.mockResolvedValue({ ok: true, data: project });
+    useProjectStore.setState({ projects: [project] });
+    renderAt('/projects/p-42');
+    expect(await valueInput()).toHaveValue('15000,5');
+  });
+
+  it('shows the stored value again when the same number was typed with separators', async () => {
+    renderAt('/projects/p-42');
+    const input = await valueInput();
+    await userEvent.clear(input);
+    await userEvent.type(input, '15.000,00');
+    await userEvent.tab();
+
+    expect(input).toHaveValue('15000');
+  });
+
+  it('AC-754, AC-755: a value that is no number is not sent, and the stored one returns with a message', async () => {
+    renderAt('/projects/p-42');
+    const input = await valueInput();
+    await userEvent.clear(input);
+    await userEvent.type(input, '12abc');
+    await userEvent.tab();
+
+    expect(input).toHaveValue('15000');
+    expect(useProjectStore.getState().mutationError).toBe(STRINGS.errors.invalidNumber);
+    expect(projectApi.update).not.toHaveBeenCalled();
+  });
+});
 
 describe('ProjectDetailPage — archived project (AC-820)', () => {
   it('AC-820: shows that the project is archived', async () => {
