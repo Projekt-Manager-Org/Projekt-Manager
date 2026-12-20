@@ -3,7 +3,9 @@ import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 import { build as esbuildBuild } from 'esbuild';
 import { execSync } from 'child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'path';
+import { parseEnv } from 'node:util';
 import { brandAppShell } from './src/build/brandAppShell.ts';
 
 /**
@@ -136,6 +138,13 @@ function buildServiceWorker(): Plugin {
   };
 }
 
+// Ports of this checkout (#1377). `PORT` counts only from the file: a tool
+// that starts Vite may export its own port under that name.
+const envFile = path.resolve(import.meta.dirname, '.env');
+const dotenv = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
+const devPort = process.env.VITE_DEV_PORT || dotenv.VITE_DEV_PORT;
+const apiTarget = process.env.VITE_API_PROXY_TARGET || `http://localhost:${dotenv.PORT || 3000}`;
+
 export default defineConfig({
   plugins: [react(), stripTestAttributes(), buildServiceWorker(), brandAppShell()],
   // `JSON.stringify` so Vite inlines the value as a string literal at
@@ -167,22 +176,16 @@ export default defineConfig({
     // Loopback only: the dev server is no security boundary, so it must
     // not be on the LAN (#826). Same address as the Fastify backend.
     host: '127.0.0.1',
-    // `VITE_DEV_PORT` / `VITE_API_PROXY_TARGET` let Playwright spawn
-    // an isolated client + backend on non-default ports without
-    // colliding with a developer's running dev server. Without the
-    // isolation, `npx playwright test` and `npm run dev` share one
-    // database (and one API), producing races that show up as
-    // intermittent "visual regression" / "missing data" failures.
-    // See playwright.config.ts `webServer` for the paired override.
+    // Playwright overrides `VITE_DEV_PORT` / `VITE_API_PROXY_TARGET` to run
+    // an isolated client + backend next to a developer's `npm run dev`; see
+    // the `webServer` in playwright.config.ts.
     //
-    // `strictPort: true` is important under Playwright: if 5174 is
-    // already in use (e.g. two E2E runs overlap) vite would silently
-    // pick the next free port, and Playwright would wait for the
-    // configured URL to answer until it times out.
-    port: Number(process.env.VITE_DEV_PORT) || 5173,
-    strictPort: Boolean(process.env.VITE_DEV_PORT),
+    // `strictPort`: on a taken port Vite would silently pick the next one,
+    // and the expected URL would show another checkout's app.
+    port: Number(devPort) || 5173,
+    strictPort: true,
     proxy: {
-      '/api': process.env.VITE_API_PROXY_TARGET || 'http://localhost:3000',
+      '/api': apiTarget,
     },
   },
 });
