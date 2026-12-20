@@ -22,6 +22,8 @@ Every criterion carries exactly one tier marker:
 | In the wiring: live updates, cross-view navigation, viewport breakpoints, real browser APIs | E2E               |
 | In the server: API, persistence, background jobs                                            | Integration       |
 
+**Exception: a save that can lose data without the server noticing,** because the wrong request is valid too, gets a component test of what the form sends and an integration test of what the server stores. The request between them gets one E2E test per API call, not per AC ([ADR-0014](../adr/0014-ac-tier-system-critical-vs-design.md#updates)).
+
 **IDs.** An ID's meaning never changes, and an ID is never reused.
 
 - Split → the old ID retires; every part gets a new ID.

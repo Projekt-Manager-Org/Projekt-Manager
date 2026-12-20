@@ -1,7 +1,7 @@
 # ADR-0014: AC tier system — critical, design, and infra coverage
 
 - **Status:** Accepted
-- **Date:** 2026-04-12 (original); updated 2026-04-14, 2026-04-15, 2026-10-21, 2026-11-21, 2026-11-26, 2026-12-03, 2026-12-18 (see [Updates](#updates))
+- **Date:** 2026-04-12 (original); updated 2026-04-14, 2026-04-15, 2026-10-21, 2026-11-21, 2026-11-26, 2026-12-03, 2026-12-18, 2026-12-20 (see [Updates](#updates))
 - **Confidence:** High
 
 ## Context
@@ -111,6 +111,7 @@ The check counted any mention in a test file. A comment inside an unrelated test
 - **One test layer per AC,** chosen by where the failure lives: one component or module → unit or component test, at PR time; wiring → e2e; the server (API, persistence, background jobs) → integration. The table is in the [verification.md legend](../spec/verification.md#15-acceptance-criteria).
 - **Coverage is a test naming the AC, whatever its tier.** `scripts/check-traceability.sh` no longer requires an e2e spec for `[vis]`; a demo recording covers no tier, as no CI workflow runs it. Supersedes [2026-11-26](#2026-11-26--vis-coverage-is-an-e2e-spec).
 - **Visual quality** is a timeboxed manual walk on staging before promoting to the real deployment, over the slices the promotion touches. It looks for minor flaws and inconveniences only: a manual walk is unreliable by nature, so whatever blocks or misleads a user is a `[crit]` AC with a test.
+- **Exception (2026-12-20): a save that can lose data without the server noticing,** because the wrong request is valid too, has two tests: component for what the form sends, integration for what the server stores. Only e2e covers both, and it runs nightly, not on pull requests: in the Projects pilot, an edit that wiped another field passed every PR check. The component test mocks the API client and the integration test skips it, so one e2e test per API call covers the request between them.
 
 Considered: a Playwright UI-mode walk instead of a manual one. Ruled out: Playwright drives the local stack, not staging, and a deleted AC takes its e2e walk with it — nothing would be left to replay.
 
