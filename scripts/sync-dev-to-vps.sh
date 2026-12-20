@@ -97,10 +97,9 @@ for arg in "$@"; do
   esac
 done
 
-# Clean up temp on both ends on any exit — including preflight failures, where
-# $LOCAL_TMP hasn't been created yet (the `|| true` absorbs that).
+# Clean up temp on both ends on any exit.
 cleanup() {
-  rm -rf "$LOCAL_TMP" 2>/dev/null || true
+  rm -rf "$LOCAL_TMP" || echo "WARN: could not remove $LOCAL_TMP — remove it by hand." >&2
   ssh -o BatchMode=yes "$SSH_TARGET" "rm -rf $REMOTE_TMP" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -375,12 +374,15 @@ mkdir -p "$LOCAL_TMP/bucket"
 # Run mc in a throwaway container joined to the dev compose network so
 # `storage:9000` resolves. --remove on the target (a local dir) keeps it an
 # exact mirror of the bucket even across repeated runs of this script.
+# Runs as the caller, as in sync-dump-vps.sh: root-owned files would survive
+# the cleanup. $HOME is then unwritable, hence --config-dir.
 docker run --rm \
   --network "${LOCAL_PROJECT}_default" \
   -v "$LOCAL_TMP/bucket:/data" \
   -e MC_HOST_src="http://${LOCAL_EMULATOR_USER}:${LOCAL_EMULATOR_PASS}@storage:9000" \
+  --user "$(id -u):$(id -g)" \
   "$STORAGE_EMULATOR_MC_IMAGE" \
-  mirror --overwrite --remove "src/$LOCAL_BUCKET" /data >/dev/null
+  --config-dir /tmp/.mc mirror --overwrite --remove "src/$LOCAL_BUCKET" /data >/dev/null
 echo "      bucket: $(du -sh "$LOCAL_TMP/bucket" | awk '{print $1}') ($(find "$LOCAL_TMP/bucket" -type f | wc -l) files)"
 
 echo "[8/10] Transferring to VPS..."
