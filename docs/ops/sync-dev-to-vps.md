@@ -36,18 +36,20 @@ operator workstation                              VPS (over SSH)
 
 ## Preconditions
 
-| Requirement                                | Verify                                                                                                            |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `ssh hetzner` reachable as `deploy`        | `ssh -o BatchMode=yes hetzner true`                                                                               |
-| Local dev stack running (`db`, `storage`)  | `docker compose ps db storage`                                                                                    |
-| Local DB populated (seeds ran)             | `docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -tAc 'SELECT COUNT(*) FROM users;'` — must be ≥ 1 |
-| VPS deployed at a schema-compatible commit | Hash-compared automatically (`0000_baseline.sql`)                                                                 |
-| Local DB built from that baseline          | Checked automatically — the DB ledger's baseline hash must match the file                                         |
-| `python3-boto3` on the VPS host            | `ssh hetzner 'python3 -c "import boto3"'` ([server-setup.md § Software](server-setup.md#software))                |
+| Requirement                                | Verify                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `ssh hetzner` reachable as `deploy`        | `ssh -o BatchMode=yes hetzner true`                                                                     |
+| Local dev stack running (`db`, `storage`)  | `docker compose ps db storage`                                                                          |
+| Local DB populated (seeds ran)             | `docker compose exec db psql -U pm -d projekt_manager -tAc 'SELECT COUNT(*) FROM users;'` — must be ≥ 1 |
+| VPS deployed at a schema-compatible commit | Hash-compared automatically (`0000_baseline.sql`)                                                       |
+| Local DB built from that baseline          | Checked automatically — the DB ledger's baseline hash must match the file                               |
+| `python3-boto3` on the VPS host            | `ssh hetzner 'python3 -c "import boto3"'` ([server-setup.md § Software](server-setup.md#software))      |
 
 The schema check is exact-match on `src/server/db/migrations/0000_baseline.sql`. If it fails, [deploy the matching commit](manual-deploy.md) first, then retry.
 
 ## Run
+
+The source is the dev stack of the checkout you run it from; without one running, the script refuses.
 
 ```bash
 # Preflight only — refuses without the flag
