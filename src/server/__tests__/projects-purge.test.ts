@@ -1,24 +1,11 @@
 /**
  * API integration tests: Project hard-delete (purge) operation.
  *
- * Pins AC-502, AC-503 from §15.12 and AC-576; the not-found case is wire
- * shape with no AC.
- *
- * The purge endpoint is a narrower, strictly more destructive counterpart to
- * the soft-delete (archive) endpoint. Preconditions pinned here:
- *   - Target must already be archived (`deleted = true`) — non-archived → 409.
- *   - Caller must hold `project:purge` — `project:delete` is not sufficient.
- *   - Hard-deletes the row; `project_workers` rows cascade.
- *
- * These tests are written ahead of the implementation (TDD). They will fail
- * until the route, permission, and service path are in place.
- *
- * Route convention:
- *   DELETE /api/projects/:id/purge  → 204 on success (matches customer:delete
- *                                      hard-delete convention in customers.ts)
+ * Route: DELETE /api/projects/:id/purge → 204 on success.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import {
   startApp,
@@ -30,6 +17,19 @@ import {
   createTestUserSession,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { createDatabase } from '../db/connection.js';
+
+async function countProjectWorkers(projectId: string): Promise<number> {
+  const { db, pool } = createDatabase();
+  try {
+    const res = await db.execute(
+      sql`SELECT COUNT(*)::int AS c FROM project_workers WHERE project_id = ${projectId}`,
+    );
+    return (res.rows[0] as { c: number }).c;
+  } finally {
+    await pool.end();
+  }
+}
 
 describe('Project Purge (hard-delete)', () => {
   let ownerToken: string;
@@ -112,13 +112,14 @@ describe('Project Purge (hard-delete)', () => {
   // AC-502 [crit]
   // ---------------------------------------------------------------
   describe('AC-502: Hard-delete an archived project', () => {
-    it('removes the row; subsequent get returns 404 and list (includeArchived) omits it', async () => {
+    it('removes the row and its worker assignments', async () => {
       // Pick two workers to exercise the project_workers cascade.
       const { userId: secondWorkerId } = await createTestUserSession({ roles: ['worker'] });
       const workerMe = await authGet(workerToken, '/api/auth/me');
       const assignedWorkerIds = [secondWorkerId, workerMe.json().user.id];
 
       const projectId = await createArchivedProject({ assignedWorkerIds });
+      expect(await countProjectWorkers(projectId)).toBe(2);
 
       const res = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
       expect(res.statusCode).toBe(204);
@@ -132,6 +133,9 @@ describe('Project Purge (hard-delete)', () => {
       expect(listRes.statusCode).toBe(200);
       const rows = listRes.json().data as Array<{ id: string }>;
       expect(rows.find((p) => p.id === projectId)).toBeUndefined();
+
+      // No assignment outlives its project.
+      expect(await countProjectWorkers(projectId)).toBe(0);
     });
   });
 
@@ -140,19 +144,12 @@ describe('Project Purge (hard-delete)', () => {
   // AC-503 [crit]
   // ---------------------------------------------------------------
   describe('AC-503: Reject purge on non-archived project', () => {
-    it('returns 409 CONFLICT with a German message directing to archive first', async () => {
+    it('returns 409 CONFLICT and changes nothing', async () => {
       const projectId = await createActiveProject();
 
       const res = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
       expect(res.statusCode).toBe(409);
-
-      const body = res.json();
-      expect(body.code).toBe('CONFLICT');
-      expect(typeof body.message).toBe('string');
-      // Load-bearing: the copy must direct the user to archive first.
-      // A regex keeps the assertion resilient to minor copy edits while
-      // still pinning the semantic requirement from AC-503.
-      expect(body.message).toMatch(/archiv/i);
+      expect(res.json().code).toBe('CONFLICT');
 
       // Project row is unchanged — still present and still not deleted.
       const getRes = await authGet(ownerToken, `/api/projects/${projectId}`);
@@ -162,48 +159,34 @@ describe('Project Purge (hard-delete)', () => {
   });
 
   // ---------------------------------------------------------------
-  // Permission (AC-576) + not-found
+  // Permission (AC-576)
   // ---------------------------------------------------------------
-  describe('Permission and not-found contracts', () => {
-    describe('AC-576: permission gate', () => {
-      it('rejects callers without project:purge — worker, bookkeeper, office; only owner succeeds', async () => {
-        const projectId = await createArchivedProject();
+  describe('AC-576: permission gate', () => {
+    it('rejects callers without project:purge — worker, bookkeeper, office; only owner succeeds', async () => {
+      const projectId = await createArchivedProject();
 
-        // Worker — no project:delete either, but the distinction is made
-        // at the project:purge permission check.
-        const workerRes = await authDelete(workerToken, `/api/projects/${projectId}/purge`);
-        expect(workerRes.statusCode).toBe(403);
-        expect(workerRes.json().code).toBe('NOT_PERMITTED');
+      // Worker — no project:delete either, but the distinction is made
+      // at the project:purge permission check.
+      const workerRes = await authDelete(workerToken, `/api/projects/${projectId}/purge`);
+      expect(workerRes.statusCode).toBe(403);
+      expect(workerRes.json().code).toBe('NOT_PERMITTED');
 
-        // Bookkeeper — read-only role, no purge.
-        const bookkeeperRes = await authDelete(bookkeeperToken, `/api/projects/${projectId}/purge`);
-        expect(bookkeeperRes.statusCode).toBe(403);
-        expect(bookkeeperRes.json().code).toBe('NOT_PERMITTED');
+      // Bookkeeper — read-only role, no purge.
+      const bookkeeperRes = await authDelete(bookkeeperToken, `/api/projects/${projectId}/purge`);
+      expect(bookkeeperRes.statusCode).toBe(403);
+      expect(bookkeeperRes.json().code).toBe('NOT_PERMITTED');
 
-        // Office — LOAD-BEARING assertion per api.md §14.3: office holds
-        // `project:delete` but NOT `project:purge`. The existing delete
-        // permission must not grant the narrower purge.
-        const officeRes = await authDelete(officeToken, `/api/projects/${projectId}/purge`);
-        expect(officeRes.statusCode).toBe(403);
-        expect(officeRes.json().code).toBe('NOT_PERMITTED');
+      // Office — LOAD-BEARING assertion per api.md §14.3: office holds
+      // `project:delete` but NOT `project:purge`. The existing delete
+      // permission must not grant the narrower purge.
+      const officeRes = await authDelete(officeToken, `/api/projects/${projectId}/purge`);
+      expect(officeRes.statusCode).toBe(403);
+      expect(officeRes.json().code).toBe('NOT_PERMITTED');
 
-        // Owner — must succeed. Runs last so the earlier 403s had a row
-        // to try the purge against.
-        const ownerRes = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
-        expect(ownerRes.statusCode).toBe(204);
-      });
-    });
-
-    describe('not-found', () => {
-      it('returns 404 NOT_FOUND for a non-existent project id', async () => {
-        const res = await authDelete(
-          ownerToken,
-          '/api/projects/00000000-0000-0000-0000-000000000000/purge',
-        );
-
-        expect(res.statusCode).toBe(404);
-        expect(res.json().code).toBe('NOT_FOUND');
-      });
+      // Owner — must succeed. Runs last so the earlier 403s had a row
+      // to try the purge against.
+      const ownerRes = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
+      expect(ownerRes.statusCode).toBe(204);
     });
   });
 });

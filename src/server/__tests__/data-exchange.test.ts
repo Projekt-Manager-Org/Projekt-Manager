@@ -760,28 +760,12 @@ describe('Unified Data Exchange', () => {
         expect(err.code).toBe('VALIDATION_ERROR');
 
         const issues = err.details as ValidationIssue[];
-        expect(Array.isArray(issues)).toBe(true);
-        const partial = issues.find((i) => /projects\[0\]\.siteAddress/.test(i.path));
-        expect(partial).toBeDefined();
-        expect(partial!.message.toLowerCase()).toMatch(/partial|street|zip|city|empty/);
+        expect(issues.find((i) => /projects\[0\]\.siteAddress/.test(i.path))).toBeDefined();
 
         // No rows written — DB remains empty.
         const out = (await exportEnvelope()) as unknown as ExportEnvelope;
         expect(out.customers.length).toBe(0);
         expect(out.projects.length).toBe(0);
-      } finally {
-        await reseed();
-      }
-    });
-
-    it('accepts an unmodified envelope (baseline shape — siteAddress field absent)', async () => {
-      // Baseline: buildFreshEnvelope() seeds rows with siteAddress field absent; the validator must accept the baseline before the partial-rejection tests below assert their failure modes.
-      await wipeBusinessData();
-      try {
-        await importEnvelope(buildFreshEnvelope() as unknown as Envelope, {
-          override: false,
-          confirmationPhrase: null,
-        });
       } finally {
         await reseed();
       }

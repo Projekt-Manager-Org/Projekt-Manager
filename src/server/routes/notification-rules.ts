@@ -30,7 +30,7 @@ const RULE_BODY_SCHEMA = {
   },
 } as const;
 
-/** A create may carry its own id, so a retry after a lost response replays (AC-792). */
+/** A create may carry its own id, so a retry after a lost response replays (AC-811). */
 const RULE_CREATE_BODY_SCHEMA = {
   ...RULE_BODY_SCHEMA,
   properties: { ...RULE_BODY_SCHEMA.properties, id: { type: 'string', format: 'uuid' } },

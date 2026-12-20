@@ -141,7 +141,7 @@ function deriveTotals(lines: InvoiceLine[], mode: TaxMode): InvoiceTotals {
 }
 
 export interface CreateDraftInput {
-  /** Client-supplied, so a retry after a lost response replays (AC-791). */
+  /** Client-supplied, so a retry after a lost response replays (AC-811). */
   id?: string;
   projectId: string;
   lines?: InvoiceLineInput[];
@@ -275,7 +275,7 @@ export class InvoiceService {
 
     const clientId = input.id;
     if (clientId === undefined) return insert(crypto.randomUUID());
-    // A retry after a lost response replays the stored draft (AC-791, AC-127).
+    // A retry after a lost response replays the stored draft (AC-811, AC-127).
     return createIdempotent({
       preSelectRow: () => getInvoiceRowById(this.db, clientId),
       replayFromRow: async ({ invoice, projectArchived }) => {

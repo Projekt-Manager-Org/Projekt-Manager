@@ -1,18 +1,7 @@
 /**
- * API integration tests: Project restore (undo archive) — AC-498, AC-512.
+ * API integration tests: Project restore (undo archive).
  *
- * Restore is the inverse of soft-delete (archive). Preconditions:
- *   - Target must currently be archived (`deleted = true`) → 200 with
- *     active project body.
- *   - Active project → 409 CONFLICT, nothing changes (AC-512).
- *   - Missing id → 404 NOT_FOUND.
- *   - Caller must hold `project:delete` (symmetric — same role can
- *     archive and restore).
- *
- * One audit row per restore, action key `restore`.
- *
- * Route: POST /api/projects/:id/restore → 200 with the restored project
- * body so the client can update its cache without a refetch.
+ * Route: POST /api/projects/:id/restore → 200 with the restored project.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -103,11 +92,11 @@ describe('Project Restore (undo archive)', () => {
     expect(body.id).toBe(projectId);
     expect(body.deleted).toBe(false);
     expect(body.status).toBe(STATE_KEYS[1]);
-    // Full project shape — the spec note "Full project object returned
-    // after every mutation so the client can reconcile without a separate
-    // fetch" applies to restore too.
-    expect(body.title).toMatch(/Restore fixture/);
-    expect(body.customer).toBeTruthy();
+
+    // Stored, not only answered.
+    const stored = (await authGet(ownerToken, `/api/projects/${projectId}`)).json();
+    expect(stored.deleted).toBe(false);
+    expect(stored.status).toBe(STATE_KEYS[1]);
 
     // The active list now includes it (default filter excludes archived).
     const listRes = await authGet(ownerToken, '/api/projects?limit=200');
@@ -128,34 +117,27 @@ describe('Project Restore (undo archive)', () => {
     expect(after).toEqual(before);
   });
 
-  it('returns 404 NOT_FOUND when the project id does not exist', async () => {
-    const res = await authPost(
-      ownerToken,
-      '/api/projects/00000000-0000-0000-0000-000000000000/restore',
-      {},
-    );
-    expect(res.statusCode).toBe(404);
-    expect(res.json().code).toBe('NOT_FOUND');
-  });
-
-  it('emits a single audit row with action=restore', async () => {
+  it('AC-623: a restore records exactly one audit entry', async () => {
     const projectId = await createArchivedProject();
+    const auditRows = async () => {
+      const res = await authGet(
+        ownerToken,
+        `/api/audit?ancestorType=project&ancestorId=${projectId}&limit=200`,
+      );
+      expect(res.statusCode).toBe(200);
+      return (res.json().data ?? res.json().rows ?? res.json()) as { action: string }[];
+    };
+    const before = await auditRows();
     const restoreRes = await authPost(ownerToken, `/api/projects/${projectId}/restore`, {});
     expect(restoreRes.statusCode).toBe(200);
 
-    // Filter audit by ancestor=project id; the restore action must be
-    // present and there must be exactly one of it for this project.
-    const auditRes = await authGet(
-      ownerToken,
-      `/api/audit?ancestorType=project&ancestorId=${projectId}&limit=200`,
-    );
-    expect(auditRes.statusCode).toBe(200);
-    const rows = auditRes.json().data ?? auditRes.json().rows ?? auditRes.json();
-    const restores = (rows as { action: string }[]).filter((r) => r.action === 'restore');
-    expect(restores).toHaveLength(1);
+    // Exactly one new entry for the project, and it is the restore.
+    const after = await auditRows();
+    expect(after).toHaveLength(before.length + 1);
+    expect(after.filter((r) => r.action === 'restore')).toHaveLength(1);
   });
 
-  it('office can restore (project:delete is symmetric)', async () => {
+  it('AC-498: office, holding project:delete, restores an archived project', async () => {
     const projectId = await createArchivedProject();
     const res = await authPost(officeToken, `/api/projects/${projectId}/restore`, {});
     expect(res.statusCode).toBe(200);

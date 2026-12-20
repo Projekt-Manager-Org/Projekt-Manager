@@ -26,7 +26,7 @@ import type { ApiResult } from '@/api/client';
 import type { AuditEntry, AuditListResponse, AuditListParams } from '@/domain/audit';
 
 // Typed SSE bus mock — tests grab the registered handler for a given
-// event name and dispatch through it. Mirrors `projectSseSubscription.test.ts`.
+// event name and dispatch through it.
 type SseHandler = () => void;
 const sseHandlers = new Map<string, Set<SseHandler>>();
 const onSseEventMock = vi.fn((name: string, handler: SseHandler): (() => void) => {

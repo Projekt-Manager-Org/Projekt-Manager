@@ -455,7 +455,7 @@ export function EmailExtractModal({ onClose }: Props) {
                   value={projectNumber}
                   onChange={(e) => {
                     setProjectNumber(e.target.value);
-                    // The verdict re-runs on the next blur (AC-479).
+                    // The verdict re-runs on the next blur.
                     numberPreflight.reset();
                   }}
                   onBlur={() => void numberPreflight.check(numberToSave)}

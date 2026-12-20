@@ -272,7 +272,7 @@ export async function deactivateUser(userId: string): Promise<void> {
  * Make every `project_workers` insert for `userId` fail inside its
  * transaction — after the project row and its audit row are written — so
  * a rollback test has something to undo (AC-99, AC-623). The user must be
- * an active worker to pass the assignability check (AC-515). Returns the
+ * an active worker to pass the assignability check (AC-812). Returns the
  * cleanup. Safe here: each test file owns its database.
  */
 export async function failProjectWorkerInsertsFor(userId: string): Promise<() => Promise<void>> {

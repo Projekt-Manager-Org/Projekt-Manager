@@ -282,7 +282,7 @@ Common changes and where to look. The dependency direction in [Architecture Over
 6. **API client**: add a `supplierApi` block in `src/api/client.ts` (same shape as `projectApi`).
 7. **State**: `src/state/supplierStore.ts` (model on `projectStore.ts`, optimistic updates with rollback).
 8. **UI**: components under `src/ui/suppliers/`.
-9. **Tests**: domain in `src/domain/__tests__/`, integration in `src/server/__tests__/` (copy `projects-list.test.ts`), component in the feature's own `__tests__/` (e.g. `src/ui/detail/__tests__/`).
+9. **Tests**: domain in `src/domain/__tests__/`, integration in `src/server/__tests__/` (copy `projects-crud.test.ts`, each describe block creating its own fixture as its #600 block does), component in the feature's own `__tests__/` (e.g. `src/ui/detail/__tests__/`).
 10. **Seed**: extend the relevant loader under `src/server/seed/` (`seed/users.ts` for new user records; `business.ts` for customer/project-like entities that should flow through `ImportService`).
 11. **Spec**: update `docs/spec/data-model.md`, `docs/spec/verification.md`; a new permission goes in `docs/spec/api.md §14.3`.
 
@@ -455,7 +455,7 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 
 Contract: [verification.md §15.28](docs/spec/verification.md#1528-realtime-events); design: [ADR-0025](docs/adr/0025-realtime-ui-invalidation-via-sse.md). One SSE channel (`src/server/routes/events.ts`) carries payload-free invalidation hints; clients refetch.
 
-- **Server:** in-process bus `src/server/sse/bus.ts`; one typed emitter per event in `src/server/sse/emitters.ts`, called post-commit.
+- **Server:** in-process bus `src/server/sse/bus.ts`; one typed emitter per event in `src/server/sse/emitters.ts`, called post-commit. Every committed change to a project as the API returns it (the project, its workers, its customer, a user's name) emits `project_changed` once.
 - **Catalogue:** `src/config/sseEvents.ts`.
 - **Client:** `src/sse/client.ts` (`onSseEvent`); stores subscribe and refetch. A reconnect re-runs every handler; after a terminal close (a non-200 reconnect) the client probes the session, then reopens or hands over to session-expired handling.
 - **Session end:** each heartbeat re-validates the stream's session through `AuthService`; an ended session's stream closes (`src/server/routes/events.ts`).

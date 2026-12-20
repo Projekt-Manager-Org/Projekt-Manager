@@ -105,6 +105,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-119 | retired | —                                                                                  |
 | AC-122 | retired | —                                                                                  |
 | AC-123 | retired | —                                                                                  |
+| AC-124 | retired | —                                                                                  |
 | AC-125 | retired | —                                                                                  |
 | AC-126 | retired | —                                                                                  |
 | AC-128 | retired | —                                                                                  |
@@ -130,6 +131,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-150 | retired | —                                                                                  |
 | AC-151 | retired | —                                                                                  |
 | AC-152 | retired | —                                                                                  |
+| AC-153 | retired | —                                                                                  |
 | AC-154 | retired | —                                                                                  |
 | AC-155 | retired | —                                                                                  |
 | AC-156 | retired | —                                                                                  |
@@ -327,6 +329,21 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-434 | retired | —                                                                                  |
 | AC-435 | retired | —                                                                                  |
 | AC-445 | infra   | `scripts/binary-key/load-binary-key.sh` refuses a non-tmpfs target; runbook review |
+| AC-477 | retired | —                                                                                  |
+| AC-478 | retired | —                                                                                  |
+| AC-479 | retired | —                                                                                  |
+| AC-486 | retired | —                                                                                  |
+| AC-487 | retired | —                                                                                  |
+| AC-491 | retired | —                                                                                  |
+| AC-493 | retired | —                                                                                  |
+| AC-494 | retired | —                                                                                  |
+| AC-500 | retired | —                                                                                  |
+| AC-501 | retired | —                                                                                  |
+| AC-506 | retired | —                                                                                  |
+| AC-507 | retired | —                                                                                  |
+| AC-508 | retired | —                                                                                  |
+| AC-511 | retired | —                                                                                  |
+| AC-515 | retired | —                                                                                  |
 | AC-544 | retired | —                                                                                  |
 | AC-548 | retired | —                                                                                  |
 | AC-756 | retired | —                                                                                  |
@@ -335,3 +352,5 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-771 | infra   | deploy procedure — `scripts/deploy.sh`                                             |
 | AC-777 | retired | —                                                                                  |
 | AC-778 | retired | —                                                                                  |
+| AC-791 | retired | —                                                                                  |
+| AC-792 | retired | —                                                                                  |

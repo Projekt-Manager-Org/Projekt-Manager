@@ -72,7 +72,7 @@ export async function listAssignableWorkers(
 
 /**
  * The subset of `ids` that may be newly assigned to a project — the same
- * pool as `listAssignableWorkers` (AC-515). Unknown ids are absent.
+ * pool as `listAssignableWorkers` (AC-812). Unknown ids are absent.
  */
 export async function filterAssignableWorkerIds(
   db: TransactionalDatabase,

@@ -2,12 +2,10 @@
  * API integration tests — `project_changed` emission per call site
  * (issue #176, ADR-0025).
  *
- * The emit half of AC-277 (open project views show another session's
- * change): each project-mutation site emits exactly one
- * `project_changed` event post-commit to a subscribed `/api/events`
- * connection. Regression guards, not AC-277: a tx that aborts emits
- * nothing; failure isolation, post-commit and tx-abort are pinned
- * narrowly here (the broad
+ * Each project-mutation site emits exactly one `project_changed` event
+ * post-commit to a subscribed `/api/events` connection (ARCHITECTURE.md
+ * § Realtime Invalidation). A tx that aborts emits nothing; failure
+ * isolation, post-commit and tx-abort are pinned narrowly here (the broad
  * bus-level isolation lives in `attachments-sse-bus.test.ts`).
  *
  * Emitters under test:
@@ -362,7 +360,9 @@ function buildOverrideEnvelope(): Record<string, unknown> {
 // Tests.
 // ---------------------------------------------------------------------
 
-describe('AC-277: project_changed emission from every project-mutation site', () => {
+// ARCHITECTURE.md § Realtime Invalidation: every project change emits
+// project_changed once, post-commit (ADR-0025).
+describe('every project mutation emits project_changed once, post-commit', () => {
   let ownerToken: string;
   let db: Database;
   let pool: ReturnType<typeof createDatabase>['pool'];
@@ -384,7 +384,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // (1) ProjectCrudService.createProject — new row visible to every
   // project list / detail consumer.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectCrudService.createProject emits exactly one event', () => {
+  describe('ProjectCrudService.createProject emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a successful create', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -419,7 +419,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // project_workers join is not. Emission is on every successful
   // updateProject return.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectCrudService.updateProject (field-only branch) emits exactly one event', () => {
+  describe('ProjectCrudService.updateProject (field-only branch) emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a title/notes update', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -431,7 +431,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
       const conn = subscribeFake(bus);
       try {
         const res = await authPatch(ownerToken, `/api/projects/${projectId}`, {
-          title: 'Updated title for AC-277',
+          title: 'Updated title',
           notes: 'Field-only branch — no worker mutation.',
         });
         expect(res.statusCode).toBe(200);
@@ -453,7 +453,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // Without this arm a regression that gates emission on
   // `hasFieldUpdate` would silently drop the join change.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectCrudService.updateProject (assigned-worker-only branch) emits exactly one event', () => {
+  describe('ProjectCrudService.updateProject (assigned-worker-only branch) emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after writing only project_workers', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -483,7 +483,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // -------------------------------------------------------------------
   // (4) ProjectCrudService.deleteProject — soft-delete / archive.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectCrudService.deleteProject (archive) emits exactly one event', () => {
+  describe('ProjectCrudService.deleteProject (archive) emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a successful archive', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -506,7 +506,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // -------------------------------------------------------------------
   // (5) ProjectCrudService.restoreProject — un-archive.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectCrudService.restoreProject (un-archive) emits exactly one event', () => {
+  describe('ProjectCrudService.restoreProject (un-archive) emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a successful restore', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -532,7 +532,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // row. Always emits `project_changed` (the row is being deleted),
   // independently of whether the cascade also moved bytes.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectCrudService.purgeProject (hard delete) emits exactly one event', () => {
+  describe('ProjectCrudService.purgeProject (hard delete) emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a successful purge', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -559,7 +559,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // transition. Default-created projects start in `anfrage`; `angebot`
   // is the next state.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectTransitionService.transitionForward emits exactly one event', () => {
+  describe('ProjectTransitionService.transitionForward emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a +1 transition', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -585,7 +585,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // (8) ProjectTransitionService.transitionBackward — `-1` workflow
   // transition. Drive the project forward once, then back.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectTransitionService.transitionBackward emits exactly one event', () => {
+  describe('ProjectTransitionService.transitionBackward emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a -1 transition', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -618,7 +618,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // -------------------------------------------------------------------
   // (9) ProjectDatesService.updateDates — planned start / end edit.
   // -------------------------------------------------------------------
-  describe('AC-277: ProjectDatesService.updateDates emits exactly one event', () => {
+  describe('ProjectDatesService.updateDates emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a successful date edit', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -645,7 +645,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // CustomerService.updateCustomer — project reads carry the nested
   // customer, so an open project page must refetch after an edit.
   // -------------------------------------------------------------------
-  describe('AC-277: CustomerService.updateCustomer emits exactly one event', () => {
+  describe('#802: CustomerService.updateCustomer emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a customer edit', async () => {
       const bus = await loadBus();
       const customerId = await createCustomer(ownerToken);
@@ -694,7 +694,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // UserService — project reads carry each assigned worker's display
   // name, and a deleted user's assignments cascade away (AC-559).
   // -------------------------------------------------------------------
-  describe('AC-277: UserService emits exactly one event when an assigned worker changes', () => {
+  describe('#979: UserService emits exactly one event when an assigned worker changes', () => {
     it('a subscribed connection observes one project_changed event after renaming an assigned worker', async () => {
       const bus = await loadBus();
       const userId = await createAssignedWorker(ownerToken);
@@ -756,7 +756,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // even if multiple archived projects are purged atomically: observers
   // refetch the project list once, not per row.
   // -------------------------------------------------------------------
-  describe('AC-277: CustomerService.deleteCustomer (cascade with archived projects) emits exactly one event', () => {
+  describe('CustomerService.deleteCustomer (cascade with archived projects) emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event when the cascade purges an archived project', async () => {
       const bus = await loadBus();
       const customerId = await createCustomer(ownerToken);
@@ -783,7 +783,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // into a non-empty target. Exactly one `project_changed` per
   // successful import: one coarse signal is enough for every consumer.
   // -------------------------------------------------------------------
-  describe('AC-277: ImportService.import (override commit) emits exactly one event', () => {
+  describe('ImportService.import (override commit) emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a successful override', async () => {
       const bus = await loadBus();
 
@@ -819,7 +819,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
   // open). This branch emits alongside override —
   // both paths emit one signal post-commit.
   // -------------------------------------------------------------------
-  describe('AC-277: ImportService.import (empty-target commit) emits exactly one event', () => {
+  describe('ImportService.import (empty-target commit) emits exactly one event', () => {
     it('a subscribed connection observes one project_changed event after a successful empty-target import', async () => {
       const bus = await loadBus();
 
@@ -948,7 +948,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
 
   // (15) purgeProject of an archived project carrying a ready
   // attachment — both events fire.
-  describe('AC-277: purgeProject co-emits project_changed AND storage_usage_changed when bytes moved', () => {
+  describe('purgeProject co-emits project_changed AND storage_usage_changed when bytes moved', () => {
     it('a subscribed connection observes one of each event', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -976,7 +976,7 @@ describe('AC-277: project_changed emission from every project-mutation site', ()
 
   // (18) deleteCustomer whose archived project carried a ready
   // attachment — both events fire.
-  describe('AC-277: deleteCustomer co-emits project_changed AND storage_usage_changed when bytes moved', () => {
+  describe('deleteCustomer co-emits project_changed AND storage_usage_changed when bytes moved', () => {
     it('a subscribed connection observes one of each event', async () => {
       const bus = await loadBus();
       const customerId = await createCustomer(ownerToken);

@@ -4,7 +4,7 @@ import { useProjectManagementStore } from '@/state/projectManagementStore';
 export type NumberPreflightStatus = 'idle' | 'checking' | 'available' | 'taken';
 
 /**
- * Free / taken verdict for a project number (AC-478, AC-479). `check`
+ * Free / taken verdict for a project number (AC-815). `check`
  * asks the server; `reset` drops the verdict when the number changes.
  */
 export function useProjectNumberPreflight() {
@@ -31,7 +31,7 @@ export function useProjectNumberPreflight() {
       const results = await searchProjects(trimmed);
       // A later check or reset wins.
       if (myRequest !== requestRef.current) return;
-      // A failed lookup proves nothing: no verdict (AC-478).
+      // A failed lookup proves nothing: no verdict.
       if (results === null) setStatus('idle');
       else setStatus(results.some((p) => p.number === trimmed) ? 'taken' : 'available');
     },

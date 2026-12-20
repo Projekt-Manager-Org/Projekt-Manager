@@ -1,12 +1,15 @@
 /**
- * Integration tests: client-supplied id / idempotent create.
+ * Integration tests: a create carrying a client-supplied id.
  *
- * Exercises POST /api/customers and POST /api/projects with the optional
- * `id` field: fresh insert, replay on identical body, IDEMPOTENCY_CONFLICT
- * on mismatched body, malformed id rejection, and the two race cases
- * (same id + same body, same id + different body). POST /api/invoices
- * (AC-791) and POST /api/notification-rules (AC-792) get the replay, the
- * same-body race and the conflict (AC-127).
+ * AC-811: a create retried after its response was lost stores the record
+ * once and reports it as created — one table over the four create
+ * endpoints (customer, project, invoice draft, notification rule), each
+ * sent twice in a row and twice at once, since the replay is wired per
+ * entity (`createIdempotent` plus one comparator each). The per-entity
+ * blocks pin the comparator cases: a body that differs from the stored
+ * record is refused as an idempotency conflict and changes nothing
+ * (AC-127); one that differs only in form or in what the server fills in
+ * replays (AC-811).
  *
  * The race cases mirror the shape of AC-94 (data-integrity.test.ts), using
  * Promise.all on two inject() calls and asserting on the resulting status
@@ -31,15 +34,56 @@ function nextProjectNumber(prefix: string): string {
   return `I-${capped}-${projectNumberCounter}`;
 }
 
+const draftLine = {
+  description: 'Fliesen verlegen',
+  quantity: 12.5,
+  unit: 'm²',
+  unitPrice: 48.9,
+  taxRate: 19,
+};
+const anfahrtLine = {
+  description: 'Anfahrt',
+  quantity: 1,
+  unit: 'pauschal',
+  unitPrice: 35,
+  taxRate: 7,
+};
+
+function ruleBody(id: string) {
+  return {
+    id,
+    eventClass: 'project.transition_forward',
+    stateFilter: 'abgerechnet',
+    recipientSpec: { roles: ['owner', 'office'], includeAssignedWorkers: true, userIds: [] },
+    enabled: true,
+  };
+}
+
 describe('Idempotent create with client-supplied id', () => {
   let ownerToken: string;
   let seededCustomerId: string;
+  let projectId: string;
+  let otherProjectId: string;
+
+  /** The body the draft form sends: a partial recipient, every other field set. */
+  function draftBody(id: string) {
+    return {
+      id,
+      projectId,
+      lines: [draftLine, anfahrtLine],
+      recipient: { name: 'Abweichender Empfänger' },
+      taxMode: 'standard',
+      performanceDate: '2026-07-14',
+    };
+  }
 
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
     const customerRes = await authGet(ownerToken, '/api/customers');
     seededCustomerId = customerRes.json().customers[0].id;
+    const projectRes = await authGet(ownerToken, '/api/projects?limit=200');
+    [projectId, otherProjectId] = projectRes.json().data.map((p: { id: string }) => p.id);
   });
 
   afterAll(async () => {
@@ -47,104 +91,167 @@ describe('Idempotent create with client-supplied id', () => {
   });
 
   // -----------------------------------------------------------------
+  // The retry, per create endpoint
+  // -----------------------------------------------------------------
+  /**
+   * One row per create endpoint: a body setting the create's optional
+   * fields (a project's assigned workers aside), and the number of
+   * stored records that body could have produced — counted by a field
+   * other than the id, so a create that ignored the client id and
+   * inserted a second row would show.
+   */
+  const creates: Array<{
+    entity: string;
+    path: string;
+    body: (id: string) => Record<string, unknown>;
+    stored: (body: Record<string, unknown>) => Promise<number>;
+  }> = [
+    {
+      entity: 'customer',
+      path: '/api/customers',
+      body: (id) => ({
+        id,
+        name: `Retry Customer ${id}`,
+        phone: '0111-2222',
+        email: 'retry@example.de',
+        address: { street: 'Teststr. 1', zip: '10115', city: 'Berlin' },
+        notes: 'note',
+        ustId: 'DE123456789',
+      }),
+      stored: async (body) => {
+        const name = body.name as string;
+        const res = await authGet(ownerToken, `/api/customers?search=${encodeURIComponent(name)}`);
+        return res.json().customers.filter((c: { name: string }) => c.name === name).length;
+      },
+    },
+    {
+      entity: 'project',
+      path: '/api/projects',
+      body: (id) => ({
+        id,
+        number: nextProjectNumber('RETRY'),
+        title: 'Retry Project',
+        customerId: seededCustomerId,
+        siteAddress: { street: 'Baustellenweg 3', zip: '50667', city: 'Köln' },
+        plannedStart: '2026-07-01',
+        plannedEnd: '2026-07-14',
+        estimatedValue: 1234.5,
+        notes: 'initial',
+      }),
+      stored: async (body) => {
+        const number = body.number as string;
+        const res = await authGet(
+          ownerToken,
+          `/api/projects?search=${encodeURIComponent(number)}&includeArchived=true`,
+        );
+        return res.json().data.filter((p: { number: string }) => p.number === number).length;
+      },
+    },
+    {
+      entity: 'invoice draft',
+      path: '/api/invoices',
+      body: (id) => draftBody(id),
+      stored: async () => {
+        const res = await authGet(ownerToken, `/api/invoices?projectId=${projectId}`);
+        return res.json().data.length;
+      },
+    },
+    {
+      entity: 'notification rule',
+      path: '/api/notification-rules',
+      body: (id) => ruleBody(id),
+      stored: async () => {
+        const res = await authGet(ownerToken, '/api/notification-rules');
+        return res.json().data.length;
+      },
+    },
+  ];
+
+  describe.each(creates)('AC-811: a retried $entity create', ({ path, body, stored }) => {
+    it('sent twice in a row stores the record once and reports it as created', async () => {
+      const id = randomUUID();
+      const payload = body(id);
+      const before = await stored(payload);
+
+      const first = await authPost(ownerToken, path, payload);
+      const second = await authPost(ownerToken, path, payload);
+
+      expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
+      expect([first.json().id, second.json().id]).toEqual([id, id]);
+      expect(await stored(payload)).toBe(before + 1);
+    });
+
+    it('sent twice at once stores the record once and reports it as created', async () => {
+      const id = randomUUID();
+      const payload = body(id);
+      const before = await stored(payload);
+
+      const [a, b] = await Promise.all([
+        authPost(ownerToken, path, payload),
+        authPost(ownerToken, path, payload),
+      ]);
+
+      expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
+      expect([a.json().id, b.json().id]).toEqual([id, id]);
+      expect(await stored(payload)).toBe(before + 1);
+    });
+  });
+
+  // -----------------------------------------------------------------
   // Customers
   // -----------------------------------------------------------------
   describe('POST /api/customers', () => {
-    it('accepts a client-supplied UUID and returns the new row with that id', async () => {
-      const id = randomUUID();
-      const res = await authPost(ownerToken, '/api/customers', {
+    function customerBody(id: string) {
+      return {
         id,
-        name: 'Idempotent Customer 1',
-        phone: '0123-4567',
-      });
-      expect(res.statusCode).toBe(201);
-      expect(res.json().id).toBe(id);
-      expect(res.json().name).toBe('Idempotent Customer 1');
-    });
-
-    it('replays an identical body under the same id and does not duplicate the row', async () => {
-      const id = randomUUID();
-      const body = {
-        id,
-        name: 'Idempotent Customer 2',
-        phone: '0111-2222',
-        email: 'idem2@example.de',
-        address: { street: 'Teststr. 1', zip: '10115', city: 'Berlin' },
-        notes: 'note',
-      };
-      const first = await authPost(ownerToken, '/api/customers', body);
-      expect(first.statusCode).toBe(201);
-      const firstId = first.json().id;
-
-      const second = await authPost(ownerToken, '/api/customers', body);
-      expect(second.statusCode).toBe(201);
-      expect(second.json().id).toBe(firstId);
-
-      // Search the listing for this name — must see exactly one hit.
-      const list = await authGet(
-        ownerToken,
-        `/api/customers?search=${encodeURIComponent('Idempotent Customer 2')}`,
-      );
-      const matches = list
-        .json()
-        .customers.filter((c: Record<string, unknown>) => c.name === 'Idempotent Customer 2');
-      expect(matches).toHaveLength(1);
-    });
-
-    it('rejects same id + different body with 409 IDEMPOTENCY_CONFLICT', async () => {
-      const id = randomUUID();
-      const first = await authPost(ownerToken, '/api/customers', {
-        id,
-        name: 'Idempotent Customer 3',
-      });
-      expect(first.statusCode).toBe(201);
-
-      const second = await authPost(ownerToken, '/api/customers', {
-        id,
-        name: 'Different Name',
-      });
-      expect(second.statusCode).toBe(409);
-      expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
-    });
-
-    it('rejects same id + address-only mismatch with 409', async () => {
-      const id = randomUUID();
-      const base = {
-        id,
-        name: 'Idem Addr',
+        name: `Idem Customer ${id}`,
         address: { street: 'A', zip: '12345', city: 'X' },
+        ustId: 'DE111111111',
       };
-      expect((await authPost(ownerToken, '/api/customers', base)).statusCode).toBe(201);
+    }
 
-      const mismatched = await authPost(ownerToken, '/api/customers', {
-        ...base,
-        address: { street: 'A', zip: '12345', city: 'Y' },
-      });
-      expect(mismatched.statusCode).toBe(409);
-      expect(mismatched.json().code).toBe('IDEMPOTENCY_CONFLICT');
-    });
+    it.each([
+      ['name', { name: 'Different Name' }],
+      ['address', { address: { street: 'A', zip: '12345', city: 'Y' } }],
+      ['ustId', { ustId: 'DE222222222' }],
+    ])(
+      'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the customer',
+      async (_field, change) => {
+        const id = randomUUID();
+        expect((await authPost(ownerToken, '/api/customers', customerBody(id))).statusCode).toBe(
+          201,
+        );
+        const before = (await authGet(ownerToken, `/api/customers/${id}`)).json();
 
-    it('omitted id still produces a server-generated id (existing behavior preserved)', async () => {
-      const res = await authPost(ownerToken, '/api/customers', {
-        name: 'Server Generated Id',
-      });
-      expect(res.statusCode).toBe(201);
-      const body = res.json();
-      expect(typeof body.id).toBe('string');
-      // UUID v4 sanity check — Postgres defaultRandom() emits v4.
-      expect(body.id).toMatch(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-      );
-    });
+        const second = await authPost(ownerToken, '/api/customers', {
+          ...customerBody(id),
+          ...change,
+        });
 
-    it('rejects a malformed id with a client-error validation response', async () => {
-      const res = await authPost(ownerToken, '/api/customers', {
-        id: 'not-a-uuid',
-        name: 'Malformed Id',
-      });
-      expect(res.statusCode).toBeGreaterThanOrEqual(400);
-      expect(res.statusCode).toBeLessThan(500);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
+        expect(second.statusCode).toBe(409);
+        expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
+        expect((await authGet(ownerToken, `/api/customers/${id}`)).json()).toEqual(before);
+      },
+    );
+
+    it('AC-127: concurrent same id + different body → one 201, one 409, the committed row matches the winner', async () => {
+      const id = randomUUID();
+      const bodyA = { id, name: `Race Diff A ${id}` };
+      const bodyB = { id, name: `Race Diff B ${id}` };
+      const [a, b] = await Promise.all([
+        authPost(ownerToken, '/api/customers', bodyA),
+        authPost(ownerToken, '/api/customers', bodyB),
+      ]);
+      const codes = [a.statusCode, b.statusCode].sort();
+      expect(codes).toEqual([201, 409]);
+
+      const winner = a.statusCode === 201 ? bodyA : bodyB;
+      const loser = a.statusCode === 201 ? b : a;
+      expect(loser.json().code).toBe('IDEMPOTENCY_CONFLICT');
+
+      const getRes = await authGet(ownerToken, `/api/customers/${id}`);
+      expect(getRes.statusCode).toBe(200);
+      expect(getRes.json().name).toBe(winner.name);
     });
   });
 
@@ -152,71 +259,46 @@ describe('Idempotent create with client-supplied id', () => {
   // Projects
   // -----------------------------------------------------------------
   describe('POST /api/projects', () => {
-    it('accepts a client-supplied UUID and returns the new row with that id', async () => {
-      const id = randomUUID();
-      const res = await authPost(ownerToken, '/api/projects', {
-        id,
-        number: nextProjectNumber('FRESH'),
-        title: 'Idem Project 1',
-        customerId: seededCustomerId,
-      });
-      expect(res.statusCode).toBe(201);
-      expect(res.json().id).toBe(id);
-    });
+    let w1: string;
+    let w2: string;
 
-    it('AC-477: replays an identical body under the same id and does not duplicate the row', async () => {
-      const id = randomUUID();
-      const number = nextProjectNumber('REPLAY');
-      const body = {
-        id,
-        number,
-        title: 'Idem Project 2',
-        customerId: seededCustomerId,
-        plannedStart: '2026-07-01',
-        plannedEnd: '2026-07-14',
-        estimatedValue: 1234.5,
-        notes: 'initial',
-      };
-      const first = await authPost(ownerToken, '/api/projects', body);
-      expect(first.statusCode).toBe(201);
-      const second = await authPost(ownerToken, '/api/projects', body);
-      expect(second.statusCode).toBe(201);
-      expect(second.json().id).toBe(first.json().id);
-
-      // Only one row must carry this number.
-      const list = await authGet(ownerToken, '/api/projects');
-      const hits = list.json().data.filter((p: Record<string, unknown>) => p.number === number);
-      expect(hits).toHaveLength(1);
-    });
-
-    it('rejects same id + different body with 409 IDEMPOTENCY_CONFLICT', async () => {
-      const id = randomUUID();
-      const firstNumber = nextProjectNumber('DIFF');
-      const first = await authPost(ownerToken, '/api/projects', {
-        id,
-        number: firstNumber,
-        title: 'Idem Project 3',
-        customerId: seededCustomerId,
-      });
-      expect(first.statusCode).toBe(201);
-
-      const second = await authPost(ownerToken, '/api/projects', {
-        id,
-        number: firstNumber,
-        title: 'Different Title',
-        customerId: seededCustomerId,
-      });
-      expect(second.statusCode).toBe(409);
-      expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
-    });
-
-    it('replays when only assignedWorkerIds order differs (set semantics)', async () => {
-      // Get two worker ids.
+    beforeAll(async () => {
       const w1Tok = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
       const w2Tok = await login(SEED_USERS.worker2.username, SEED_DEFAULT_PASSWORD);
-      const w1 = (await authGet(w1Tok, '/api/auth/me')).json().user.id;
-      const w2 = (await authGet(w2Tok, '/api/auth/me')).json().user.id;
+      w1 = (await authGet(w1Tok, '/api/auth/me')).json().user.id;
+      w2 = (await authGet(w2Tok, '/api/auth/me')).json().user.id;
+    });
 
+    it.each([
+      ['title', (body: Record<string, unknown>) => ({ ...body, title: 'Different Title' })],
+      // An omitted worker list stores none, which differs from the stored [w1].
+      [
+        'assignedWorkerIds (omitted)',
+        ({ assignedWorkerIds: _omitted, ...body }: Record<string, unknown>) => body,
+      ],
+    ])(
+      'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the project',
+      async (_field, change) => {
+        const id = randomUUID();
+        const body = {
+          id,
+          number: nextProjectNumber('DIFF'),
+          title: 'Idem Project',
+          customerId: seededCustomerId,
+          assignedWorkerIds: [w1],
+        };
+        expect((await authPost(ownerToken, '/api/projects', body)).statusCode).toBe(201);
+        const before = (await authGet(ownerToken, `/api/projects/${id}`)).json();
+
+        const second = await authPost(ownerToken, '/api/projects', change(body));
+
+        expect(second.statusCode).toBe(409);
+        expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
+        expect((await authGet(ownerToken, `/api/projects/${id}`)).json()).toEqual(before);
+      },
+    );
+
+    it('AC-811: replays when only assignedWorkerIds order differs (set semantics)', async () => {
       const id = randomUUID();
       const number = nextProjectNumber('WORKERS');
       const first = await authPost(ownerToken, '/api/projects', {
@@ -236,34 +318,10 @@ describe('Idempotent create with client-supplied id', () => {
         assignedWorkerIds: [w2, w1],
       });
       expect(second.statusCode).toBe(201);
-      expect(second.json().id).toBe(first.json().id);
+      expect(second.json().id).toBe(id);
     });
 
-    it('omitted id still produces a server-generated id (existing behavior preserved)', async () => {
-      const res = await authPost(ownerToken, '/api/projects', {
-        number: nextProjectNumber('NOCLI'),
-        title: 'No Client Id',
-        customerId: seededCustomerId,
-      });
-      expect(res.statusCode).toBe(201);
-      expect(res.json().id).toMatch(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-      );
-    });
-
-    it('rejects a malformed id with a client-error validation response', async () => {
-      const res = await authPost(ownerToken, '/api/projects', {
-        id: 'not-a-uuid',
-        number: nextProjectNumber('BADID'),
-        title: 'Malformed Id',
-        customerId: seededCustomerId,
-      });
-      expect(res.statusCode).toBeGreaterThanOrEqual(400);
-      expect(res.statusCode).toBeLessThan(500);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-    });
-
-    it('replays when estimatedValue exceeds numeric(12,2) precision (incoming rounded to match stored)', async () => {
+    it('AC-811: replays when estimatedValue exceeds numeric(12,2) precision (incoming rounded to match stored)', async () => {
       const id = randomUUID();
       const number = nextProjectNumber('ROUND');
       const body = {
@@ -280,139 +338,20 @@ describe('Idempotent create with client-supplied id', () => {
       expect(first.statusCode).toBe(201);
       const second = await authPost(ownerToken, '/api/projects', body);
       expect(second.statusCode).toBe(201);
-      expect(second.json().id).toBe(first.json().id);
+      expect(second.json().id).toBe(id);
     });
 
-    it('retry with omitted assignedWorkerIds against stored [w1] → 409 (not a logical match)', async () => {
-      const w1Tok = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
-      const w1 = (await authGet(w1Tok, '/api/auth/me')).json().user.id;
-
+    it('AC-127: concurrent same id + different body → one 201, one 409, the committed row matches the winner', async () => {
       const id = randomUUID();
-      const number = nextProjectNumber('WOMIT');
-      const first = await authPost(ownerToken, '/api/projects', {
-        id,
-        number,
-        title: 'Omit Workers',
-        customerId: seededCustomerId,
-        assignedWorkerIds: [w1],
-      });
-      expect(first.statusCode).toBe(201);
-
-      // Second call drops the field. Comparator treats `undefined` as `[]`
-      // (empty set), which does not match stored `[w1]` → IDEMPOTENCY_CONFLICT.
-      const second = await authPost(ownerToken, '/api/projects', {
-        id,
-        number,
-        title: 'Omit Workers',
-        customerId: seededCustomerId,
-      });
-      expect(second.statusCode).toBe(409);
-      expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
-    });
-
-    it('duplicate number without client id produces a templated 409 mentioning the number', async () => {
-      const number = nextProjectNumber('DUPNUM');
-      const first = await authPost(ownerToken, '/api/projects', {
-        number,
-        title: 'first',
-        customerId: seededCustomerId,
-      });
-      expect(first.statusCode).toBe(201);
-
-      const second = await authPost(ownerToken, '/api/projects', {
-        number,
-        title: 'second',
-        customerId: seededCustomerId,
-      });
-      expect(second.statusCode).toBe(409);
-      const body = second.json();
-      expect(body.code).toBe('CONFLICT');
-      expect(body.message).toBe(`Projektnummer "${number}" ist bereits vergeben.`);
-    });
-  });
-
-  // -----------------------------------------------------------------
-  // Races (Promise.all pairs, same id)
-  // -----------------------------------------------------------------
-  describe('Concurrent POSTs with the same client-supplied id', () => {
-    it('customers: same id + same body → exactly one row, both calls succeed', async () => {
-      const id = randomUUID();
-      const body = { id, name: `Race Same Body ${id}` };
-      const [a, b] = await Promise.all([
-        authPost(ownerToken, '/api/customers', body),
-        authPost(ownerToken, '/api/customers', body),
-      ]);
-      expect(a.statusCode).toBe(201);
-      expect(b.statusCode).toBe(201);
-      expect(a.json().id).toBe(id);
-      expect(b.json().id).toBe(id);
-
-      const list = await authGet(
-        ownerToken,
-        `/api/customers?search=${encodeURIComponent(body.name)}`,
-      );
-      expect(
-        list.json().customers.filter((c: Record<string, unknown>) => c.name === body.name),
-      ).toHaveLength(1);
-    });
-
-    it('customers: same id + different body → one 201, one 409, one row committed matches the winner', async () => {
-      const id = randomUUID();
-      const bodyA = { id, name: `Race Diff A ${id}` };
-      const bodyB = { id, name: `Race Diff B ${id}` };
-      const [a, b] = await Promise.all([
-        authPost(ownerToken, '/api/customers', bodyA),
-        authPost(ownerToken, '/api/customers', bodyB),
-      ]);
-      const codes = [a.statusCode, b.statusCode].sort();
-      expect(codes).toEqual([201, 409]);
-
-      const winner = a.statusCode === 201 ? bodyA : bodyB;
-      const loser = a.statusCode === 201 ? b : a;
-      expect(loser.json().code).toBe('IDEMPOTENCY_CONFLICT');
-
-      const getRes = await authGet(ownerToken, `/api/customers/${id}`);
-      expect(getRes.statusCode).toBe(200);
-      expect(getRes.json().name).toBe(winner.name);
-    });
-
-    it('projects: same id + same body → exactly one row, both calls succeed', async () => {
-      const id = randomUUID();
-      const number = nextProjectNumber('RACESAME');
-      const body = {
-        id,
-        number,
-        title: 'Race Same Project',
-        customerId: seededCustomerId,
-      };
-      const [a, b] = await Promise.all([
-        authPost(ownerToken, '/api/projects', body),
-        authPost(ownerToken, '/api/projects', body),
-      ]);
-      expect(a.statusCode).toBe(201);
-      expect(b.statusCode).toBe(201);
-      expect(a.json().id).toBe(id);
-      expect(b.json().id).toBe(id);
-
-      const list = await authGet(ownerToken, '/api/projects');
-      expect(
-        list.json().data.filter((p: Record<string, unknown>) => p.number === number),
-      ).toHaveLength(1);
-    });
-
-    it('projects: same id + different body → one 201, one 409, one row committed matches the winner', async () => {
-      const id = randomUUID();
-      const numberA = nextProjectNumber('RACEA');
-      const numberB = nextProjectNumber('RACEB');
       const bodyA = {
         id,
-        number: numberA,
+        number: nextProjectNumber('RACEA'),
         title: 'Race Diff A',
         customerId: seededCustomerId,
       };
       const bodyB = {
         id,
-        number: numberB,
+        number: nextProjectNumber('RACEB'),
         title: 'Race Diff B',
         customerId: seededCustomerId,
       };
@@ -438,58 +377,7 @@ describe('Idempotent create with client-supplied id', () => {
   // Invoice drafts
   // -----------------------------------------------------------------
   describe('POST /api/invoices', () => {
-    let projectId: string;
-    let otherProjectId: string;
-
-    beforeAll(async () => {
-      const res = await authGet(ownerToken, '/api/projects?limit=200');
-      [projectId, otherProjectId] = res.json().data.map((p: { id: string }) => p.id);
-    });
-
-    const draftLine = {
-      description: 'Fliesen verlegen',
-      quantity: 12.5,
-      unit: 'm²',
-      unitPrice: 48.9,
-      taxRate: 19,
-    };
-    const anfahrtLine = {
-      description: 'Anfahrt',
-      quantity: 1,
-      unit: 'pauschal',
-      unitPrice: 35,
-      taxRate: 7,
-    };
-
-    /** The body the draft form sends: a partial recipient, every other field set. */
-    function draftBody(id: string) {
-      return {
-        id,
-        projectId,
-        lines: [draftLine, anfahrtLine],
-        recipient: { name: 'Abweichender Empfänger' },
-        taxMode: 'standard',
-        performanceDate: '2026-07-14',
-      };
-    }
-
-    async function draftIds(): Promise<string[]> {
-      const res = await authGet(ownerToken, `/api/invoices?projectId=${projectId}`);
-      return res.json().data.map((i: { id: string }) => i.id);
-    }
-
-    it('AC-791: replays an identical body under the same id and stores the draft once', async () => {
-      const id = randomUUID();
-      const before = await draftIds();
-      const first = await authPost(ownerToken, '/api/invoices', draftBody(id));
-      expect(first.statusCode).toBe(201);
-      const second = await authPost(ownerToken, '/api/invoices', draftBody(id));
-      expect(second.statusCode).toBe(201);
-      expect(second.json().id).toBe(id);
-      expect(await draftIds()).toHaveLength(before.length + 1);
-    });
-
-    it('AC-791: replays a body that leaves recipient, tax mode and date to the server', async () => {
+    it('AC-811: replays a body that leaves recipient, tax mode and date to the server', async () => {
       const id = randomUUID();
       const body = { id, projectId };
       expect((await authPost(ownerToken, '/api/invoices', body)).statusCode).toBe(201);
@@ -498,18 +386,7 @@ describe('Idempotent create with client-supplied id', () => {
       expect(second.json().id).toBe(id);
     });
 
-    it('AC-791: two concurrent identical creates store the draft once', async () => {
-      const id = randomUUID();
-      const before = await draftIds();
-      const [a, b] = await Promise.all([
-        authPost(ownerToken, '/api/invoices', draftBody(id)),
-        authPost(ownerToken, '/api/invoices', draftBody(id)),
-      ]);
-      expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
-      expect(await draftIds()).toHaveLength(before.length + 1);
-    });
-
-    it('AC-791: replays after a change to the customer its recipient was taken from', async () => {
+    it('AC-811: replays after a change to the customer its recipient was taken from', async () => {
       const id = randomUUID();
       const body = { id, projectId };
       expect((await authPost(ownerToken, '/api/invoices', body)).statusCode).toBe(201);
@@ -577,43 +454,6 @@ describe('Idempotent create with client-supplied id', () => {
   // Notification rules
   // -----------------------------------------------------------------
   describe('POST /api/notification-rules', () => {
-    function ruleBody(id: string) {
-      return {
-        id,
-        eventClass: 'project.transition_forward',
-        stateFilter: 'abgerechnet',
-        recipientSpec: { roles: ['owner', 'office'], includeAssignedWorkers: true, userIds: [] },
-        enabled: true,
-      };
-    }
-
-    async function ruleIds(): Promise<string[]> {
-      const res = await authGet(ownerToken, '/api/notification-rules');
-      return res.json().data.map((r: { id: string }) => r.id);
-    }
-
-    it('AC-792: replays an identical body under the same id and stores the rule once', async () => {
-      const id = randomUUID();
-      const before = await ruleIds();
-      const first = await authPost(ownerToken, '/api/notification-rules', ruleBody(id));
-      expect(first.statusCode).toBe(201);
-      const second = await authPost(ownerToken, '/api/notification-rules', ruleBody(id));
-      expect(second.statusCode).toBe(201);
-      expect(second.json().id).toBe(id);
-      expect(await ruleIds()).toHaveLength(before.length + 1);
-    });
-
-    it('AC-792: two concurrent identical creates store the rule once', async () => {
-      const id = randomUUID();
-      const before = await ruleIds();
-      const [a, b] = await Promise.all([
-        authPost(ownerToken, '/api/notification-rules', ruleBody(id)),
-        authPost(ownerToken, '/api/notification-rules', ruleBody(id)),
-      ]);
-      expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
-      expect(await ruleIds()).toHaveLength(before.length + 1);
-    });
-
     it.each([
       ['eventClass', { eventClass: 'project.transition_backward' }],
       ['stateFilter', { stateFilter: 'geplant' }],

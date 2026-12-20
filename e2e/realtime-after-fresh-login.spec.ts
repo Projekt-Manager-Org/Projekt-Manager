@@ -36,7 +36,7 @@ const SSE_PROPAGATION_TIMEOUT_MS = 2_000;
  * Pick a project that no other mutating spec touches, so this spec can
  * run in any order within the chromium-mutating sequence. `-011`
  * (Tapezierarbeiten Café Sonnenschein, in_arbeit) is unused by
- * project-lifecycle-multi-user (which uses 007/008/009/010) and by
+ * project-lifecycle-multi-user (which uses 009/010) and by
  * worker-advance flows (workers are not assigned to it for kanban
  * forward arrows).
  */

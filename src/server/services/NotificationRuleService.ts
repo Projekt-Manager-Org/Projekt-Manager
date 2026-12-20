@@ -59,7 +59,7 @@ export class NotificationRuleService {
         }),
       );
     if (id === undefined) return insert();
-    // A retry after a lost response replays the stored rule (AC-792, AC-127).
+    // A retry after a lost response replays the stored rule (AC-811, AC-127).
     return createIdempotent({
       preSelectRow: () => findRuleById(this.db, id),
       replayFromRow: async (row) => (ruleMatches(fields, row) ? toRuleResponse(row) : null),

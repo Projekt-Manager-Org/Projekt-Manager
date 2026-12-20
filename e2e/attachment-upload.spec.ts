@@ -65,10 +65,8 @@ async function openProjectDetailViaPanel(page: Page): Promise<string> {
   const cardTestId = await assignedCard.getAttribute('data-testid');
   const projectId = cardTestId!.replace('project-card-', '');
 
-  // The `Öffnen` affordance is present whenever the panel is and
-  // navigates to /projects/:id. Testid shared with the component-level
-  // panel test (`ProjectDetailPanel.test.tsx`) so the same affordance
-  // satisfies both layers.
+  // The panel's `Öffnen` opens /projects/:id (AC-207, asserted in
+  // archive-flows.spec.ts).
   const openAffordance = panel.getByTestId('detail-open-page');
   await expect(openAffordance).toBeVisible();
   await openAffordance.click();

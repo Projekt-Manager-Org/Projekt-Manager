@@ -20,9 +20,10 @@
  * Permission gating: the whole section is hidden for callers without
  * `invoice:read` (workers — the server refuses them too, AC-576).
  * Every change — CTA, row actions, draft form — needs
- * `invoice:write` on a project that is not archived (AC-500); the
- * `Neue Rechnung` CTA additionally needs `project.status ===
- * 'rechnung_faellig'` per spec §8.15.11.
+ * `invoice:write` on a project that is not archived (the server
+ * refuses it otherwise, AC-727, AC-513); the `Neue Rechnung` CTA
+ * additionally needs `project.status === 'rechnung_faellig'` per spec
+ * §8.15.11.
  *
  * Realtime: a global `invoice_changed` SSE subscription
  * (state/invoiceSseSubscription.ts) refreshes every project's invoice

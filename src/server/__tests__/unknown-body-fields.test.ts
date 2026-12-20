@@ -232,7 +232,7 @@ describe('AC-516: a request body field the operation does not define is refused'
       );
     });
 
-    // Only a create may carry a client-supplied id (AC-792).
+    // Only a create defines a client-supplied id; an update refuses it (AC-516).
     it('update refuses an id field and changes nothing', async () => {
       const created = await authPost(ownerToken, '/api/notification-rules', RULE);
       expect(created.statusCode).toBe(201);

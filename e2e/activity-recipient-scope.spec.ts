@@ -121,7 +121,7 @@ test.describe('AC-660: Aktivität defaults to recipient-scoped; Alles anzeigen s
       // role, e.g. the seeded `project.attachment_added`; `afterAll`
       // re-enables exactly those. Rules naming the owner by user id or
       // as an assigned worker are not isolated: the owner is never
-      // assignable (AC-515), and no spec names the owner by id.
+      // assignable (AC-812), and no spec names the owner by id.
       await clearRulesForEvent(page.request, 'project.archived');
       const listRes = await page.request.get('/api/notification-rules');
       expect(listRes.ok(), `GET /api/notification-rules failed: ${listRes.status()}`).toBe(true);

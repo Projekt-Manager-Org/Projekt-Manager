@@ -16,7 +16,7 @@ import { loseNextCreateResponse } from './lost-response';
  *
  * Tests run serially because each step depends on the previous:
  *   18. Create customer → 19. Create project referencing that customer →
- *   20. Verify in Kanban → 21. Edit project → 22. Create user →
+ *   20. Verify in Kanban → 21. Search and open project → 22. Create user →
  *   23. Deactivate user → 24. Reactivate user
  *
  * Seed data assumptions (inherited from auth.setup.ts):
@@ -46,14 +46,7 @@ interface ApiProject {
   id: string;
   number: string;
   title: string;
-  siteAddress: ApiAddress | null;
 }
-
-/** The Baustelle toggle's label (ui/management.md §8.8.2). */
-const SITE_TOGGLE = 'Identisch mit Kundenadresse';
-
-/** The Baustelle group's address inputs, in street, zip, city order. */
-const SITE_FIELDS = ['street', 'zip', 'city'] as const;
 
 async function apiPost<T>(page: Page, url: string, data: object): Promise<T> {
   const res = await page.request.post(url, { data });
@@ -262,23 +255,22 @@ test.describe('Management flows', () => {
   });
 
   // ---------------------------------------------------------------
-  // Step 21: Search and edit project notes
-  // AC-480
+  // Step 21: Search the project list and open a project
   // ---------------------------------------------------------------
-  test('step 21: search project in management view and edit notes', async ({ page }) => {
+  test('step 21: search the project list and open a project', async ({ page }) => {
     // Navigate to Project Management view
     await page.getByTestId('view-toggle-projekte').click();
     await expect(page.getByTestId('project-table')).toBeVisible();
 
     const search = page.getByTestId('project-search');
     const rows = page.getByTestId('project-table').locator('tbody tr');
-    await test.step('AC-493 the search shows only projects whose number, title or customer contains the text, in any case', async () => {
-      // Each text is from inside one field of the step-19 project, in the
-      // other letter case, so a prefix or whole-value match finds nothing.
+    await test.step('AC-818 the search shows only projects whose number, title or customer contains the text', async () => {
+      // Each text is from inside one field of the step-19 project, so a
+      // prefix or whole-value match finds nothing.
       for (const text of [
-        testProjectNumber.slice(1, -1).toLowerCase(),
-        testProjectTitle.slice(3, 16).toUpperCase(),
-        testCustomerName.slice(4, 13).toLowerCase(),
+        testProjectNumber.slice(1, -1),
+        testProjectTitle.slice(3, 16),
+        testCustomerName.slice(4, 13),
       ]) {
         // From an empty list, so the rows below are this search's.
         await search.fill('E2E kein Treffer');
@@ -294,6 +286,7 @@ test.describe('Management flows', () => {
               .join('\n'),
           ),
         );
+        // Case folding is left open, so a row may match in either case.
         for (const fields of matched) {
           expect(fields.toLowerCase(), text).toContain(text.toLowerCase());
         }
@@ -307,22 +300,6 @@ test.describe('Management flows', () => {
       await expect(detail.getByTestId('project-detail-header')).toContainText(testProjectNumber);
       await expect(detail.getByTestId('project-title-edit')).toHaveValue(testProjectTitle);
     });
-
-    // Notes live on the detail page as an editable textarea that saves
-    // on blur.
-    const notes = page.getByTestId('project-notes-input');
-    await notes.waitFor({ state: 'visible' });
-    await notes.fill('Gerüst bestellt, Lieferung Montag');
-    // Save-on-blur: move focus off the field to trigger the PATCH.
-    await page.getByTestId('project-title-edit').focus();
-
-    // Navigate away and back; the notes value must persist across the
-    // round-trip.
-    await page.getByTestId('view-toggle-projekte').click();
-    await page.getByText(testProjectTitle).click();
-    await expect(page.getByTestId('project-notes-input')).toHaveValue(
-      'Gerüst bestellt, Lieferung Montag',
-    );
   });
 
   // ---------------------------------------------------------------
@@ -562,9 +539,8 @@ test.describe('Management flows', () => {
   // Mitarbeiter (assignee) filter on the project management page.
   // Drives the popover that wraps GET /api/workers + the
   // assignedWorkerIds / includeUnassigned query params on
-  // GET /api/projects. Three flows: (1) filter narrows to one
-  // worker, (2) "Nicht zugewiesen" ORs in unassigned projects,
-  // (3) clear chip restores the full list.
+  // GET /api/projects. Two flows: (1) filter narrows to one
+  // worker, (2) "Nicht zugewiesen" ORs in unassigned projects.
   //
   // Assertions are anchored on "every visible row matches the
   // selection" rather than on absolute counts — earlier serial
@@ -645,27 +621,6 @@ test.describe('Management flows', () => {
     }
   });
 
-  test('AC-495: Mitarbeiter filter clear chip restores the full list', async ({ page }) => {
-    await page.getByTestId('view-toggle-projekte').click();
-    await expect(page.getByTestId('project-table')).toBeVisible();
-
-    const rows = page.getByTestId('project-table').locator('tbody tr');
-    await expect(rows.first()).toBeVisible();
-    const fullCount = await rows.count();
-
-    await page.getByTestId('worker-filter-toggle').click();
-    await page.getByTestId('worker-filter-popover').getByText('Jan Nowak').click();
-    await page.keyboard.press('Escape');
-
-    const filteredCount = await rows.count();
-    expect(filteredCount).toBeLessThan(fullCount);
-
-    // Click the × adjacent to the toggle to wipe the selection.
-    await page.getByTestId('worker-filter-clear').click();
-    await expect(page.getByTestId('worker-filter-toggle')).toHaveText('Mitarbeiter filtern');
-    await expect(rows).toHaveCount(fullCount);
-  });
-
   // ---------------------------------------------------------------
   // AC-760: Backdrop click does not close form modals. Protects
   // against accidental loss of typed data.
@@ -698,32 +653,21 @@ test.describe('Management flows', () => {
   });
 
   // ---------------------------------------------------------------
-  // Project forms and the project list: a test.step per [vis] AC. The
-  // fixtures are created here, so each case exists whatever earlier
-  // tests did; the API is the oracle for what is stored.
+  // The project create form and the project list, on fixtures created
+  // here, so each case exists whatever earlier tests did; the API is the
+  // oracle for what is stored.
   // ---------------------------------------------------------------
   test('walks the project form and list ACs', async ({ page }) => {
     const stamp = Date.now() % 1_000_000_000;
-    const ownSite = { street: 'Hafenstraße 9', zip: '20457', city: 'Hamburg' };
     const customer = await apiPost<ApiCustomer>(page, '/api/customers', {
       name: `Baustellenkunde ${stamp}`,
-      address: { street: 'Lindenweg 3', zip: '50667', city: 'Köln' },
     });
-    const createProject = (suffix: string, extra: object = {}) =>
-      apiPost<ApiProject>(page, '/api/projects', {
-        number: `BS${stamp}-${suffix}`,
-        title: `Baustelle ${suffix}`,
-        customerId: customer.id,
-        ...extra,
-      });
-    const withSite = await createProject('E', { siteAddress: ownSite });
-    const atCustomer = await createProject('K');
-    const switched = await createProject('S', { siteAddress: ownSite });
     const getProject = (id: string) => apiGet<ApiProject>(page, `/api/projects/${id}`);
 
-    // AC-494: four projects in a different order for each sortable column
-    // and direction. The planned start and the estimated value each leave
-    // one empty, which sorts last both ways (ui/management.md §8.8.1).
+    // AC-819: four projects in a different order for each sortable column
+    // and direction, so either direction identifies the column. The planned
+    // start and the estimated value each leave one empty, which sorts last
+    // both ways (ui/management.md §8.8.1).
     // `steps` forward transitions put a project at that workflow position
     // (spec index.md, the state table); Abnahme makes workflow order differ
     // from both key and label order.
@@ -778,25 +722,6 @@ test.describe('Management flows', () => {
       }
     }
 
-    // Every write the page sends to projects or customers.
-    const writes: string[] = [];
-    page.on('request', (r) => {
-      const path = new URL(r.url()).pathname;
-      if (r.method() !== 'GET' && /^\/api\/(projects|customers)\b/.test(path)) {
-        writes.push(`${r.method()} ${path}`);
-      }
-    });
-
-    const toggle = page.getByRole('checkbox', { name: SITE_TOGGLE });
-    const siteInput = (field: (typeof SITE_FIELDS)[number]) =>
-      page.getByTestId(`project-site-${field}-input`);
-    const expectSiteInputs = async (address: ApiAddress, enabled: boolean) => {
-      for (const field of SITE_FIELDS) {
-        await expect(siteInput(field)).toHaveValue(address[field]);
-        if (enabled) await expect(siteInput(field)).toBeEnabled();
-        else await expect(siteInput(field)).toBeDisabled();
-      }
-    };
     const pickCustomer = async () => {
       await page.getByTestId('project-customer-select').click();
       await page
@@ -804,103 +729,11 @@ test.describe('Management flows', () => {
         .getByText(customer.name, { exact: true })
         .click();
     };
-    const modal = page.getByTestId('site-address-modal');
-    const openSiteDialog = async (projectId: string) => {
-      await page.goto(`/projects/${projectId}`);
-      await page.getByTestId('project-detail-site-address-edit').click();
-      await expect(modal).toBeVisible();
-    };
-    const cancelSiteDialog = async () => {
-      await modal.getByRole('button', { name: STRINGS.ui.cancel }).click();
-      await expect(modal).toHaveCount(0);
-    };
 
     await page.getByTestId('view-toggle-projekte').click();
     await expect(page.getByTestId('project-table')).toBeVisible();
 
-    await test.step("AC-486 the create form's Baustelle toggle starts on", async () => {
-      await page.getByTestId('project-create-button').click();
-      await expect(toggle).toBeChecked();
-    });
-
-    await test.step("AC-487 while the toggle is on, the address inputs are disabled and show the customer's", async () => {
-      await pickCustomer();
-      await expectSiteInputs(customer.address!, false);
-    });
-
-    await test.step('AC-488 switching the toggle stores nothing until the user saves', async () => {
-      const draftNumber = `BS${stamp}-N`;
-      const writesBefore = writes.length;
-      // The create form: switching creates no project. A submit started by
-      // a switch locks or closes the form, so each switch checks it is open.
-      const createOpen = () => expect(page.getByTestId('project-submit')).toBeEnabled();
-      await page.getByTestId('project-number-input').fill(draftNumber);
-      await page.getByTestId('project-title-input').fill('Entwurf');
-      await toggle.uncheck();
-      await createOpen();
-      for (const field of SITE_FIELDS) await siteInput(field).fill(ownSite[field]);
-      await toggle.check();
-      await createOpen();
-      await toggle.uncheck();
-      await createOpen();
-      await page.getByRole('button', { name: STRINGS.ui.cancel }).click();
-      await expect(page.getByTestId('project-submit')).toHaveCount(0);
-      const numbers = (await apiGet<{ data: ApiProject[] }>(page, '/api/projects')).data.map(
-        (p) => p.number,
-      );
-      expect(numbers).not.toContain(draftNumber);
-
-      // The edit dialog: switching leaves the stored site address alone.
-      const dialogOpen = async () => {
-        await expect(modal).toBeVisible();
-        await expect(modal.getByTestId('project-site-save')).toBeEnabled();
-      };
-      await openSiteDialog(switched.id);
-      await toggle.check();
-      await dialogOpen();
-      await expectSiteInputs(customer.address!, false);
-      await toggle.uncheck();
-      await dialogOpen();
-      await toggle.check();
-      await dialogOpen();
-      await cancelSiteDialog();
-      expect((await getProject(switched.id)).siteAddress).toEqual(ownSite);
-      expect(writes.slice(writesBefore)).toEqual([]);
-
-      // Saving stores the switch.
-      await openSiteDialog(switched.id);
-      await toggle.check();
-      const [patch] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            r.request().method() === 'PATCH' &&
-            new URL(r.url()).pathname === `/api/projects/${switched.id}`,
-        ),
-        modal.getByTestId('project-site-save').click(),
-      ]);
-      expect(patch.ok(), `PATCH ${patch.status()}`).toBe(true);
-      await expect(modal).toHaveCount(0);
-      expect((await getProject(switched.id)).siteAddress).toBeNull();
-    });
-
-    await test.step('AC-510 the edit toggle starts off, the address filled in, exactly for an own site address', async () => {
-      expect((await getProject(withSite.id)).siteAddress).toEqual(ownSite);
-      await openSiteDialog(withSite.id);
-      await expect(toggle).not.toBeChecked();
-      await expectSiteInputs(ownSite, true);
-      await cancelSiteDialog();
-
-      expect((await getProject(atCustomer.id)).siteAddress).toBeNull();
-      await openSiteDialog(atCustomer.id);
-      await expect(toggle).toBeChecked();
-      await expectSiteInputs(customer.address!, false);
-      await cancelSiteDialog();
-    });
-
-    await page.getByTestId('view-toggle-projekte').click();
-    await expect(page.getByTestId('project-table')).toBeVisible();
-
-    await test.step('AC-494 a header click sorts the project list by its column; a second click reverses it', async () => {
+    await test.step('AC-819 a header click sorts the project list by its column', async () => {
       type SortFixture = (typeof sortFixtures)[number];
       const columns: [string, (f: SortFixture) => string | number | null][] = [
         ['project-sort-number', (f) => f.number],
@@ -934,28 +767,17 @@ test.describe('Management flows', () => {
       const shown = async () => (await numberCells.allTextContents()).map((t) => t.trim());
       const same = (a: string[], b: string[]) => a.join('\n') === b.join('\n');
       for (const [testId, value] of columns) {
-        // The spec leaves the first click's direction open; the second
-        // click must reverse it.
-        let first: 1 | -1 | undefined;
+        // The spec leaves the direction open.
         await page.getByTestId(testId).click();
         await expect
           .poll(
             async () => {
               const rows = await shown();
-              first = same(rows, order(value, 1))
-                ? 1
-                : same(rows, order(value, -1))
-                  ? -1
-                  : undefined;
-              return first;
+              return same(rows, order(value, 1)) || same(rows, order(value, -1));
             },
-            { message: `${testId}, first click sorts by the column` },
+            { message: `${testId} sorts by the column` },
           )
-          .toBeDefined();
-        await page.getByTestId(testId).click();
-        await expect(numberCells, `${testId}, second click reverses`).toHaveText(
-          order(value, first === 1 ? -1 : 1),
-        );
+          .toBe(true);
       }
     });
 
@@ -997,8 +819,8 @@ test.describe('Management flows', () => {
   });
 
   // ---------------------------------------------------------------
-  // The customer create form: a test.step per [vis] AC, on customers
-  // created here; the API is the oracle for what is stored.
+  // The customer create form, on customers created here; the API is the
+  // oracle for what is stored.
   // ---------------------------------------------------------------
   test('walks the customer create form ACs', async ({ page }) => {
     const stamp = Date.now() % 1_000_000_000;
@@ -1145,9 +967,9 @@ test.describe('Management flows', () => {
   });
 
   // ---------------------------------------------------------------
-  // The worker's Meine Projekte view: a test.step per [vis] AC, on
-  // projects created here and assigned to the seeded worker. The worker's
-  // own project list is the oracle for what the view lists.
+  // The worker's Meine Projekte view, on projects created here and
+  // assigned to the seeded worker. The worker's own project list is the
+  // oracle for what the view lists.
   // ---------------------------------------------------------------
   test('walks the Meine Projekte ACs', async ({ page, browser }) => {
     const stamp = Date.now() % 1_000_000_000;

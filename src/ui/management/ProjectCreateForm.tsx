@@ -106,7 +106,7 @@ export function ProjectCreateForm({ onClose }: Props) {
               value={number}
               onChange={(e) => {
                 setNumber(e.target.value);
-                // The verdict re-runs on the next blur (AC-479).
+                // The verdict re-runs on the next blur.
                 numberPreflight.reset();
               }}
               onBlur={() => void numberPreflight.check(number)}

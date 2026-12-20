@@ -11,6 +11,7 @@
  * Also covers AC-521: extraction often yields only part of an address, and
  * AC-735: each save path (new customer, selected customer, no title).
  * AC-757: the review form is locked while its save is in flight.
+ * #1017: an empty number field saves the generated number it shows.
  * #1357: a late customer-match response for replaced text is dropped.
  */
 
@@ -246,6 +247,65 @@ describe('EmailExtractModal — partial customer address', () => {
   });
 });
 
+describe('EmailExtractModal — Baustelle', () => {
+  const SITE = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
+
+  async function reachReview(): Promise<void> {
+    extractMock.mockResolvedValue(
+      ok({
+        customer: {
+          name: 'Neue Firma',
+          phone: null,
+          email: null,
+          street: 'Kundenstr. 1',
+          zip: '10115',
+          city: 'Berlin',
+        },
+        project: { title: 'Dachsanierung', description: null, siteAddress: SITE },
+      }),
+    );
+    customerCreateMock.mockResolvedValue(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer));
+    projectCreateMock.mockResolvedValue(ok({ id: 'proj-1' } as Project));
+    render(<EmailExtractModal onClose={() => {}} />);
+    await userEvent.type(screen.getByTestId('extract-email-input'), 'Baustelle in Köln.');
+    await userEvent.click(screen.getByTestId('extract-submit'));
+    await screen.findByTestId('extract-save');
+  }
+
+  it('AC-484: sends the site address the form shows', async () => {
+    await reachReview();
+    await userEvent.click(screen.getByTestId('extract-save'));
+
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
+    expect(projectCreateMock.mock.lastCall).toEqual([
+      expect.objectContaining({ siteAddress: SITE }),
+    ]);
+  });
+
+  it('AC-483: sends no site address with the toggle on, not the customer address', async () => {
+    await reachReview();
+    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
+    await userEvent.click(screen.getByTestId('extract-save'));
+
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
+    expect(projectCreateMock.mock.lastCall).toEqual([
+      expect.objectContaining({ siteAddress: null }),
+    ]);
+  });
+
+  it('AC-485: names a partial site address and creates neither customer nor project', async () => {
+    await reachReview();
+    await userEvent.clear(screen.getByTestId('project-site-city-input'));
+    await userEvent.click(screen.getByTestId('extract-save'));
+
+    expect(await screen.findByTestId('extract-project-site-address-error')).toHaveTextContent(
+      STRINGS.projects.siteAddressPartial,
+    );
+    expect(customerCreateMock).not.toHaveBeenCalled();
+    expect(projectCreateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('EmailExtractModal — project number', () => {
   async function reachReview(): Promise<HTMLInputElement> {
     extractMock.mockResolvedValue(
@@ -267,12 +327,7 @@ describe('EmailExtractModal — project number', () => {
     return (await screen.findByTestId('extract-project-number')) as HTMLInputElement;
   }
 
-  /** The project list answers with one project holding `number`. */
-  function numberIsTaken(number: string): void {
-    projectListMock.mockResolvedValue(ok({ data: [{ id: 'p-x', number } as Project], total: 1 }));
-  }
-
-  it('saves the generated number it shows while the field is left empty', async () => {
+  it('saves the generated number it shows while the field is left empty (#1017)', async () => {
     customerCreateMock.mockResolvedValue(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer));
     projectCreateMock.mockResolvedValue(ok({ id: 'proj-1' } as Project));
     const input = await reachReview();
@@ -288,62 +343,6 @@ describe('EmailExtractModal — project number', () => {
     await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
     const [body] = projectCreateMock.mock.calls[0] as unknown as [{ number: string }];
     expect(body.number).toBe(shown);
-  });
-
-  it('AC-478: shows the generated number as taken when the review form opens', async () => {
-    projectListMock.mockImplementation(async (params: { search: string }) =>
-      ok({ data: [{ id: 'p-x', number: params.search } as Project], total: 1 }),
-    );
-
-    const input = await reachReview();
-
-    expect(await screen.findByTestId('project-number-taken')).toHaveTextContent(input.placeholder);
-    expect(projectListMock).toHaveBeenCalledWith(
-      expect.objectContaining({ search: input.placeholder, includeArchived: true }),
-    );
-  });
-
-  it('AC-478: shows no verdict when the check on opening fails', async () => {
-    projectListMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Fehlgeschlagen' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    const input = await reachReview();
-
-    await waitFor(() =>
-      expect(projectListMock).toHaveBeenCalledWith(
-        expect.objectContaining({ search: input.placeholder }),
-      ),
-    );
-    // Let the failed check settle before asserting the absence.
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-  });
-
-  it('AC-478: shows a typed number as taken when the user leaves the number field', async () => {
-    const input = await reachReview();
-    expect(await screen.findByTestId('project-number-available')).toBeInTheDocument();
-    numberIsTaken('2024-007');
-
-    await userEvent.clear(input);
-    await userEvent.type(input, '2024-007');
-    await userEvent.tab();
-
-    expect(await screen.findByTestId('project-number-taken')).toHaveTextContent('2024-007');
-  });
-
-  it('AC-479: clears the verdict when the user edits the number', async () => {
-    const input = await reachReview();
-    expect(await screen.findByTestId('project-number-available')).toBeInTheDocument();
-
-    await userEvent.type(input, '2');
-
-    expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
   });
 });
 

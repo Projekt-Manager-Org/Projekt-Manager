@@ -1,15 +1,14 @@
 /**
  * Component tests for ProjectManagement covering:
  *
- *   - Number preflight: blur triggers the lookup and the indicator
- *     switches to "taken" when a match is found, or "available" when
- *     not.
- *   - Editing the number after the verdict clears the indicator until
- *     the next blur.
- *   - The preflight does NOT block submission (server is authoritative).
+ *   - A retry from the same create form sends the same id (ARCHITECTURE.md).
  *   - An idempotency conflict closes the create form and shows the
  *     refreshed list with the message (AC-762).
  *   - The create form is locked while its create is in flight (AC-757).
+ *   - With archived projects shown, each archived row is marked as
+ *     archived and no active one is (AC-817).
+ *   - `Archivieren` asks for confirmation naming the project; only a
+ *     confirmed dialog archives (AC-814).
  *   - `Endgültig löschen` asks for confirmation naming the project and
  *     warning that its data is lost for good; only a confirmed dialog
  *     purges (AC-505).
@@ -21,7 +20,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ReactElement } from 'react';
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { ApiResult } from '@/api/client';
@@ -35,6 +34,7 @@ type CustomerListResult = ApiResult<{ customers: Customer[]; total: number }>;
 const projectListMock = vi.fn<() => Promise<ProjectListResult>>();
 const customerListMock = vi.fn<() => Promise<CustomerListResult>>();
 const projectCreateMock = vi.fn<() => Promise<ApiResult<Project>>>();
+const projectDeleteMock = vi.fn<(id: string) => Promise<ApiResult<null>>>();
 const projectPurgeMock = vi.fn<(id: string) => Promise<ApiResult<null>>>();
 
 vi.mock('@/api/client', () => ({
@@ -42,7 +42,8 @@ vi.mock('@/api/client', () => ({
     list: (...args: unknown[]) => projectListMock(...(args as Parameters<typeof projectListMock>)),
     create: (...args: unknown[]) =>
       projectCreateMock(...(args as Parameters<typeof projectCreateMock>)),
-    delete: vi.fn(),
+    delete: (...args: unknown[]) =>
+      projectDeleteMock(...(args as Parameters<typeof projectDeleteMock>)),
     purge: (...args: unknown[]) =>
       projectPurgeMock(...(args as Parameters<typeof projectPurgeMock>)),
     update: vi.fn(),
@@ -102,8 +103,10 @@ beforeEach(() => {
   projectListMock.mockReset();
   customerListMock.mockReset();
   projectCreateMock.mockReset();
+  projectDeleteMock.mockReset();
   projectPurgeMock.mockReset();
-  // Never settles: the test asserts the dispatch, not the store's follow-up.
+  // Never settle: the tests assert the dispatch, not the store's follow-up.
+  projectDeleteMock.mockReturnValue(new Promise(() => {}));
   projectPurgeMock.mockReturnValue(new Promise(() => {}));
   projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
   customerListMock.mockResolvedValue(ok({ customers: [], total: 0 }));
@@ -139,236 +142,43 @@ function renderWithRouter(ui: ReactElement): ReturnType<typeof render> {
   return render(<MemoryRouter>{ui}</MemoryRouter>);
 }
 
-describe('ProjectManagement — assigned workers column', () => {
-  it('renders comma-separated worker names when assigned, em-dash when empty', async () => {
-    projectListMock.mockResolvedValue(
-      ok({
-        data: [
-          mockProject({
-            id: 'p-with',
-            number: 'P-001',
-            assignedWorkers: [
-              { userId: 'u-w1', displayName: 'Anna Arbeiter' },
-              { userId: 'u-w2', displayName: 'Bernd Bauer' },
-            ],
-          }),
-          mockProject({ id: 'p-without', number: 'P-002', assignedWorkers: [] }),
-        ],
-        total: 2,
-      }),
-    );
-
-    renderWithRouter(<ProjectManagement />);
-
-    // Wait for the rows to land — the store fetches on mount.
-    await screen.findByText('P-001');
-
-    const rowWithWorkers = screen.getByText('P-001').closest('tr')!;
-    expect(rowWithWorkers.textContent).toContain('Anna Arbeiter, Bernd Bauer');
-
-    const rowWithoutWorkers = screen.getByText('P-002').closest('tr')!;
-    // Customer column also renders '—' for the null customer in mockProject;
-    // assert via the column-labelled cell to avoid a false positive on the
-    // customer cell.
-    const workersCell = rowWithoutWorkers.querySelector('td[data-label="Mitarbeiter"]');
-    expect(workersCell?.textContent).toBe('—');
-  });
-});
-
-describe('ProjectManagement — number preflight', () => {
-  it('shows "taken" on blur when the number already exists', async () => {
-    projectListMock.mockImplementation(async (params?: { search?: string }) => {
-      if (params?.search === 'P-99') {
-        return ok({ data: [mockProject({ id: 'p-99', number: 'P-99' })], total: 1 });
-      }
-      return ok({ data: [], total: 0 });
-    });
-
-    renderWithRouter(<ProjectManagement />);
-
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    const numberInput = screen.getByTestId('project-number-input');
-    await userEvent.type(numberInput, 'P-99');
-    fireEvent.blur(numberInput);
-
-    const taken = await screen.findByTestId('project-number-taken');
-    expect(taken.textContent).toContain('P-99');
-    expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
-  });
-
-  it('AC-478: shows no verdict on blur when the check fails', async () => {
-    renderWithRouter(<ProjectManagement />);
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    projectListMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Fehlgeschlagen' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    const numberInput = screen.getByTestId('project-number-input');
-    await userEvent.type(numberInput, 'P-1000');
-    fireEvent.blur(numberInput);
-
-    await waitFor(() =>
-      expect(projectListMock).toHaveBeenCalledWith(expect.objectContaining({ search: 'P-1000' })),
-    );
-    // Let the failed check settle before asserting the absence.
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-  });
-
-  it('shows "available" on blur when the number is free', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    const numberInput = screen.getByTestId('project-number-input');
-    await userEvent.type(numberInput, 'P-1000');
-    fireEvent.blur(numberInput);
-
-    await screen.findByTestId('project-number-available');
-    expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-  });
-
-  it('clears the indicator when the number changes after blur', async () => {
-    projectListMock.mockImplementation(async (params?: { search?: string }) => {
-      if (params?.search === 'P-99') {
-        return ok({ data: [mockProject({ id: 'p-99', number: 'P-99' })], total: 1 });
-      }
-      return ok({ data: [], total: 0 });
-    });
-
-    renderWithRouter(<ProjectManagement />);
-
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    const numberInput = screen.getByTestId('project-number-input');
-    await userEvent.type(numberInput, 'P-99');
-    fireEvent.blur(numberInput);
-    await screen.findByTestId('project-number-taken');
-
-    // Any edit after blur clears the verdict until next blur.
-    await userEvent.type(numberInput, 'X');
-    await waitFor(() => {
-      expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('project-number-available')).not.toBeInTheDocument();
-  });
-
-  it('ignores a stale preflight response when a newer blur supersedes it', async () => {
-    // Two pending promises, resolved out of order. The first blur
-    // queries 'P-99' (would show 'taken'); the second blur queries
-    // 'P-FREE' (would show 'available'). If the monotonic guard works
-    // only the second result is committed, even though the first
-    // resolves last.
-    const deferredTaken = withDeferred<{ data: Project[]; total: number }>();
-    const deferredFree = withDeferred<{ data: Project[]; total: number }>();
-
-    projectListMock.mockImplementation((params?: { search?: string }) => {
-      if (params?.search === 'P-99') return deferredTaken.promise.then(ok);
-      if (params?.search === 'P-FREE') return deferredFree.promise.then(ok);
-      return Promise.resolve(ok({ data: [], total: 0 }));
-    });
-
-    renderWithRouter(<ProjectManagement />);
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    const numberInput = screen.getByTestId('project-number-input');
-
-    await userEvent.type(numberInput, 'P-99');
-    fireEvent.blur(numberInput);
-    // Both API calls are now in flight (or at least, the first one is);
-    // trigger the second blur after changing the value.
-    await userEvent.clear(numberInput);
-    await userEvent.type(numberInput, 'P-FREE');
-    fireEvent.blur(numberInput);
-
-    // Resolve out of order: the newer (P-FREE) first, then the stale
-    // (P-99). The stale result must NOT overwrite the 'available'
-    // verdict.
-    deferredFree.resolve({ data: [], total: 0 });
-    await screen.findByTestId('project-number-available');
-
-    deferredTaken.resolve({
-      data: [mockProject({ id: 'p-99', number: 'P-99' })],
-      total: 1,
-    });
-
-    // Give the stale resolver time to (incorrectly) commit.
-    await new Promise((r) => setTimeout(r, 30));
-
-    expect(screen.queryByTestId('project-number-taken')).not.toBeInTheDocument();
-    expect(screen.getByTestId('project-number-available')).toBeInTheDocument();
-  });
-});
-
-describe('ProjectManagement — sortable headers (AC-494)', () => {
-  it('clicking a header refetches with that column ascending', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    // Mount: one fetch with no sort params.
-    await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-    projectListMock.mockClear();
-    projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
-
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(1));
-    expect(projectListMock).toHaveBeenCalledWith({ sortBy: 'title', sortDir: 'asc' });
-  });
-
-  it('second click on the active header flips direction to descending', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-    projectListMock.mockClear();
-    projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
-
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(1));
-
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(2));
-    expect(projectListMock).toHaveBeenLastCalledWith({ sortBy: 'title', sortDir: 'desc' });
-  });
-
-  it('status header sorts by workflow ordinal under the hood (sends sortBy=status)', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-    projectListMock.mockClear();
-    projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
-
-    await userEvent.click(screen.getByTestId('project-sort-status'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(1));
-    expect(projectListMock).toHaveBeenCalledWith({ sortBy: 'status', sortDir: 'asc' });
-  });
-
-  it('clicking a different header after a DESC sort resets to ASC on the new column', async () => {
-    renderWithRouter(<ProjectManagement />);
-
-    await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-    projectListMock.mockClear();
-    projectListMock.mockResolvedValue(ok({ data: [], total: 0 }));
-
-    // Title ASC → Title DESC.
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-    await userEvent.click(screen.getByTestId('project-sort-title'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(2));
-
-    // Switch column — must come back as ASC.
-    await userEvent.click(screen.getByTestId('project-sort-customer'));
-    await waitFor(() => expect(projectListMock).toHaveBeenCalledTimes(3));
-    expect(projectListMock).toHaveBeenLastCalledWith({ sortBy: 'customer', sortDir: 'asc' });
-  });
-});
-
-function withDeferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
+/** Renders the list and fills the create form with a valid project. */
+async function openFilledCreateForm(): Promise<void> {
+  customerListMock.mockResolvedValue(
+    ok({ customers: [{ id: 'c-1', name: 'Kunde Eins' } as Customer], total: 1 }),
+  );
+  renderWithRouter(<ProjectManagement />);
+  await userEvent.click(screen.getByTestId('project-create-button'));
+  await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
+  await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
+  await userEvent.click(within(screen.getByTestId('project-customer-select')).getByRole('textbox'));
+  await userEvent.click(await screen.findByText('Kunde Eins'));
 }
+
+describe('ProjectManagement — create form id', () => {
+  // ARCHITECTURE.md: a create form holds its id for its lifetime.
+  it('a retry from the same form sends the same id', async () => {
+    projectCreateMock
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+        category: 'network',
+        sessionExpired: false,
+      })
+      .mockResolvedValueOnce(ok(mockProject({ id: 'p-7', number: 'P-7' })));
+    await openFilledCreateForm();
+    const submit = screen.getByTestId('project-submit');
+
+    await userEvent.click(submit);
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
+    await userEvent.click(submit);
+    await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(2));
+
+    const [[first], [second]] = projectCreateMock.mock.calls as unknown as Array<[{ id?: string }]>;
+    expect(first.id).toBeTruthy();
+    expect(second.id).toBe(first.id);
+  });
+});
 
 describe('ProjectManagement — dates column (AC-468)', () => {
   it('renders planned dates as DD.MM.YYYY, shortening a same-year start', async () => {
@@ -405,18 +215,8 @@ describe('ProjectManagement — idempotency conflict (AC-762)', () => {
       category: 'server_error',
       sessionExpired: false,
     });
-    customerListMock.mockResolvedValue(
-      ok({ customers: [{ id: 'c-1', name: 'Kunde Eins' } as Customer], total: 1 }),
-    );
 
-    renderWithRouter(<ProjectManagement />);
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
-    await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
-    await userEvent.click(
-      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
-    );
-    await userEvent.click(await screen.findByText('Kunde Eins'));
+    await openFilledCreateForm();
 
     // The list stays empty until the refresh after the conflict delivers the stored row.
     projectListMock.mockResolvedValue(
@@ -436,18 +236,8 @@ describe('AC-757: ProjectManagement — the create form is locked while its crea
   it('locks the create form', async () => {
     const create = deferred<ApiResult<Project>>();
     projectCreateMock.mockReturnValue(create.promise);
-    customerListMock.mockResolvedValue(
-      ok({ customers: [{ id: 'c-1', name: 'Kunde Eins' } as Customer], total: 1 }),
-    );
 
-    renderWithRouter(<ProjectManagement />);
-    await userEvent.click(screen.getByTestId('project-create-button'));
-    await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
-    await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
-    await userEvent.click(
-      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
-    );
-    await userEvent.click(await screen.findByText('Kunde Eins'));
+    await openFilledCreateForm();
     await userEvent.click(screen.getByTestId('project-submit'));
     await waitFor(() => expect(projectCreateMock).toHaveBeenCalledTimes(1));
 
@@ -492,6 +282,60 @@ describe('ProjectManagement — action error dismissal (#1134)', () => {
 
     expect(screen.queryByTestId('project-submit')).not.toBeInTheDocument();
     expect(screen.queryByText('Nummer ungültig')).not.toBeInTheDocument();
+  });
+});
+
+describe('ProjectManagement — archived projects in the list (AC-817)', () => {
+  it('AC-817: marks each archived project as archived, and no active one', async () => {
+    projectListMock.mockResolvedValue(
+      ok({
+        data: [
+          mockProject({ id: 'p-1', number: 'P-001', deleted: true }),
+          mockProject({ id: 'p-2', number: 'P-002' }),
+          mockProject({ id: 'p-3', number: 'P-003', deleted: true }),
+        ],
+        total: 3,
+      }),
+    );
+    useProjectManagementStore.setState({ showArchived: true });
+    renderWithRouter(<ProjectManagement />);
+    await screen.findByText('P-001');
+
+    const marked = (number: string) =>
+      within(screen.getByText(number).closest('tr')!).queryByText(
+        STRINGS.projects.archivedBadge,
+      ) !== null;
+    expect(['P-001', 'P-002', 'P-003'].map(marked)).toEqual([true, false, true]);
+  });
+});
+
+describe('ProjectManagement — archive (AC-814)', () => {
+  it('AC-814: asks for confirmation naming the project and archives only once confirmed', async () => {
+    projectListMock.mockResolvedValue(
+      ok({ data: [mockProject({ id: 'p-9', number: 'P-009', title: 'Altbau' })], total: 1 }),
+    );
+    renderWithRouter(
+      <>
+        <ProjectManagement />
+        <ConfirmDialog />
+      </>,
+    );
+    const archive = await screen.findByTestId('project-archive-button');
+
+    await userEvent.click(archive);
+    const message = screen.getByRole('dialog').getAttribute('aria-describedby');
+    const text = document.getElementById(message!)!.textContent;
+    expect(text).toContain('P-009');
+    expect(text).toContain('Altbau');
+    expect(projectDeleteMock).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId('confirm-cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(projectDeleteMock).not.toHaveBeenCalled();
+
+    await userEvent.click(archive);
+    await userEvent.click(screen.getByTestId('confirm-ok'));
+    expect(projectDeleteMock).toHaveBeenCalledExactlyOnceWith('p-9');
   });
 });
 

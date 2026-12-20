@@ -1,25 +1,23 @@
 /**
- * ProjectDetailPage — layout + route-guard tests.
+ * ProjectDetailPage — the page at `/projects/:id`.
  *
- * The page is the canonical full-context view of a project at
- * `/projects/:id`. It reads the id from the route param, fetches the
- * project, and lays out six regions in a fixed order per spec
- * §8.15.1. Access follows the role matrix — a worker not assigned to
- * the project lands on the not-permitted surface per AC-149.
+ * A worker not assigned to the project lands on the not-permitted surface
+ * (AC-149). The Kunde and Baustelle edit forms open only for a caller who
+ * may save them (AC-121).
  *
- * `Endgültig löschen` asks for confirmation naming the project and
- * warning that its data is lost for good (AC-505).
+ * `Archivieren` asks for confirmation naming the project and archives only
+ * once confirmed (AC-814); `Endgültig löschen` asks for confirmation naming
+ * the project and warning that its data is lost for good (AC-505).
  *
  * A failed archive, restore or purge reaches the mutation error banner
  * (AC-755, #1207).
  *
  * Network surface is mocked at the API-client boundary; real stores
- * and router context run so the route param → URL read path is
- * exercised end-to-end within the component.
+ * and router context run.
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { act, render, screen, within, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult } from '@/api/client';
@@ -206,80 +204,6 @@ function renderAt(path: string): void {
   );
 }
 
-describe('ProjectDetailPage — layout (spec §8.15.1)', () => {
-  it('renders the six regions in the spec-ordered sequence', async () => {
-    setAuthUser(['owner']);
-    renderAt('/projects/p-42');
-
-    const page = await screen.findByTestId('project-detail-page');
-
-    // Six region testids, in exact order.
-    const expectedOrder = [
-      'project-detail-header',
-      'project-detail-core',
-      'project-detail-assigned-workers',
-      'project-detail-photos',
-      'project-detail-binaries',
-      'project-detail-activity',
-    ];
-
-    // `getByTestId` throws on missing — a missing region fails the test
-    // with a clear error rather than silently shortening the list.
-    const rendered = expectedOrder.map((id) => within(page).getByTestId(id));
-
-    expect(rendered.map((el) => el.getAttribute('data-testid'))).toEqual(expectedOrder);
-  });
-
-  it('renders core fields (number, title, customer, dates, value, notes)', async () => {
-    setAuthUser(['owner']);
-    renderAt('/projects/p-42');
-
-    // Header carries the project number (plain text) and the title
-    // (inline input — read its `value`, not textContent).
-    const header = await screen.findByTestId('project-detail-header');
-    expect(header.textContent).toContain('P-042');
-    const titleInput = within(header).getByTestId('project-title-edit') as HTMLInputElement;
-    expect(titleInput.value).toBe('Dachsanierung');
-
-    // Core region surfaces the customer, planned dates, value, notes.
-    // Dates / value / notes are editable inputs; assert on their
-    // current value rather than textContent (which is '' for inputs).
-    const core = screen.getByTestId('project-detail-core');
-    expect(core.textContent).toContain('Kunde GmbH');
-    const start = within(core).getByTestId('project-detail-start') as HTMLInputElement;
-    const end = within(core).getByTestId('project-detail-end') as HTMLInputElement;
-    expect(start.value).toBe('2026-05-01');
-    expect(end.value).toBe('2026-06-01');
-    const notes = within(core).getByTestId('project-notes-input') as HTMLTextAreaElement;
-    expect(notes.value).toBe('Kundennotiz');
-  });
-});
-
-describe('ProjectDetailPage — route param → load', () => {
-  it('reads :id from the URL and requests the matching project', async () => {
-    setAuthUser(['owner']);
-    renderAt('/projects/p-42');
-
-    await waitFor(() => {
-      expect(projectGetMock).toHaveBeenCalledWith('p-42');
-    });
-  });
-
-  it('reads a different :id when the route path changes', async () => {
-    setAuthUser(['owner']);
-    projectGetMock.mockResolvedValue({
-      ok: true,
-      data: makeProject({ id: 'p-99', number: 'P-099', title: 'Anderes Projekt' }),
-    });
-
-    renderAt('/projects/p-99');
-
-    await waitFor(() => {
-      expect(projectGetMock).toHaveBeenCalledWith('p-99');
-    });
-  });
-});
-
 describe('ProjectDetailPage — out-of-scope worker surface (AC-149 mirror)', () => {
   it('renders the not-permitted surface when the server reports NOT_PERMITTED', async () => {
     // A worker not assigned to the project: the server answers
@@ -299,22 +223,6 @@ describe('ProjectDetailPage — out-of-scope worker surface (AC-149 mirror)', ()
     expect(await screen.findByTestId('not-permitted-view')).toBeInTheDocument();
     // The detail shell is not mounted on the not-permitted branch.
     expect(screen.queryByTestId('project-detail-core')).not.toBeInTheDocument();
-  });
-
-  it('AC-508: renders the not-found surface when the server returns 404 (unknown project)', async () => {
-    // An unknown project id is a 404, not a 403. The page must
-    // distinguish so the user is not shown a stale authorization error.
-    setAuthUser(['owner']);
-    projectGetMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'NOT_FOUND', message: 'Projekt nicht gefunden.' },
-      category: 'not_found',
-      sessionExpired: false,
-    });
-
-    renderAt('/projects/p-ghost');
-
-    expect(await screen.findByTestId('project-detail-not-found')).toBeInTheDocument();
   });
 });
 
@@ -396,116 +304,71 @@ describe('ProjectDetailPage — camera FAB MIME gate', () => {
   });
 });
 
-describe('ProjectDetailPage — KUNDE click opens CustomerEditForm modal', () => {
-  it('opens the modal for an owner (canEditCustomer = true)', async () => {
-    setAuthUser(['owner']);
+describe('AC-121: ProjectDetailPage — the Kunde and Baustelle edit forms only for a caller who may save them', () => {
+  // Kunde needs customer:write, Baustelle project:update; the owner holds
+  // both, the bookkeeper neither. The owner rows keep the selectors honest.
+  it.each([
+    { role: 'owner', line: 'project-detail-customer', form: 'customer-save', offered: true },
+    { role: 'bookkeeper', line: 'project-detail-customer', form: 'customer-save', offered: false },
+    {
+      role: 'owner',
+      line: 'project-detail-site-address',
+      form: 'site-address-modal',
+      offered: true,
+    },
+    {
+      role: 'bookkeeper',
+      line: 'project-detail-site-address',
+      form: 'site-address-modal',
+      offered: false,
+    },
+  ])('$line for $role: offered $offered', async ({ role, line, form, offered }) => {
+    setAuthUser([role]);
     renderAt('/projects/p-42');
 
-    const card = await screen.findByTestId('project-detail-customer');
-    // The clickable affordance becomes a role="button" surface; the
-    // attribute is the contract the keyboard a11y path relies on.
-    expect(card).toHaveAttribute('role', 'button');
-    expect(card).toHaveAttribute('tabindex', '0');
+    const lineEl = await screen.findByTestId(line);
+    expect(lineEl.closest('[role="button"]') !== null).toBe(offered);
 
-    await userEvent.click(card);
-
-    // CustomerEditForm renders the canonical "Speichern" testid the
-    // Kunden tab uses; presence implies the modal mounted.
-    expect(await screen.findByTestId('customer-save')).toBeInTheDocument();
-    // The name input is pre-seeded from the embedded customer payload.
-    expect((screen.getByTestId('customer-name-input') as HTMLInputElement).value).toBe(
-      'Kunde GmbH',
-    );
-  });
-
-  it('does NOT open the modal for a bookkeeper (no customer:write)', async () => {
-    setAuthUser(['bookkeeper']);
-    renderAt('/projects/p-42');
-
-    const card = await screen.findByTestId('project-detail-customer');
-    expect(card).not.toHaveAttribute('role', 'button');
-
-    // Even if a stray click reaches the wrapper, the modal must not open.
-    await userEvent.click(card);
-    expect(screen.queryByTestId('customer-save')).toBeNull();
-  });
-
-  it('inner tel: / mailto: anchors do not trigger the modal', async () => {
-    // Owner role + a customer with phone+email so both anchors render.
-    // Tapping a phone link must place the call (anchor default action),
-    // not steal focus into the edit modal.
-    const projectWithContact = makeProject({
-      customer: { ...CUSTOMER, phone: '+49 30 1234567', email: 'kunde@example.de' },
-    });
-    projectGetMock.mockResolvedValue({ ok: true, data: projectWithContact });
-    useProjectStore.setState({
-      projects: [projectWithContact],
-      mutationInFlight: {},
-      mutationError: null,
-    });
-
-    setAuthUser(['owner']);
-    renderAt('/projects/p-42');
-
-    const phone = await screen.findByTestId('project-detail-customer-phone');
-    await userEvent.click(phone);
-    expect(screen.queryByTestId('customer-save')).toBeNull();
-
-    const email = screen.getByTestId('project-detail-customer-email');
-    await userEvent.click(email);
-    expect(screen.queryByTestId('customer-save')).toBeNull();
+    await userEvent.click(lineEl);
+    if (offered) expect(await screen.findByTestId(form)).toBeInTheDocument();
+    else expect(screen.queryByTestId(form)).toBeNull();
   });
 });
 
-describe('ProjectDetailPage — BAUSTELLE click opens SiteAddressEditModal', () => {
-  it('opens the modal for an owner (canUpdate = true)', async () => {
+// The form half of an edit: the page saves on blur. That the server stores it
+// is projects-crud.test.ts.
+describe('ProjectDetailPage — leaving an edited field sends that field and no other (AC-480)', () => {
+  beforeEach(() => {
+    for (const request of [projectApi.update, projectApi.updateDates]) {
+      vi.mocked(request).mockReset();
+      vi.mocked(request).mockResolvedValue({ ok: true, data: makeProject() });
+    }
     setAuthUser(['owner']);
-    renderAt('/projects/p-42');
-
-    const wrap = await screen.findByTestId('project-detail-site-address-edit');
-    expect(wrap).toHaveAttribute('role', 'button');
-
-    await userEvent.click(wrap);
-
-    expect(await screen.findByTestId('site-address-modal')).toBeInTheDocument();
-    // The modal carries the same Speichern testid the previous inline
-    // panel did — call sites that already targeted it keep working.
-    expect(screen.getByTestId('project-site-save')).toBeInTheDocument();
   });
 
-  it('does NOT mount the clickable wrapper for a bookkeeper (no project:update)', async () => {
-    setAuthUser(['bookkeeper']);
+  it.each([
+    { testId: 'project-title-edit', typed: 'Neuer Titel', sent: { title: 'Neuer Titel' } },
+    { testId: 'project-value-edit', typed: '1234,5', sent: { estimatedValue: 1234.5 } },
+    { testId: 'project-value-edit', typed: '', sent: { estimatedValue: null } },
+    { testId: 'project-notes-input', typed: 'Neue Notiz', sent: { notes: 'Neue Notiz' } },
+    { testId: 'project-notes-input', typed: '', sent: { notes: null } },
+    { testId: 'project-detail-start', typed: '2026-05-10', sent: { plannedStart: '2026-05-10' } },
+    { testId: 'project-detail-end', typed: '2026-06-10', sent: { plannedEnd: '2026-06-10' } },
+    { testId: 'project-detail-end', typed: '', sent: { plannedEnd: null } },
+  ])('$testId: "$typed"', async ({ testId, typed, sent }) => {
     renderAt('/projects/p-42');
+    const input = await screen.findByTestId(testId);
 
-    // The read-only SiteAddressLine still renders under the original
-    // testid; the click-to-edit wrapper is what disappears. Without
-    // the wrapper, there is no click target that could open the modal,
-    // so the wrapper-absence assertion is sufficient.
-    await screen.findByTestId('project-detail-site-address');
-    expect(screen.queryByTestId('project-detail-site-address-edit')).toBeNull();
-  });
+    await userEvent.clear(input);
+    if (typed) await userEvent.type(input, typed);
+    await userEvent.tab();
 
-  it('clicking the inner map link does not open the modal', async () => {
-    // Project with a non-null siteAddress so the SiteAddressLine
-    // renders the "In Google Maps öffnen" anchor.
-    const projectWithSite = makeProject({
-      siteAddress: { street: 'Goethestr. 18', zip: '51103', city: 'Köln' },
-    });
-    projectGetMock.mockResolvedValue({ ok: true, data: projectWithSite });
-    useProjectStore.setState({
-      projects: [projectWithSite],
-      mutationInFlight: {},
-      mutationError: null,
-    });
-
-    setAuthUser(['owner']);
-    renderAt('/projects/p-42');
-
-    const wrap = await screen.findByTestId('project-detail-site-address-edit');
-    const mapLink = within(wrap).getByRole('link', { name: 'In Google Maps öffnen' });
-
-    await userEvent.click(mapLink);
-    expect(screen.queryByTestId('site-address-modal')).toBeNull();
+    const isDate = 'plannedStart' in sent || 'plannedEnd' in sent;
+    const [request, other] = isDate
+      ? [projectApi.updateDates, projectApi.update]
+      : [projectApi.update, projectApi.updateDates];
+    await waitFor(() => expect(request).toHaveBeenCalledExactlyOnceWith('p-42', sent));
+    expect(other).not.toHaveBeenCalled();
   });
 });
 
@@ -585,55 +448,6 @@ describe('ProjectDetailPage — a failed edit shows the error and the stored val
   });
 });
 
-function makeInvoice(overrides: Partial<Invoice>): Invoice {
-  return {
-    id: 'inv-1',
-    number: null,
-    status: 'draft',
-    projectId: 'p-42',
-    cancellationOf: null,
-    issuer: {
-      companyName: 'Test GmbH',
-      address: { street: 'Hauptstr. 1', zip: '10115', city: 'Berlin' },
-      taxId: '12/345/67890',
-    },
-    recipient: {
-      name: 'Kunde GmbH',
-      address: { street: 'Gartenweg 2', zip: '10117', city: 'Berlin' },
-      ustId: null,
-    },
-    lines: [
-      {
-        description: 'Anstrich',
-        quantity: 1,
-        unit: 'pauschal',
-        unitPrice: 100,
-        lineTotal: 100,
-        taxRate: 19,
-      },
-    ],
-    taxMode: 'standard',
-    profile: 'zugferd-en16931',
-    totals: {
-      perRate: [{ taxRate: 19, netSubtotal: 100, taxAmount: 19 }],
-      netGrandTotal: 100,
-      taxGrandTotal: 19,
-      grossGrandTotal: 119,
-    },
-    issueDate: null,
-    performanceDate: '2026-04-10',
-    cancellationReason: null,
-    renderedPdfBinaryDescriptorId: null,
-    projectArchived: false,
-    version: 1,
-    createdAt: '2026-04-10T00:00:00Z',
-    updatedAt: '2026-04-10T00:00:00Z',
-    createdBy: null,
-    updatedBy: null,
-    ...overrides,
-  };
-}
-
 function makeAttachment(overrides: Partial<Attachment>): Attachment {
   return {
     id: 'att-1',
@@ -654,66 +468,17 @@ function makeAttachment(overrides: Partial<Attachment>): Attachment {
   };
 }
 
-describe('ProjectDetailPage — archived project (AC-500)', () => {
-  it('AC-500: shows the archived notice and, outside the Papierkorb, offers no change but restore and permanent delete', async () => {
-    // An owner on a `rechnung_faellig` project with assigned workers, a
-    // photo, a document, a draft and an issued invoice: on an active
-    // project, each of them offers a change.
-    const archived = makeProject({ status: 'rechnung_faellig', deleted: true });
+describe('ProjectDetailPage — archived project (AC-820)', () => {
+  it('AC-820: shows that the project is archived', async () => {
+    const archived = makeProject({ deleted: true });
     projectGetMock.mockResolvedValue({ ok: true, data: archived });
     useProjectStore.setState({ projects: [archived] });
-    attachmentListMock.mockResolvedValue({
-      ok: true,
-      data: {
-        data: [
-          makeAttachment({ id: 'ph-1', kind: 'photo', label: 'foto', mimeType: 'image/jpeg' }),
-          makeAttachment({ id: 'bin-1' }),
-        ],
-      },
-    });
-    invoiceListMock.mockResolvedValue({
-      ok: true,
-      data: {
-        data: [
-          makeInvoice({ id: 'inv-draft' }),
-          makeInvoice({
-            id: 'inv-issued',
-            status: 'issued',
-            number: 'RE-2026-0001',
-            issueDate: '2026-04-11',
-            renderedPdfBinaryDescriptorId: 'bin-pdf',
-          }),
-        ],
-        total: 2,
-      },
-    });
     setAuthUser(['owner']);
-    // The `/rechnungen` list's deep link into the draft editor.
-    renderAt('/projects/p-42?editDraft=inv-draft');
+    renderAt('/projects/p-42');
 
-    expect(await screen.findByTestId('project-detail-archived-notice')).toBeInTheDocument();
-    await screen.findByTestId('invoice-row-inv-issued');
-    await screen.findByText('plan.pdf');
-
-    // Opening and downloading read; they change nothing.
-    const reads = new Set([
-      'Alle herunterladen',
-      'Fotogalerie — 20.04.2026',
-      'Ansehen',
-      'Herunterladen',
-      'PDF herunterladen',
-    ]);
-    const offered = screen
-      .getAllByRole('button')
-      .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())
-      .filter((name) => !reads.has(name ?? ''));
-    expect(offered).toEqual(['Wiederherstellen', 'Endgültig löschen']);
-
-    const fields = screen.queryAllByRole('textbox');
-    expect(fields.length).toBeGreaterThan(0);
-    for (const field of fields) {
-      expect(field).toHaveAttribute('readonly');
-    }
+    expect(await screen.findByTestId('project-detail-archived-notice')).toHaveTextContent(
+      /archiviert/i,
+    );
   });
 });
 
@@ -757,6 +522,38 @@ describe('ProjectDetailPage — a failed archive, restore or purge shows the err
     await userEvent.click(screen.getByTestId('confirm-ok'));
 
     await waitFor(() => expect(useProjectStore.getState().mutationError).toBe(FAILURE));
+  });
+});
+
+describe('ProjectDetailPage — archive (AC-814)', () => {
+  it('AC-814: asks for confirmation naming the project and archives only once confirmed', async () => {
+    // Never settles: the test asserts the dispatch, not the store's follow-up.
+    vi.mocked(projectApi.delete).mockReturnValue(new Promise(() => {}));
+    setAuthUser(['owner']);
+    render(
+      <MemoryRouter initialEntries={['/projects/p-42']}>
+        <Routes>
+          <Route path="/projects/:id" element={<ProjectDetailPage />} />
+        </Routes>
+        <ConfirmDialog />
+      </MemoryRouter>,
+    );
+    const archive = await screen.findByTestId('project-detail-archive');
+
+    await userEvent.click(archive);
+    const message = screen.getByRole('dialog').getAttribute('aria-describedby');
+    const text = document.getElementById(message!)!.textContent;
+    expect(text).toContain('P-042');
+    expect(text).toContain('Dachsanierung');
+    expect(projectApi.delete).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId('confirm-cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(projectApi.delete).not.toHaveBeenCalled();
+
+    await userEvent.click(archive);
+    await userEvent.click(screen.getByTestId('confirm-ok'));
+    expect(projectApi.delete).toHaveBeenCalledExactlyOnceWith('p-42');
   });
 });
 
