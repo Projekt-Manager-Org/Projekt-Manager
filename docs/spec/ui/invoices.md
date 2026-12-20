@@ -24,7 +24,7 @@ Section 8.16 of the [product spec](../index.md).
 A modal, opened from a project's invoice block ([project-detail.md §8.15.11](project-detail.md#81511-invoice)):
 
 - **Recipient** — name, street, zip, city, USt-IdNr. ([AC-523](../verification.md#1530-invoices)); the note `Daten werden bei Ausstellung der Rechnung eingefroren.`
-- **Lines** — `Beschreibung`, `Menge`, `Einheit`, `Einzelpreis (€ netto)`, `MwSt %` (the rates of the chosen tax mode), `Position (€ netto)` read-only; `+ Position hinzufügen`, a remove action per line.
+- **Lines** — `Beschreibung`, `Menge`, `Einheit`, `Einzelpreis (€ netto)`, `MwSt %` (the rates of the chosen tax mode), `Position (€ netto)` read-only; `+ Position hinzufügen`, a remove action per line. Number entry: [AC-821](../verification.md#1515-navigation-and-interaction), [AC-822](../verification.md#1530-invoices).
 - **Tax mode** — `Regulär`, `Reverse-Charge §13b` ([AC-683](../verification.md#1530-invoices)). A 0 % line under `Regulär`: [AC-726](../verification.md#1530-invoices).
 - **Performance date** — pre-filled with the project's planned end.
 - **Totals** — net, VAT per rate under `Regulär`, gross; recomputed while typing.

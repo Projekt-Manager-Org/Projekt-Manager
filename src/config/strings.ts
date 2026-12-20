@@ -30,6 +30,7 @@ export const STRINGS = {
     rateLimited: 'Zu viele Anfragen. Bitte später erneut versuchen.',
     serverError: 'Ein interner Fehler ist aufgetreten.',
     invalidInput: 'Ungültige Eingabe.',
+    invalidNumber: 'Keine gültige Zahl. Beispiel: 1.250,50',
     notFound: (entity: string) => `${entity} nicht gefunden.`,
     routeNotFound: 'Die angeforderte URL existiert nicht.',
     // Resumable-upload (tus) header rejections — verification.md §15.14. The
