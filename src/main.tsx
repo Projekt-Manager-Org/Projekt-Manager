@@ -8,7 +8,6 @@ import { App } from './App';
 import { applyBranding } from './styles/applyBranding';
 import { startThemeRuntime } from './styles/themeRuntime';
 import { initDebugConsole } from './initDebugConsole';
-import { installAttachmentErrorListener } from './sw/installAttachmentErrorListener';
 import './index.css';
 
 // Order matters: applyBranding populates --brand-accent-* so the theme
@@ -17,12 +16,6 @@ import './index.css';
 applyBranding();
 startThemeRuntime();
 initDebugConsole();
-// SW → SPA DOM-mirror bridge for binary attachment failure-mode
-// signals (AC-436, AC-244, AC-437). Installs a
-// BroadcastChannel listener that writes `data-sw-error-code` on the
-// requesting `<img>` / `<iframe>` element when the SW decrypt handler
-// emits one of the two pinned codes.
-installAttachmentErrorListener();
 
 // Eager Service Worker registration. The SW intercepts
 // `/encrypted-storage/*` requests (ADR-0024) and must be active

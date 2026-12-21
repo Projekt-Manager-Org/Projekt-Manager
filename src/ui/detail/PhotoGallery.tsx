@@ -7,8 +7,8 @@
  * and serves plaintext bytes. The component never calls `download-url`
  * itself — that is the SW's job (AC-416).
  *
- * Failure-mode placeholders, distinguished by the SW's
- * `data-sw-error-code` attribute on the failing `<img>`:
+ * Failure-mode placeholders, distinguished by the `data-sw-error-code`
+ * header of the SW's response:
  *   - `OBJECT_ABSENT` → AC-436 `"Datei fehlt"`
  *   - `DEK_UNWRAP_FAILED` → AC-244 `"Schlüssel nicht verfügbar"`
  *   - no code (SW not controlling the page, generic SW failure) →
@@ -28,11 +28,7 @@ import { useAttachmentStore } from '@/state/attachmentStore';
 import { useAuthStore } from '@/state/authStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { formatDateDE } from '@/domain/dateFormat';
-import {
-  loadErrorForSwCode,
-  synthAttachmentUrl,
-  type AttachmentLoadError,
-} from '@/sw/syntheticOrigin';
+import { loadErrorOf, synthAttachmentUrl, type AttachmentLoadError } from '@/sw/syntheticOrigin';
 import { AttachmentListLoadError } from './AttachmentListLoadError';
 import styles from './ProjectDetail.module.css';
 
@@ -81,9 +77,7 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
     await hideAttachment(projectId, photo.id);
   };
 
-  // Per-row error state, set by `<img onError>`. Never cache this
-  // verdict — a list refetch that re-emits the same row id
-  // wipes the entry; the SW re-probes on the next render.
+  // Per-row error state, set by `<img onError>`; the next mount re-probes.
   const [rowErrors, setRowErrors] = useState<Record<string, RowError>>({});
   const [lightbox, setLightbox] = useState<{ attachmentId: string; url: string } | null>(null);
   // Focus-restore target: the thumbnail button that opened the lightbox.
@@ -96,9 +90,8 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
     void fetchForProject(projectId);
   }, [fetchForProject, projectId]);
 
-  // Drop stale row-error verdicts when the underlying photo set changes
-  // — the missing/unwrap verdict is never cached across list refetches. React's documented "adjust state on
-  // prop change during render" pattern (https://react.dev/reference/react/useState#storing-information-from-previous-renders);
+  // Drop the errors of photos that left the list. React's documented
+  // "adjust state on prop change during render" pattern (https://react.dev/reference/react/useState#storing-information-from-previous-renders);
   // an effect-based reset would re-render once, then setState, then
   // re-render again — wasted work flagged by `react-hooks/set-state-in-effect`.
   const [prevPhotos, setPrevPhotos] = useState(photos);
@@ -135,11 +128,20 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
     return () => sw.removeEventListener('controllerchange', retryLoadFailed);
   }, []);
 
-  const handleImgError = (photoId: string, target: HTMLElement | null) => {
-    // SW signals divergence via `data-sw-error-code` on the failing
-    // `<img>` element (signal contract in `src/sw/decryptHandler.ts`).
-    const verdict = loadErrorForSwCode(target?.getAttribute('data-sw-error-code'));
-    setRowErrors((prev) => ({ ...prev, [photoId]: verdict }));
+  const handleImgError = async (photoId: string, src: string) => {
+    // Set before the request below, so a `controllerchange` during it still
+    // retries the thumbnail.
+    setRowErrors((prev) => ({ ...prev, [photoId]: 'load-failed' }));
+    // An `error` event carries no cause: request the URL again to read the
+    // SW's code off the response.
+    let error: RowError;
+    try {
+      error = loadErrorOf(await fetch(src));
+    } catch {
+      return;
+    }
+    if (error === 'load-failed') return;
+    setRowErrors((prev) => ({ ...prev, [photoId]: error }));
   };
 
   const handleOpenLightbox = (photo: Attachment, trigger: HTMLElement | null): void => {
@@ -227,7 +229,7 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
                     <img
                       src={thumbSrc}
                       alt=""
-                      onError={(e) => handleImgError(photo.id, e.currentTarget)}
+                      onError={() => void handleImgError(photo.id, thumbSrc)}
                     />
                   </button>
                 )}

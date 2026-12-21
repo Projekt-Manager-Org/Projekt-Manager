@@ -21,6 +21,9 @@ export type AttachmentVariant = 'original' | 'thumbnail';
 /** Per-row outcome of a failed synthetic-origin load (AC-436, AC-244, AC-437). */
 export type AttachmentLoadError = 'object-absent' | 'key-unavailable' | 'load-failed';
 
+/** Response header carrying the SW's failure code (signal contract in `decryptHandler.ts`). */
+export const SW_ERROR_CODE_HEADER = 'data-sw-error-code';
+
 const LOAD_ERROR_BY_SW_CODE = new Map<string, AttachmentLoadError>([
   ['OBJECT_ABSENT', 'object-absent'],
   ['DEK_UNWRAP_FAILED', 'key-unavailable'],
@@ -31,7 +34,8 @@ const LOAD_ERROR_BY_SW_CODE = new Map<string, AttachmentLoadError>([
  * else — no code at all when the page is not SW-controlled — asserts
  * nothing about the row's bytes or key.
  */
-export function loadErrorForSwCode(code: string | null | undefined): AttachmentLoadError {
+export function loadErrorOf(response: Response): AttachmentLoadError {
+  const code = response.headers.get(SW_ERROR_CODE_HEADER);
   return LOAD_ERROR_BY_SW_CODE.get(code ?? '') ?? 'load-failed';
 }
 

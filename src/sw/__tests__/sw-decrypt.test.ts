@@ -333,21 +333,13 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
     );
 
     expect(response.ok).toBe(false);
-    // Error code surfaces in the body so a consumer that wants to
-    // distinguish key-unavailable from bytes-missing
-    // can do so without a second request.
-    const body = await response.json();
-    expect(body.code).toBe('DEK_UNWRAP_FAILED');
-    // The signal contract also puts the code on the response header so the SW
-    // wrapper / DOM-mirror layer can read it without re-parsing the
-    // body.
     expect(response.headers.get('data-sw-error-code')).toBe('DEK_UNWRAP_FAILED');
   });
 
   it('returns a non-2xx Response when the storage GET on the ciphertext fails (object-absent path)', async () => {
     // The operator remediation differs between an envelope unwrap
     // failure and a storage 404 / NoSuchKey. The SW returns a Response that drives the consumer
-    // toward the right placeholder; the body code disambiguates.
+    // toward the right placeholder; the header code disambiguates.
     const dek = crypto.getRandomValues(new Uint8Array(DEK_BYTES));
     installFetchPlan({
       downloadUrl: () =>
@@ -437,10 +429,9 @@ describe('AC-416: synthetic-origin intercept + decrypt', () => {
 // is the explicit `422 + body.code === 'DEK_UNWRAP_FAILED'` path. Every
 // other failure surface (transport drops, non-422 metadata errors,
 // non-404 storage errors, malformed bodies) returns a Response with NO
-// `data-sw-error-code` attribute set — the consumer's `<img onError>`
-// reads the absence of the attribute as "generic error" and renders the
-// generic error path (AC-437) rather than mis-routing to "Datei fehlt" or
-// "Schlüssel nicht verfügbar".
+// `data-sw-error-code` header — the consumer reads its absence as
+// "generic error" and renders the generic error path (AC-437) rather than
+// mis-routing to "Datei fehlt" or "Schlüssel nicht verfügbar".
 // ---------------------------------------------------------------------------
 
 describe('signal contract: data-sw-error-code only on sanctioned paths', () => {
@@ -606,150 +597,5 @@ describe('signal contract: data-sw-error-code only on sanctioned paths', () => {
 
     expect(response.ok).toBe(false);
     expect(response.headers.get('data-sw-error-code')).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Signal-contract DOM-mirror seam — BroadcastChannel pub/sub (Defect 1)
-// ---------------------------------------------------------------------------
-// The SW writes `data-sw-error-code`
-// on BOTH the failing Response (header) AND the requesting `<img>` /
-// `<iframe>` element (DOM attribute). A Service Worker cannot touch the
-// DOM directly, so the handler posts the code over a BroadcastChannel
-// for a window-side listener to mirror onto the matching element. The
-// channel name is the stable contract; the listener lives in
-// `src/sw/installAttachmentErrorListener.ts`.
-// ---------------------------------------------------------------------------
-
-describe('signal contract DOM-mirror: handler posts to BroadcastChannel on sanctioned-code paths', () => {
-  // Same-realm BroadcastChannel delivery is microtask-scheduled; a bare
-  // `setTimeout(0)` flush is racy because we have no guarantee the
-  // scheduled message is dispatched on that exact tick. For positive
-  // assertions (a message MUST arrive) we await it deterministically.
-  // For the negative case (no message) we still need a fixed window —
-  // see that test for the rationale.
-  async function awaitMessage<T>(
-    channel: BroadcastChannel,
-    predicate: (msg: T) => boolean,
-    timeoutMs = 200,
-  ): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error(`awaitMessage timed out after ${timeoutMs}ms`)),
-        timeoutMs,
-      );
-      channel.addEventListener('message', (event) => {
-        const data = event.data as T;
-        if (predicate(data)) {
-          clearTimeout(timer);
-          resolve(data);
-        }
-      });
-    });
-  }
-
-  it('posts { requestUrl, code: OBJECT_ABSENT } when storage returns 404', async () => {
-    const dek = crypto.getRandomValues(new Uint8Array(DEK_BYTES));
-    const listener = new BroadcastChannel('sw-attachment-errors');
-    // Node's BroadcastChannel takes one event-loop turn to fully join
-    // the named channel after construction; without this flush, a
-    // post-on-construction race intermittently drops the very first
-    // message when the SW handler's freshly-created publisher posts.
-    // Same shape as `installAttachmentErrorListener.test.ts` beforeEach.
-    await new Promise((r) => setTimeout(r, 0));
-
-    try {
-      installFetchPlan({
-        downloadUrl: () =>
-          jsonResponse({
-            url: 'https://storage.example/c',
-            expiresAt: '2026-04-30T12:00:00Z',
-            wrappedDekVersion: 1,
-            dekMaterial: toBase64(dek),
-          }),
-        ciphertext: () => new Response('NoSuchKey', { status: 404 }),
-      });
-
-      const requestUrl = `${SYNTHETIC_ORIGIN}/encrypted-storage/p-42/att-1.original`;
-      const expected = awaitMessage<{ requestUrl: string; code: string }>(
-        listener,
-        (m) => m.code === 'OBJECT_ABSENT',
-      );
-      await handleEncryptedStorageRequest(new Request(requestUrl));
-
-      const msg = await expected;
-      expect(msg).toEqual({ requestUrl, code: 'OBJECT_ABSENT' });
-    } finally {
-      listener.close();
-    }
-  });
-
-  it('posts { requestUrl, code: DEK_UNWRAP_FAILED } when download-url returns 422 + DEK_UNWRAP_FAILED', async () => {
-    const listener = new BroadcastChannel('sw-attachment-errors');
-    await new Promise((r) => setTimeout(r, 0));
-
-    try {
-      installFetchPlan({
-        downloadUrl: () =>
-          jsonResponse({ code: 'DEK_UNWRAP_FAILED', message: 'envelope unwrap failed' }, 422),
-      });
-
-      const requestUrl = `${SYNTHETIC_ORIGIN}/encrypted-storage/p-42/att-1.thumbnail`;
-      const expected = awaitMessage<{ requestUrl: string; code: string }>(
-        listener,
-        (m) => m.code === 'DEK_UNWRAP_FAILED',
-      );
-      await handleEncryptedStorageRequest(new Request(requestUrl));
-
-      const msg = await expected;
-      expect(msg).toEqual({ requestUrl, code: 'DEK_UNWRAP_FAILED' });
-    } finally {
-      listener.close();
-    }
-  });
-
-  it('does NOT post on generic-error paths (no sanctioned code)', async () => {
-    // Network drop on storage fetch — the handler returns a generic
-    // Response. The BroadcastChannel must stay silent so the SPA-side
-    // listener does not write a poisoned attribute onto the element.
-    //
-    // Absence-proof needs a fixed window: there is no event to await,
-    // so we wait long enough that any microtask-scheduled delivery has
-    // had time to land. 50ms >> the same-realm dispatch path; smaller
-    // than a perceptible test slowdown.
-    const dek = crypto.getRandomValues(new Uint8Array(DEK_BYTES));
-    const channelMessages: Array<{ requestUrl: string; code: string }> = [];
-    const listener = new BroadcastChannel('sw-attachment-errors');
-    listener.onmessage = (event) => {
-      channelMessages.push(event.data as { requestUrl: string; code: string });
-    };
-    // Channel-join warm-up so a stray (bug-introduced) post wouldn't
-    // be silently dropped by the join race and falsely pass the
-    // assertion. Mirrors the positive cases above.
-    await new Promise((r) => setTimeout(r, 0));
-
-    try {
-      installFetchPlan({
-        downloadUrl: () =>
-          jsonResponse({
-            url: 'https://storage.example/c',
-            expiresAt: '2026-04-30T12:00:00Z',
-            wrappedDekVersion: 1,
-            dekMaterial: toBase64(dek),
-          }),
-        ciphertext: () => {
-          throw new TypeError('storage offline');
-        },
-      });
-
-      const requestUrl = `${SYNTHETIC_ORIGIN}/encrypted-storage/p-42/att-1.original`;
-      await handleEncryptedStorageRequest(new Request(requestUrl));
-
-      await new Promise((r) => setTimeout(r, 50));
-
-      expect(channelMessages).toEqual([]);
-    } finally {
-      listener.close();
-    }
   });
 });
