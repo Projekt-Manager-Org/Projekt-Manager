@@ -57,6 +57,7 @@ function problem(target) {
   const { variable, service } = target;
   const value = process.env[variable];
   if (!value) return `${variable} is not set`;
+  if (!URL.canParse(value)) return `${variable} is not a valid URL`;
   const { hostname, port } = new URL(value);
   const published = publishedPort(target);
   if (!published) return `${variable}: this checkout's \`${service}\` container is not running`;
