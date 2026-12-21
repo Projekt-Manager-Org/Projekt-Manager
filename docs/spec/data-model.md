@@ -167,7 +167,7 @@ interface EnvelopeAttachment {
 
 Fields keep their meaning from their entity in this chapter; timestamps are ISO 8601. Not in the archive: sessions, push subscriptions, storage totals, backup status, notification rules, the audit log and data exchange jobs.
 
-**Valid archive.** An import accepts an archive only if:
+**Valid archive.** Unless [AC-367](verification.md#1514-data-exchange) refuses it, an import accepts an archive if and only if:
 
 - `schema_version` is the current one;
 - every file the manifest lists is in the archive and matches its SHA-256, and each attachment of `data.json` has its own listed file;
