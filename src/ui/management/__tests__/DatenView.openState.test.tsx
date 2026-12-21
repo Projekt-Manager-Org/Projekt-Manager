@@ -232,14 +232,14 @@ describe('DatenView — import open-state + cross-mount dismissal', () => {
   );
 
   it.each(['pending', 'running'] as const)(
-    'AC-603: closing a %s import does not hide it on a revisit (#ISSUE)',
+    'AC-603: closing a %s import does not hide it on a revisit (#1390)',
     async (status) => {
       await closeAndRevisit(status);
       expect(screen.getByTestId('import-job-dialog')).toBeInTheDocument();
     },
   );
 
-  it('AC-604: cancelling a new import does not hide the unseen result of the last one (#ISSUE)', async () => {
+  it('AC-604: cancelling a new import does not hide the unseen result of the last one (#1390)', async () => {
     const running = makeJob({ id: 'i-1', kind: 'import', status: 'running' });
     importGetLatestMock.mockResolvedValue(ok({ job: running }));
     setAuthRoles(['owner']);

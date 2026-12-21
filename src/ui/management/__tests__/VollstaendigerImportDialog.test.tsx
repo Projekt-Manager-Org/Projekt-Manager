@@ -169,7 +169,7 @@ describe('VollstaendigerImportDialog — confirm (AC-161)', () => {
   });
 });
 
-describe('VollstaendigerImportDialog — a failed start (AC-755, #ISSUE)', () => {
+describe('VollstaendigerImportDialog — a failed start (AC-755, #1390)', () => {
   const NETWORK_FAILURE: ApiResult<DataExchangeJobDto> = {
     ok: false,
     error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler. Bitte Verbindung überprüfen.' },

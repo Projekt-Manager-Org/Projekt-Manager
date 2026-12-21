@@ -378,7 +378,7 @@ describe('importJobStore — create() (AC-601, AC-755)', () => {
     expect(useImportJobStore.getState().job).toEqual(active);
   });
 
-  it('AC-755: keeps the message when the active job cannot be fetched (#ISSUE)', async () => {
+  it('AC-755: keeps the message when the active job cannot be fetched (#1390)', async () => {
     createMock.mockResolvedValueOnce(importJobActive<DataExchangeJobDto>());
     getLatestMock.mockResolvedValueOnce({
       ok: false,

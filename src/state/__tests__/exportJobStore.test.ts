@@ -310,7 +310,7 @@ describe('exportJobStore — start() (AC-583, AC-601)', () => {
     unsubscribe();
   });
 
-  it('AC-755: keeps the message when the active job cannot be fetched (#ISSUE)', async () => {
+  it('AC-755: keeps the message when the active job cannot be fetched (#1390)', async () => {
     createMock.mockResolvedValueOnce(exportJobActive<DataExchangeJobDto>());
     getLatestMock.mockResolvedValueOnce(serverError<{ job: DataExchangeJobDto | null }>());
 
