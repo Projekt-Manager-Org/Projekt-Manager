@@ -11,20 +11,8 @@
 # copied .env cannot address another checkout's containers.
 #
 # Usage:
-#   scripts/setup-checkout.sh [--reuse-volumes]
-#     --reuse-volumes  use the project's existing volumes: this checkout's own
-#                      data, kept by `docker compose down`
+#   scripts/setup-checkout.sh
 set -euo pipefail
-
-reuse_volumes=false
-case "${1:-}" in
-  "") ;;
-  --reuse-volumes) reuse_volumes=true ;;
-  *)
-    echo "usage: $0 [--reuse-volumes]" >&2
-    exit 2
-    ;;
-esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ENV_FILE="$REPO_ROOT/.env"
@@ -86,36 +74,8 @@ TMP_FILE="$(mktemp "$ENV_FILE.XXXXXX")"
 trap 'rm -f "$TMP_FILE"' EXIT
 cat "$REPO_ROOT/.env.example" >"$TMP_FILE"
 
-# Compose derives the project from the directory name. Two directories of
-# the same name would share containers and volumes. Volumes carry no
-# directory label, so leftovers without a container of this checkout may be
-# another directory's data.
+# For the image tag: compose derives the project from the directory name.
 project="$(cd "$REPO_ROOT" && docker compose --env-file "$TMP_FILE" config --environment | sed -n 's/^COMPOSE_PROJECT_NAME=//p')"
-own=false
-while read -r dir; do
-  [[ -n "$dir" ]] || continue
-  # Compose records the path it was started from, possibly through a symlink.
-  if [[ ! -d "$dir" ]]; then
-    echo "ERROR: containers of the deleted checkout $dir use the compose project '$project'." >&2
-    echo "Remove them: docker ps -aq --filter label=com.docker.compose.project=$project | xargs docker rm -f" >&2
-    exit 1
-  fi
-  dir="$(cd "$dir" && pwd -P)"
-  if [[ "$dir" != "$REPO_ROOT" ]]; then
-    echo "ERROR: $dir already uses the compose project '$project' — rename one of the two directories." >&2
-    exit 1
-  fi
-  own=true
-done < <(docker ps -a --filter "label=com.docker.compose.project=$project" \
-  --format '{{.Label "com.docker.compose.project.working_dir"}}')
-volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
-if [[ -n "$volumes" ]] && ! $own && ! $reuse_volumes; then
-  echo "ERROR: volumes of the compose project '$project' exist, with no container of this checkout:" >&2
-  echo "$volumes" | sed 's/^/  /' >&2
-  echo "Another directory of the same name may own them — rename one of the two." >&2
-  echo "If they hold this checkout's own data, rerun with --reuse-volumes." >&2
-  exit 1
-fi
 
 # Sets a variable .env.example declares, commented out or not.
 set_var() {
