@@ -144,13 +144,12 @@ This project makes heavy use of modern LLMs, mostly Claude Code. A "fully automa
 ```bash
 # first time only:
 nvm install                           # installs the Node.js version pinned in `.nvmrc`
-cp .env.example .env
-scripts/binary-key/init-local-key.sh  # generates the dev `age` identity, writes it into .env
+scripts/setup-checkout.sh             # writes .env: free ports and the dev `age` identity
                                       # (age = the file-encryption tool used for attachments — ADR-0024)
 npm install
 # run:
 docker compose up -d                  # Postgres + storage emulator (Silo); the app runs on the host via npm run dev
-npm run dev                           # starts backend + frontend at http://localhost:5173 — seeds the DB on first run (§ Seed Data)
+npm run dev                           # starts backend + frontend at http://localhost:5173 (first checkout) — seeds the DB on first run (§ Seed Data)
 
 # stop:
 docker compose down                   # stop containers, keep data

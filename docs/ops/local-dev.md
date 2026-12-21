@@ -6,10 +6,10 @@ No Caddy, no TLS, plain HTTP on loopback. `http://localhost` is a W3C secure con
 
 - **Node** (version pinned in `.nvmrc`) -- `nvm install` reads it. npm refuses to run on any other version (`devEngines` in `package.json`) -- see [§ Common pitfalls](#common-pitfalls) when a bump lands
 - **Docker Engine + Compose plugin**, pinned version ([ADR-0009](../adr/0009-pin-docker-versions-across-environments.md)) -- see [Installing Docker](#installing-docker) below
-- **`age`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required before the first `npm run dev` boots (`scripts/binary-key/init-local-key.sh`, ADR-0024).
+- **`age`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `scripts/setup-checkout.sh`, which writes the dev key (ADR-0024).
 - **`shellcheck`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Checked by `.husky/pre-push` (local, warns if missing) and CI's `lint` job (hard fail).
 - **`python3-boto3`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `npm test` and [sync-vps-to-dev.md](sync-vps-to-dev.md).
-- Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (storage emulator). A second checkout overrides the Postgres, storage and e2e ports in its `.env` — see [CONTRIBUTING.md § Testing](../../CONTRIBUTING.md#testing)
+- Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (storage emulator). A further checkout gets its own -- see [§ Parallel checkouts](#parallel-checkouts)
 - **Claude Code tooling** (only if developing with Claude Code) -- machine-level, not project dependencies:
   - `npx playwright install chrome` -- Chrome binary for the Playwright MCP browser tool. Separate from the project's own `chromium` E2E binary (see [§ Tests](#tests)); needs its own install. Needs root and only runs on Debian/Ubuntu (checks `/etc/os-release`'s `ID` literally) -- on a derivative like Linux Mint it refuses outright. There, install Google Chrome manually from [google.com/chrome](https://www.google.com/chrome/) instead; the MCP tool finds it at the same `/opt/google/chrome/chrome` path either way.
   - `npm install -g typescript-language-server` -- lets the LSP tool do go-to-definition/references/hover. Resolves this project's local `typescript` automatically, no project-side config needed.
@@ -33,11 +33,27 @@ On any other platform (macOS, Windows, non-Debian Linux), install Docker Engine 
 ```bash
 nvm install && nvm alias default "$(cat .nvmrc)"
 npm install
-cp .env.example .env
-scripts/binary-key/init-local-key.sh  # dev age key kept on disk: no paste on each start
+scripts/setup-checkout.sh  # writes .env, incl. a dev age key kept on disk: no paste on each start
 ```
 
 The `.env.example` defaults are dev-ready: `NODE_ENV=development`, `SEED=true`, `DOMAIN=localhost`. No Cloudflare token or bootstrap vars needed.
+
+## Parallel checkouts
+
+Every checkout -- clone or git worktree -- runs [§ First-time setup](#first-time-setup) and gets its own stack: compose project (the directory name), containers, volumes and ports. The first one has the default ports, each further one the next free block (+10, +20, ...). Setup skips ports in use or claimed by other worktrees. A separate clone with a stopped stack is not seen: `docker compose up` then fails with `port is already allocated` -- remove `.env` and rerun setup.
+
+```
+ checkout A (.env: defaults)         checkout B (.env: +10)
+ Vite 5173 -> Fastify 3000           Vite 5183 -> Fastify 3010
+              |- Postgres 5432                    |- Postgres 5442
+              `- storage  9000                    `- storage  9010
+```
+
+`npm run dev` and e2e refuse to start unless `DATABASE_URL` and `STORAGE_ENDPOINT` name containers started from the same checkout (`scripts/assert-own-stack.mjs`). `npm test` does not check: it isolates itself by database and key prefix, so it may share a stack.
+
+Before deleting a checkout, run `docker compose down -v` in it to remove its containers and data.
+
+The Claude app's preview configurations know only the first checkout's ports; elsewhere run `npm run dev` and open the address setup printed.
 
 ## Daily workflow
 
@@ -49,7 +65,7 @@ docker compose up -d
 npm run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api/*` to `http://localhost:3000`. Both listen on `127.0.0.1` only, never on the LAN (#826). So does every port compose publishes; CI enforces it (#838).
+Open `http://localhost:5173` (`VITE_DEV_PORT`). Vite proxies `/api/*` to `http://localhost:3000` (`PORT`). Both listen on `127.0.0.1` only, never on the LAN (#826). So does every port compose publishes; CI enforces it (#838).
 
 `COMPOSE_FILE` in `.env.example` declares the dev overlay triple (`docker-compose.yml:docker-compose.storage-emulator.yml:docker-compose.dev.yml`), so bare `docker compose` commands pick up the right file set without `-f` flags. The dev overlay's `app` service is profile-gated (`containerised-app`) — bare `up` starts only `db`, `storage`, `storage-init` because the app runs on the host via `npm run dev`. To exercise the prod-shaped Dockerfile build locally, opt in with `docker compose --profile containerised-app up -d`.
 
@@ -101,7 +117,9 @@ Integration tests wipe and re-seed per file -- do not run against a database you
 
 | Symptom                                                             | Fix                                                                                                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Port `5432` already in use                                          | Stop system Postgres (`sudo systemctl stop postgresql`) or set `DB_HOST_PORT` and the matching port in `DATABASE_URL` in `.env` (a second checkout; see [CONTRIBUTING.md § Testing](../../CONTRIBUTING.md#testing))                                                                                                              |
+| Port `5432` already in use                                          | Stop system Postgres (`sudo systemctl stop postgresql`), or remove `.env` and rerun `scripts/setup-checkout.sh`, which picks free ports                                                                                                                                                                                          |
+| `Refusing to start: not the stack of …`                             | `.env` names a database or storage this checkout did not start -- usually a copied `.env` or a stopped stack. Follow the message                                                                                                                                                                                                 |
+| Logging in to one checkout logs the other one out                   | Browsers share the session cookie across ports. Open one of them as `http://second.localhost:<port>`                                                                                                                                                                                                                             |
 | `storage-init` exits 1: `storage emulator not ready`                | Compose recreated a changed dev network and reattached `storage` and `db` without their service names; another `up -d` does not repair it. Run `docker compose down` once, then `docker compose up -d` (volumes are kept). Every stack created before #1356 hits this once.                                                      |
 | E2E fails at random, trace shows `net::ERR_NETWORK_CHANGED`         | Docker networks changed during the run, e.g. `docker compose up` or `down` in another checkout, and Chromium aborted its open requests. Rerun; start and stop stacks only between e2e runs.                                                                                                                                      |
 | `getaddrinfo EAI_AGAIN storage`                                     | Verify `.env` has `STORAGE_ENDPOINT=http://localhost:9000` (the default in `.env.example`). If you copied from `.env.production.example`, this var is missing — use `.env.example` for dev.                                                                                                                                      |
