@@ -13,9 +13,10 @@
 #     (default: ~/.local/share/projekt-manager/binary-identity-dev);
 #   - never overwrites an existing identity (idempotent);
 #   - writes the matching BINARY_AGE_RECIPIENT / BINARY_AGE_IDENTITY_PATH
-#     lines into .env after an explicit y/N confirmation, so a fresh
-#     `cp .env.example .env` followed by this script unblocks
-#     `npm run dev` in two commands with no manual copy/paste.
+#     lines into .env after an explicit y/N confirmation.
+#
+# scripts/setup-checkout.sh runs it for a new checkout; run it directly to
+# recover the recipient of an existing .env.
 #
 # This identity protects nothing of value (test data only). It exists
 # purely to satisfy the boot probe with the same shape the production
@@ -44,7 +45,7 @@ if ! command -v age-keygen >/dev/null 2>&1; then
 fi
 
 if [[ ! -f "$ENV_FILE" ]]; then
-  echo "ERROR: $ENV_FILE not found. Run 'cp .env.example .env' first." >&2
+  echo "ERROR: $ENV_FILE not found. Run scripts/setup-checkout.sh instead." >&2
   exit 1
 fi
 
