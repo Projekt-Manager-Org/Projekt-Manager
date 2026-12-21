@@ -6,7 +6,7 @@ No Caddy, no TLS, plain HTTP on loopback. `http://localhost` is a W3C secure con
 
 - **Node** (version pinned in `.nvmrc`) -- `nvm install` reads it. npm refuses to run on any other version (`devEngines` in `package.json`) -- see [§ Common pitfalls](#common-pitfalls) when a bump lands
 - **Docker Engine + Compose plugin**, pinned version ([ADR-0009](../adr/0009-pin-docker-versions-across-environments.md)) -- see [Installing Docker](#installing-docker) below
-- **`age`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required before the first `npm run dev` boots (`scripts/binary-key/init-local-key.sh`, ADR-0024).
+- **`age`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `scripts/setup-checkout.sh`, which writes the dev key (ADR-0024).
 - **`shellcheck`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Checked by `.husky/pre-push` (local, warns if missing) and CI's `lint` job (hard fail).
 - **`python3-boto3`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `npm test` and [sync-vps-to-dev.md](sync-vps-to-dev.md).
 - Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (storage emulator). A further checkout gets its own -- see [§ Parallel checkouts](#parallel-checkouts)
@@ -40,7 +40,7 @@ The `.env.example` defaults are dev-ready: `NODE_ENV=development`, `SEED=true`, 
 
 ## Parallel checkouts
 
-Every checkout -- clone or git worktree -- runs [§ First-time setup](#first-time-setup) and gets its own stack: compose project (the directory name), containers, volumes and ports. The first one has the default ports, each further one the next free block (+10, +20, ...).
+Every checkout -- clone or git worktree -- runs [§ First-time setup](#first-time-setup) and gets its own stack: compose project (the directory name), containers, volumes and ports. The first one has the default ports, each further one the next free block (+10, +20, ...). Setup skips the ports other worktrees claim and ports in use; a separate clone whose stack is stopped can still hold a block, and `docker compose up` then fails with `port is already allocated` -- remove `.env` and rerun setup.
 
 ```
  checkout A (.env: defaults)         checkout B (.env: +10)
@@ -52,6 +52,8 @@ Every checkout -- clone or git worktree -- runs [§ First-time setup](#first-tim
 `npm run dev` and e2e refuse to start unless `DATABASE_URL` and `STORAGE_ENDPOINT` name containers started from the same checkout (`scripts/assert-own-stack.mjs`). `npm test` does not check: it isolates itself by database and key prefix, so it may share a stack.
 
 Before deleting a checkout, run `docker compose down -v` in it to remove its containers and data.
+
+The Claude app's preview configurations know only the first checkout's ports; elsewhere run `npm run dev` and open the address setup printed.
 
 ## Daily workflow
 

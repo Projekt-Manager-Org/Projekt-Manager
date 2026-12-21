@@ -65,7 +65,7 @@ The trigger question: **"Does this change affect how the system authenticates, a
 
 **UI Mode gotcha**: pass `--project=<name>` explicitly — `chromium` for read-only specs (including `permission-visibility`), `chromium-mutating` for serial tests that mutate DB state, `smoke` for the unauthenticated boot check. Without an explicit project, the filter defaults hide everything but the `setup` login and the test tree appears empty.
 
-**Integration prerequisites**: `docker compose up -d` — `npm run test` needs Postgres on `:5432` and the storage emulator (Silo) on `:9000`; Playwright needs those plus its dev server (defaults: Vite `:5174`, Fastify `:3100`; auto-started via `webServer`; other ports per checkout — see above). The dev `.env` sets `COMPOSE_FILE` so bare compose commands pick up the dev overlay triple. Close the MCP Chromium browser or limit workers before Playwright runs — the persistent MCP instance plus per-worker Playwright browsers OOM Chrome.
+**Integration prerequisites**: `docker compose up -d` — `npm run test` needs Postgres and the storage emulator (Silo); Playwright needs those plus its dev server (Vite + Fastify, auto-started via `webServer`). Ports per checkout — see above. The dev `.env` sets `COMPOSE_FILE` so bare compose commands pick up the dev overlay triple. Close the MCP Chromium browser or limit workers before Playwright runs — the persistent MCP instance plus per-worker Playwright browsers OOM Chrome.
 
 **`age` in `/usr/bin`**: integration setup and Playwright's `webServer` both shell out to `age-keygen` to generate a per-fork/per-run binary identity (ADR-0024) — see [§ Runtime Requirements](#runtime-requirements).
 
