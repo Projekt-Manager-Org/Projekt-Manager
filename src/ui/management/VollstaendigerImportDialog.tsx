@@ -73,6 +73,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
   const uploadOffset = useImportJobStore((s) => s.uploadOffset);
   const uploading = useImportJobStore((s) => s.uploading);
   const create = useImportJobStore((s) => s.create);
+  const dismiss = useImportJobStore((s) => s.dismiss);
 
   // Job present at mount (lazy useState — read freely during render): a dialog
   // opened onto an active/terminal job (DatenView re-attach, `file === null`)
@@ -130,6 +131,16 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
       priorJob?.status === 'ready' ||
       priorJob?.status === 'failed');
   const tracking = isResume || confirmClicked;
+  // Confirm until we have a job to track: a fresh open (or the brief window
+  // after Start before the pending row arrives — Start is disabled meanwhile).
+  const confirming = !tracking || !job || showingPriorJob;
+
+  // Only closing a shown result dismisses it (AC-604): progress, or an ended
+  // import behind the confirmation, shows again on the next visit (AC-603).
+  const close = () => {
+    if (!confirming && (job.status === 'ready' || job.status === 'failed')) dismiss(job.id);
+    onClose();
+  };
 
   // Escape closes in every phase (AC-758). Closing never stops the import:
   // an active upload continues in the store, the server-side job continues,
@@ -140,12 +151,10 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
     onOpenedFocus: useCallback(() => {
       (inputFocusRef.current ?? buttonFocusRef.current)?.focus();
     }, []),
-    onEscape: onClose,
+    onEscape: close,
   });
 
-  // Confirm until we have a job to track: a fresh open (or the brief window
-  // after Start before the pending row arrives — Start is disabled meanwhile).
-  if (!tracking || !job || showingPriorJob) {
+  if (confirming) {
     // Re-attach with no job yet AND no file = nothing to confirm; bail out
     // (the resume probe will re-open once it lands a job). A fresh open always
     // carries a `file`.
@@ -161,7 +170,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         sizeMismatch={sizeMismatch}
         dialogRef={dialogRef}
         initialFocusRef={inputFocusRef}
-        onCancel={onClose}
+        onCancel={close}
         onConfirm={onConfirm}
       />
     );
@@ -173,7 +182,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         job={job}
         dialogRef={dialogRef}
         initialFocusRef={buttonFocusRef}
-        onClose={onClose}
+        onClose={close}
       />
     );
   }
@@ -184,7 +193,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         job={job}
         dialogRef={dialogRef}
         initialFocusRef={buttonFocusRef}
-        onClose={onClose}
+        onClose={close}
       />
     );
   }
@@ -195,7 +204,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         job={job}
         dialogRef={dialogRef}
         initialFocusRef={buttonFocusRef}
-        onClose={onClose}
+        onClose={close}
       />
     );
   }
@@ -208,7 +217,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
       uploading={uploading}
       dialogRef={dialogRef}
       initialFocusRef={buttonFocusRef}
-      onClose={onClose}
+      onClose={close}
     />
   );
 }

@@ -48,7 +48,7 @@ export function DatenView() {
   const exportJob = useExportJobStore((s) => s.job);
   const exportDownloadPath = useExportJobStore((s) => s.downloadPath);
   const importJob = useImportJobStore((s) => s.job);
-  // Cross-mount import dismissal lives in the store (not a module var) so it
+  // Set by the import dialog when its result is closed. Lives in the store so it
   // resets with the store on session teardown — a re-auth is not a full reload.
   const dismissedImportJobId = useImportJobStore((s) => s.dismissedJobId);
 
@@ -103,12 +103,6 @@ export function DatenView() {
     }
   };
   const closeImportDialog = () => {
-    // Remember the dismissal (store-held) across mounts so an ended import does
-    // not re-pop on the next Daten visit (AC-604). An active one must: the next
-    // visit shows its progress (AC-603).
-    if (importJob?.status === 'ready' || importJob?.status === 'failed') {
-      useImportJobStore.getState().dismiss(importJob.id);
-    }
     setImportUserClosed(true);
     setImportUserOpened(false);
     setImportFile(null);
