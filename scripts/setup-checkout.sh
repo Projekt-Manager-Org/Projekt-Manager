@@ -11,8 +11,20 @@
 # copied .env cannot address another checkout's containers.
 #
 # Usage:
-#   scripts/setup-checkout.sh
+#   scripts/setup-checkout.sh [--reuse-volumes]
+#     --reuse-volumes  use the project's existing volumes: this checkout's own
+#                      data, kept by `docker compose down`
 set -euo pipefail
+
+reuse_volumes=false
+case "${1:-}" in
+  "") ;;
+  --reuse-volumes) reuse_volumes=true ;;
+  *)
+    echo "usage: $0 [--reuse-volumes]" >&2
+    exit 2
+    ;;
+esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ENV_FILE="$REPO_ROOT/.env"
@@ -75,13 +87,28 @@ trap 'rm -f "$TMP_FILE"' EXIT
 cat "$REPO_ROOT/.env.example" >"$TMP_FILE"
 
 # Compose derives the project from the directory name. Two directories of
-# the same name would share containers and volumes.
+# the same name would share containers and volumes. Volumes carry no
+# directory label, so leftovers without a container of this checkout may be
+# another directory's data.
 project="$(cd "$REPO_ROOT" && docker compose --env-file "$TMP_FILE" config --environment | sed -n 's/^COMPOSE_PROJECT_NAME=//p')"
-users="$(docker ps -a --filter "label=com.docker.compose.project=$project" \
-  --format '{{.Label "com.docker.compose.project.working_dir"}}')"
-other="$(grep -vxF "$REPO_ROOT" <<<"$users" | head -1 || true)"
-if [[ -n "$other" ]]; then
-  echo "ERROR: $other already uses the compose project '$project' — rename one of the two directories." >&2
+own=false
+while read -r dir; do
+  [[ -n "$dir" ]] || continue
+  # Compose records the path it was started from, possibly through a symlink.
+  [[ ! -d "$dir" ]] || dir="$(cd "$dir" && pwd -P)"
+  if [[ "$dir" != "$REPO_ROOT" ]]; then
+    echo "ERROR: $dir already uses the compose project '$project' — rename one of the two directories." >&2
+    exit 1
+  fi
+  own=true
+done < <(docker ps -a --filter "label=com.docker.compose.project=$project" \
+  --format '{{.Label "com.docker.compose.project.working_dir"}}')
+volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
+if [[ -n "$volumes" ]] && ! $own && ! $reuse_volumes; then
+  echo "ERROR: volumes of the compose project '$project' exist, with no container of this checkout:" >&2
+  echo "$volumes" | sed 's/^/  /' >&2
+  echo "Another directory of the same name may own them — rename one of the two." >&2
+  echo "If they hold this checkout's own data, rerun with --reuse-volumes." >&2
   exit 1
 fi
 

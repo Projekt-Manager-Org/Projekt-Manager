@@ -32,9 +32,11 @@ cat >"$TMP_ROOT/bin/age-keygen" <<'STUB'
 echo AGE-SECRET-KEY-STUB >"${!#}"
 STUB
 # STACK_OF: a directory whose containers use every compose project asked for.
+# VOLUMES_LEFT=1: that project's volumes exist.
 cat >"$TMP_ROOT/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 [[ "$1" == ps ]] && { echo "${STACK_OF:-}"; exit 0; }
+[[ "$1 $2" == "volume ls" ]] && { [[ "${VOLUMES_LEFT:-}" != 1 ]] || echo pgdata; exit 0; }
 exec "$REAL_DOCKER" "$@"
 STUB
 REAL_DOCKER="$(command -v docker)"
@@ -70,7 +72,7 @@ check() {
   fi
 }
 
-setup() { out="$(bash "$1/scripts/setup-checkout.sh" 2>&1 </dev/null)"; }
+setup() { out="$(bash "$1/scripts/setup-checkout.sh" "${@:2}" 2>&1 </dev/null)"; }
 value() { sed -n "s/^$2=//p" "$1/.env"; }
 # What compose resolves for a checkout, as JSON, reduced by a jq filter.
 compose() { (cd "$1" && docker compose config --format json 2>/dev/null) | jq -r "$2"; }
@@ -143,6 +145,16 @@ rm "$SECOND/.env"
 STACK_OF=/elsewhere/second-checkout setup "$SECOND"
 check "refuses" test $? -ne 0
 check "writes no .env" test ! -e "$SECOND/.env"
+
+echo "Case: volumes of the same project remain, no container"
+VOLUMES_LEFT=1 setup "$SECOND"
+check "refuses" test $? -ne 0
+check "writes no .env" test ! -e "$SECOND/.env"
+VOLUMES_LEFT=1 setup "$SECOND" --reuse-volumes
+check "sets up with --reuse-volumes" test $? -eq 0
+rm "$SECOND/.env"
+VOLUMES_LEFT=1 STACK_OF="$SECOND" setup "$SECOND"
+check "sets up when its own containers hold them" test $? -eq 0
 cp "$TMP_ROOT/before" "$SECOND/.env"
 
 echo "Case: another program listens on one port of the free block"
