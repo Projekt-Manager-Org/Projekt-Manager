@@ -103,9 +103,12 @@ export function DatenView() {
     }
   };
   const closeImportDialog = () => {
-    // Remember the dismissal (store-held) across mounts so this terminal job
-    // does not re-pop on the next Daten visit.
-    useImportJobStore.getState().dismiss(importJob?.id ?? null);
+    // Remember the dismissal (store-held) across mounts so an ended import does
+    // not re-pop on the next Daten visit (AC-604). An active one must: the next
+    // visit shows its progress (AC-603).
+    if (importJob?.status === 'ready' || importJob?.status === 'failed') {
+      useImportJobStore.getState().dismiss(importJob.id);
+    }
     setImportUserClosed(true);
     setImportUserOpened(false);
     setImportFile(null);

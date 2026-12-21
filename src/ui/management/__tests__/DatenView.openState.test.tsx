@@ -12,7 +12,7 @@
  *     suppresses the inline affordance (one download surface at a time).
  *   - A TERMINAL import auto-opens its dialog (it re-attaches to the
  *     restored-counts summary after the post-wipe re-auth)…
- *   - …UNLESS the operator already dismissed that job (store-held
+ *   - …UNLESS the operator already closed that ended import (store-held
  *     `dismissedJobId`), so it does not re-pop on the next Daten revisit.
  *   - Subscriptions are permission-gated: a role without the permission never
  *     probes the gated job endpoint (defence in depth on top of the server).
@@ -21,7 +21,7 @@
  * derivation, not the dialogs' internals (those have their own tests).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import type { ApiResult, AuthUser } from '@/api/client';
 
 interface JobDto {
@@ -80,7 +80,9 @@ vi.mock('@/ui/management/VollstaendigerExportDialog', () => ({
   VollstaendigerExportDialog: () => <div data-testid="mock-export-dialog" />,
 }));
 vi.mock('@/ui/management/VollstaendigerImportDialog', () => ({
-  VollstaendigerImportDialog: () => <div data-testid="mock-import-dialog" />,
+  VollstaendigerImportDialog: ({ onClose }: { onClose: () => void }) => (
+    <button data-testid="mock-import-dialog" onClick={onClose} />
+  ),
 }));
 
 const { useAuthStore } = await import('@/state/authStore');
@@ -206,20 +208,35 @@ describe('DatenView — import open-state + cross-mount dismissal', () => {
     expect(await screen.findByTestId('mock-import-dialog')).toBeInTheDocument();
   });
 
-  it('a dismissed terminal import stays closed on a revisit (does not re-pop)', async () => {
+  /** Open the view on an import of `status`, close its dialog, leave and come back. */
+  async function closeAndRevisit(status: JobDto['status']): Promise<void> {
     importGetLatestMock.mockResolvedValue(
-      ok({ job: makeJob({ id: 'i-ready', kind: 'import', status: 'ready' }) }),
+      ok({ job: makeJob({ id: 'i-1', kind: 'import', status }) }),
     );
-    // Operator already closed this job on a prior visit — the store remembers.
-    useImportJobStore.setState({ dismissedJobId: 'i-ready' });
     setAuthRoles(['owner']);
-
-    render(<DatenView />);
-
-    // The probe re-attaches the job, but the dismissal keeps the dialog closed.
-    await screen.findByTestId('daten-view');
+    const { unmount } = render(<DatenView />);
+    fireEvent.click(await screen.findByTestId('mock-import-dialog'));
     expect(screen.queryByTestId('mock-import-dialog')).not.toBeInTheDocument();
-  });
+    unmount();
+    // The store keeps the job, so the revisit decides on its first render.
+    render(<DatenView />);
+  }
+
+  it.each(['ready', 'failed'] as const)(
+    'AC-604: a closed %s import stays closed on a revisit',
+    async (status) => {
+      await closeAndRevisit(status);
+      expect(screen.queryByTestId('mock-import-dialog')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(['pending', 'running'] as const)(
+    'AC-603: closing a %s import does not hide it on a revisit (#ISSUE)',
+    async (status) => {
+      await closeAndRevisit(status);
+      expect(screen.getByTestId('mock-import-dialog')).toBeInTheDocument();
+    },
+  );
 });
 
 describe('DatenView — permission-gated subscriptions', () => {
