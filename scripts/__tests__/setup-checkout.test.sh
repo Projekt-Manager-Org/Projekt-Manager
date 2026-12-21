@@ -153,8 +153,9 @@ check "writes no .env" test ! -e "$SECOND/.env"
 VOLUMES_LEFT=1 setup "$SECOND" --reuse-volumes
 check "sets up with --reuse-volumes" test $? -eq 0
 rm "$SECOND/.env"
-VOLUMES_LEFT=1 STACK_OF="$SECOND" setup "$SECOND"
-check "sets up when its own containers hold them" test $? -eq 0
+ln -s "$SECOND" "$TMP_ROOT/link"
+VOLUMES_LEFT=1 STACK_OF="$TMP_ROOT/link" setup "$SECOND"
+check "sets up when its own containers, started through a symlink, hold them" test $? -eq 0
 cp "$TMP_ROOT/before" "$SECOND/.env"
 
 echo "Case: another program listens on one port of the free block"

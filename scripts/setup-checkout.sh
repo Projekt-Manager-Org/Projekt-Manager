@@ -95,7 +95,12 @@ own=false
 while read -r dir; do
   [[ -n "$dir" ]] || continue
   # Compose records the path it was started from, possibly through a symlink.
-  [[ ! -d "$dir" ]] || dir="$(cd "$dir" && pwd -P)"
+  if [[ ! -d "$dir" ]]; then
+    echo "ERROR: containers of the deleted checkout $dir use the compose project '$project'." >&2
+    echo "Remove them: docker ps -aq --filter label=com.docker.compose.project=$project | xargs docker rm -f" >&2
+    exit 1
+  fi
+  dir="$(cd "$dir" && pwd -P)"
   if [[ "$dir" != "$REPO_ROOT" ]]; then
     echo "ERROR: $dir already uses the compose project '$project' — rename one of the two directories." >&2
     exit 1
