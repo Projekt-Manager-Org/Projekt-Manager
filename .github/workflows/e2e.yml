@@ -163,7 +163,7 @@ jobs:
       # artifact is what makes the schedule above actionable.
       #
       # Not on green: `retain-on-failure` leaves no trace there and the
-      # report carries nothing worth 14 days of storage. `cancelled()` is
+      # report carries nothing worth 7 days of storage. `cancelled()` is
       # in the condition because `timeout-minutes` above CANCELS the job
       # rather than failing it — without it the unattended hang that
       # timeout exists for is the one failure that uploads nothing.
@@ -175,5 +175,5 @@ jobs:
           path: |
             playwright-report/
             test-results/
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: warn

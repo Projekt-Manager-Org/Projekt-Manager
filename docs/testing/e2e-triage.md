@@ -7,8 +7,8 @@ Triage each red run to the first row that matches. Comment the cause with the fa
 | Cause                    | Recognised by                                                                                                             | Do                                                 |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | Defect                   | The same `test.step` fails in another run: a re-run, a later run on this issue, or an earlier incident                    | Fix the test or the app; close once a run is green |
-| Flake in a `[crit]` test | The test cites a `[crit]` AC                                                                                              | Investigate on the first incident, within 14 days  |
+| Flake in a `[crit]` test | The test cites a `[crit]` AC                                                                                              | Investigate on the first incident, within 7 days   |
 | Runner noise             | A one-off with runner symptoms: setup, service container, network, the job hitting `timeout-minutes` — not a test timeout | Close as runner noise                              |
 | Other flake              | A one-off, none of the above                                                                                              | Close; a second incident makes it a defect         |
 
-Evidence: the run's `playwright-report-<run id>` artifact, kept 14 days (`npx playwright show-trace <zip>`). Earlier incidents: closed issues titled _E2E is red on main_.
+Evidence: the run's `playwright-report-<run id>` artifact, kept 7 days (`npx playwright show-trace <zip>`). Earlier incidents: closed issues titled _E2E is red on main_.
