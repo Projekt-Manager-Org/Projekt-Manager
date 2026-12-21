@@ -40,7 +40,7 @@ The `.env.example` defaults are dev-ready: `NODE_ENV=development`, `SEED=true`, 
 
 ## Parallel checkouts
 
-Every checkout -- clone or git worktree -- runs [§ First-time setup](#first-time-setup) and gets its own stack: compose project (the directory name), containers, volumes and ports. The first one has the default ports, each further one the next free block (+10, +20, ...). Setup skips the ports other worktrees claim and ports in use; a separate clone whose stack is stopped can still hold a block, and `docker compose up` then fails with `port is already allocated` -- remove `.env` and rerun setup.
+Every checkout -- clone or git worktree -- runs [§ First-time setup](#first-time-setup) and gets its own stack: compose project (the directory name), containers, volumes and ports. The first one has the default ports, each further one the next free block (+10, +20, ...). Setup skips ports in use or claimed by other worktrees. A separate clone with a stopped stack is not seen: `docker compose up` then fails with `port is already allocated` -- remove `.env` and rerun setup.
 
 ```
  checkout A (.env: defaults)         checkout B (.env: +10)
