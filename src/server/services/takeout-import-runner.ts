@@ -15,8 +15,7 @@
  * returned).
  *
  * Bounded memory is the load-bearing property (the PR's raison d'être —
- * multi-GB takeouts). The staged zip is STREAMED from disk one entry at a
- * time via fflate's streaming `Unzip` (NOT `unzipSync`, NOT `readFileSync`):
+ * multi-GB takeouts). The staged zip is read from disk one entry at a time:
  * at most ONE entry is buffered at any moment, plus `data.json` (business
  * rows, bounded by row count) and `manifest.json`. Peak memory scales with
  * the single largest entry, NOT with the archive size. Photo thumbnail regen
@@ -79,8 +78,7 @@
  */
 
 import crypto from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
+import { openPromise as openZip } from 'yauzl';
 
 import type { Database } from '../db/connection.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
@@ -174,71 +172,29 @@ interface Manifest {
 }
 
 /**
- * Stream a zip from disk and invoke `onEntry(name, bytes)` for each fully
- * decompressed entry, awaiting it before reading on (backpressure). Buffers
- * at most ONE entry at a time (≤ `MAX_STAGED_ENTRY_BYTES`) — never the whole
- * archive, never all entries (the bounded-memory invariant).
+ * Invoke `onEntry(name, bytes)` for each entry of the zip on disk, awaiting it
+ * before reading the next one, so at most ONE entry is buffered
+ * (≤ `MAX_STAGED_ENTRY_BYTES`).
  *
- * fflate's `Unzip` is push-driven with synchronous per-entry `ondata`
- * callbacks; we accumulate one in-flight entry (zip entries are stored
- * sequentially, so only one is ever in flight) and, once it completes,
- * queue it for the async `onEntry`. The Node read stream's async iterator
- * applies backpressure: while `onEntry` is awaited between source chunks,
- * no further bytes are read.
+ * Entries are located through the zip's central directory. The export streams
+ * its archive, so an entry's size follows its content; finding the end by
+ * scanning for the next signature stops inside an attachment that is itself a
+ * zip, such as a .docx (#1389).
  */
 async function forEachZipEntry(
   zipPath: string,
   onEntry: (name: string, bytes: Buffer) => Promise<void>,
 ): Promise<void> {
-  const chunksByName = new Map<string, Buffer[]>();
-  const sizeByName = new Map<string, number>();
-  const completed: Array<{ name: string; bytes: Buffer }> = [];
-  let fatal: Error | null = null;
-
-  const unzip = new Unzip((file) => {
-    if (fatal) return;
-    chunksByName.set(file.name, []);
-    sizeByName.set(file.name, 0);
-    file.ondata = (err, data, final) => {
-      if (fatal) return;
-      if (err) {
-        fatal = err instanceof Error ? err : new Error(String(err));
-        return;
-      }
-      const nextSize = (sizeByName.get(file.name) ?? 0) + data.length;
-      if (nextSize > MAX_STAGED_ENTRY_BYTES) {
-        fatal = new Error(`zip entry "${file.name}" exceeds ${MAX_STAGED_ENTRY_BYTES} bytes`);
-        return;
-      }
-      sizeByName.set(file.name, nextSize);
-      chunksByName.get(file.name)!.push(Buffer.from(data));
-      if (final) {
-        completed.push({ name: file.name, bytes: Buffer.concat(chunksByName.get(file.name)!) });
-        chunksByName.delete(file.name);
-        sizeByName.delete(file.name);
-      }
-    };
-    file.start();
-  });
-  unzip.register(UnzipInflate);
-  unzip.register(UnzipPassThrough);
-
-  const drain = async (): Promise<void> => {
-    while (completed.length > 0) {
-      const entry = completed.shift()!;
-      await onEntry(entry.name, entry.bytes);
+  const zip = await openZip(zipPath);
+  for await (const entry of zip.eachEntry()) {
+    // yauzl fails an entry whose content does not have its declared size.
+    if (entry.uncompressedSize > MAX_STAGED_ENTRY_BYTES) {
+      throw new Error(`zip entry "${entry.fileName}" exceeds ${MAX_STAGED_ENTRY_BYTES} bytes`);
     }
-  };
-
-  const source = createReadStream(zipPath, { highWaterMark: 64 * 1024 });
-  for await (const chunk of source) {
-    unzip.push(chunk as Uint8Array, false);
-    if (fatal) throw fatal;
-    await drain();
+    const chunks: Buffer[] = [];
+    for await (const chunk of await zip.openReadStreamPromise(entry)) chunks.push(chunk as Buffer);
+    await onEntry(entry.fileName, Buffer.concat(chunks));
   }
-  unzip.push(new Uint8Array(0), true);
-  if (fatal) throw fatal;
-  await drain();
 }
 
 /** Parsed + validated archive metadata produced by Pass 1. */
