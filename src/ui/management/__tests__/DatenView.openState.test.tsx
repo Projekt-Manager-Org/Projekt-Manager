@@ -216,7 +216,9 @@ describe('DatenView — import open-state + cross-mount dismissal', () => {
     setAuthRoles(['owner']);
     const { unmount } = render(<DatenView />);
     await screen.findByTestId('import-job-dialog');
-    fireEvent.keyDown(document, { key: 'Escape' });
+    // One status by its button, the others by Escape: both ways must dismiss.
+    if (status === 'ready') fireEvent.click(screen.getByTestId('import-job-close'));
+    else fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('import-job-dialog')).not.toBeInTheDocument();
     unmount();
     // The store keeps the job, so the revisit decides on its first render.
