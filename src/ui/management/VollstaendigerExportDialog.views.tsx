@@ -57,6 +57,8 @@ export interface PreflightViewProps {
   /** True once Start was clicked but the job row has not yet arrived — keeps
    *  the preflight visible (no null-job render) and blocks a double-create. */
   startDisabled: boolean;
+  /** German message of a failed start (AC-755), or null. */
+  startError: string | null;
   dialogRef: RefObject<HTMLDivElement | null>;
   initialFocusRef: RefObject<HTMLButtonElement | null>;
   onCancel: () => void;
@@ -64,7 +66,8 @@ export interface PreflightViewProps {
 }
 
 export function PreflightView(props: PreflightViewProps) {
-  const { isMobile, startDisabled, dialogRef, initialFocusRef, onCancel, onStart } = props;
+  const { isMobile, startDisabled, startError, dialogRef, initialFocusRef, onCancel, onStart } =
+    props;
   return (
     <DialogShell
       dialogRef={dialogRef}
@@ -81,6 +84,11 @@ export function PreflightView(props: PreflightViewProps) {
           <div className={styles.readoutLine} data-testid="export-job-papierkorb-notice">
             {STRINGS.dataExchange.exportPapierkorbNotice}
           </div>
+          {startError && (
+            <div className={styles.startError} data-testid="export-job-start-error" role="alert">
+              {startError}
+            </div>
+          )}
           {isMobile && (
             <div
               className={styles.mobileWarning}

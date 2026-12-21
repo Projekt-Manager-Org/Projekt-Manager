@@ -24,9 +24,9 @@
  *   - import-job create + resumable chunked upload (HEAD→PATCH loop,
  *              409 UPLOAD_OFFSET_CONFLICT is retry-safe with the offset
  *              unchanged).
- *   - AC-591, AC-592 — override + confirmation phrase up front: TARGET_NOT_EMPTY /
- *              RESTORE_CONFIRMATION_MISMATCH map to `createError`; the checks
- *              reject at create, before any upload.
+ *   - AC-591, AC-592 — override + confirmation phrase up front: a refusal's
+ *              German message lands in `createError`; the checks reject at
+ *              create, before any upload.
  *   - AC-603 — session invalidation + re-auth: the users-wipe CASCADE-drops
  *              the operator's session mid-run; the SSE-driven refetch's 401 is
  *              the EXPECTED path → delegate to handleSessionExpired (route to
@@ -352,7 +352,7 @@ describe('importJobStore — create() guard mapping (AC-591, AC-592)', () => {
     const file = makeArchive();
     createMock.mockResolvedValueOnce(confirmationMismatch<DataExchangeJobDto>());
     await useImportJobStore.getState().create({ file, override: true, phrase: 'WRONG' });
-    expect(useImportJobStore.getState().createError).toBe('confirmation_mismatch');
+    expect(useImportJobStore.getState().createError).toBe('Bestätigungstext stimmt nicht.');
 
     // Now a clean (empty-target) create: neither override nor phrase needed.
     // POST returns a pending job; the store adopts it AND resets createError.
@@ -370,7 +370,7 @@ describe('importJobStore — create() guard mapping (AC-591, AC-592)', () => {
     expect(useImportJobStore.getState().createError).toBeNull();
   });
 
-  it("maps 409 TARGET_NOT_EMPTY to createError='target_not_empty' and leaves job unset", async () => {
+  it('puts the 409 TARGET_NOT_EMPTY message into createError and leaves job unset', async () => {
     // AC-591: a restore into a non-empty target without override is rejected
     // at create, before any upload. The dialog surfaces a "must override" cue.
     createMock.mockResolvedValueOnce(targetNotEmpty<DataExchangeJobDto>());
@@ -378,18 +378,18 @@ describe('importJobStore — create() guard mapping (AC-591, AC-592)', () => {
     const file = makeArchive();
     await useImportJobStore.getState().create({ file, override: false, phrase: null });
 
-    expect(useImportJobStore.getState().createError).toBe('target_not_empty');
+    expect(useImportJobStore.getState().createError).toBe('Zielsystem ist nicht leer.');
     expect(useImportJobStore.getState().job).toBeNull();
   });
 
-  it("maps 422 RESTORE_CONFIRMATION_MISMATCH to createError='confirmation_mismatch'", async () => {
+  it('puts the 422 RESTORE_CONFIRMATION_MISMATCH message into createError', async () => {
     // AC-592: override set but the phrase is wrong/missing — rejected at create.
     createMock.mockResolvedValueOnce(confirmationMismatch<DataExchangeJobDto>());
 
     const file = makeArchive();
     await useImportJobStore.getState().create({ file, override: true, phrase: 'WRONG' });
 
-    expect(useImportJobStore.getState().createError).toBe('confirmation_mismatch');
+    expect(useImportJobStore.getState().createError).toBe('Bestätigungstext stimmt nicht.');
     expect(useImportJobStore.getState().job).toBeNull();
   });
 

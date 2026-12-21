@@ -60,8 +60,8 @@ export interface ConfirmViewProps {
   phraseMatches: boolean;
   /** True while a create/upload is in flight — blocks a double-create. */
   startDisabled: boolean;
-  /** Set when the server rejected the create-time destructive guard. */
-  showMismatch: boolean;
+  /** German message of a failed start (AC-755), or null. */
+  startError: string | null;
   /** The picked file is not the archive of the upload in progress (AC-610). */
   sizeMismatch: boolean;
   dialogRef: RefObject<HTMLDivElement | null>;
@@ -77,7 +77,7 @@ export function ConfirmView(props: ConfirmViewProps) {
     onPhraseInputChange,
     phraseMatches,
     startDisabled,
-    showMismatch,
+    startError,
     sizeMismatch,
     dialogRef,
     initialFocusRef,
@@ -127,13 +127,9 @@ export function ConfirmView(props: ConfirmViewProps) {
             spellCheck={false}
             data-testid="import-job-phrase-input"
           />
-          {showMismatch && (
-            <div
-              className={styles.destructiveNotice}
-              data-testid="import-job-confirm-mismatch"
-              role="alert"
-            >
-              {STRINGS.dataExchange.importConfirmMismatch}
+          {startError && (
+            <div className={styles.startError} data-testid="import-job-start-error" role="alert">
+              {startError}
             </div>
           )}
           {sizeMismatch && (

@@ -42,6 +42,7 @@ import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { restorePhraseMatches } from '@/config/dataExchangeConfig';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useImportJobStore } from '@/state/importJobStore';
+import { useToastStore } from '@/state/toastStore';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import {
   ConfirmView,
@@ -63,6 +64,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
   );
   const [phraseInput, setPhraseInput] = useState<string>('');
   const [confirmClicked, setConfirmClicked] = useState<boolean>(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputFocusRef = useRef<HTMLInputElement>(null);
   const buttonFocusRef = useRef<HTMLButtonElement>(null);
@@ -70,7 +72,6 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
   const job = useImportJobStore((s) => s.job);
   const uploadOffset = useImportJobStore((s) => s.uploadOffset);
   const uploading = useImportJobStore((s) => s.uploading);
-  const createError = useImportJobStore((s) => s.createError);
   const create = useImportJobStore((s) => s.create);
 
   // Job present at mount (lazy useState — read freely during render): a dialog
@@ -98,17 +99,21 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
     file !== null && !confirmClicked && job?.status === 'pending' && file.size !== job.bytesTotal;
 
   // Create → upload (the load-bearing sequence). Always `override: true` — a
-  // full-account restore is always destructive. A create-time rejection
-  // (`confirmation_mismatch` / `target_not_empty`) re-enables Start and surfaces
-  // the mismatch copy; otherwise the upload begins, the server flips the job to
-  // `running`, and the SSE refetch advances the dialog into processing → summary.
+  // full-account restore is always destructive. A failed create re-enables Start
+  // and shows its message (AC-755); otherwise the upload begins, the server flips
+  // the job to `running`, and the SSE refetch advances the dialog into
+  // processing → summary.
   const onConfirm = useCallback(async () => {
     if (!file || sizeMismatch) return;
     setConfirmClicked(true);
+    setStartError(null);
     await create({ file, override: true, phrase: phraseInput });
     const s = useImportJobStore.getState();
     if (s.createError !== null) {
       setConfirmClicked(false);
+      setStartError(s.createError);
+      // The dialog can be closed while the create is in flight; a toast outlives it.
+      if (!dialogRef.current) useToastStore.getState().show('error', s.createError);
       return;
     }
     if (s.job) {
@@ -152,7 +157,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         onPhraseInputChange={setPhraseInput}
         phraseMatches={restorePhraseMatches(phraseInput)}
         startDisabled={confirmClicked}
-        showMismatch={createError !== null}
+        startError={startError}
         sizeMismatch={sizeMismatch}
         dialogRef={dialogRef}
         initialFocusRef={inputFocusRef}

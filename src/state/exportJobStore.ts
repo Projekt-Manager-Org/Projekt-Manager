@@ -34,6 +34,8 @@ export type { DataExchangeJobDto } from '@/api/client';
 interface ExportJobStore {
   /** The latest export job, or null when none has ever run / been probed. */
   job: DataExchangeJobDto | null;
+  /** German message of the last failed start (AC-755), or null. */
+  startError: string | null;
   /** Refcounted subscription; returns an unsubscribe handle. */
   subscribe: () => () => void;
   /** Start a new export job (POST), or re-attach on 409 EXPORT_JOB_ACTIVE. */
@@ -94,6 +96,7 @@ function detachListeners(): void {
 
 export const useExportJobStore = create<ExportJobStore>((set) => ({
   job: null,
+  startError: null,
 
   subscribe: () => {
     subscriberCount += 1;
@@ -113,6 +116,7 @@ export const useExportJobStore = create<ExportJobStore>((set) => ({
   },
 
   start: async () => {
+    set({ startError: null });
     const result = await exportJobApi.create();
     if (result.ok) {
       // A refetch in flight from before the create (its sweep frame) would
@@ -130,21 +134,22 @@ export const useExportJobStore = create<ExportJobStore>((set) => ({
     }
     if (result.sessionExpired) {
       handleSessionExpired();
+      return;
     }
-    // Other failures leave the dialog on its preflight phase; the user retries.
+    set({ startError: result.error.message });
   },
 
   downloadPath: (id: string) => exportJobApi.downloadPath(id),
 
   reset: () => {
     refetchEpoch += 1;
-    set({ job: null });
+    set({ job: null, startError: null });
   },
 
   __resetForTests: () => {
     detachListeners();
     subscriberCount = 0;
     refetchEpoch = 0;
-    set({ job: null });
+    set({ job: null, startError: null });
   },
 }));

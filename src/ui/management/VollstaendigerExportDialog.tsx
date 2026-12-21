@@ -26,6 +26,7 @@ import { useCallback, useRef, useState } from 'react';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useExportJobStore } from '@/state/exportJobStore';
+import { useToastStore } from '@/state/toastStore';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import {
   FailedView,
@@ -43,6 +44,7 @@ export function VollstaendigerExportDialog({ onClose }: VollstaendigerExportDial
     `(max-width: ${ATTACHMENT_CONFIG.exportAllMobileWarningBreakpointPx}px)`,
   );
   const [startClicked, setStartClicked] = useState<boolean>(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const buttonFocusRef = useRef<HTMLButtonElement>(null);
   const anchorFocusRef = useRef<HTMLAnchorElement>(null);
@@ -63,12 +65,19 @@ export function VollstaendigerExportDialog({ onClose }: VollstaendigerExportDial
 
   const onStart = useCallback(() => {
     setStartClicked(true);
+    setStartError(null);
     void (async () => {
       await start();
       // A non-409 failure produced no new job — re-enable the preflight so the
       // user can retry. A 409 re-attach or a success sets a new `job`, so the
       // derivation moves to progress and Start is no longer rendered.
-      if (useExportJobStore.getState().job?.id === jobIdAtMount) setStartClicked(false);
+      const s = useExportJobStore.getState();
+      if (s.job?.id === jobIdAtMount) setStartClicked(false);
+      if (s.startError !== null) {
+        setStartError(s.startError);
+        // The dialog can be closed while the create is in flight; a toast outlives it.
+        if (!dialogRef.current) useToastStore.getState().show('error', s.startError);
+      }
     })();
   }, [start, jobIdAtMount]);
 
@@ -93,6 +102,7 @@ export function VollstaendigerExportDialog({ onClose }: VollstaendigerExportDial
       <PreflightView
         isMobile={isMobile}
         startDisabled={startClicked}
+        startError={startError}
         dialogRef={dialogRef}
         initialFocusRef={buttonFocusRef}
         onCancel={onClose}

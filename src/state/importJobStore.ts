@@ -19,7 +19,8 @@
  *     re-attaches to the same job. No bearer token is involved.
  *
  * The destructive guard (emptiness + override + confirmation phrase) runs
- * server-side AT create (AC-591, AC-592); `create` maps its rejections to `createError`.
+ * server-side AT create (AC-591, AC-592); a failed create leaves its message in
+ * `createError`.
  */
 
 import { create } from 'zustand';
@@ -32,9 +33,6 @@ import { handleSessionExpired } from './sessionExpired';
 // `no-restricted-imports` forbids them importing `@/api/client` directly.
 export type { DataExchangeJobDto } from '@/api/client';
 
-/** Create-time rejection the dialog surfaces; null once a create succeeds. */
-export type ImportCreateError = 'target_not_empty' | 'confirmation_mismatch';
-
 interface ImportJobStore {
   /** The latest import job, or null. */
   job: DataExchangeJobDto | null;
@@ -42,8 +40,8 @@ interface ImportJobStore {
   uploadOffset: number;
   /** True while `upload` runs — this page is sending the archive (AC-611). */
   uploading: boolean;
-  /** The last create-time rejection, or null. */
-  createError: ImportCreateError | null;
+  /** German message of the last failed create (AC-755), or null. */
+  createError: string | null;
   /**
    * Id of a terminal import job the operator dismissed. A finished job's row
    * persists after its staged file is reaped, so `latest('import')` keeps
@@ -56,8 +54,8 @@ interface ImportJobStore {
   subscribe: () => () => void;
   create: (args: { file: File; override: boolean; phrase: string | null }) => Promise<void>;
   upload: (file: File) => Promise<void>;
-  /** Mark `id` as dismissed so a terminal job stops re-opening its dialog. */
-  dismiss: (id: string | null) => void;
+  /** Mark `id` as dismissed so an ended import stops re-opening its dialog. */
+  dismiss: (id: string) => void;
   /** Drop all cached state on session teardown (parity with exportJobStore). */
   reset: () => void;
   __resetForTests: () => void;
@@ -210,16 +208,6 @@ export const useImportJobStore = create<ImportJobStore>((set, get) => ({
       set({ job: result.data, createError: null, uploadOffset: 0 });
       return;
     }
-    // Destructive guard rejections (AC-591, AC-592) — surfaced for the dialog to act on,
-    // no job minted server-side.
-    if (result.error.code === 'TARGET_NOT_EMPTY') {
-      set({ createError: 'target_not_empty' });
-      return;
-    }
-    if (result.error.code === 'RESTORE_CONFIRMATION_MISMATCH') {
-      set({ createError: 'confirmation_mismatch' });
-      return;
-    }
     // One-active-per-kind (AC-331): re-attach to the active import (parity
     // with the export side) — the active job owns the single slot. A `pending`
     // one is then continued by `upload` (AC-609). No createError: the dialog
@@ -230,7 +218,9 @@ export const useImportJobStore = create<ImportJobStore>((set, get) => ({
     }
     if (result.sessionExpired) {
       handleSessionExpired();
+      return;
     }
+    set({ createError: result.error.message });
   },
 
   upload: async (file) => {
