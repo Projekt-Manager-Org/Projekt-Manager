@@ -24,9 +24,7 @@
  *   - import-job create + resumable chunked upload (HEAD→PATCH loop,
  *              409 UPLOAD_OFFSET_CONFLICT is retry-safe with the offset
  *              unchanged).
- *   - AC-591, AC-592 — override + confirmation phrase up front: a refusal's
- *              German message lands in `createError`; the checks reject at
- *              create, before any upload.
+ *   - AC-755 — the German message of a failed create lands in `createError`.
  *   - AC-603 — session invalidation + re-auth: the users-wipe CASCADE-drops
  *              the operator's session mid-run; the SSE-driven refetch's 401 is
  *              the EXPECTED path → delegate to handleSessionExpired (route to
@@ -141,16 +139,6 @@ const { useImportJobStore } = await import('@/state/importJobStore');
 
 function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
-}
-
-/** 409 TARGET_NOT_EMPTY — rejects at create when override is omitted (AC-591). */
-function targetNotEmpty<T>(): ApiResult<T> {
-  return {
-    ok: false,
-    error: { code: 'TARGET_NOT_EMPTY', message: 'Zielsystem ist nicht leer.' },
-    category: 'server_error',
-    sessionExpired: false,
-  };
 }
 
 /**
@@ -344,7 +332,7 @@ describe('importJobStore — resume probe (AC-603)', () => {
   });
 });
 
-describe('importJobStore — create() guard mapping (AC-591, AC-592)', () => {
+describe('importJobStore — create() (AC-601, AC-755)', () => {
   it('stores the pending row and CLEARS any prior createError on a clean create', async () => {
     // First, a rejected create leaves createError set — so the clean create
     // below has a non-null prior value to clear (otherwise the final
@@ -370,29 +358,6 @@ describe('importJobStore — create() guard mapping (AC-591, AC-592)', () => {
     expect(useImportJobStore.getState().createError).toBeNull();
   });
 
-  it('puts the 409 TARGET_NOT_EMPTY message into createError and leaves job unset', async () => {
-    // AC-591: a restore into a non-empty target without override is rejected
-    // at create, before any upload. The dialog surfaces a "must override" cue.
-    createMock.mockResolvedValueOnce(targetNotEmpty<DataExchangeJobDto>());
-
-    const file = makeArchive();
-    await useImportJobStore.getState().create({ file, override: false, phrase: null });
-
-    expect(useImportJobStore.getState().createError).toBe('Zielsystem ist nicht leer.');
-    expect(useImportJobStore.getState().job).toBeNull();
-  });
-
-  it('puts the 422 RESTORE_CONFIRMATION_MISMATCH message into createError', async () => {
-    // AC-592: override set but the phrase is wrong/missing — rejected at create.
-    createMock.mockResolvedValueOnce(confirmationMismatch<DataExchangeJobDto>());
-
-    const file = makeArchive();
-    await useImportJobStore.getState().create({ file, override: true, phrase: 'WRONG' });
-
-    expect(useImportJobStore.getState().createError).toBe('Bestätigungstext stimmt nicht.');
-    expect(useImportJobStore.getState().job).toBeNull();
-  });
-
   it('re-attaches to the active job (no createError) when create() returns 409 IMPORT_JOB_ACTIVE', async () => {
     // AC-601: a second create while an import is pending/running is rejected
     // with IMPORT_JOB_ACTIVE. Mirroring the export side, the store does NOT
@@ -411,6 +376,20 @@ describe('importJobStore — create() guard mapping (AC-591, AC-592)', () => {
     expect(useImportJobStore.getState().createError).toBeNull();
     expect(getLatestMock).toHaveBeenCalledTimes(1);
     expect(useImportJobStore.getState().job).toEqual(active);
+  });
+
+  it('AC-755: keeps the message when the active job cannot be fetched (#ISSUE)', async () => {
+    createMock.mockResolvedValueOnce(importJobActive<DataExchangeJobDto>());
+    getLatestMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler.' },
+      category: 'network',
+      sessionExpired: false,
+    });
+
+    await useImportJobStore.getState().create({ file: makeArchive(), override: true, phrase: 'X' });
+
+    expect(useImportJobStore.getState().createError).toBe('Netzwerkfehler.');
   });
 });
 

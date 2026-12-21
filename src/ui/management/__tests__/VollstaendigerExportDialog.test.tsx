@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { exportJobApi, type ApiResult, type DataExchangeJobDto } from '@/api/client';
 import { useExportJobStore } from '@/state/exportJobStore';
+import * as sessionExpired from '@/state/sessionExpired';
 import { useToastStore } from '@/state/toastStore';
 import { VollstaendigerExportDialog } from '@/ui/management/VollstaendigerExportDialog';
 
@@ -162,6 +163,7 @@ describe('VollstaendigerExportDialog — a failed start (AC-755, #ISSUE)', () =>
     await act(async () => failStart(SERVER_FAILURE));
 
     expect(screen.getByRole('alert')).toHaveTextContent('Ein interner Fehler ist aufgetreten.');
+    expect(useToastStore.getState().toasts).toEqual([]);
   });
 
   it('still shows the message when the dialog was closed meanwhile', async () => {
@@ -174,6 +176,16 @@ describe('VollstaendigerExportDialog — a failed start (AC-755, #ISSUE)', () =>
     expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
       ['error', 'Ein interner Fehler ist aufgetreten.'],
     ]);
+  });
+
+  it('shows no message when the session expired: the login says it', async () => {
+    vi.spyOn(sessionExpired, 'handleSessionExpired').mockReturnValue();
+    render(<VollstaendigerExportDialog onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('export-job-start'));
+    await act(async () => failStart({ ...SERVER_FAILURE, sessionExpired: true }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

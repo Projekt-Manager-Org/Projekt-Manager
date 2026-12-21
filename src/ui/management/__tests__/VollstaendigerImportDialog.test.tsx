@@ -16,6 +16,7 @@ import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testi
 import { importJobApi, type ApiResult } from '@/api/client';
 import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import { useImportJobStore, type DataExchangeJobDto } from '@/state/importJobStore';
+import * as sessionExpired from '@/state/sessionExpired';
 import { useToastStore } from '@/state/toastStore';
 import { VollstaendigerImportDialog } from '@/ui/management/VollstaendigerImportDialog';
 
@@ -212,6 +213,7 @@ describe('VollstaendigerImportDialog — a failed start (AC-755, #ISSUE)', () =>
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Netzwerkfehler. Bitte Verbindung überprüfen.',
     );
+    expect(useToastStore.getState().toasts).toEqual([]);
     expect(screen.getByTestId('import-job-start')).toBeEnabled();
     expect(headOffset).not.toHaveBeenCalled();
     expect(patchChunk).not.toHaveBeenCalled();
@@ -227,6 +229,16 @@ describe('VollstaendigerImportDialog — a failed start (AC-755, #ISSUE)', () =>
     expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
       ['error', 'Netzwerkfehler. Bitte Verbindung überprüfen.'],
     ]);
+  });
+
+  it('shows no message when the session expired: the login says it', async () => {
+    vi.spyOn(sessionExpired, 'handleSessionExpired').mockReturnValue();
+    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
+
+    clickStart();
+    await act(async () => failStart({ ...NETWORK_FAILURE, sessionExpired: true }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

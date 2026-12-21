@@ -80,16 +80,17 @@ let subscriberCount = 0;
 let unsubscribeSse: (() => void) | null = null;
 let refetchEpoch = 0;
 
-async function refetch(): Promise<void> {
+/** Returns the German message of a failed fetch, or null. */
+async function refetch(): Promise<string | null> {
   const epoch = ++refetchEpoch;
   const result = await importJobApi.getLatest();
-  if (epoch !== refetchEpoch) return;
+  if (epoch !== refetchEpoch) return null;
   if (result.ok) {
     const next = result.data.job;
     // The page's own offset belongs to the job it uploaded; another job starts at 0.
     const sameJob = next?.id === useImportJobStore.getState().job?.id;
     useImportJobStore.setState(sameJob ? { job: next } : { job: next, uploadOffset: 0 });
-    return;
+    return null;
   }
   // EXPECTED mid-wipe path (AC-597): the users-wipe CASCADE-dropped the
   // operator's session, so this poll 401s. Delegate to the shared handler
@@ -97,7 +98,9 @@ async function refetch(): Promise<void> {
   // probe re-attaches after re-login. Non-auth failures leave state untouched.
   if (result.sessionExpired) {
     handleSessionExpired();
+    return null;
   }
+  return result.error.message;
 }
 
 function attachListeners(): void {
@@ -210,10 +213,10 @@ export const useImportJobStore = create<ImportJobStore>((set, get) => ({
     }
     // One-active-per-kind (AC-331): re-attach to the active import (parity
     // with the export side) — the active job owns the single slot. A `pending`
-    // one is then continued by `upload` (AC-609). No createError: the dialog
-    // shows the active job's progress, not an error.
+    // one is then continued by `upload` (AC-609). The dialog shows the active
+    // job's progress; an error only if that job cannot be fetched.
     if (result.error.code === 'IMPORT_JOB_ACTIVE') {
-      await refetch();
+      set({ createError: await refetch() });
       return;
     }
     if (result.sessionExpired) {

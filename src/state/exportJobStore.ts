@@ -64,13 +64,14 @@ let unsubscribeSse: (() => void) | null = null;
 // in the same tick) issues parallel GETs; without this the slowest wins.
 let refetchEpoch = 0;
 
-async function refetch(): Promise<void> {
+/** Returns the German message of a failed fetch, or null. */
+async function refetch(): Promise<string | null> {
   const epoch = ++refetchEpoch;
   const result = await exportJobApi.getLatest();
-  if (epoch !== refetchEpoch) return;
+  if (epoch !== refetchEpoch) return null;
   if (result.ok) {
     useExportJobStore.setState({ job: result.data.job });
-    return;
+    return null;
   }
   // A refetch landing after session expiry (a heartbeat that didn't fire, a
   // tab restored after a long sleep) delegates to the shared handler; the
@@ -78,7 +79,9 @@ async function refetch(): Promise<void> {
   // (transient 5xx / network) leave state untouched — the next trigger retries.
   if (result.sessionExpired) {
     handleSessionExpired();
+    return null;
   }
+  return result.error.message;
 }
 
 function attachListeners(): void {
@@ -122,14 +125,14 @@ export const useExportJobStore = create<ExportJobStore>((set) => ({
       // A refetch in flight from before the create (its sweep frame) would
       // otherwise commit the earlier job over this one.
       refetchEpoch += 1;
-      set({ job: result.data });
+      set({ job: result.data, startError: null });
       return;
     }
     // One-active-per-kind (AC-331): a 409 EXPORT_JOB_ACTIVE means a build is
     // already running — re-attach to it (probe the latest) rather than
     // surfacing an error, so the dialog jumps straight to the progress phase.
     if (result.error.code === 'EXPORT_JOB_ACTIVE') {
-      await refetch();
+      set({ startError: await refetch() });
       return;
     }
     if (result.sessionExpired) {
