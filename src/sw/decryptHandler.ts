@@ -35,20 +35,9 @@
  * Every other failure path (transport drops, non-pinned status codes,
  * parse failures, missing fields, malformed base64, ciphertext fetches
  * that 5xx) falls through to a generic non-2xx Response with NO
- * `data-sw-error-code` set. The UI's `onError` handler renders a
- * generic error path in that case rather than mis-attributing to one
- * of the two pinned divergences.
- *
- * DOM-attribute mirror. The signal appears on BOTH
- * the failing Response (header) AND the requesting `<img>` / `<iframe>`
- * element (DOM attribute). A Service Worker cannot touch the DOM — only
- * a window-side script can. The handler posts the code over a
- * `BroadcastChannel('sw-attachment-errors')` along with the synthetic
- * request URL; the SPA-side listener
- * (`src/sw/installAttachmentErrorListener.ts`) subscribes, finds the
- * matching `<img>` / `<iframe>` by `src`, and writes the
- * `data-sw-error-code` attribute. Pub/sub keeps the handler a pure
- * function (no DOM coupling) and keeps the test seam mockable.
+ * `data-sw-error-code` header. The UI renders a generic error path in
+ * that case rather than mis-attributing to one of the two pinned
+ * divergences.
  *
  * Pure-handler scope: this module is the URL-routed function the SW
  * runtime calls; it does NOT install fetch listeners. The fetch-event
@@ -61,24 +50,12 @@ import { SYNTHETIC_ORIGIN_PREFIX } from '@/config/syntheticOrigin';
 import { decryptBlob, decodeDekMaterial } from '@/domain/clientEncryption';
 import { isKnownWrappedDekVersion } from '@/domain/attachments';
 import { ciphertextOf } from '@/domain/objectBody';
+import { SW_ERROR_CODE_HEADER } from './syntheticOrigin';
 
 const VALID_VARIANTS = new Set(['original', 'thumbnail']);
 
 /** Stable error codes of the failure-mode signal contract above. */
 type SwErrorCode = 'OBJECT_ABSENT' | 'DEK_UNWRAP_FAILED';
-
-/**
- * Pub/sub channel name for the SW → SPA DOM-mirror handoff. The
- * matching listener installs in `src/sw/installAttachmentErrorListener.ts`
- * and reads `{ requestUrl, code }` messages. Same-origin only by
- * BroadcastChannel semantics.
- */
-export const SW_ERROR_CHANNEL = 'sw-attachment-errors';
-
-export interface SwErrorMessage {
-  requestUrl: string;
-  code: SwErrorCode;
-}
 
 interface DownloadUrlResponse {
   url: string;
@@ -124,50 +101,15 @@ function parseSyntheticPath(pathname: string): ParsedSyntheticPath | null {
 }
 
 /**
- * Post the SW error code to the SPA-side listener so it can mirror it
- * onto the requesting DOM element. Best-effort: a runtime without
- * `BroadcastChannel` (older Safari, fenced-frames) skips the post —
- * the response header still carries the code, so consumers that read
- * the header (`fetch().then(r => r.headers.get(...))`) still see it.
+ * Build a non-2xx Response carrying the SW error-code contract in its
+ * `data-sw-error-code` header.
  */
-function broadcastSwError(requestUrl: string, code: SwErrorCode): void {
-  if (typeof BroadcastChannel === 'undefined') return;
-  let channel: BroadcastChannel | undefined;
-  try {
-    channel = new BroadcastChannel(SW_ERROR_CHANNEL);
-    const message: SwErrorMessage = { requestUrl, code };
-    channel.postMessage(message);
-  } catch {
-    // BroadcastChannel construction can throw in degraded contexts
-    // (private browsing, some embedded WebViews). The header path is
-    // still valid; swallow and continue.
-  } finally {
-    channel?.close();
-  }
-}
-
-/**
- * Build a non-2xx Response carrying the SW error-code contract:
- *   - `data-sw-error-code` response header,
- *   - JSON body `{ code, message }` so consumers that read the body
- *     (the binary download path) can disambiguate AC-436 vs AC-244
- *     without a second request,
- *   - matching BroadcastChannel post so the SPA-side listener can
- *     mirror the code onto the requesting `<img>` / `<iframe>` DOM
- *     element.
- */
-function failureResponse(
-  requestUrl: string,
-  code: SwErrorCode,
-  status: number,
-  message: string,
-): Response {
-  broadcastSwError(requestUrl, code);
-  return new Response(JSON.stringify({ code, message }), {
+function failureResponse(code: SwErrorCode, status: number, message: string): Response {
+  return new Response(JSON.stringify({ message }), {
     status,
     headers: {
       'content-type': 'application/json',
-      'data-sw-error-code': code,
+      [SW_ERROR_CODE_HEADER]: code,
     },
   });
 }
@@ -175,10 +117,9 @@ function failureResponse(
 /**
  * Build a generic non-2xx Response for failure paths the spec does NOT
  * sanction either of the two pinned codes for (transport drops, 5xx
- * storage faults, malformed metadata, etc.). No `data-sw-error-code`,
- * no BroadcastChannel post — the consumer's `<img onError>` reads the
- * absence of the attribute as "generic error" rather than mis-routing
- * to one of the two pinned placeholders.
+ * storage faults, malformed metadata, etc.). No `data-sw-error-code` —
+ * the consumer reads its absence as "generic error" rather than
+ * mis-routing to one of the two pinned placeholders.
  */
 function genericFailureResponse(status: number, message: string): Response {
   return new Response(JSON.stringify({ message }), {
@@ -244,7 +185,6 @@ export async function handleEncryptedStorageRequest(request: Request): Promise<R
       }
       if (parsed?.code === 'DEK_UNWRAP_FAILED') {
         return failureResponse(
-          request.url,
           'DEK_UNWRAP_FAILED',
           422,
           'download-url reported envelope unwrap failure',
@@ -316,12 +256,7 @@ export async function handleEncryptedStorageRequest(request: Request): Promise<R
     // AC-436 path: the row exists and the DEK unwraps, but the
     // backing object is gone. Most likely a Layer-1 restore whose
     // Layer-3 storage diverged.
-    return failureResponse(
-      request.url,
-      'OBJECT_ABSENT',
-      404,
-      'ciphertext object absent at storage',
-    );
+    return failureResponse('OBJECT_ABSENT', 404, 'ciphertext object absent at storage');
   }
 
   if (!ciphertextResponse.ok) {
@@ -355,7 +290,6 @@ export async function handleEncryptedStorageRequest(request: Request): Promise<R
     plaintext = await decryptBlob(ciphertextOf(body, wrappedDekVersion), dek);
   } catch {
     return failureResponse(
-      request.url,
       'DEK_UNWRAP_FAILED',
       502,
       'AES-GCM authentication tag verification failed',

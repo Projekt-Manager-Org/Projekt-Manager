@@ -26,11 +26,7 @@ import { useAttachmentStore } from '@/state/attachmentStore';
 import { useAuthStore } from '@/state/authStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { formatDateDE } from '@/domain/dateFormat';
-import {
-  loadErrorForSwCode,
-  synthAttachmentUrl,
-  type AttachmentLoadError,
-} from '@/sw/syntheticOrigin';
+import { loadErrorOf, synthAttachmentUrl, type AttachmentLoadError } from '@/sw/syntheticOrigin';
 import { triggerBlobDownload } from '@/ui/utils/downloadFile';
 import { AttachmentListLoadError } from './AttachmentListLoadError';
 import styles from './ProjectDetail.module.css';
@@ -62,27 +58,6 @@ type RowError = AttachmentLoadError;
 /** A verdict disables the row; `load-failed` asserts nothing about it. */
 function isVerdict(error: RowError | undefined): boolean {
   return error === 'object-absent' || error === 'key-unavailable';
-}
-
-/**
- * Read the SW's `data-sw-error-code` signal off a non-2xx Response.
- * Header is the canonical channel (signal contract in
- * `src/sw/decryptHandler.ts`); the body is a
- * defense-in-depth fallback so a SW that surfaces the code via JSON
- * still works without a code change here.
- */
-async function readSwErrorCode(response: Response): Promise<string | null> {
-  const headerCode = response.headers.get('data-sw-error-code');
-  if (headerCode) return headerCode;
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('json')) return null;
-  try {
-    const body = (await response.clone().json()) as { code?: unknown };
-    if (typeof body.code === 'string') return body.code;
-  } catch {
-    /* not JSON, no code surface */
-  }
-  return null;
 }
 
 export function BinaryList({ projectId, bundleFileName, archived = false }: BinaryListProps) {
@@ -193,8 +168,7 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
       return { ok: false, verdict: 'load-failed' };
     }
     if (!response.ok) {
-      const code = await readSwErrorCode(response);
-      return { ok: false, verdict: loadErrorForSwCode(code) };
+      return { ok: false, verdict: loadErrorOf(response) };
     }
     const blob = await response.blob();
     return { ok: true, blob };

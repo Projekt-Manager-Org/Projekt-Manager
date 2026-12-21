@@ -404,14 +404,12 @@ describe('BinaryList — Schlüssel nicht verfügbar render (AC-244)', () => {
     // Per AC-244: an envelope unwrap
     // failure on the SW's download-url call (e.g. partial key rotation,
     // recipient drift) surfaces a distinct German placeholder from
-    // AC-436. The SW returns a 422 Response carrying
-    // `{ code: 'DEK_UNWRAP_FAILED' }`; the component reads the body
-    // (or an equivalent SW-attached header) to disambiguate. The
-    // German label is locked at the component layer.
+    // AC-436. The SW returns a 422 Response carrying the code in its
+    // header. The German label is locked at the component layer.
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ code: 'DEK_UNWRAP_FAILED' }), {
         status: 422,
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'data-sw-error-code': 'DEK_UNWRAP_FAILED' },
       }),
     );
 

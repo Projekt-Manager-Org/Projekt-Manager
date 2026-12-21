@@ -12,14 +12,13 @@
  *     from B2, AES-256-GCM-decrypts, and serves plaintext bytes via
  *     the Fetch response.
  *   - Lightbox flips to `.original` under the same synthetic origin.
- *   - `<img onError>` is the integration seam: the SW returns a non-2xx
- *     Response on either an object-absent path (AC-436) or an
- *     envelope-unwrap failure (AC-244), and the gallery flips the row
- *     to the matching German placeholder. A failure without either code
- *     renders the generic load-failure placeholder (AC-437).
+ *   - `<img onError>` is the integration seam: the gallery re-requests the
+ *     thumbnail and reads the SW's code off the response — object absent
+ *     (AC-436) or envelope-unwrap failure (AC-244). A failure without
+ *     either code renders the generic load-failure placeholder (AC-437).
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult } from '@/api/client';
@@ -81,8 +80,33 @@ function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
 }
 
+const fetchMock = vi.fn<typeof fetch>();
+
+/**
+ * Fail the ready photo's thumbnail as the browser does: a bare `error` event,
+ * and the SW's response — with its code, if any — to a request for the same URL.
+ */
+async function failThumbnail(swErrorCode?: string): Promise<void> {
+  fetchMock.mockImplementation(async (input) =>
+    Response.json(
+      {},
+      {
+        status: 404,
+        headers:
+          swErrorCode && input === '/encrypted-storage/p-42/ph-ready.thumbnail'
+            ? { 'data-sw-error-code': swErrorCode }
+            : {},
+      },
+    ),
+  );
+  const img = (await screen.findByTestId('photo-thumb-ph-ready')).querySelector('img')!;
+  fireEvent.error(img);
+}
+
 beforeEach(() => {
   listMock.mockReset();
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
   useAuthStore.setState({
     authUser: {
       id: 'u-1',
@@ -116,6 +140,10 @@ beforeEach(() => {
       ],
     }),
   );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('PhotoGallery — renders ready photo thumbnails (AC-409)', () => {
@@ -223,22 +251,10 @@ describe('PhotoGallery — lightbox a11y', () => {
 
 describe('PhotoGallery — "Datei fehlt" render (AC-436 photo side)', () => {
   it('renders the "Datei fehlt" placeholder when the SW signals object-absent on the thumbnail', async () => {
-    // Lazy detection: the list endpoint
-    // does not probe storage. The UI learns bytes are missing only when
-    // the `<img>` decode fails — the SW returned a non-2xx Response
-    // because the ciphertext GET hit a storage 404. Distinct from
-    // AC-244: the operator remediation differs (storage divergence vs.
-    // identity drift). Both placeholders keep the row out of the lightbox.
+    // The `error` event says nothing about the cause, so the code comes off
+    // the response. A code sent beside it can arrive after the event (#1372).
     render(<PhotoGallery projectId="p-42" />);
-
-    const thumb = await screen.findByTestId('photo-thumb-ph-ready');
-    const img = thumb.querySelector('img');
-    expect(img).not.toBeNull();
-
-    // The SW mirrors OBJECT_ABSENT onto the `<img>` before the error
-    // event fires (signal contract, `src/sw/decryptHandler.ts`).
-    img!.setAttribute('data-sw-error-code', 'OBJECT_ABSENT');
-    fireEvent.error(img!, { target: img });
+    await failThumbnail('OBJECT_ABSENT');
 
     const placeholder = await screen.findByTestId('photo-missing-ph-ready');
     expect(placeholder.textContent).toContain('Datei fehlt');
@@ -246,11 +262,7 @@ describe('PhotoGallery — "Datei fehlt" render (AC-436 photo side)', () => {
 
   it('keeps a "Datei fehlt" row out of the lightbox (clicking the placeholder is a no-op)', async () => {
     render(<PhotoGallery projectId="p-42" />);
-
-    const thumb = await screen.findByTestId('photo-thumb-ph-ready');
-    const img = thumb.querySelector('img');
-    img!.setAttribute('data-sw-error-code', 'OBJECT_ABSENT');
-    fireEvent.error(img!, { target: img });
+    await failThumbnail('OBJECT_ABSENT');
 
     const placeholder = await screen.findByTestId('photo-missing-ph-ready');
     await userEvent.click(placeholder);
@@ -260,10 +272,7 @@ describe('PhotoGallery — "Datei fehlt" render (AC-436 photo side)', () => {
 
   it('AC-436: keeps the delete action on a "Datei fehlt" photo', async () => {
     render(<PhotoGallery projectId="p-42" />);
-
-    const img = (await screen.findByTestId('photo-thumb-ph-ready')).querySelector('img');
-    img!.setAttribute('data-sw-error-code', 'OBJECT_ABSENT');
-    fireEvent.error(img!, { target: img });
+    await failThumbnail('OBJECT_ABSENT');
 
     await screen.findByTestId('photo-missing-ph-ready');
     expect(screen.getByTestId('attachment-delete')).toBeInTheDocument();
@@ -272,14 +281,11 @@ describe('PhotoGallery — "Datei fehlt" render (AC-436 photo side)', () => {
 
 describe('PhotoGallery — load failure without an SW code (AC-437)', () => {
   it('renders "Datei konnte nicht geladen werden", not "Datei fehlt", and keeps the delete action', async () => {
-    // No code on the `<img>`: the SW did not answer (page not controlled,
+    // No code on the response: the SW did not answer (page not controlled,
     // the request reached the server) or failed without a pinned code.
     // Nothing is known about the bytes, so the row stays deletable.
     render(<PhotoGallery projectId="p-42" />);
-
-    const thumb = await screen.findByTestId('photo-thumb-ph-ready');
-    const img = thumb.querySelector('img');
-    fireEvent.error(img!, { target: img });
+    await failThumbnail();
 
     const placeholder = await screen.findByTestId('photo-load-failed-ph-ready');
     expect(placeholder.textContent).toContain('Datei konnte nicht geladen werden');
@@ -296,13 +302,16 @@ describe('PhotoGallery — load failure without an SW code (AC-437)', () => {
     try {
       render(<PhotoGallery projectId="p-42" />);
 
-      const img = (await screen.findByTestId('photo-thumb-ph-ready')).querySelector('img');
-      fireEvent.error(img!, { target: img });
+      // The SW takes control before the request for the code is answered.
+      let answer!: (response: Response) => void;
+      fetchMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      const img = (await screen.findByTestId('photo-thumb-ph-ready')).querySelector('img')!;
+      fireEvent.error(img);
       await screen.findByTestId('photo-load-failed-ph-ready');
-
       act(() => {
         sw.dispatchEvent(new Event('controllerchange'));
       });
+      await act(async () => answer(Response.json({}, { status: 404 })));
 
       const retried = await screen.findByTestId('photo-thumb-ph-ready');
       expect(retried.querySelector('img')).not.toBe(img);
@@ -318,24 +327,11 @@ describe('PhotoGallery — Schlüssel nicht verfügbar render (AC-244)', () => {
     // failure (e.g. partial key rotation in progress, recipient drift)
     // surfaces a distinct placeholder from AC-436. The SW's
     // download-url request returns 422 DEK_UNWRAP_FAILED; the SW
-    // translates that into a non-2xx Response carrying the code so
-    // `<img onError>` can disambiguate. The German label is locked at
-    // the gallery layer so a string-table edit can't silently drop it.
+    // translates that into a non-2xx Response carrying the code. The
+    // German label is locked at the gallery layer so a string-table edit
+    // can't silently drop it.
     render(<PhotoGallery projectId="p-42" />);
-
-    const thumb = await screen.findByTestId('photo-thumb-ph-ready');
-    const img = thumb.querySelector('img');
-    expect(img).not.toBeNull();
-
-    // Mark the `<img>` as the unwrap-failure variant so the gallery's
-    // `onError` handler reads the cause attribute and routes to AC-244
-    // instead of AC-436. The exact attribute name is the implementer's
-    // choice — the test pins it to `data-sw-error-code` because the SW
-    // is the single seam that knows the reason. If the implementer
-    // picks a different attribute, this test breaks loudly and the
-    // change is visible.
-    img!.setAttribute('data-sw-error-code', 'DEK_UNWRAP_FAILED');
-    fireEvent.error(img!, { target: img });
+    await failThumbnail('DEK_UNWRAP_FAILED');
 
     const placeholder = await screen.findByTestId('photo-key-unavailable-ph-ready');
     expect(placeholder.textContent).toContain('Schlüssel nicht verfügbar');
@@ -343,11 +339,7 @@ describe('PhotoGallery — Schlüssel nicht verfügbar render (AC-244)', () => {
 
   it('excludes the placeholder row from the lightbox on click', async () => {
     render(<PhotoGallery projectId="p-42" />);
-
-    const thumb = await screen.findByTestId('photo-thumb-ph-ready');
-    const img = thumb.querySelector('img');
-    img!.setAttribute('data-sw-error-code', 'DEK_UNWRAP_FAILED');
-    fireEvent.error(img!, { target: img });
+    await failThumbnail('DEK_UNWRAP_FAILED');
 
     const placeholder = await screen.findByTestId('photo-key-unavailable-ph-ready');
     await userEvent.click(placeholder);
@@ -361,10 +353,7 @@ describe('PhotoGallery — Schlüssel nicht verfügbar render (AC-244)', () => {
 
   it('AC-244: keeps the delete action on a "Schlüssel nicht verfügbar" photo', async () => {
     render(<PhotoGallery projectId="p-42" />);
-
-    const img = (await screen.findByTestId('photo-thumb-ph-ready')).querySelector('img');
-    img!.setAttribute('data-sw-error-code', 'DEK_UNWRAP_FAILED');
-    fireEvent.error(img!, { target: img });
+    await failThumbnail('DEK_UNWRAP_FAILED');
 
     await screen.findByTestId('photo-key-unavailable-ph-ready');
     expect(screen.getByTestId('attachment-delete')).toBeInTheDocument();
