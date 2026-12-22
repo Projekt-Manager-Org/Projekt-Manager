@@ -161,8 +161,7 @@ describe('ROUTES — per-role nav matrix (AC-75)', () => {
 
   it('never exposes a Daten tab to a caller without data:export', () => {
     // worker has neither user:read nor data:export under the default
-    // permission map, so both admin tabs must be hidden. Keeps the
-    // AC-142/150 defense-in-depth chain intact at the table level.
+    // permission map, so both admin tabs must be hidden (AC-75).
     const visible = visibleRoutesForUser(caller('worker')).map((r) => r.view);
     expect(visible).not.toContain('daten');
     expect(visible).not.toContain('benutzer');
