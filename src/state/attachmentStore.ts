@@ -127,18 +127,6 @@ interface AttachmentState {
   cancelUpload: (clientId: string) => void;
   hideAttachment: (projectId: string, attachmentId: string) => Promise<void>;
   /**
-   * Resolve a presigned-GET URL plus the unwrapped DEK for one attachment
-   * variant (ADR-0024). Returns the raw `{ url,
-   * dekMaterial }` so callers can fetch + decrypt — typically the SW
-   * decrypt handler. Returns `null` on any failure (NOT_FOUND, missing
-   * permission, network) so the caller renders the "Datei fehlt" placeholder.
-   */
-  requestDownloadUrl: (
-    projectId: string,
-    attachmentId: string,
-    variant: 'original' | 'thumbnail',
-  ) => Promise<{ url: string; dekMaterial: string } | null>;
-  /**
    * Download the given attachments of the project as one ZIP, of any
    * size (AC-804). Resolves once the download has ended; outcomes and
    * their messages: `attachmentZipDownload.ts`.
@@ -824,30 +812,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // Post-mutation: counters moved (ready → hidden). Defence in
       // depth alongside the SSE roundtrip.
       void useStorageUsageStore.getState().refresh();
-    },
-
-    requestDownloadUrl: async (projectId, attachmentId, variant) => {
-      let result;
-      try {
-        result = await attachmentApi.downloadUrl(projectId, attachmentId, variant);
-      } catch {
-        return null;
-      }
-      if (!result.ok) {
-        if (result.sessionExpired) {
-          handleSessionExpired();
-          return null;
-        }
-        // NOT_FOUND is the "Datei fehlt" signal (AC-436). Every other
-        // failure is also a "can't render this row" for the caller, so the single null return covers both.
-        return null;
-      }
-      // Forward `url` + `dekMaterial` verbatim. The state layer never
-      // touches the DEK — the SW decrypt handler is the only consumer
-      // (ADR-0024). Don't surface `expiresAt` here: the SW reissues a
-      // fresh pair on every intercept, so a TTL hint at this layer
-      // would be ignored.
-      return { url: result.data.url, dekMaterial: result.data.dekMaterial };
     },
 
     downloadZip: async (projectId, attachmentIds, fileName) => {
