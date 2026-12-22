@@ -360,6 +360,35 @@ describe('PhotoGallery — Schlüssel nicht verfügbar render (AC-244)', () => {
   });
 });
 
+describe('PhotoGallery — the original cannot be loaded', () => {
+  it.each([
+    ['AC-436', 'OBJECT_ABSENT', 'Datei fehlt'],
+    ['AC-244', 'DEK_UNWRAP_FAILED', 'Schlüssel nicht verfügbar'],
+    ['AC-437', undefined, 'Datei konnte nicht geladen werden'],
+  ])('%s: the lightbox says so instead of showing a broken image', async (_ac, code, label) => {
+    render(<PhotoGallery projectId="p-42" />);
+    await userEvent.click(await screen.findByTestId('photo-thumb-ph-ready'));
+    const lightbox = await screen.findByTestId('photo-lightbox');
+    fetchMock.mockImplementation(async (input) =>
+      Response.json(
+        {},
+        {
+          status: 502,
+          headers:
+            code && input === '/encrypted-storage/p-42/ph-ready.original'
+              ? { 'data-sw-error-code': code }
+              : {},
+        },
+      ),
+    );
+
+    fireEvent.error(lightbox.querySelector('img')!);
+
+    await waitFor(() => expect(lightbox).toHaveTextContent(label));
+    expect(lightbox.querySelector('img')).toBeNull();
+  });
+});
+
 describe('PhotoGallery — list load failure (AC-808)', () => {
   it('shows a German error and Erneut versuchen in place of the list, which reloads it', async () => {
     listMock.mockResolvedValueOnce({

@@ -19,7 +19,7 @@
  *     is excluded from bulk-fetch selection.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult } from '@/api/client';
@@ -432,6 +432,60 @@ describe('BinaryList — Schlüssel nicht verfügbar render (AC-244)', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe('BinaryList — PDF preview (AC-416)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('AC-416: shows the content of the chosen document, released on closing', async () => {
+    const content = new Response('plan', { headers: { 'content-type': 'application/pdf' } });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      input === '/encrypted-storage/p-42/bin-pdf.original'
+        ? content
+        : Response.json({}, { status: 404 }),
+    );
+    const create = vi.fn((_blob: Blob) => 'blob:preview');
+    const revoke = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = create;
+        static override revokeObjectURL = revoke;
+      },
+    );
+    render(<BinaryList projectId="p-42" bundleFileName="P-2026-042_Test-Projekt.zip" />);
+
+    await userEvent.click(await screen.findByTestId('attachment-view-bin-pdf'));
+
+    const preview = await screen.findByTestId('pdf-preview');
+    expect(preview.querySelector('iframe')).toHaveAttribute('src', 'blob:preview');
+    expect(create.mock.calls[0][0]).toMatchObject({ size: 4, type: 'application/pdf' });
+    await userEvent.click(screen.getByTestId('pdf-preview-close'));
+    expect(screen.queryByTestId('pdf-preview')).not.toBeInTheDocument();
+    expect(revoke).toHaveBeenCalledWith('blob:preview');
+  });
+});
+
+describe('BinaryList — the PDF preview cannot be loaded', () => {
+  it.each([
+    ['AC-436', 'OBJECT_ABSENT', 'Datei fehlt'],
+    ['AC-244', 'DEK_UNWRAP_FAILED', 'Schlüssel nicht verfügbar'],
+    ['AC-437', undefined, 'Datei konnte nicht geladen werden'],
+  ])('%s: the row says so and no preview opens', async (_ac, code, label) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({}, { status: 502, headers: code ? { 'data-sw-error-code': code } : {} }),
+    );
+    render(<BinaryList projectId="p-42" bundleFileName="P-2026-042_Test-Projekt.zip" />);
+
+    await userEvent.click(await screen.findByTestId('attachment-view-bin-pdf'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('attachment-binary-row-bin-pdf')).toHaveTextContent(label),
+    );
+    expect(screen.queryByTestId('pdf-preview')).not.toBeInTheDocument();
   });
 });
 

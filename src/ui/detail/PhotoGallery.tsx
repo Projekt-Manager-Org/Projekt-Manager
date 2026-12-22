@@ -54,6 +54,18 @@ const PLACEHOLDERS: Record<RowError, { label: string; testIdPrefix: string }> = 
   'load-failed': { label: STRINGS.attachments.loadFailed, testIdPrefix: 'photo-load-failed' },
 };
 
+/**
+ * An `<img>` error event carries no cause: request the URL again to read the
+ * SW's code off the response.
+ */
+async function readLoadError(src: string): Promise<RowError> {
+  try {
+    return loadErrorOf(await fetch(src));
+  } catch {
+    return 'load-failed';
+  }
+}
+
 export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps) {
   // Select the raw per-project slice then filter inline so the
   // selector output is referentially stable across renders — a new
@@ -79,7 +91,7 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
 
   // Per-row error state, set by `<img onError>`; the next mount re-probes.
   const [rowErrors, setRowErrors] = useState<Record<string, RowError>>({});
-  const [lightbox, setLightbox] = useState<{ attachmentId: string; url: string } | null>(null);
+  const [lightbox, setLightbox] = useState<{ url: string; error?: RowError } | null>(null);
   // Focus-restore target: the thumbnail button that opened the lightbox.
   // Captured at open-time; restored when the lightbox closes so keyboard
   // users don't get dropped at document root.
@@ -132,14 +144,7 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
     // Set before the request below, so a `controllerchange` during it still
     // retries the thumbnail.
     setRowErrors((prev) => ({ ...prev, [photoId]: 'load-failed' }));
-    // An `error` event carries no cause: request the URL again to read the
-    // SW's code off the response.
-    let error: RowError;
-    try {
-      error = loadErrorOf(await fetch(src));
-    } catch {
-      return;
-    }
+    const error = await readLoadError(src);
     if (error === 'load-failed') return;
     setRowErrors((prev) => ({ ...prev, [photoId]: error }));
   };
@@ -147,10 +152,13 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
   const handleOpenLightbox = (photo: Attachment, trigger: HTMLElement | null): void => {
     // Capture the trigger so focus can return on close.
     lightboxOpenerRef.current = trigger;
-    setLightbox({
-      attachmentId: photo.id,
-      url: synthAttachmentUrl(projectId, photo.id, 'original'),
-    });
+    setLightbox({ url: synthAttachmentUrl(projectId, photo.id, 'original') });
+  };
+
+  const handleLightboxError = async (src: string): Promise<void> => {
+    const error = await readLoadError(src);
+    // The user may have closed the lightbox, or opened another photo, meanwhile.
+    setLightbox((current) => (current?.url === src ? { ...current, error } : current));
   };
 
   const closeLightbox = useCallback((): void => {
@@ -272,7 +280,13 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
           >
             ×
           </button>
-          <img src={lightbox.url} alt="" />
+          {lightbox.error ? (
+            <p role="alert" className={styles.lightboxError}>
+              {PLACEHOLDERS[lightbox.error].label}
+            </p>
+          ) : (
+            <img src={lightbox.url} alt="" onError={() => void handleLightboxError(lightbox.url)} />
+          )}
         </div>
       )}
     </section>
