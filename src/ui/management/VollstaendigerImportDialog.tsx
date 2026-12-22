@@ -1,13 +1,13 @@
 /**
  * Vollständiger Import dialog — server-side import-job flow
- * (ui/daten.md §8.11.2, AC-161). The browser confirms, uploads the
+ * (ui/daten.md §8.11.2). The browser confirms, uploads the
  * archive to the VPS, then polls; the restore runs on the VPS.
  *
  * Five phases, derived from the `importJobStore` job + the picked `file`:
  *   - confirm    — destructive notice + confirmation-phrase gate + mobile
  *                  warning. Shown on a fresh open (DatenView mounts this with a
  *                  picked archive) while no job exists yet. The phrase gate is
- *                  unconditional (AC-161). Start is disabled until the typed
+ *                  unconditional (AC-824). Start is disabled until the typed
  *                  value matches the configured phrase and while a
  *                  create/upload is in flight.
  *   - uploading  — client→VPS resumable upload (`uploadOffset` / `bytesTotal`).
@@ -94,7 +94,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
   // A picked file while an upload is in progress continues that upload
   // (AC-609): confirm first, then create answers IMPORT_JOB_ACTIVE, the store
   // re-attaches and `upload` resumes at the server's offset. A file of another
-  // size cannot be that archive (AC-610) — judged on the live job, until Start.
+  // size cannot be that archive — judged on the live job, until Start.
   const priorPending = file !== null && priorJob?.status === 'pending';
   const sizeMismatch =
     file !== null && !confirmClicked && job?.status === 'pending' && file.size !== job.bytesTotal;
@@ -135,8 +135,8 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
   // after Start before the pending row arrives — Start is disabled meanwhile).
   const confirming = !tracking || !job || showingPriorJob;
 
-  // Only closing a shown result dismisses it (AC-604): progress, or an ended
-  // import behind the confirmation, shows again on the next visit (AC-603).
+  // Only closing a shown result dismisses it (AC-825): progress, or an ended
+  // import behind the confirmation, shows again on the next visit.
   const close = () => {
     if (!confirming && (job.status === 'ready' || job.status === 'failed')) dismiss(job.id);
     onClose();

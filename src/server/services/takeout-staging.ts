@@ -18,7 +18,7 @@
  *     backing file — same posture as the attachment orphan reaper.
  *   - The sweep is not a lifecycle transition (status stays), so it bypasses
  *     DataExchangeJobService, but it does change what the client shows: the
- *     job's archive is no longer available (AC-608). It emits the
+ *     job's archive is no longer available (AC-823). It emits the
  *     invalidation frame so an open Daten view refetches.
  */
 
@@ -78,7 +78,7 @@ export async function sweepStagedArtifact(
   }
 
   // Null the reference + bump updatedAt; the row stays as operational
-  // metadata. The client now sees `archiveAvailable: false` (AC-608).
+  // metadata. The client now sees `archiveAvailable: false` (AC-823).
   await updateDataExchangeJob(db, job.id, { archiveRef: null, updatedAt: new Date() });
   emitDataExchangeJobChanged();
 }

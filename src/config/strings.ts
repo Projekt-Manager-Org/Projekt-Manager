@@ -548,7 +548,7 @@ export const STRINGS = {
     importUploadingTitle: 'Hochladen …',
     importUploadInterruptedTitle:
       'Upload unterbrochen. Zum Fortsetzen das Archiv über „Import“ erneut wählen.',
-    // A picked file whose size is not the total of the upload in progress (AC-610).
+    // A picked file whose size is not the total of the upload in progress.
     importFileSizeMismatch: 'Diese Datei gehört nicht zum laufenden Import.',
     importProcessingTitle: 'Wiederherstellung läuft',
   },
