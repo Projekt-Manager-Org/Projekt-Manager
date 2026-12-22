@@ -13,7 +13,8 @@
  * filter; the audit store's `fetchSeq` guard collapses concurrent
  * fetches into one rendered result.
  *
- * This file pins the server side of AC-681:
+ * This file pins the server side. A forgotten event leaves views stale, and
+ * the e2e tests of AC-833 use only a few of the operations:
  *   - a mutation that writes an audit row emits exactly one
  *     `audit_changed` frame on the SSE bus, post-commit;
  *   - a takeout job's terminal audit row emits one event too.

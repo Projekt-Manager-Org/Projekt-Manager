@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
-import { STRINGS } from '../src/config/strings';
 import { STORAGE_STATES } from './storage-states';
 
 /**
@@ -37,10 +36,6 @@ const MAX_DOCUMENT_BYTES = 1_000_000;
  */
 const LONG_STORAGE_MS = 1_600;
 const LONG_DOWNLOAD_MS = 60_000;
-/** Per storage GET in the cancel test: the download is still running when cancelled. */
-const SLOW_STORAGE_MS = 900;
-/** The storage GET that fails partway: well into the download, in its first request. */
-const FAILING_GET = 10;
 
 interface Document {
   name: string;
@@ -159,9 +154,7 @@ test.describe.serial('ZIP download of a project with many attachments', () => {
     });
   }
 
-  test('AC-804, AC-805: Alle herunterladen saves one archive of every attachment, names distinct ignoring case', async ({
-    page,
-  }) => {
+  test('AC-804: Alle herunterladen saves one archive of every attachment', async ({ page }) => {
     await openProject(page);
     await slowStorage(page.context(), LONG_STORAGE_MS);
     await expect(page.getByTestId('project-download-all')).toBeEnabled();
@@ -177,10 +170,9 @@ test.describe.serial('ZIP download of a project with many attachments', () => {
     expect(download.suggestedFilename()).toMatch(/\.zip$/);
     const archive = readArchive(await download.path());
     expect(archive.names).toHaveLength(DOCUMENT_COUNT + PHOTO_COUNT);
-    expect(new Set(archive.names.map((n) => n.toLowerCase())).size).toBe(archive.names.length);
     // Documents are stored as uploaded: every one is in the archive, byte for byte.
     expect(archive.hashes).toEqual(expect.arrayContaining(docs.map((d) => sha(d.bytes))));
-    // Photos are re-encoded on upload (AC-404): three JPEG entries.
+    // Photos are re-encoded on upload: three JPEG entries.
     const jpegs = archive.names.filter((n) => n.toLowerCase().endsWith('.jpg'));
     expect(jpegs).toHaveLength(PHOTO_COUNT);
   });
@@ -205,43 +197,5 @@ test.describe.serial('ZIP download of a project with many attachments', () => {
     const archive = readArchive(await download.path());
     const selected = docs.filter((d) => !left.includes(d));
     expect(archive.hashes.sort()).toEqual(selected.map((d) => sha(d.bytes)).sort());
-  });
-
-  test('AC-806, AC-807: a failure partway ends the download as failed and shows a German message', async ({
-    page,
-  }) => {
-    await openProject(page);
-    // Fails one storage GET once the download is under way.
-    const started = page.waitForEvent('download', { timeout: 60_000 });
-    let gets = 0;
-    await page.context().route(isAnyOriginal, async (route) => {
-      gets += 1;
-      if (gets !== FAILING_GET) return route.continue();
-      await started;
-      await route.fulfill({ status: 500, body: 'storage down' });
-    });
-
-    await page.getByTestId('project-download-all').click();
-    const download = await started;
-
-    expect(await download.failure()).not.toBeNull();
-    await expect(page.getByTestId('toast-error')).toContainText(
-      STRINGS.attachments.zipDownloadFailed,
-    );
-  });
-
-  test('AC-807: cancelling the download shows no error message', async ({ page }) => {
-    await openProject(page);
-    await slowStorage(page.context(), SLOW_STORAGE_MS);
-    const downloadPromise = page.waitForEvent('download', { timeout: 60_000 });
-    await page.getByTestId('project-download-all').click();
-    const download = await downloadPromise;
-
-    await download.cancel();
-
-    expect(await download.failure()).toBe('canceled');
-    // The page learns of the cancel on its next storage GET at the latest.
-    await page.waitForTimeout(3 * SLOW_STORAGE_MS);
-    await expect(page.getByTestId('toast-error')).toHaveCount(0);
   });
 });

@@ -5,7 +5,7 @@
  * in the owner's dock live — no refresh. This is the field→office moment
  * that today goes through Dropbox + a WhatsApp to the office; here it just
  * shows up. The killer feature: the whole company, in real time. Mirrors
- * the verified AC-317 two-context mechanic (e2e/activity-dock.spec.ts).
+ * the verified AC-833 two-context mechanic (e2e/activity-dock.spec.ts).
  *
  * owner · desktop. Recorded by the `demo` project.
  */

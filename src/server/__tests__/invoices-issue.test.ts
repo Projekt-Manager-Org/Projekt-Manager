@@ -409,7 +409,7 @@ async function extractFacturXml(buf: Buffer): Promise<string> {
 // Tests.
 // ---------------------------------------------------------------------
 
-describe('Invoice issuance — happy path (AC-689, AC-691, AC-692, AC-693, AC-719, AC-450)', () => {
+describe('Invoice issuance — happy path (AC-689, AC-691, AC-692, AC-693)', () => {
   let ownerToken: string;
   let projectId: string;
   const issuedProjectIds = new Set<string>();
@@ -428,7 +428,7 @@ describe('Invoice issuance — happy path (AC-689, AC-691, AC-692, AC-693, AC-71
   it('issues a draft against a project in rechnung_faellig: number/status/dates/snapshots/audit/SSE', async () => {
     // Draft created BEFORE subscribing — `createDraft` also emits an
     // `invoice_changed` SSE (draft CRUD emits). The
-    // AC-719 assertion below pins "exactly one" event from the ISSUE
+    // assertion below pins "exactly one" event from the ISSUE
     // call; the draft-create event must be outside the window.
     const draftId = await createDraft(ownerToken, projectId);
     issuedProjectIds.add(projectId);
@@ -502,20 +502,17 @@ describe('Invoice issuance — happy path (AC-689, AC-691, AC-692, AC-693, AC-71
       // to a single microtask drain. Matches
       // `attachments-events-route.test.ts` pattern.
       //
-      // AC-719 and AC-277 require BOTH events post-commit:
+      // Both events, once each. A forgotten one leaves views stale, and the
+      // e2e tests of AC-833 use only a few of the operations.
       //   - `invoice_changed` — a new issued row is visible.
       //   - `project_changed` — the parent project's status flipped to
       //     `abgerechnet` as part of the same transaction, so every
       //     consumer surface on the project (Kanban, project list, the
       //     project detail page) must invalidate.
-      // Exactly once each is a regression guard beyond AC-719 and
-      // AC-277. A regression that emitted only one
-      // event would leave one of the two consumer surfaces stale until
-      // the next manual refresh / poll.
       await waitFor(() => countInvoiceChanged(conn) === 1 && countProjectChanged(conn) === 1);
       expect(countInvoiceChanged(conn)).toBe(1);
       expect(countProjectChanged(conn)).toBe(1);
-      // AC-450: the rendered PDF raised the visible storage total.
+      // The rendered PDF raised the visible storage total.
       expect(countStorageUsageChanged(conn)).toBe(1);
     } finally {
       bus.unsubscribe(conn);

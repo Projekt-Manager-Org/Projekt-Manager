@@ -6,11 +6,11 @@
  * Per-row download issues a fetch against `/encrypted-storage/<projectId>/<id>.original`;
  * the SW intercepts, calls `download-url`, fetches ciphertext, decrypts,
  * and returns plaintext bytes. On a non-2xx response the row flips to
- * one of the two divergence placeholders:
- *   - `data-sw-error-code: OBJECT_ABSENT` → `"Datei fehlt"` (AC-436)
- *   - `data-sw-error-code: DEK_UNWRAP_FAILED` → `"Schlüssel nicht verfügbar"` (AC-244)
+ * one of the two divergence placeholders (AC-436):
+ *   - `data-sw-error-code: OBJECT_ABSENT` → `"Datei fehlt"`
+ *   - `data-sw-error-code: DEK_UNWRAP_FAILED` → `"Schlüssel nicht verfügbar"`
  * Any other failure (no code — e.g. the page is not SW-controlled) shows
- * `"Datei konnte nicht geladen werden"` and leaves the row usable (AC-437).
+ * `"Datei konnte nicht geladen werden"` and leaves the row usable.
  *
  * `Auswahl als ZIP` hands the selection, of any size, to the store's
  * `downloadZip` (AC-804), which streams the archive to disk.

@@ -10,9 +10,9 @@ const BYTE_TIERS = [
 ] as const;
 
 /**
- * The byte format of AC-451 on a live value: powers of 1024, B and KB whole,
- * MB and GB with two decimals after a comma. The rounding mode is left open,
- * so the shown value may be off by less than one displayed step.
+ * Checks a shown byte count against its live value: powers of 1024, B and KB
+ * whole, MB and GB with two decimals after a comma. The rounding mode is left
+ * open, so the shown value may be off by less than one displayed step.
  */
 export function expectByteText(text: string, bytes: number): void {
   const tier = [...BYTE_TIERS].reverse().find((t) => bytes >= t.size) ?? BYTE_TIERS[0];

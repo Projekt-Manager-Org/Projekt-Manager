@@ -181,7 +181,7 @@ export class InvoiceBinaryService {
    *   5. Decrypt and return the plaintext bytes.
    *
    * Per-row unwrap failure → `DEK_UNWRAP_FAILED` (422), mirroring the
-   * attachment download path (AC-244). Wholesale identity failures
+   * attachment download path (AC-436). Wholesale identity failures
    * bubble as 5xx — the boot probe (ADR-0024) is supposed to make those
    * unreachable in steady state.
    */

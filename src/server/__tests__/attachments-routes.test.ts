@@ -181,13 +181,10 @@ describe('Attachment routes — integration (issue #108)', () => {
   // size, ciphertext MD5) per ADR-0024 (AC-399).
   // -------------------------------------------------------------------
   describe('init validation + presigned-PUT signature', () => {
-    // AC-397
-    it('returns 201 with a pending row and the header each object must open with', async () => {
-      const res = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        photoInit(),
-      );
+    it('AC-397: records the details of the file, its uploader and the time, and returns the header each object must open with', async () => {
+      const input = photoInit();
+      const before = Date.now();
+      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, input);
       expect(res.statusCode).toBe(201);
       const body = res.json();
       expect(body.attachment).toBeDefined();
@@ -195,11 +192,18 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(body.attachment.status).toBe('pending');
       expect(body.attachment.projectId).toBe(projectId);
       expect(body.attachment.kind).toBe('photo');
-      expect(body.attachment.label).toBe('foto');
       // Plaintext mimeType lives on the row (drives the download
       // Content-Disposition + the kind classification). Storage never
       // sees this value on the wire.
-      expect(body.attachment.mimeType).toBe('image/jpeg');
+      expect(body.attachment).toMatchObject({
+        fileName: input.fileName,
+        mimeType: 'image/jpeg',
+        sizeBytes: input.sizeBytes,
+        label: 'foto',
+      });
+      const createdAt = Date.parse(body.attachment.createdAt);
+      expect(createdAt).toBeGreaterThanOrEqual(before - 1_000);
+      expect(createdAt).toBeLessThanOrEqual(Date.now() + 1_000);
       // The server fixes the key — clients never supply one.
       expect(typeof body.attachment.originalKey).toBe('string');
       expect(body.attachment.originalKey.length).toBeGreaterThan(0);
@@ -211,7 +215,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       // frontend doesn't need a privileged user-directory fetch (#125).
       expect(body.attachment.createdBy).toMatchObject({
         id: expect.any(String),
-        displayName: expect.any(String),
+        displayName: SEED_USERS.owner.displayName,
       });
 
       // Each header is the row's own envelope behind its length; init
@@ -646,7 +650,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       );
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('CONFLICT');
-      // AC-225: a transient failure a restart fixes, named as such.
+      // AC-832: a transient failure a restart fixes, named as such.
       expect(res.json().message).toBe(STRINGS.attachments.uploadIncomplete);
 
       // Row stays pending; the reaper is the only remover of a stuck row.
@@ -1963,7 +1967,7 @@ describe('Attachment routes — integration (issue #108)', () => {
   // `422 VALIDATION_ERROR` with `code = DEK_UNWRAP_FAILED`. The SW
   // translates the code into the "Schlüssel nicht verfügbar"
   // placeholder render path (component-tier coverage in
-  // `BinaryList.test.tsx` / `PhotoGallery.test.tsx`).
+  // `attachmentLists.test.tsx`).
   //
   // Driving this server-side requires a row whose `wrappedDek` cannot
   // be unwrapped by the loaded binary identity. We seed a row with a
@@ -2164,7 +2168,7 @@ describe('Attachment routes — integration (issue #108)', () => {
   // the ASCII-fallback sanitize and the UTF-8 extended form keeps
   // non-ASCII filenames (German umlauts, the common case) legible.
   // -------------------------------------------------------------------
-  // AC-417: the download arm; its AC is tested with the client.
+  // The download arm belongs to AC-416, which is tested with the client.
   describe('Filename validation + Content-Disposition encoding', () => {
     it.each([
       ['no characters', '', STRINGS.errors.invalidInput],

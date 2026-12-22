@@ -3,7 +3,7 @@
  * badge ([ui/index.md §8.1.2]), the DatenView storage row
  * ([ui/daten.md §8.11.3]), and the Export / Import progress readouts.
  *
- * Contract pinned by AC-451:
+ * Format:
  *   - Power-of-1024 thresholds at every tier break.
  *   - Integer precision at the B and KB tiers.
  *   - Two decimals after a German decimal comma at the MB and GB tiers

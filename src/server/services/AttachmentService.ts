@@ -43,7 +43,7 @@
  *                  `KeyEnvelopeService`, return
  *                  `{ url, expiresAt, dekMaterial, wrappedDekVersion }`. Per-row unwrap
  *                  failure surfaces as 422 DEK_UNWRAP_FAILED — the SW
- *                  branch discriminator (AC-244).
+ *                  branch discriminator (AC-436).
  *   bulk-fetch  → batch download-url. Returns `{ data: BulkFetchEntry[] }`
  *                 with one entry per requested id, in the order
  *                 requested. Caps on count + summed plaintext size;
@@ -852,7 +852,7 @@ export class AttachmentService {
     // (ADR-0025).
     emitStorageUsageChanged();
     // The new ready row joins the project's gallery / binary list, so
-    // the cross-session attachment caches must invalidate too (AC-337).
+    // the cross-session attachment caches must invalidate too (AC-833).
     emitAttachmentChanged();
 
     log.info({ attachmentId, projectId }, 'attachment_ready');
@@ -975,7 +975,7 @@ export class AttachmentService {
     // for a change that a post-mutate fault rolls back.
     emitStorageUsageChanged();
     // The row leaves the live gallery for the Papierkorb — both caches
-    // must invalidate cross-session (AC-337).
+    // must invalidate cross-session (AC-833).
     emitAttachmentChanged();
 
     log.info({ attachmentId, projectId }, 'attachment_hidden');
@@ -1188,7 +1188,7 @@ export class AttachmentService {
     // CAS-loss) emits nothing.
     emitStorageUsageChanged();
     // The row returns from the Papierkorb to the live gallery — both
-    // caches must invalidate cross-session (AC-337).
+    // caches must invalidate cross-session (AC-833).
     emitAttachmentChanged();
 
     log.info({ attachmentId, projectId }, 'attachment_restored');
@@ -1274,7 +1274,7 @@ export class AttachmentService {
       if (err instanceof KeyEnvelopeUnwrapError) {
         // Per-row failure — corrupt envelope or a key not in the keyring.
         // Propagate as 422 with the documented code so the SW renders
-        // the placeholder (AC-244).
+        // the placeholder (AC-436).
         throw dekUnwrapFailed();
       }
       throw err;

@@ -61,7 +61,6 @@ vi.mock('@/api/client', async (importActual) => {
       initUpload: vi.fn(),
       completeUpload: vi.fn(),
       delete: vi.fn(),
-      downloadUrl: vi.fn(),
       bulkFetch: vi.fn(),
     },
     auditApi: {

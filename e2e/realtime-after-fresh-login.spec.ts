@@ -17,7 +17,7 @@ import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../src/test/seedAssumptions';
  * closed for the page lifetime. Result: every `project_changed` frame
  * is dropped on the floor.
  *
- * Why the existing AC-277 spec missed this: it preloads
+ * Why the existing AC-833 spec missed this: it preloads
  * `STORAGE_STATES.office` into the browser context, so cookies are
  * already present when the SPA boots and the bootstrap-time EventSource
  * succeeds. This spec exercises the actual login-form flow so a
@@ -87,7 +87,7 @@ async function expectOfficeRowChanges(
         return now.matchCount !== before.matchCount || now.text !== before.text;
       },
       {
-        message: `office project-list did not reflect ${description} within the AC-277 propagation budget`,
+        message: `office project-list did not reflect ${description} within the AC-833 propagation budget`,
         timeout: SSE_PROPAGATION_TIMEOUT_MS,
       },
     )
@@ -102,7 +102,7 @@ async function expectOfficeRowChanges(
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test.describe.serial('SSE channel survives the actual login flow', () => {
-  test('office observer reflects an owner archive within 2s after a fresh login', async ({
+  test('#176: office observer reflects an owner archive within 2s after a fresh login', async ({
     browser,
     page,
   }) => {
@@ -153,7 +153,7 @@ test.describe.serial('SSE channel survives the actual login flow', () => {
       await ownerContext.close();
     }
 
-    // ── 3. Assert the office row's text changed within the AC-277 2s
+    // ── 3. Assert the office row's text changed within the AC-833 2s
     //      budget — driven SOLELY by the SSE channel (no goto, no
     //      reload, no visibility change between snapshot and assert). ──
     await expectOfficeRowChanges(page, numberRegex, before, 'owner archive after fresh login');

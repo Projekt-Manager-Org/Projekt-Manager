@@ -88,7 +88,7 @@ export class InvoiceCancelService {
   /**
    * Cancel an issued invoice — create the Stornorechnung sibling, flip
    * the original to `'cancelled'`, write TWO audit rows in one tx,
-   * emit ONE SSE event post-commit (AC-719).
+   * emit ONE SSE event post-commit (AC-833).
    *
    * Invariant: the cancel atom commits EXACTLY two audit rows AND
    * dispatches EXACTLY one SSE event. Because this path uses a bespoke
@@ -193,11 +193,11 @@ export class InvoiceCancelService {
 
     // Post-commit dispatch — both audit rows ride the publisher.
     await dispatchAuditRows(collected);
-    // Exactly ONE `invoice_changed` for the cancel atom (AC-719). Both
+    // Exactly ONE `invoice_changed` for the cancel atom (AC-833). Both
     // rows changed; one invalidation is enough — the client refetches the
     // gated list anyway.
     emitInvoiceChanged();
-    // AC-450: the Storno's PDF counts in the visible total.
+    // AC-833: the Storno's PDF counts in the visible total.
     emitStorageUsageChanged();
 
     log.info({ invoiceId: id, stornoId: result.storno.id }, 'invoice_cancelled');

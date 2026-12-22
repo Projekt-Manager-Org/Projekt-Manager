@@ -254,7 +254,7 @@ async function seedDraftInvoice(projectId: string): Promise<string> {
 // Tests.
 // ---------------------------------------------------------------------
 
-describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704, AC-450)', () => {
+describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704)', () => {
   let ownerToken: string;
   let projectId: string;
 
@@ -400,7 +400,7 @@ describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704, AC-450)',
       // Exactly one post-commit SSE event for the cancel call.
       await waitFor(() => countInvoiceChanged(conn) === 1);
       expect(countInvoiceChanged(conn)).toBe(1);
-      // AC-450: the Storno's PDF raised the visible storage total.
+      // The Storno's PDF raised the visible storage total.
       expect(countStorageUsageChanged(conn)).toBe(1);
     } finally {
       bus.unsubscribe(conn);

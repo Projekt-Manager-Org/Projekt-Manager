@@ -25,7 +25,7 @@ const KEEPALIVE_INTERVAL_MS = 10_000;
 /**
  * A worker that does not ack within this time cannot serve the download
  * (e.g. a pre-deploy worker without the handler): fail, so the user sees
- * a message instead of nothing (AC-807).
+ * a message instead of nothing (AC-806).
  */
 const ACK_TIMEOUT_MS = 10_000;
 

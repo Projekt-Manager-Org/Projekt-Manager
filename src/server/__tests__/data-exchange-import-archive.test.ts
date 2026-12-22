@@ -636,7 +636,7 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
       expect(list.json().data).toEqual([]);
     });
 
-    it('AC-332, AC-450, AC-337: a ready import has one audit entry and signals storage and attachments once, at its end', async () => {
+    it('AC-332: a ready import has one audit entry and signals storage and attachments once, at its end', async () => {
       await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'e.pdf' });
 
       const result = await runImport(await exportArchive());
@@ -817,7 +817,7 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
     });
   });
 
-  it('AC-595, AC-810, AC-450, AC-337: an import that cannot store every attachment fails, says the earlier data is replaced, logs the cause and signals what it changed', async () => {
+  it('AC-595, AC-810: an import that cannot store every attachment fails, says the earlier data is replaced, logs the cause and signals what it changed', async () => {
     await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'h.pdf' });
     await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'i.pdf' });
 

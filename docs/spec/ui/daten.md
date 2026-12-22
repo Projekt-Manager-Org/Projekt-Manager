@@ -42,4 +42,6 @@ A row at the top of the view, above Export and Import, shown to `data:export` ho
 | Visible    | `Sichtbar`      |
 | Papierkorb | `Im Papierkorb` |
 
+Byte counts here, in the footer and in the Export and Import progress use powers of 1024: B and KB as whole numbers, MB and GB with two decimals (`1,50 MB`).
+
 Behavior: [verification.md §15.29](../verification.md#1529-storage-usage).

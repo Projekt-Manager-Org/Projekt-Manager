@@ -135,7 +135,7 @@ export async function runAttachmentHiddenReaper(
       // failures emit nothing.
       emitStorageUsageChanged();
       // The purged row leaves the project's Papierkorb, so the
-      // cross-session attachment caches must invalidate too (AC-337).
+      // cross-session attachment caches must invalidate too (AC-833).
       emitAttachmentChanged();
     } catch (err) {
       if (err instanceof HiddenReaperRowRaced) continue;

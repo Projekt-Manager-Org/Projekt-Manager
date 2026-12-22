@@ -22,7 +22,7 @@
  *        transition path — its own `transition:forward` audit row.
  *   Then the `invoice:issue` audit row, and commit. Post-commit: both
  *   rows dispatched, `emitInvoiceChanged()` and `emitProjectChanged()`
- *   (AC-719).
+ *   (AC-833).
  */
 
 import type { Database, MutatingDatabase } from '../db/connection.js';
@@ -93,10 +93,10 @@ export class InvoiceIssueService {
    * (AC-697).
    *
    * Post-commit emits ONE `invoice_changed`, ONE `project_changed` and
-   * ONE `storage_usage_changed` SSE event (AC-719, AC-277, AC-450): a
-   * new issued row is visible, the parent project's `status` flipped to
-   * `abgerechnet` inside the same transaction, and the PDF counts in the
-   * visible storage total.
+   * ONE `storage_usage_changed` SSE event (AC-833): a new issued row
+   * is visible, the parent project's `status` flipped to `abgerechnet`
+   * inside the same transaction, and the PDF counts in the visible storage
+   * total.
    */
   async issueDraft(
     id: string,
@@ -138,7 +138,7 @@ export class InvoiceIssueService {
     // emit this (AC-704 — the cancel atom does not modify project
     // status).
     emitProjectChanged();
-    // AC-450: the rendered PDF counts in the visible total.
+    // AC-833: the rendered PDF counts in the visible total.
     emitStorageUsageChanged();
     return toInvoiceResponse(issued, false);
   }

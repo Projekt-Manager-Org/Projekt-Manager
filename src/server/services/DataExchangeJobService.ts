@@ -361,7 +361,7 @@ export class DataExchangeJobService {
     if (!row) return null;
     emitDataExchangeJobChanged();
     // Written outside `mutate()`, so dispatch by hand: the publisher's
-    // subscribers emit `audit_changed` (AC-681).
+    // subscribers emit `audit_changed` (AC-833).
     await dispatchAuditRows([toAuditLogRow(row.auditRow)]);
     return row.updated;
   }

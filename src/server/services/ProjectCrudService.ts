@@ -770,13 +770,13 @@ export class ProjectCrudService {
       );
       log.info({ projectId: id, actorUserId: userId }, 'project_purged');
 
-      // Post-commit invalidation (AC-277). The project row is gone — every
+      // Post-commit invalidation (AC-833). The project row is gone — every
       // project list / detail consumer must refetch unconditionally.
       emitProjectChanged();
       // The FK cascade removed the project's drafts (AC-502).
       emitInvoiceChanged();
 
-      // Post-commit invalidation (AC-450). The FK cascades removed the
+      // Post-commit invalidation (AC-833). The FK cascades removed the
       // project's attachments and its `project_storage_usage` row, so the
       // global figure has moved by exactly the bytes carried by the
       // project's `ready` + `hidden` rows.

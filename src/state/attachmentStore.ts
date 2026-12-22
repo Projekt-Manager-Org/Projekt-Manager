@@ -15,8 +15,7 @@
  * happy-path: pipeline → MD5 → init → PUT original → PUT thumbnail →
  * complete → refetch. Any failure marks the pending row `failed` with
  * a German message — the UI reads that state to render the file's row.
- * Retries are always deliberate user actions (AC-225: no silent
- * retry).
+ * Only the user starts a retry.
  */
 
 import { create } from 'zustand';
@@ -358,7 +357,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       }
 
       // Step 2 — per-file size cap on the processed size: a photo is
-      // measured after re-encoding (AC-405). The server enforces the same
+      // measured after re-encoding (AC-831). The server enforces the same
       // cap at init (422) and through the signed `Content-Length` on the PUT.
       if (processed.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes) {
         markFailed(clientId, STRINGS.attachments.uploadFileTooLarge, {
@@ -531,7 +530,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // Step 9 — success. Fire a success toast with the file name (the
       // pending row is about to be dropped, so grab it before removal),
       // remove the pending entry, and refresh the list. Other failed
-      // rows stay until the user retries or dismisses them (AC-225).
+      // rows stay until the user retries or dismisses them (AC-832).
       const succeeded = get().pendingUploads[clientId];
       if (succeeded) {
         useToastStore
@@ -707,10 +706,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
 
     uploadFile: async (projectId, file, input) => {
       const clientId = newClientId();
-      // Synchronous insert — the UploadCta test relies on the pending
-      // row being visible before the first microtask boundary (the test
-      // calls `await Promise.resolve()` and asserts the initializing
-      // state). Using a non-async insert keeps the contract clean.
       FILES_BY_CLIENT_ID.set(clientId, { file, hasThumbnail: input.hasThumbnail });
       set((s) => ({
         pendingUploads: {
@@ -736,8 +731,8 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       const pending = get().pendingUploads[clientId];
       if (!pending) return;
       // Clear the failed state synchronously so the file's row shows
-      // progress again during the retry (AC-225 — retry restarts the
-      // upload from the beginning).
+      // progress again during the retry, which restarts the upload from
+      // the beginning.
       updatePending(clientId, { status: 'initializing', errorMessage: null });
       await runUpload(clientId, pending.projectId);
     },
