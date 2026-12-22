@@ -32,9 +32,9 @@ interface AuthState {
    * Backup-freshness status attached to the authenticated session. The
    * server only includes this for callers with role `owner`
    * (verification.md AC-614). `undefined` means either "not an owner"
-   * or "status source unreachable"; the badge component treats the
-   * latter as the "Status unbekannt" branch and non-owner UI never
-   * reads this field.
+   * or "status unknown" (its source is unreachable, or the last session
+   * check failed); the badge component treats the latter as the "Status
+   * unbekannt" branch and non-owner UI never reads this field.
    */
   backupStatus: BackupStatus | undefined;
 
@@ -228,7 +228,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const result = await authApi.me();
 
     if (!result.ok) {
-      set({ authUser: null, sessionChecked: true, backupStatus: undefined });
+      // Without a signed-in user nothing expired: a first load is refused too.
+      if (result.sessionExpired && get().authUser) {
+        get().handleSessionExpired();
+        return;
+      }
+      // Any other failure says nothing about the session, so a signed-in
+      // user stays; the backup status is unknown until a check succeeds.
+      set({ sessionChecked: true, backupStatus: undefined });
       return;
     }
 
