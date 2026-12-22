@@ -172,6 +172,7 @@ Fields keep their meaning from their entity in this chapter; timestamps are ISO 
 - `schema_version` is the current one;
 - every file the manifest lists is in the archive and matches its SHA-256, and each attachment of `data.json` has its own listed file;
 - every reference in `data.json` resolves within it — users, customers, projects, invoices, attachments — except a user's own `createdBy` / `updatedBy` ([§6.6](#66-referential-integrity)), and a Storno's original is not itself a Storno;
+- no ID, username, project number, invoice number, worker assignment or number sequence occurs twice;
 - invoices meet the rules of [§5.15](#515-invoice-entity) whatever their status; attachments carry a valid kind, label, MIME type and file name.
 
 ### 5.9 Backup Status

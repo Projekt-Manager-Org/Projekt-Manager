@@ -53,7 +53,7 @@ The `[C]` values. A deployment changes one through the env var or the place its 
 - Bulk-download caps — files and summed size per request, default 20 files and 20 MB ([AC-415](verification.md#1526-attachments)).
 - Takeout staging TTL — default 24 hours ([AC-589](verification.md#1514-data-exchange), [AC-599](verification.md#1514-data-exchange)). Env var: `TAKEOUT_STAGING_TTL_MINUTES`.
 - Takeout staging directory — where export and import jobs keep their plaintext archive; disk-backed in production ([AC-773](verification.md#1527-configuration-and-feature-manifest)). Env var: `TAKEOUT_STAGING_DIR`.
-- Mobile-warning breakpoint — [AC-606](verification.md#1514-data-exchange). Default 480 CSS px.
+- Mobile-warning breakpoint — below it the Export and Import dialogs warn of large transfers ([ui/daten.md §8.11](ui/daten.md#811-daten-view)). Default 480 CSS px.
 - Orphan-reaper TTL — default 15 minutes, at least 2 ([AC-408](verification.md#1526-attachments), [AC-798](verification.md#1526-attachments)). Env var: `ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES`.
 - Storage capacity declaration — the stored volume the bucket is provisioned for, in GB of 1024³ bytes ([AC-667](verification.md#1533-threshold-monitor), [AC-669](verification.md#1533-threshold-monitor)). No default. Env var: `STORAGE_QUOTA_GB`.
 - Threshold-monitor policy — warn band, default 80% of the declared capacity; clear line, default 2 points below it; sweep interval, default 15 minutes; re-notify window, default 24 hours ([§15.33](verification.md#1533-threshold-monitor)).
