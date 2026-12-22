@@ -11,7 +11,10 @@
  *     login screen with the expiry message within one heartbeat plus 30 s.
  *     The server ends the realtime connection within the heartbeat
  *     (AC-275, `attachments-events-route.test.ts`); this file pins the
- *     client's 30 s from there.
+ *     client's 30 s from there. An owner's session check can notice the
+ *     end first; the outcome is the same.
+ *   - A session check without an answer about the session (no connection,
+ *     5xx) leaves the user signed in (#1397).
  *
  * Reads other than the session probe never settle: no response but the
  * ones under test can end the session.
@@ -66,6 +69,8 @@ const PROJECT = {
 let sessionEnded: boolean;
 /** Latency of the session probe (`GET /api/auth/me`). */
 let probeLatencyMs: number;
+/** Replaces the server's answer to the session probe. */
+let probeFailure: (() => Promise<Response>) | null;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -81,6 +86,7 @@ async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
     return json(200, { success: true });
   }
   if (path === '/api/auth/me') {
+    if (probeFailure) return probeFailure();
     const res = sessionEnded
       ? json(401, { code: 'SESSION_EXPIRED', message: '' })
       : json(200, { user: OWNER });
@@ -116,6 +122,7 @@ function expectNoProjectData(): void {
 beforeEach(() => {
   sessionEnded = false;
   probeLatencyMs = 0;
+  probeFailure = null;
   vi.stubGlobal('fetch', vi.fn(fakeFetch));
   useAuthStore.setState({ authUser: null, authError: null, sessionChecked: true });
   useProjectStore.setState({ projects: [PROJECT], mutationInFlight: {}, mutationError: null });
@@ -156,6 +163,18 @@ describe('AC-573: while no one is signed in, only the login screen shows', () =>
     expect(container.firstElementChild).toContainElement(form);
     expect(container.querySelector('header, nav, main')).toBeNull();
     expectNoProjectData();
+  });
+
+  it('a first load without a session shows no expiry message', async () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    // No session expired in an open app (AC-27): there was none.
+    await screen.findByTestId('login-form');
+    expect(screen.queryByTestId('login-error')).toBeNull();
   });
 });
 
@@ -258,5 +277,63 @@ describe('AC-27: a session ended elsewhere shows the login screen with the expir
     expect(screen.getByTestId('login-form')).toBeInTheDocument();
     expect(screen.getByTestId('login-error')).toHaveTextContent(STRINGS.auth.sessionExpiredLogin);
     expectNoProjectData();
+  });
+});
+
+describe("an owner's session check, on returning to the tab", () => {
+  async function returnToTab(): Promise<void> {
+    vi.mocked(fetch).mockClear();
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(probeLatencyMs);
+    });
+    expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.anything());
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    signIn();
+    useAuthStore.setState({
+      backupStatus: {
+        lastBackupAt: new Date().toISOString(),
+        lastBackupOk: true,
+        lastDrillAt: new Date().toISOString(),
+        lastDrillOk: true,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    render(
+      <MemoryRouter initialEntries={['/kanban']}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(PROJECT.title)).toBeInTheDocument();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('AC-27: an ended session shows the expiry message and clears the loaded data', async () => {
+    sessionEnded = true;
+    await returnToTab();
+
+    expect(screen.getByTestId('login-error')).toHaveTextContent(STRINGS.auth.sessionExpiredLogin);
+    expect(useProjectStore.getState().projects).toEqual([]);
+  });
+
+  it('without a connection, the user stays signed in (#1397)', async () => {
+    probeFailure = () => Promise.reject(new TypeError('Failed to fetch'));
+    await returnToTab();
+
+    expect(screen.queryByTestId('login-form')).toBeNull();
+    expect(screen.getByText(PROJECT.title)).toBeInTheDocument();
+  });
+
+  it('AC-612: a check the server fails to answer turns the backup badge to unknown', async () => {
+    probeFailure = () => Promise.resolve(json(500, { code: 'INTERNAL_ERROR', message: '' }));
+    await returnToTab();
+
+    expect(screen.getByTestId('backup-badge')).toHaveAccessibleName(/status unbekannt/i);
   });
 });

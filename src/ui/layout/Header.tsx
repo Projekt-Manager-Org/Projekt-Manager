@@ -117,9 +117,10 @@ export function Header() {
   // badge" wording.
   //
   // `backupStatus === undefined` for an owner means the server could
-  // not read the row (DB down). AC-612 forbids silently hiding the
-  // badge in that case — `deriveBadgeState(undefined, …)` returns the
-  // `unknown` branch, which the component renders as "Status unbekannt".
+  // not read the row (DB down) or the last session check failed. AC-612
+  // forbids silently hiding the badge in that case —
+  // `deriveBadgeState(undefined, …)` returns the `unknown` branch, which
+  // the component renders as "Status unbekannt".
   // Do NOT gate on `backupStatus !== undefined` here; that would
   // reintroduce the misleading-state defect.
   const isOwner = authUser ? authUser.roles.includes('owner') : false;
@@ -129,9 +130,6 @@ export function Header() {
 
   const handleLogout = async () => {
     setDropdownOpen(false);
-    // authStore.logout() now clears downstream project/UI state itself
-    // so the session-expired path and the interactive logout path
-    // cannot diverge (consolidation review C F-6).
     await logout();
   };
 

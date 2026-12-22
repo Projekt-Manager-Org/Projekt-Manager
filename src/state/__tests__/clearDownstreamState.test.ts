@@ -1,167 +1,81 @@
 /**
- * Logout/session-expiry cleanup — `authStore.clearDownstreamState()`
- * resets payload data AND the management surfaces' filter/sort/search
- * state, so user A's view does not bleed into user B's first paint on
- * the same browser.
+ * Signing out — by `Abmelden` or by an expired session — leaves nothing of
+ * the previous user in memory for the next one on the same tab (#1397).
  *
- * The function itself is module-private; we exercise it through the
- * two paths that call it: `logout()` and `handleSessionExpired()`.
+ * The stores are discovered, not listed: a new one is covered, or fails
+ * here until sign-out clears it.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ApiResult } from '@/api/client';
+import type { StoreApi } from 'zustand';
 
-const logoutMock = vi.fn<() => Promise<ApiResult<void>>>();
+const { initUpload } = vi.hoisted(() => ({ initUpload: vi.fn() }));
 
-vi.mock('@/api/client', () => ({
-  authApi: {
-    me: vi.fn().mockResolvedValue({ ok: false }),
-    login: vi.fn(),
-    logout: () => logoutMock(),
-    changePassword: vi.fn(),
-    updateSelf: vi.fn(),
-  },
-  projectApi: {
-    list: vi.fn().mockResolvedValue({ ok: true, data: { data: [] } }),
-    create: vi.fn(),
-    update: vi.fn(),
-    delete: vi.fn(),
-    purge: vi.fn(),
-    restore: vi.fn(),
-    updateDates: vi.fn(),
-    transitionForward: vi.fn(),
-    transitionBackward: vi.fn(),
-    get: vi.fn(),
-  },
-  customerApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), get: vi.fn() },
-  workerApi: { list: vi.fn() },
-  userApi: { list: vi.fn() },
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/client')>()),
+  authApi: { logout: vi.fn().mockResolvedValue({ ok: true, data: { success: true } }) },
+  attachmentApi: { initUpload },
 }));
 
 const { useAuthStore } = await import('@/state/authStore');
-const { useCustomerStore } = await import('@/state/customerStore');
-const { useProjectManagementStore } = await import('@/state/projectManagementStore');
-const { useProjectStore } = await import('@/state/projectStore');
-const { useUIStore } = await import('@/state/uiStore');
-const { useExportJobStore } = await import('@/state/exportJobStore');
-const { useImportJobStore } = await import('@/state/importJobStore');
+const { useAttachmentStore } = await import('@/state/attachmentStore');
+const { useConfirmStore } = await import('@/state/confirmStore');
 
-function seedDirtyState(): void {
-  // Payload + filter state across every downstream surface.
-  useProjectStore.setState({
-    projects: [{ id: 'p-1' } as never],
-    mutationInFlight: { 'p-1': true },
-    mutationError: 'stale',
-  });
-  useUIStore.setState({
-    selectedProjectId: 'p-1',
-    filterNoDates: true,
-    activeView: 'kalender',
-  });
-  useCustomerStore.setState({
-    customers: [{ id: 'c-1', name: 'Ada' } as never],
-    total: 1,
-    loading: true,
-    error: 'stale',
-    search: 'Müller',
-    sortBy: 'city',
-    sortDir: 'desc',
-  });
-  useProjectManagementStore.setState({
-    projects: [{ id: 'p-1' } as never],
-    customers: [{ id: 'c-1' } as never],
-    workers: [{ userId: 'u-1', displayName: 'Anna' }],
-    loading: true,
-    loadError: 'stale',
-    error: 'stale',
-    showArchived: true,
-    assignedWorkerIds: ['u-1'],
-    includeUnassigned: true,
-    search: 'abc',
-    sortBy: 'title',
-    sortDir: 'desc',
-  });
-  // Data-exchange job stores: a prior operator's terminal export/import job +
-  // the dismissed-job marker must not bleed into the next operator's tab.
-  useExportJobStore.setState({ job: { id: 'e-1', status: 'ready' } as never });
-  useImportJobStore.setState({
-    job: { id: 'i-1', status: 'ready' } as never,
-    uploadOffset: 4096,
-    createError: 'stale',
-    dismissedJobId: 'i-0',
-  });
+type AnyStore = StoreApi<Record<string, unknown>>;
+
+/** The session itself, and a store that holds a callback — it has its own test below. */
+const EXEMPT = ['useAuthStore', 'useConfirmStore'];
+
+const modules = import.meta.glob<Record<string, unknown>>('../*Store.ts', { eager: true });
+const stores = Object.values(modules)
+  .flatMap((module) => Object.entries(module))
+  .filter(([name, value]) => /^use\w+Store$/.test(name) && 'getInitialState' in Object(value))
+  .filter(([name]) => !EXEMPT.includes(name)) as [string, AnyStore][];
+
+function dataOf(state: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(state).filter(([, v]) => typeof v !== 'function'));
 }
 
-function expectJobStoresCleared(): void {
-  expect(useExportJobStore.getState().job).toBeNull();
-  const imp = useImportJobStore.getState();
-  expect(imp.job).toBeNull();
-  expect(imp.uploadOffset).toBe(0);
-  expect(imp.createError).toBeNull();
-  expect(imp.dismissedJobId).toBeNull();
-}
+const SIGN_OUTS: [string, () => void | Promise<void>][] = [
+  ['Abmelden', () => useAuthStore.getState().logout()],
+  ['an expired session', () => useAuthStore.getState().handleSessionExpired()],
+];
 
-beforeEach(() => {
-  logoutMock.mockReset();
-  logoutMock.mockResolvedValue({ ok: true, data: undefined as never });
-});
-
-describe('clearDownstreamState — interactive logout', () => {
-  it('resets payload AND filter state across every downstream store', async () => {
-    seedDirtyState();
-    await useAuthStore.getState().logout();
-
-    expect(useProjectStore.getState().projects).toEqual([]);
-    expect(useProjectStore.getState().mutationInFlight).toEqual({});
-    expect(useProjectStore.getState().mutationError).toBeNull();
-
-    expect(useUIStore.getState().selectedProjectId).toBeNull();
-    expect(useUIStore.getState().filterNoDates).toBe(false);
-    expect(useUIStore.getState().activeView).toBe('kanban');
-
-    expect(useCustomerStore.getState().customers).toEqual([]);
-    expect(useCustomerStore.getState().total).toBe(0);
-    expect(useCustomerStore.getState().error).toBeNull();
-    expect(useCustomerStore.getState().search).toBe('');
-    expect(useCustomerStore.getState().sortBy).toBe('name');
-    expect(useCustomerStore.getState().sortDir).toBe('asc');
-
-    const mgmt = useProjectManagementStore.getState();
-    expect(mgmt.projects).toEqual([]);
-    expect(mgmt.customers).toEqual([]);
-    expect(mgmt.workers).toEqual([]);
-    expect(mgmt.loadError).toBeNull();
-    expect(mgmt.error).toBeNull();
-    expect(mgmt.showArchived).toBe(false);
-    expect(mgmt.assignedWorkerIds).toEqual([]);
-    expect(mgmt.includeUnassigned).toBe(false);
-    expect(mgmt.search).toBe('');
-    expect(mgmt.sortBy).toBeNull();
-    expect(mgmt.sortDir).toBe('asc');
-
-    expectJobStoresCleared();
+describe.each(SIGN_OUTS)('%s', (_name, signOut) => {
+  beforeEach(() => {
+    expect(stores).not.toHaveLength(0);
+    initUpload.mockReset().mockReturnValue(new Promise(() => {}));
+    for (const [, store] of stores) store.setState(store.getInitialState(), true);
   });
-});
 
-describe('clearDownstreamState — mid-session expiry', () => {
-  it('resets the same surfaces when handleSessionExpired fires (no logout API call)', () => {
-    seedDirtyState();
-    useAuthStore.getState().handleSessionExpired();
+  it.each(stores)('clears %s', async (_store, store) => {
+    const initial = dataOf(store.getInitialState());
+    store.setState(Object.fromEntries(Object.keys(initial).map((key) => [key, { left: 'over' }])));
 
-    // The session-expired path does NOT hit the logout endpoint — the
-    // server already considers the session dead. Cleanup must still
-    // happen client-side.
-    expect(logoutMock).not.toHaveBeenCalled();
+    await signOut();
 
-    expect(useCustomerStore.getState().search).toBe('');
-    expect(useCustomerStore.getState().sortBy).toBe('name');
+    expect(dataOf(store.getState())).toEqual(initial);
+  });
 
-    const mgmt = useProjectManagementStore.getState();
-    expect(mgmt.showArchived).toBe(false);
-    expect(mgmt.assignedWorkerIds).toEqual([]);
-    expect(mgmt.search).toBe('');
-    expect(mgmt.sortBy).toBeNull();
+  it('stops a running upload', async () => {
+    const file = new File(['x'], 'plan.pdf', { type: 'application/pdf' });
+    void useAttachmentStore
+      .getState()
+      .uploadFile('p-1', file, { label: 'sonstiges', hasThumbnail: false });
+    await vi.waitFor(() => expect(initUpload).toHaveBeenCalled());
+    const signal = initUpload.mock.lastCall![2] as AbortSignal;
 
-    expectJobStoresCleared();
+    await signOut();
+
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('closes an open confirmation unconfirmed', async () => {
+    const answer = useConfirmStore.getState().request('Datei löschen?');
+
+    await signOut();
+
+    expect(useConfirmStore.getState().isOpen).toBe(false);
+    expect(await answer).toBe(false);
   });
 });

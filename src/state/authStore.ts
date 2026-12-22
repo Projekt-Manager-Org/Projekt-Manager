@@ -5,7 +5,7 @@
  * pollute other stores, and so the login flow can be tested independently.
  */
 
-import { create } from 'zustand';
+import { create, type StoreApi } from 'zustand';
 import { authApi, type AuthUser } from '@/api/client';
 import { STRINGS } from '@/config/strings';
 import { THEME_PREFERENCE_KEY, type ThemePreference } from '@/config/themeStorage';
@@ -16,13 +16,22 @@ import {
   unsubscribeFromPush,
 } from '@/pwa/pushClient';
 import type { BackupStatus } from '@/domain/backupBadge';
-import { useProjectStore } from './projectStore';
-import { useUIStore } from './uiStore';
+import { useAttachmentStore } from './attachmentStore';
+import { useCompanyProfileStore } from './companyProfileStore';
+import { useConfirmStore } from './confirmStore';
 import { useCustomerStore } from './customerStore';
-import { useUserStore } from './userStore';
-import { useProjectManagementStore } from './projectManagementStore';
 import { useExportJobStore } from './exportJobStore';
 import { useImportJobStore } from './importJobStore';
+import { useInvoiceDetailStore } from './invoiceDetailStore';
+import { useInvoiceListStore } from './invoiceListStore';
+import { useInvoiceStore } from './invoiceStore';
+import { useNotificationRuleStore } from './notificationRuleStore';
+import { useProjectManagementStore } from './projectManagementStore';
+import { useProjectStore } from './projectStore';
+import { useStorageUsageStore } from './storageUsageStore';
+import { useToastStore } from './toastStore';
+import { useUIStore } from './uiStore';
+import { useUserStore } from './userStore';
 
 interface AuthState {
   authUser: AuthUser | null;
@@ -32,9 +41,9 @@ interface AuthState {
    * Backup-freshness status attached to the authenticated session. The
    * server only includes this for callers with role `owner`
    * (verification.md AC-614). `undefined` means either "not an owner"
-   * or "status source unreachable"; the badge component treats the
-   * latter as the "Status unbekannt" branch and non-owner UI never
-   * reads this field.
+   * or "status unknown" (its source is unreachable, or the last session
+   * check failed); the badge component treats the latter as the "Status
+   * unbekannt" branch and non-owner UI never reads this field.
    */
   backupStatus: BackupStatus | undefined;
 
@@ -94,82 +103,42 @@ function readCachedPreference(): ThemePreference | null {
   return null;
 }
 
+/** Puts a store back to the state it was created with. */
+function resetStore<T>(store: StoreApi<T>): void {
+  store.setState(store.getInitialState(), true);
+}
+
 /**
- * Reset downstream state when the user is no longer authenticated.
+ * Leave nothing of the signed-out user in memory for the next one on the
+ * same tab: loaded data, and the view state (filters, sort, search) the
+ * stores hold. Runs on logout and on session expiry alike.
  *
- * Runs for BOTH the interactive logout path AND the
- * handleSessionExpired path — before this fix, only the interactive
- * logout cleared downstream stores, so a mid-session expiry left the
- * project list, selected project, filter, and view state populated in
- * memory. That data was re-rendered the instant the next user logged
- * in, a same-tab cross-session leak that the review (C F-6) flagged
- * as a latent privacy concern.
- *
- * The reset covers payload data (projects, customers, ...) AND the
- * view's filter/sort/search state. The latter is store-owned for the
- * management surfaces (so SSE / post-mutation refreshes keep the
- * user's view intact); a logout that left it behind would let user A's
- * "show archived + filter by Anna + sort by Title desc" preferences
- * survive into user B's first paint on the same browser.
- *
- * Kept inside authStore rather than imported from store.ts to avoid
- * the circular-via-barrel pattern: projectStore already imports
- * authStore for handleSessionExpired, and a second path through
- * store.ts would add another leg to the cycle for no gain.
+ * Audit state needs no reset: `createAuditStore()` makes one store per
+ * component, which goes with it.
  */
 function clearDownstreamState(): void {
-  useProjectStore.setState({
-    projects: [],
-    mutationInFlight: {},
-    mutationError: null,
-  });
-  useUIStore.setState({
-    selectedProjectId: null,
-    filterNoDates: false,
-    activeView: 'kanban',
-  });
-  useCustomerStore.setState({
-    customers: [],
-    total: 0,
-    loading: false,
-    error: null,
-    search: '',
-    sortBy: 'name',
-    sortDir: 'asc',
-  });
-  useUserStore.setState({
-    users: [],
-    total: 0,
-    loading: false,
-    error: null,
-  });
-  useProjectManagementStore.setState({
-    projects: [],
-    customers: [],
-    workers: [],
-    loading: false,
-    loadError: null,
-    error: null,
-    showArchived: false,
-    assignedWorkerIds: [],
-    includeUnassigned: false,
-    search: '',
-    sortBy: null,
-    sortDir: 'asc',
-  });
-  // The data-exchange job stores hold a module-singleton `job` (and the
-  // import side a dismissed-job marker) that would otherwise survive into the
-  // next operator's first paint on the same tab — an inline export-download
-  // link or an auto-opened import summary for the PRIOR user. Reset them here
-  // too (the mount-time probe re-attaches the new user's job server-side).
+  // Before the reset, which drops the rows the uploads are cancelled by.
+  const uploads = useAttachmentStore.getState();
+  for (const clientId of Object.keys(uploads.pendingUploads)) uploads.cancelUpload(clientId);
+  // An open confirmation would otherwise reappear for the next user.
+  useConfirmStore.getState().resolve(false);
+
+  resetStore(useAttachmentStore);
+  resetStore(useCompanyProfileStore);
+  resetStore(useCustomerStore);
+  resetStore(useInvoiceDetailStore);
+  resetStore(useInvoiceListStore);
+  resetStore(useInvoiceStore);
+  resetStore(useNotificationRuleStore);
+  resetStore(useProjectManagementStore);
+  resetStore(useProjectStore);
+  resetStore(useStorageUsageStore);
+  resetStore(useToastStore);
+  resetStore(useUIStore);
+  resetStore(useUserStore);
+  // Their own resets also discard a refetch still in flight.
   useExportJobStore.getState().reset();
   useImportJobStore.getState().reset();
-  // No audit-store reset: the factory-based `createAuditStore()` yields
-  // per-component instances (see `src/state/auditStore.ts`), so audit
-  // state dies with the `ActivityFeed` / `AuditManagement` components
-  // on logout-triggered unmount. Touching a singleton here would re-
-  // introduce the shared-state coupling the factory split was built
-  // to eliminate.
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -228,7 +197,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const result = await authApi.me();
 
     if (!result.ok) {
-      set({ authUser: null, sessionChecked: true, backupStatus: undefined });
+      // Without a signed-in user nothing expired: a first load is refused too.
+      if (result.sessionExpired && get().authUser) {
+        get().handleSessionExpired();
+        return;
+      }
+      // Any other failure says nothing about the session, so a signed-in
+      // user stays; the backup status is unknown until a check succeeds.
+      set({ sessionChecked: true, backupStatus: undefined });
       return;
     }
 
