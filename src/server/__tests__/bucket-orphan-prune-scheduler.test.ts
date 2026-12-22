@@ -8,8 +8,7 @@
  * rather than substituting its own. A regression there is invisible
  * until the day it hides a live bucket.
  *
- * Pattern mirrors `attachment-hidden-reaper-scheduler.test.ts`: fake
- * timers plus a `vi.mock` on the prune so the scheduler's wiring is
+ * Fake timers plus a `vi.mock` on the prune, so the scheduler's wiring is
  * exercised without a DB.
  */
 

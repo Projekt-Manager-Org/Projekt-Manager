@@ -23,7 +23,7 @@ describe('Project Operations — Get Single', () => {
   // "nicht gefunden" message, collapsing the actionable archive state into
   // a "never existed" lie. The endpoint returns 200 with the project
   // payload and `deleted: true` so the UI can render a read-only preview.
-  // AC-499 (mutations rejected on archived rows) is enforced by mutation
+  // AC-826 (mutations rejected on archived rows) is enforced by mutation
   // routes via `getProjectForMutation`, not by this read path.
   it('#128: returns 200 with deleted:true for a soft-deleted (archived) project, not 404', async () => {
     // Grab any existing customer id — mirrors the shape handling in

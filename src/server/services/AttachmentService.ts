@@ -12,7 +12,7 @@
  *                 (and `wrappedThumbDek` for photos). Answers each
  *                 object's version-2 header (length + envelope) and
  *                 stores the size the object must have (header plus
- *                 ciphertext). No audit row (AC-407) — an upload
+ *                 ciphertext). No audit row (AC-623) — an upload
  *                 abandoned before complete leaves no `attachment:add`
  *                 row (the `pending-upload` audit exemption).
  *   sign        → presigned PUT(s) for the caller's own pending row,
@@ -55,7 +55,7 @@
  *
  * Worker scoping: the repository predicate narrows reads; the service
  * layer additionally rejects worker write/init on an unassigned project
- * (AC-410) and enforces the self-delete grace window (AC-411).
+ * (AC-767) and enforces the self-delete grace window (AC-411).
  *
  * Archive interaction: hide is gated on the project NOT being archived
  * (read-only preview); restore is permitted on archived projects so
@@ -396,7 +396,7 @@ export class AttachmentService {
   /**
    * Init: validate inputs, ensure caller scope, wrap each supplied DEK
    * against the operator-loaded recipient, write a `pending` row (no
-   * audit row — AC-407; the `attachment:add` row is written at
+   * audit row — AC-623; the `attachment:add` row is written at
    * `complete`), answer each object's body header (ADR-0024 § Init
    * flow). The PUTs are signed by `signUpload` once the browser has
    * built the bodies.
@@ -407,8 +407,8 @@ export class AttachmentService {
     input: InitUploadInput,
     log: ServiceLogger,
   ): Promise<InitUploadResult> {
-    // Project existence check — 404 takes precedence over scope (AC-410
-    // + AC-581 pattern).
+    // Project existence check — 404 takes precedence over scope
+    // (ADR-0019).
     const projectRow = await getProjectRowById(this.db, projectId);
     if (!projectRow) throw notFound(STRINGS.entities.project);
     if (projectRow.deleted) throw notFound(STRINGS.entities.project);
@@ -508,7 +508,7 @@ export class AttachmentService {
     const originalKey = storageKey(projectId, attachmentId, 'orig');
     const thumbKey = hasThumbnail ? storageKey(projectId, attachmentId, 'thumb') : null;
 
-    // Init writes the `pending` row WITHOUT an audit row (AC-407). The
+    // Init writes the `pending` row WITHOUT an audit row (AC-623). The
     // authoritative `attachment:add` row is written at `complete` (the
     // `pending → ready` finalize) — an upload abandoned before complete
     // leaves no audit entry and never surfaces on the activity feed
@@ -597,7 +597,7 @@ export class AttachmentService {
     }
 
     // Signed once (AC-798): a second URL could store other bytes over
-    // the object `complete` verifies. A pending row is unaudited (AC-407).
+    // the object `complete` verifies. A pending row is unaudited (AC-623).
     const remainingSeconds = await this.db.transaction((tx) =>
       claimPendingUploadForSign(exemptFromAudit(tx, 'pending-upload'), ids, signDeadlineSeconds),
     );
@@ -666,8 +666,8 @@ export class AttachmentService {
     // in-process caller (e.g. the storage-usage abort test) can omit it.
     correlationId: string | null = null,
   ): Promise<Attachment> {
-    // Scope check early — spec requires worker on unassigned project to
-    // receive 403 even when the attachment id does not exist (AC-410).
+    // Scope check early: a worker on an unassigned project gets 403 even
+    // when the attachment id does not exist (AC-767, ADR-0019).
     if (!(await isProjectInScope(this.db, caller, projectId))) {
       throw notPermitted();
     }
@@ -891,7 +891,7 @@ export class AttachmentService {
     }
 
     // Archived projects are read-only previews — server-side defence
-    // matching the project-mutation gate (AC-499). The detail-page UI
+    // matching the project-mutation gate (AC-826). The detail-page UI
     // already hides the trash affordance, but a direct API call must
     // not slip through. 404 mirrors the project-mutation contract: the
     // attachment "is gone" from the perspective of editable surfaces.
@@ -1222,7 +1222,7 @@ export class AttachmentService {
     }
 
     // Scope: worker hitting an attachment on an unassigned project is
-    // 403 (AC-410 / AC-581 three-way result). The attachment row existence is
+    // 403 (AC-767; three-way result per ADR-0019). The attachment row existence is
     // already confirmed above, so this branch cannot collapse to 404.
     if (!(await isProjectInScope(this.db, caller, projectId))) {
       throw notPermitted();

@@ -287,7 +287,7 @@ export class CustomerService {
     // this delete.
     const collectedAudit: AuditLogRow[] = [];
     // Collected before the FK cascade removes the rows, for the post-commit
-    // storage cleanup (AC-540) and the storage-usage emitter (AC-450).
+    // storage cleanup (AC-428) and the storage-usage emitter (AC-450).
     const collectedKeys: Awaited<ReturnType<typeof listKeysForProject>> = [];
     // Tracked across the tx boundary so the post-commit emitter only
     // fires `project_changed` when the cascade actually purged at least
@@ -430,7 +430,7 @@ export class CustomerService {
       emitStorageUsageChanged();
     }
 
-    // Post-commit storage cleanup (AC-540), best-effort as for a project
+    // Post-commit storage cleanup (AC-428), best-effort as for a project
     // purge (AC-429): the rows are gone, an orphaned key is logged.
     await bestEffortHideStorageKeys(this.storage, collectedKeys, log);
 

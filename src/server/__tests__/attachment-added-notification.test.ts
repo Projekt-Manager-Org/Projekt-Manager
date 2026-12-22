@@ -2,7 +2,7 @@
  * Notification publisher integration test — `project.attachment_added`
  * dispatch on completed upload. Pins AC-643 (verification.md §15.24).
  *
- * Coupling (AC-643 + AC-427 / AC-407, data-model.md §5.11):
+ * Coupling (AC-643 + AC-427 / AC-623, data-model.md §5.11):
  *   - The event fires off the `attachment:add` audit row, which the
  *     system writes at COMPLETE (pending → ready), not at init (AC-427).
  *   - `audit-publisher` maps that row to an event class via

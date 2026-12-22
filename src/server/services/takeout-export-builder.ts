@@ -89,11 +89,11 @@ import { STRINGS } from '../../config/strings.js';
 import { JobFailure } from './data-exchange-failure.js';
 
 /**
- * Filename-component sanitiser (file-name rules, data-model.md §5.13): a single zip-path segment must
- * be ≤255 chars, carry no control bytes (`\x00–\x1F`, `\x7F`), and no
- * `/` `\` `"`. A violating char is replaced with `_`; an over-length
- * result is truncated. Mirrors the attachment filename rules so the
- * archive path can never break the zip's directory grammar or smuggle a
+ * Filename-component sanitiser: a single zip-path segment follows the
+ * file-name rules (data-model.md §5.13) — ≤255 chars, no control bytes
+ * (`\x00–\x1F`, `\x7F`), no `/` `\` — and carries no `"` either. A
+ * violating char is replaced with `_`; an over-length result is
+ * truncated. So the archive path can never break the zip's directory grammar or smuggle a
  * separator that would inflate the segment count.
  */
 const PATH_SEGMENT_MAX = 255;

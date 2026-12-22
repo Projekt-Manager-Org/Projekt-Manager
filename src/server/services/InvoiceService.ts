@@ -241,7 +241,7 @@ export class InvoiceService {
    * from the project's customer (live row; the actual snapshot is
    * taken at issuance — AC-691).
    *
-   * Rejected on an archived project (mirrors AC-499) — 404 NOT_FOUND.
+   * Rejected on an archived project (AC-826) — 404 NOT_FOUND.
    *
    * TOCTOU safety: the project + customer lookups run INSIDE the
    * `mutate()` transaction body, the customer read under a share lock
@@ -322,12 +322,12 @@ export class InvoiceService {
         entityType: 'invoice',
         action: 'create',
         run: async (tx) => {
-          // Project lookup INSIDE the tx (AC-727). An archive committed
+          // Project lookup INSIDE the tx (AC-826). An archive committed
           // before this read is visible here and triggers the 404; one
           // committed after it goes unseen and the INSERT proceeds
           // against the row as read.
           const project = await getProjectRowById(tx, input.projectId);
-          // AC-727: archived project → 404.
+          // AC-826: archived project → 404.
           if (!project || project.deleted) {
             throw notFound(STRINGS.entities.project);
           }

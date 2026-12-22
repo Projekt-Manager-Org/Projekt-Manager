@@ -41,7 +41,7 @@ const CUSTOMER_FIELDS = {
 
 export function customerRoutes(db: Database) {
   return async function (app: FastifyInstance): Promise<void> {
-    // Hides the objects of archived projects a delete purges (AC-540).
+    // Hides the objects of archived projects a delete purges (AC-428).
     const customerService = new CustomerService(db, createStorageClientFromEnv(getEnv()));
 
     requireSession(app, db);

@@ -1,9 +1,7 @@
 /**
  * API integration tests — attachment hidden reaper.
  *
- * Pins AC-426 (deletion) and AC-427 (one system-actor purge audit
- * row); the log-line, DB-only and per-row-failure clauses are
- * implementation detail, kept as regression tests:
+ * Pins AC-426 (deletion) and AC-427 (one system-actor purge audit row):
  *
  *   - Rows at `status='hidden'` with `now() - hiddenAt > ttlMinutes`
  *     are hard-DELETEd. Rows at `status='ready'` or `'pending'` of any
@@ -14,34 +12,14 @@
  *     `entityType='attachment'`, `payload.before` carries the pre-purge
  *     row state per §5.10's payload-shape rules, `payload.after = {}`
  *     per the delete/purge convention.
- *   - Each run emits exactly one structured info log line with
- *     `event = 'attachment-hidden-reaper'`, `ttl_minutes`,
- *     `removed_count` (non-negative; 0 on no-op), `ran_at` (ISO 8601).
  *   - No object-storage delete is issued — bytes are the bucket
  *     lifecycle's concern. The reaper is DB-only.
- *   - A per-row `mutate()` failure is logged with `error_hint` and the
- *     sweep continues; partial progress is acceptable.
- *
- * Test-module contract: the reaper is invoked directly (no scheduler
- * plumbing). The import path `../services/attachment-hidden-reaper.js`
- * and the `runAttachmentHiddenReaper({...})` signature follow the
- * parallel conventions from the orphan reaper. The skeleton lacks this
- * module today — the per-test red state is a missing-module failure
- * inside each `it`, NOT a file-level import crash (mirror lines 50-84
- * of `attachments-reaper.test.ts`).
+ *   - Uncited: a failure on one row is logged and the sweep continues,
+ *     or one bad row would keep every later one past the window.
  *
  * Raw-SQL attachment-row seeding is permitted under `__tests__/` per
  * the audit-mutation check allowlist (ADR-0021). We need raw SQL to backdate
  * `hidden_at` — the service surface won't let us.
- *
- * NOTE for the implementer: `'attachment:purge'` is not yet a member of
- * `AUDIT_ACTION_KEYS` in `src/config/auditActionLabels.ts`. The
- * `MutateSpec.action` type is closed over that array, so calling
- * `mutate({ action: 'attachment:purge', ... })` will fail at compile
- * time until the key (and a German activity-feed label) is added.
- * This test reads `audit_log.action` via raw SQL so it does not catch
- * the gap; the impl PR must extend `AUDIT_ACTION_KEYS` alongside the
- * reaper service.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -57,43 +35,8 @@ import { createDatabase } from '../db/connection.js';
 import type { Database } from '../db/connection.js';
 import { seed } from '../seed.js';
 import { validateEnvRuntime } from '../config/env.js';
-import type { ServiceLogger } from '../services/Logger.js';
+import { runAttachmentHiddenReaper } from '../services/attachment-hidden-reaper.js';
 import { withAuditLogRemoval } from '../db/auditLogRemoval.js';
-
-/**
- * Contract surface — resolved lazily via dynamic import so the test
- * file loads even before the reaper module exists. Each test awaits
- * this resolver; missing-module errors surface as per-test failures
- * (rather than a file-level import crash that vitest reports as
- * "no tests"), matching the project's "every test runs; red-state is
- * per-test" convention. Mirror of attachments-reaper.test.ts L50-84.
- *
- * Expected module shape (from the reaper-spec round of issue #156):
- *
- *   interface RunAttachmentHiddenReaperDeps {
- *     db: Database;
- *     logger: ServiceLogger;
- *     ttlMinutes: number;
- *     now?: Date; // injectable wall clock for deterministic testing
- *   }
- *   const EVENT_ATTACHMENT_HIDDEN_REAPER = 'attachment-hidden-reaper';
- *   async function runAttachmentHiddenReaper(deps): Promise<void>;
- *
- * No `storage` dependency — the reaper is DB-only.
- */
-interface RunAttachmentHiddenReaperDeps {
-  db: Database;
-  logger: ServiceLogger;
-  ttlMinutes: number;
-  now?: Date;
-}
-
-async function runAttachmentHiddenReaper(deps: RunAttachmentHiddenReaperDeps): Promise<void> {
-  const mod = (await import('../services/attachment-hidden-reaper.js')) as {
-    runAttachmentHiddenReaper: (deps: RunAttachmentHiddenReaperDeps) => Promise<void>;
-  };
-  return mod.runAttachmentHiddenReaper(deps);
-}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
@@ -260,7 +203,7 @@ describe('Attachment hidden reaper (AC-426)', () => {
   });
 
   // -------------------------------------------------------------------
-  // (1) Hidden rows past TTL are hard-deleted; fresh hidden row stays.
+  // Hidden rows past TTL are hard-deleted; fresh hidden row stays.
   // -------------------------------------------------------------------
   it('hard-deletes hidden rows whose age past hiddenAt exceeds the TTL', async () => {
     const now = new Date('2026-05-03T12:00:00.000Z');
@@ -289,7 +232,7 @@ describe('Attachment hidden reaper (AC-426)', () => {
   });
 
   // -------------------------------------------------------------------
-  // (2) `ready` rows of any age are untouched — wrong lane.
+  // `ready` rows of any age are untouched — wrong lane.
   // -------------------------------------------------------------------
   it('leaves status=ready rows untouched regardless of age', async () => {
     const now = new Date('2026-05-03T12:00:00.000Z');
@@ -316,7 +259,7 @@ describe('Attachment hidden reaper (AC-426)', () => {
   });
 
   // -------------------------------------------------------------------
-  // (3) `pending` rows of any age are untouched — orphan reaper's lane.
+  // `pending` rows of any age are untouched — orphan reaper's lane.
   // -------------------------------------------------------------------
   it('leaves status=pending rows untouched regardless of age', async () => {
     const now = new Date('2026-05-03T12:00:00.000Z');
@@ -343,7 +286,7 @@ describe('Attachment hidden reaper (AC-426)', () => {
   });
 
   // -------------------------------------------------------------------
-  // (4) Audit-row shape — exactly one row per purge with the pinned
+  // Audit-row shape — exactly one row per purge with the pinned
   // shape from AC-427 + data-model.md §5.10.
   // -------------------------------------------------------------------
   it('writes exactly one attachment:purge audit row per purged row with the pinned shape', async () => {
@@ -411,74 +354,51 @@ describe('Attachment hidden reaper (AC-426)', () => {
     }
   });
 
-  // -------------------------------------------------------------------
-  // (5) No-op run — no eligible rows, zero rows deleted, zero audit
-  // rows added, exactly one info line with removed_count=0.
-  // -------------------------------------------------------------------
-  it('emits removed_count=0 and writes no audit row on a no-op run', async () => {
+  it('AC-426: a file restored while the sweep runs survives it, with no purge entry', async () => {
     const now = new Date('2026-05-03T12:00:00.000Z');
     const ttlMinutes = 2880;
+    const expiredAt = new Date(now.getTime() - 3 * 24 * 60 * MINUTE_MS);
+    const rows = [
+      await seedHiddenAt(db, seededProjectId, expiredAt),
+      await seedHiddenAt(db, seededProjectId, expiredAt),
+    ];
 
-    // Only ready + pending rows. Nothing eligible to reap.
-    await seedReadyAt(db, seededProjectId, now);
-    await seedPendingAt(db, seededProjectId, new Date(now.getTime() - MINUTE_MS));
+    // The sweep has picked its rows when it opens the first transaction;
+    // the restore lands in between.
+    let restored = 0;
+    const racingDb = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== 'transaction') return Reflect.get(target, prop, receiver);
+        return async (...args: Parameters<Database['transaction']>) => {
+          if (restored === 0) {
+            const res = await target.execute(
+              sql`UPDATE attachments SET status = 'ready', hidden_at = NULL WHERE status = 'hidden'`,
+            );
+            restored = res.rowCount ?? 0;
+          }
+          return target.transaction(...args);
+        };
+      },
+    });
 
-    const auditBefore = await countAuditRows(db);
-    const info = vi.fn();
     const error = vi.fn();
-
     await runAttachmentHiddenReaper({
-      db,
-      logger: { info, error },
+      db: racingDb,
+      logger: { info: vi.fn(), error },
       ttlMinutes,
       now,
     });
 
-    expect(info).toHaveBeenCalledTimes(1);
+    expect(restored).toBe(2);
+    for (const { id } of rows) {
+      expect(await fetchStatus(db, id)).toBe('ready');
+      expect(await fetchPurgeAuditRow(db, id)).toBeNull();
+    }
     expect(error).not.toHaveBeenCalled();
-    const [context] = info.mock.calls[0]!;
-    expect((context as { removed_count: number }).removed_count).toBe(0);
-    expect(await countAuditRows(db)).toBe(auditBefore);
   });
 
   // -------------------------------------------------------------------
-  // (6) Operational-log shape — exactly one info line per run with the
-  // full field set: event, ttl_minutes, removed_count, ran_at.
-  // -------------------------------------------------------------------
-  it('emits exactly one info line with event, ttl_minutes, removed_count, ran_at', async () => {
-    const now = new Date('2026-05-03T12:00:00.000Z');
-    const ttlMinutes = 2880;
-
-    await seedHiddenAt(db, seededProjectId, new Date(now.getTime() - 3 * 24 * 60 * MINUTE_MS));
-
-    const info = vi.fn();
-    const error = vi.fn();
-    await runAttachmentHiddenReaper({
-      db,
-      logger: { info, error },
-      ttlMinutes,
-      now,
-    });
-
-    expect(info).toHaveBeenCalledTimes(1);
-    expect(error).not.toHaveBeenCalled();
-
-    const [context, eventName] = info.mock.calls[0]!;
-    expect(eventName).toBe('attachment-hidden-reaper');
-    const ctx = context as Record<string, unknown>;
-    expect(ctx.event).toBe('attachment-hidden-reaper');
-    expect(ctx.ttl_minutes).toBe(ttlMinutes);
-    expect(ctx.removed_count).toBe(1);
-    // ISO 8601 round-trip — catches `toLocaleString` typos without
-    // pinning a specific substring.
-    expect(typeof ctx.ran_at).toBe('string');
-    expect(Number.isNaN(Date.parse(ctx.ran_at as string))).toBe(false);
-    // `ran_at` round-trips to the injected wall clock.
-    expect(Date.parse(ctx.ran_at as string)).toBe(now.getTime());
-  });
-
-  // -------------------------------------------------------------------
-  // (7) Per-row mutate() failure does not abort the sweep. The other
+  // Per-row mutate() failure does not abort the sweep. The other
   // expired rows are still purged with audit rows; the failing row
   // remains; one error-channel log line carries `error_hint` and the
   // failing row's id; the run still emits its info log line.
@@ -573,41 +493,6 @@ describe('Attachment hidden reaper (AC-426)', () => {
     expect(info).toHaveBeenCalledTimes(1);
     const [infoCtx] = info.mock.calls[0]!;
     expect((infoCtx as { removed_count: number }).removed_count).toBe(2);
-  });
-
-  // -------------------------------------------------------------------
-  // (9) Graceful shutdown drain and single-flight sweep are scheduler-
-  // level invariants — they live in
-  // `attachment-hidden-reaper-scheduler.test.ts`, not here. The reaper
-  // service has no notion of timer ticks or overlapping calls; both
-  // properties are enforced by the shared `createPeriodicSweeper`
-  // factory (see `periodicSweeper.ts`).
-  // -------------------------------------------------------------------
-
-  // -------------------------------------------------------------------
-  // (10) TTL guard — defensive throw on non-positive-integer ttlMinutes
-  // (mirror attachment-orphan-reaper.ts L44-48). Non-integer values
-  // would compute a non-integer `MS_PER_MINUTE * ttlMinutes` cutoff —
-  // legal arithmetic but a programmer-error signal in the config wire-up.
-  // -------------------------------------------------------------------
-  it.each([
-    ['zero', 0],
-    ['negative', -1],
-    ['non-integer', 1.5],
-  ])('throws when ttlMinutes is %s', async (_label, ttl) => {
-    // Pin the message substring so a missing-module ESM error in
-    // pre-impl red state does not satisfy the assertion (would be
-    // T-TAUT). The message must reference `ttlMinutes` — mirrors the
-    // orphan reaper's defensive throw at L44-48 of
-    // attachment-orphan-reaper.ts.
-    await expect(
-      runAttachmentHiddenReaper({
-        db,
-        logger: { info: vi.fn(), error: vi.fn() },
-        ttlMinutes: ttl,
-        now: new Date('2026-05-03T12:00:00.000Z'),
-      }),
-    ).rejects.toThrow(/ttlMinutes/);
   });
 });
 

@@ -8,10 +8,6 @@
  * returns per-file presigned-GETs + DEK material for browser-side
  * streaming-zip assembly.
  *
- * The route shape is pinned by the structural check in
- * `attachments-architecture.test.ts` — do not add a 10th route on
- * `/api/projects/:id/attachments/**` without updating that check first.
- *
  * Every route requires a valid session cookie and the listed permission.
  * Auth is wired per-route (not via a plugin-wide
  * `app.addHook('preHandler', ...)`) so each route states its own gate.

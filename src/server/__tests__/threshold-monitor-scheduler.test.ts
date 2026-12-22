@@ -1,8 +1,7 @@
 /**
  * Unit tests for the threshold monitor scheduler (#122).
  *
- * Pattern mirrors `attachment-hidden-reaper-scheduler.test.ts`: vitest
- * fake timers, `vi.mock` swaps the monitor service for a spy so the
+ * Vitest fake timers; `vi.mock` swaps the monitor service for a spy so the
  * scheduler's wiring is exercised without a DB. The monitor body itself
  * is covered by `threshold-monitor.test.ts`.
  */

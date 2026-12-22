@@ -9,7 +9,8 @@
  * derives (header + ciphertext), the body's MD5.
  *
  *   1. Happy path — original and thumbnail PUT through their signed
- *      URLs, `complete()` flips the row to `ready`.
+ *      URLs, `complete()` flips the row to `ready`. Uncited: it shows
+ *      that the refusals below come from the difference alone.
  *   2. AC-399 — a PUT whose digest, size or key differs from the signed
  *      descriptor is rejected by storage. The metadata arm lives in
  *      `storage-object-metadata.test.ts`.

@@ -1,5 +1,5 @@
 /**
- * API integration tests — invoice mutations on an archived project (AC-513).
+ * API integration tests — invoice mutations on an archived project (AC-826).
  *
  * Every arm starts from a request an active project would accept — complete
  * company profile, `rechnung_faellig` project, valid draft — except the
@@ -54,7 +54,7 @@ async function snapshot(projectId: string): Promise<unknown> {
   }
 }
 
-describe('AC-513: invoice changes on an archived project', () => {
+describe('AC-826: invoice changes on an archived project', () => {
   let token: string;
   let draftProjectId: string;
   let issuedProjectId: string;
@@ -155,7 +155,7 @@ describe('AC-513: invoice changes on an archived project', () => {
     );
   });
 
-  it('AC-513: editing a draft is refused as not found and changes nothing', async () => {
+  it('AC-826: editing a draft is refused as not found and changes nothing', async () => {
     const before = await snapshot(draftProjectId);
     const res = await authPatch(token, `/api/invoices/${editDraftId}`, {
       ...(await expectedVersion(token, `/api/invoices/${editDraftId}`)),
@@ -178,7 +178,7 @@ describe('AC-513: invoice changes on an archived project', () => {
     expect(await snapshot(draftProjectId)).toEqual(before);
   });
 
-  it('AC-513: deleting a draft is refused as not found and changes nothing', async () => {
+  it('AC-826: deleting a draft is refused as not found and changes nothing', async () => {
     const before = await snapshot(draftProjectId);
     const { expectedVersion: v } = await expectedVersion(token, `/api/invoices/${deleteDraftId}`);
     const res = await authDelete(token, `/api/invoices/${deleteDraftId}?expectedVersion=${v}`);
@@ -187,7 +187,7 @@ describe('AC-513: invoice changes on an archived project', () => {
     expect(await snapshot(draftProjectId)).toEqual(before);
   });
 
-  it('AC-513: issuing a draft is refused as not found and changes nothing', async () => {
+  it('AC-826: issuing a draft is refused as not found and changes nothing', async () => {
     const before = await snapshot(draftProjectId);
     const res = await authPost(
       token,
@@ -199,9 +199,9 @@ describe('AC-513: invoice changes on an archived project', () => {
     expect(await snapshot(draftProjectId)).toEqual(before);
   });
 
-  // On an active project this PATCH is refused as INVOICE_FROZEN; AC-513
+  // On an active project this PATCH is refused as INVOICE_FROZEN; AC-826
   // covers issued invoices too, so the archive check runs first.
-  it('AC-513: editing an issued invoice is refused as not found, ahead of the frozen check', async () => {
+  it('AC-826: editing an issued invoice is refused as not found, ahead of the frozen check', async () => {
     const before = await snapshot(issuedProjectId);
     const res = await authPatch(token, `/api/invoices/${issuedId}`, {
       ...(await expectedVersion(token, `/api/invoices/${issuedId}`)),
@@ -212,7 +212,7 @@ describe('AC-513: invoice changes on an archived project', () => {
     expect(await snapshot(issuedProjectId)).toEqual(before);
   });
 
-  it('AC-513: cancelling an issued invoice is refused as not found and changes nothing', async () => {
+  it('AC-826: cancelling an issued invoice is refused as not found and changes nothing', async () => {
     const before = await snapshot(issuedProjectId);
     const res = await authPost(token, `/api/invoices/${issuedId}/cancel`, { reason: 'Test' });
     expect(res.statusCode).toBe(404);
@@ -249,7 +249,7 @@ describe('AC-513: invoice changes on an archived project', () => {
     ).toBe(1);
   });
 
-  // Runs after the AC-513 arms: it removes the project they act on.
+  // Runs after the AC-826 arms: it removes the project they act on.
   it('purging a project emits one invoice_changed for its cascaded drafts', async () => {
     expect(await listedInvoiceIds()).toContain(editDraftId);
     expect(

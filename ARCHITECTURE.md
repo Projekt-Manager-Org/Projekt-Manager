@@ -432,7 +432,7 @@ sequenceDiagram
   Note over B,S: Download: the Service Worker intercepts /encrypted-storage/*, gets a presigned GET + unwrapped DEK, decrypts in the browser
 ```
 
-Attachment upload and download never pass file bytes through the app: ciphertext travels between the browser and B2 over presigned URLs (`src/server/__tests__/attachments-architecture.test.ts`). The server-side byte paths are the export build, the import and the invoice PDF.
+Attachment upload and download never pass file bytes through the app: ciphertext travels between the browser and B2 over presigned URLs. The server-side byte paths are the export build, the import and the invoice PDF.
 
 | Concern                                                                | Where                                                                                                       |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |

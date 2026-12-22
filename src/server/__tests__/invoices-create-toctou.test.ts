@@ -1,6 +1,6 @@
 /**
  * API integration test — `createDraft` TOCTOU on the archived-project
- * check (security-audit finding M2 / AC-727).
+ * check (security-audit finding M2 / AC-826).
  *
  * Current `InvoiceService.createDraft` reads the project row from
  * `this.db` BEFORE `mutate()` opens the audit transaction:
@@ -13,8 +13,8 @@
  * Between (2) and (4) the project state is observed without a row lock
  * and without the audit transaction's snapshot. A concurrent commit
  * that flips `projects.deleted = true` after (2) but before (4) slips
- * a draft onto an archived project — AC-727 promises 404 NOT_FOUND
- * for that case (mirrors AC-499 for draft writes).
+ * a draft onto an archived project — AC-826 promises 404 NOT_FOUND
+ * for that case.
  *
  * After Wave 3 the project lookup moves inside `mutate()`'s `run(tx)`
  * callback, sharing the audit transaction's READ COMMITTED snapshot
@@ -40,7 +40,7 @@
  * `deleted=true`, and throws `NOT_FOUND` — the test passes.
  *
  * Why direct service call instead of HTTP: the route's surface is
- * already covered by `invoices-routes.test.ts` (AC-683 happy + AC-727 archived
+ * already covered by `invoices-routes.test.ts` (AC-683 happy + AC-826 archived
  * cases). The race condition is a service-layer invariant; calling the
  * service directly with our own `db` handle gives us the connection-
  * level seam without dragging Fastify middleware into the test.
@@ -61,7 +61,7 @@ import { getEnv } from '../config/env.js';
 import { getInvoiceObjectLockDays } from '../config/index.js';
 import type { ServiceLogger } from '../services/Logger.js';
 
-describe('AC-727 — createDraft TOCTOU: archived-project commit between lookup and insert is caught', () => {
+describe('AC-826 — createDraft TOCTOU: archived-project commit between lookup and insert is caught', () => {
   let ownerToken: string;
   let ownerId: string;
   let customerId: string;
@@ -172,7 +172,7 @@ describe('AC-727 — createDraft TOCTOU: archived-project commit between lookup 
     // delegates to the real prototype method. By the time the
     // replacement fires, `createDraft` has already completed its
     // pre-tx project read (line 181 of InvoiceService.ts) — the
-    // archive therefore lands in the AC-727-forbidden window.
+    // archive therefore lands in the AC-826-forbidden window.
     //
     // `interceptCount` proves the seam actually ran; without that
     // counter a regression that bypassed `db.transaction` (e.g. moved
@@ -238,7 +238,7 @@ describe('AC-727 — createDraft TOCTOU: archived-project commit between lookup 
 
     // No invoice row exists for the archived project — neither under
     // any status. Read via a fresh pool to bypass any per-connection
-    // cache concerns; the SET-not-EXISTS shape pins the AC-727 promise
+    // cache concerns; the SET-not-EXISTS shape pins the AC-826 promise
     // independently of the throw above.
     const { db, pool } = createDatabase();
     try {

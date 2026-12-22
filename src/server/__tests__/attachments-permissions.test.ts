@@ -13,7 +13,7 @@
  *
  *   (*) Worker capabilities are additionally scoped at the repository
  *       and service layers — covered in attachments-scope.test.ts
- *       (AC-410). AC-411's grace-window branches also live
+ *       (AC-767). AC-411's grace-window branches also live
  *       here since the permission gate and the grace check share the
  *       DELETE surface.
  *
@@ -36,6 +36,7 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
+import { initAttachment, stageObjects } from '../../test/fixtures/attachmentUpload.js';
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
 
@@ -153,6 +154,29 @@ describe('Attachment permission matrix (api.md §14.3 + AC-411)', () => {
       expect(res.json().code).toBe('NOT_PERMITTED');
     });
 
+    it('AC-576: bookkeeper completing an upload is rejected with 403 NOT_PERMITTED; it stays pending', async () => {
+      // Stored and ready to complete, so only the permission stands in the way.
+      const initBody = binaryInitBody({ sizeBytes: 100 });
+      const init = await initAttachment(ownerToken, projectId, initBody);
+      await stageObjects(ownerToken, projectId, init, initBody);
+
+      const res = await authPost(
+        bookkeeperToken,
+        `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
+      );
+      expect(res.statusCode).toBe(403);
+      expect(res.json().code).toBe('NOT_PERMITTED');
+      const { db, pool } = createDatabase();
+      try {
+        const row = await db.execute(
+          sql`SELECT status FROM attachments WHERE id = ${init.attachment.id}`,
+        );
+        expect(row.rows).toEqual([{ status: 'pending' }]);
+      } finally {
+        await pool.end();
+      }
+    });
+
     it.each([
       ['owner', () => ownerToken],
       ['office', () => officeToken],
@@ -164,12 +188,7 @@ describe('Attachment permission matrix (api.md §14.3 + AC-411)', () => {
           `/api/projects/${projectId}/attachments/init`,
           binaryInitBody({ fileName: 'gate.pdf', sizeBytes: 100, label: 'sonstiges' }),
         );
-        // The gate must not reject with 403, AND the payload is valid,
-        // so the only acceptable non-gate outcomes are 201 (success) or
-        // 422 (a future validator gets stricter). Asserting a specific
-        // set instead of `not.toBe(403)` catches a 5xx regression that
-        // the looser check would silently accept.
-        expect([201, 422]).toContain(res.statusCode);
+        expect(res.statusCode).toBe(201);
       },
     );
 
@@ -179,10 +198,7 @@ describe('Attachment permission matrix (api.md §14.3 + AC-411)', () => {
         `/api/projects/${projectId}/attachments/init`,
         binaryInitBody({ fileName: 'worker.pdf', sizeBytes: 100, label: 'sonstiges' }),
       );
-      // Same tight contract as the owner/office arm — the gate passes
-      // and the valid payload produces 201 (or 422 if a validator
-      // tightens); 5xx must be a failure.
-      expect([201, 422]).toContain(res.statusCode);
+      expect(res.statusCode).toBe(201);
     });
   });
 

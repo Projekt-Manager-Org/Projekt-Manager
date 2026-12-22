@@ -242,7 +242,7 @@ test.describe('Project Detail Page (owner on fresh projects)', () => {
     for (const id of createdProjects) {
       const res = await page.request.delete(`/api/projects/${id}`);
       // Soft: a failed cleanup must not mask a failing test. An already
-      // archived project answers 404 (AC-499).
+      // archived project answers 404 (AC-826).
       expect.soft([200, 404], `archive ${id}: ${res.status()}`).toContain(res.status());
     }
     for (const id of createdCustomers) {

@@ -8,7 +8,7 @@
  * `TransactionalDatabase` alias for parity with other repos.
  *
  * The `attachmentScopeForCaller` predicate in `scope.ts` lets worker-
- * visible rows narrow by `project_workers` membership (AC-410); this
+ * visible rows narrow by `project_workers` membership (AC-767); this
  * module composes it into list / get-by-id queries.
  */
 
