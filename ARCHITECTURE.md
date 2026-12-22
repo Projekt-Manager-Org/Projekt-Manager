@@ -507,6 +507,7 @@ Workers hold no `invoice:*` permission, so every invoice route refuses them (403
 ## Design Decisions (Not ADR-Worthy)
 
 - **Export format**: one zip archive holding the data, a manifest and the attachment files ([data-model.md §5.8](docs/spec/data-model.md#58-export-archive)). Import preserves IDs and wipes-then-restores — no merge semantics ([ADR-0018](docs/adr/0018-data-persistence-and-recovery-layered-strategy.md)).
+- **Import zip reader**: `yauzl`, which locates entries through the zip's central directory. Scanning for an entry's end breaks on an attachment that is itself a zip, such as a .docx (#1389). Health as of 2026-12-21: 3.4.0 (2026-06-07), MIT, two maintainers, not archived, [deps.dev](https://deps.dev/npm/yauzl).
 - **Project number format**: configurable `[C]`, enforced only for uniqueness.
 - **Site vs billing address**: `projects.siteAddress` (Baustelle) beside `customers.address` (Rechnung) — the standard ERP split; null means "at the billing address". No `addresses` table: no need for several per customer.
 - **Bulk transitions**: not supported.

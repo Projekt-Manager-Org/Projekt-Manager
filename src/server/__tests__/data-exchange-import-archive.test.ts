@@ -573,6 +573,27 @@ describe('Import job — archive validation, restore fidelity, session, reaper',
       expect(Number(restored[0]!.size_bytes)).toBe(plaintext.length);
     });
 
+    // A .docx is a zip itself. The images are incompressible, so its own zip
+    // signatures appear verbatim inside the archive entry.
+    it('restores a Word document that holds images (#1389)', async () => {
+      const image = () => new Uint8Array(crypto.randomBytes(200 * 1024));
+      const docx = zipSync({
+        'word/document.xml': new TextEncoder().encode('<w:document/>'),
+        'word/media/image1.jpg': image(),
+        'word/media/image2.jpg': image(),
+      });
+      await seedReadyAttachment({
+        plaintext: Buffer.from(docx),
+        fileName: 'angebot.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+      const archive = await buildExportArchive(ownerToken);
+
+      const result = await runImportJob(archive, createStorageClientFromEnv(getEnv()));
+
+      expect(result).toMatchObject({ status: 'ready', errorDetail: null });
+    });
+
     it('re-running the same import job is idempotent on attachment id (no duplicate rows)', async () => {
       const plaintext = crypto.randomBytes(1024);
       const seeded = await seedReadyAttachment({ plaintext, fileName: 'rechnung.pdf' });
