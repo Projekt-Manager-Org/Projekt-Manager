@@ -13,7 +13,7 @@
 import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router';
 import { useAuthStore } from '@/state/authStore';
-import { useProjectStore } from '@/state/projectStore';
+import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { STATE_CONFIG_MAP } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
 import { formatDateRange } from '@/domain/dateFormat';
@@ -133,7 +133,7 @@ function Section({ title, projects }: SectionProps) {
 
 export function MyProjectsView() {
   const authUser = useAuthStore((s) => s.authUser);
-  const projects = useProjectStore((s) => s.projects);
+  const projects = useActiveProjects();
   const fetchProjects = useProjectStore((s) => s.fetchProjects);
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { addMonths, subMonths, addWeeks, subWeeks, startOfWeek, endOfWeek, format } from 'date-fns';
 import { LOCALE } from '@/config/localeConfig';
-import { useProjectStore } from '@/state/projectStore';
+import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { useRouterNav, pathFromView } from '@/hooks/useRouterNav';
 import { STRINGS } from '@/config/strings';
@@ -14,7 +14,7 @@ type CalendarViewMode = 'month' | 'week';
 export function CalendarView() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
-  const projects = useProjectStore((s) => s.projects);
+  const projects = useActiveProjects();
   const getSummary = useProjectStore((s) => s.getSummary);
   const { navigateTo } = useRouterNav();
 
