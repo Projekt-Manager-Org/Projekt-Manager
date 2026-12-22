@@ -135,6 +135,11 @@ function countProjectChanged(conn: SubscribedFake): number {
   return matches ? matches.length : 0;
 }
 
+function countStorageUsageChanged(conn: SubscribedFake): number {
+  const matches = conn.chunks.join('').match(/event: storage_usage_changed\n/g);
+  return matches ? matches.length : 0;
+}
+
 /** Notification publisher observation surface — see `notification-publisher.test.ts`. */
 interface DispatchObservation {
   auditEntryId: string;
@@ -404,7 +409,7 @@ async function extractFacturXml(buf: Buffer): Promise<string> {
 // Tests.
 // ---------------------------------------------------------------------
 
-describe('Invoice issuance — happy path (AC-689, AC-691, AC-692, AC-693, AC-719)', () => {
+describe('Invoice issuance — happy path (AC-689, AC-691, AC-692, AC-693, AC-719, AC-450)', () => {
   let ownerToken: string;
   let projectId: string;
   const issuedProjectIds = new Set<string>();
@@ -510,6 +515,8 @@ describe('Invoice issuance — happy path (AC-689, AC-691, AC-692, AC-693, AC-71
       await waitFor(() => countInvoiceChanged(conn) === 1 && countProjectChanged(conn) === 1);
       expect(countInvoiceChanged(conn)).toBe(1);
       expect(countProjectChanged(conn)).toBe(1);
+      // AC-450: the rendered PDF raised the visible storage total.
+      expect(countStorageUsageChanged(conn)).toBe(1);
     } finally {
       bus.unsubscribe(conn);
     }

@@ -28,10 +28,14 @@ import { computeMd5Base64 } from '@/domain/attachmentChecksum';
 import { encodeDekMaterial, encryptBlob, generateDek } from '@/domain/clientEncryption';
 import { decodeObjectHeader } from '@/domain/objectBody';
 import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
+import { createAnswerOrder } from './answerOrder';
 import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
+
+const listAnswers = createAnswerOrder();
+const trashAnswers = createAnswerOrder();
 
 /**
  * Outcome of a Papierkorb fetch.
@@ -118,13 +122,10 @@ interface AttachmentState {
   dismissUpload: (clientId: string) => void;
   /**
    * Abort the in-flight upload identified by `clientId` and drop its
-   * pending row. No-op if no such upload exists. Safe to call from
-   * unmount / nav-away effects — any concurrent `fetch` wired to the
-   * upload's AbortSignal is cancelled at the transport level.
+   * pending row. No-op if no such upload exists. Any concurrent `fetch`
+   * wired to the upload's AbortSignal is cancelled at the transport level.
    */
   cancelUpload: (clientId: string) => void;
-  /** Cancel every in-flight upload for `projectId`. */
-  cancelUploadsForProject: (projectId: string) => void;
   hideAttachment: (projectId: string, attachmentId: string) => Promise<void>;
   /**
    * Resolve a presigned-GET URL plus the unwrapped DEK for one attachment
@@ -312,11 +313,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
    * Core upload orchestration — shared by `uploadFile` (fresh) and
    * `retryUpload` (same `clientId`, fresh run-through).
    *
-   * Each run registers a fresh `AbortController` so cancellation (explicit
-   * `cancelUpload`, project-change, unmount) tears down every in-flight
-   * fetch at the transport level. After any terminal state the controller
-   * is released via `removePending` or the explicit `delete` on a failed
-   * row kept in state.
+   * Each run registers a fresh `AbortController` so cancellation (dismissal
+   * or sign-out) tears down every in-flight fetch at the transport level.
+   * After any terminal state the controller is released via
+   * `removePending` or the explicit `delete` on a failed row kept in state.
    */
   async function runUpload(clientId: string, projectId: string): Promise<void> {
     const slot = FILES_BY_CLIENT_ID.get(clientId);
@@ -581,12 +581,14 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     loadErrorByProject: {},
 
     fetchForProject: async (projectId: string) => {
+      const isNewestAnswer = listAnswers(projectId);
       const failLoad = (message: string): void =>
         set((s) => ({ loadErrorByProject: { ...s.loadErrorByProject, [projectId]: message } }));
       let result;
       try {
         result = await attachmentApi.list(projectId);
       } catch {
+        if (!isNewestAnswer()) return;
         failLoad(STRINGS.errors.networkError);
         return;
       }
@@ -595,9 +597,11 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           handleSessionExpired();
           return;
         }
+        if (!isNewestAnswer()) return;
         failLoad(result.error.message || STRINGS.errors.serverError);
         return;
       }
+      if (!isNewestAnswer()) return;
       set((s) => {
         const { [projectId]: _cleared, ...loadErrorByProject } = s.loadErrorByProject;
         return { byProject: { ...s.byProject, [projectId]: result.data.data }, loadErrorByProject };
@@ -605,10 +609,12 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     },
 
     fetchTrashForProject: async (projectId: string) => {
+      const isNewestAnswer = trashAnswers(projectId);
       let result;
       try {
         result = await attachmentApi.listTrash(projectId);
       } catch {
+        if (!isNewestAnswer()) return { kind: 'ok' };
         return { kind: 'error', message: STRINGS.errors.mutationFailed };
       }
       if (!result.ok) {
@@ -616,15 +622,18 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           handleSessionExpired();
           return { kind: 'error', message: STRINGS.auth.sessionExpiredLogin };
         }
+        if (!isNewestAnswer()) return { kind: 'ok' };
         // 403 (caller lacks attachment:trash) leaves the map untouched —
         // the UI gates the tab on permission anyway, so this branch only
         // fires on a direct API call by an unprivileged caller.
         if (result.category === 'authorization') return { kind: 'forbidden' };
         return { kind: 'error', message: result.error.message || STRINGS.errors.mutationFailed };
       }
-      set((s) => ({
-        hiddenByProject: { ...s.hiddenByProject, [projectId]: result.data.data },
-      }));
+      if (isNewestAnswer()) {
+        set((s) => ({
+          hiddenByProject: { ...s.hiddenByProject, [projectId]: result.data.data },
+        }));
+      }
       return { kind: 'ok' };
     },
 
@@ -744,28 +753,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     cancelUpload: (clientId) => {
       ABORTERS_BY_CLIENT_ID.get(clientId)?.abort();
       removePending(clientId);
-    },
-
-    cancelUploadsForProject: (projectId) => {
-      const state = get();
-      for (const [id, entry] of Object.entries(state.pendingUploads)) {
-        if (entry.projectId !== projectId) continue;
-        ABORTERS_BY_CLIENT_ID.get(id)?.abort();
-      }
-      // Drop all pending rows for the project in one batched update so
-      // React sees a single re-render instead of N.
-      set((s) => {
-        const next: Record<string, PendingUpload> = {};
-        for (const [id, entry] of Object.entries(s.pendingUploads)) {
-          if (entry.projectId === projectId) {
-            FILES_BY_CLIENT_ID.delete(id);
-            ABORTERS_BY_CLIENT_ID.delete(id);
-            continue;
-          }
-          next[id] = entry;
-        }
-        return { pendingUploads: next };
-      });
     },
 
     hideAttachment: async (projectId, attachmentId) => {

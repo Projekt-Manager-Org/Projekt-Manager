@@ -174,13 +174,12 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
     return { ok: true, blob };
   };
 
-  const handleDownload = async (attachmentId: string) => {
-    const row = binaries.find((b) => b.id === attachmentId);
-    const fileName = row?.fileName ?? '';
+  /** The content of a document, or null with the reason shown on its row. */
+  const loadContent = async (attachmentId: string): Promise<Blob | null> => {
     const probe = await probeAndFetch(attachmentId);
     if (!probe.ok) {
       setRowErrors((prev) => ({ ...prev, [attachmentId]: probe.verdict }));
-      return;
+      return null;
     }
     // A retry after `load-failed` succeeded — drop the stale badge.
     setRowErrors((prev) => {
@@ -188,7 +187,13 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
       const { [attachmentId]: _cleared, ...rest } = prev;
       return rest;
     });
-    triggerBlobDownload(probe.blob, fileName);
+    return probe.blob;
+  };
+
+  const handleDownload = async (attachmentId: string) => {
+    const fileName = binaries.find((b) => b.id === attachmentId)?.fileName ?? '';
+    const blob = await loadContent(attachmentId);
+    if (blob) triggerBlobDownload(blob, fileName);
   };
 
   const [preview, setPreview] = useState<{ url: string; fileName: string } | null>(null);
@@ -197,7 +202,7 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
   // eagerly on close and on unmount.
   const closePreview = useCallback(() => {
     setPreview((prev) => {
-      if (prev && prev.url.startsWith('blob:')) URL.revokeObjectURL(prev.url);
+      if (prev) URL.revokeObjectURL(prev.url);
       return null;
     });
   }, []);
@@ -209,19 +214,18 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
   // while the preview is still open (e.g. navigation away).
   useEffect(() => {
     return () => {
-      if (preview && preview.url.startsWith('blob:')) URL.revokeObjectURL(preview.url);
+      if (preview) URL.revokeObjectURL(preview.url);
     };
   }, [preview]);
 
   /**
-   * Inline PDF preview. The synthetic-origin URL is set directly on
-   * `<iframe src>`; the SW intercepts, decrypts, and returns plaintext
-   * with `Content-Type: application/pdf` so the browser renders it
-   * inline. No separate fetch + Blob URL plumbing needed — the SW is
-   * the seam (ADR-0024 § Service-Worker decryption).
+   * Inline PDF preview. The Service Worker decrypts (ADR-0024); the content
+   * is loaded before the frame opens, because a frame pointed at the Service
+   * Worker's URL would show its error response as text.
    */
-  const handleView = (bin: Attachment): void => {
-    setPreview({ url: synthAttachmentUrl(projectId, bin.id, 'original'), fileName: bin.fileName });
+  const handleView = async (bin: Attachment): Promise<void> => {
+    const blob = await loadContent(bin.id);
+    if (blob) setPreview({ url: URL.createObjectURL(blob), fileName: bin.fileName });
   };
 
   const handleBulkDownload = async () => {
@@ -337,7 +341,7 @@ export function BinaryList({ projectId, bundleFileName, archived = false }: Bina
                               className={styles.viewButton}
                               data-testid={`attachment-view-${bin.id}`}
                               disabled={isErroring}
-                              onClick={() => handleView(bin)}
+                              onClick={() => void handleView(bin)}
                             >
                               {STRINGS.attachments.view}
                             </button>

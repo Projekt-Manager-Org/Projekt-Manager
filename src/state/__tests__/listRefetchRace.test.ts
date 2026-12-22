@@ -1,7 +1,8 @@
 /**
  * Concurrent list-fetch correctness for `customerStore.fetchCustomers`,
- * `projectManagementStore.fetchProjects` and (item 2 only, #1357)
- * `invoiceListStore.fetch` / `fetchMore`:
+ * `projectManagementStore.fetchProjects` and (item 2 only)
+ * `invoiceListStore.fetch` / `fetchMore` (#1357) and the per-project and
+ * per-invoice fetches (AC-337, AC-719):
  *
  *   1. The store's current `search` / `sortBy` / `sortDir` (and the
  *      project-store's `showArchived` / `assignedWorkerIds` /
@@ -24,6 +25,10 @@ import { deferred } from '@/test/dialogInFlight';
 const customerListMock = vi.fn();
 const projectListMock = vi.fn();
 const invoiceListMock = vi.fn();
+const invoicesByProjectMock = vi.fn();
+const invoiceByIdMock = vi.fn();
+const attachmentListMock = vi.fn();
+const trashListMock = vi.fn();
 
 vi.mock('@/api/client', () => ({
   authApi: { me: vi.fn(), login: vi.fn(), logout: vi.fn() },
@@ -46,7 +51,15 @@ vi.mock('@/api/client', () => ({
     delete: vi.fn(),
     get: vi.fn(),
   },
-  invoicesApi: { list: (...args: unknown[]) => invoiceListMock(...args) },
+  invoicesApi: {
+    list: (...args: unknown[]) => invoiceListMock(...args),
+    listByProject: (...args: unknown[]) => invoicesByProjectMock(...args),
+    getById: (...args: unknown[]) => invoiceByIdMock(...args),
+  },
+  attachmentApi: {
+    list: (...args: unknown[]) => attachmentListMock(...args),
+    listTrash: (...args: unknown[]) => trashListMock(...args),
+  },
   workerApi: { list: vi.fn() },
   userApi: { list: vi.fn() },
 }));
@@ -54,6 +67,9 @@ vi.mock('@/api/client', () => ({
 const { useCustomerStore } = await import('@/state/customerStore');
 const { useProjectManagementStore } = await import('@/state/projectManagementStore');
 const { useInvoiceListStore } = await import('@/state/invoiceListStore');
+const { useInvoiceStore } = await import('@/state/invoiceStore');
+const { useInvoiceDetailStore } = await import('@/state/invoiceDetailStore');
+const { useAttachmentStore } = await import('@/state/attachmentStore');
 
 beforeEach(() => {
   customerListMock.mockReset();
@@ -285,4 +301,74 @@ describe('#1357: invoiceListStore — drops superseded responses', () => {
 
     expect(listedIds()).toEqual(['fresh']);
   });
+});
+
+describe('per-project and per-invoice fetches: the newer answer stays', () => {
+  const rows = (id: string) => ({ ok: true, data: { data: [{ id }], total: 1 } });
+  const FAILED = {
+    ok: false,
+    error: { code: 'SERVER_ERROR', message: 'stale-failure' },
+    category: 'server_error',
+    sessionExpired: false,
+  };
+
+  beforeEach(() => {
+    useAttachmentStore.setState(useAttachmentStore.getInitialState(), true);
+    useInvoiceStore.setState(useInvoiceStore.getInitialState(), true);
+    useInvoiceDetailStore.setState(useInvoiceDetailStore.getInitialState(), true);
+  });
+
+  const cases = [
+    {
+      name: 'AC-337: attachments of a project',
+      mock: attachmentListMock,
+      answer: rows,
+      fetch: () => useAttachmentStore.getState().fetchForProject('p-1'),
+      shown: () => useAttachmentStore.getState().byProject['p-1'].map((a) => a.id),
+      error: () => useAttachmentStore.getState().loadErrorByProject['p-1'],
+    },
+    {
+      name: 'AC-337: Papierkorb of a project',
+      mock: trashListMock,
+      answer: rows,
+      fetch: () => useAttachmentStore.getState().fetchTrashForProject('p-1'),
+      shown: () => useAttachmentStore.getState().hiddenByProject['p-1'].map((a) => a.id),
+      error: () => undefined,
+    },
+    {
+      name: 'AC-719: invoices of a project',
+      mock: invoicesByProjectMock,
+      answer: rows,
+      fetch: () => useInvoiceStore.getState().fetchByProject('p-1'),
+      shown: () => useInvoiceStore.getState().byProject['p-1'].map((i) => i.id),
+      error: () => useInvoiceStore.getState().errorByProject['p-1'],
+    },
+    {
+      name: 'AC-719: one open invoice',
+      mock: invoiceByIdMock,
+      // `cancellationOf` set: no second request for its Storno siblings.
+      answer: (number: string) => ({ ok: true, data: { id: 'i-1', number, cancellationOf: 'o' } }),
+      fetch: () => useInvoiceDetailStore.getState().fetch('i-1'),
+      shown: () => [useInvoiceDetailStore.getState().byId['i-1'].number],
+      error: () => useInvoiceDetailStore.getState().errorById['i-1'],
+    },
+  ];
+
+  it.each(cases)(
+    '$name: an older answer or failure that arrives last changes nothing',
+    async (c) => {
+      for (const late of [c.answer('stale'), FAILED]) {
+        const older = deferred<unknown>();
+        c.mock.mockReturnValueOnce(older.promise).mockResolvedValueOnce(c.answer('fresh'));
+
+        const first = c.fetch();
+        await c.fetch();
+        older.resolve(late);
+        await first;
+
+        expect(c.shown()).toEqual(['fresh']);
+        expect(c.error() ?? null).toBeNull();
+      }
+    },
+  );
 });

@@ -55,39 +55,37 @@ export function UploadCta({ projectId }: UploadCtaProps) {
   const isAllowedMime = (mime: string): boolean =>
     (ATTACHMENT_MIME_WHITELIST as readonly string[]).includes(mime);
 
-  const dispatchUpload = (file: File, label: AttachmentLabel): void => {
-    if (!isAllowedMime(file.type)) {
-      setValidationError(STRINGS.attachments.uploadMimeNotAllowed);
-      return;
-    }
-    setValidationError(null);
-    void uploadFile(projectId, file, {
-      label,
-      hasThumbnail: mimeIsPhoto(file.type),
-    });
-  };
-
-  const dispatchPhotos = (files: File[]) => {
+  /** Uploads the files of one pick or drop and names those it refuses (AC-406). */
+  const dispatchFiles = (files: File[], labelOf: (file: File) => AttachmentLabel): void => {
+    const refused = files.filter((file) => !isAllowedMime(file.type));
+    setValidationError(
+      refused.length > 0
+        ? STRINGS.attachments.uploadFailureToast(
+            refused.map((file) => file.name).join(', '),
+            STRINGS.attachments.uploadMimeNotAllowed,
+          )
+        : null,
+    );
     for (const file of files) {
-      dispatchUpload(file, 'foto');
+      if (refused.includes(file)) continue;
+      void uploadFile(projectId, file, {
+        label: labelOf(file),
+        hasThumbnail: mimeIsPhoto(file.type),
+      });
     }
-  };
-
-  const dispatchBinary = (file: File) => {
-    dispatchUpload(file, binaryLabel);
   };
 
   const handlePhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
-    dispatchPhotos(files);
+    dispatchFiles(files, () => 'foto');
     e.target.value = '';
   };
 
   const handleBinaryPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    dispatchBinary(file);
+    dispatchFiles([file], () => binaryLabel);
     e.target.value = '';
   };
 
@@ -116,10 +114,7 @@ export function UploadCta({ projectId }: UploadCtaProps) {
     // Split by MIME: photos use the `foto` label, docs use the picker's
     // current selection. A mixed drop is ergonomically valid — users
     // dragging from Finder may bundle both.
-    const photos = files.filter((f) => mimeIsPhoto(f.type));
-    const binaries = files.filter((f) => !mimeIsPhoto(f.type));
-    if (photos.length > 0) dispatchPhotos(photos);
-    if (binaries.length > 0) binaries.forEach(dispatchBinary);
+    dispatchFiles(files, (file) => (mimeIsPhoto(file.type) ? 'foto' : binaryLabel));
   };
 
   return (

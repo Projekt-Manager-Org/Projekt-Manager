@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { Routes, Route, Navigate, useInRouterContext, useLocation } from 'react-router';
 import { useAuthStore } from '@/state/authStore';
-import { useProjectStore } from '@/state/projectStore';
+import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { subscribeProjectStoresToSse } from '@/state/projectSseSubscription';
 import { subscribeInvoiceStoreToSse } from '@/state/invoiceSseSubscription';
@@ -129,7 +129,7 @@ export function App() {
   const sessionChecked = useAuthStore((s) => s.sessionChecked);
   const mutationError = useProjectStore((s) => s.mutationError);
   const clearMutationError = useProjectStore((s) => s.clearMutationError);
-  const projects = useProjectStore((s) => s.projects);
+  const projects = useActiveProjects();
 
   const selectedProject = selectedProjectId
     ? (projects.find((p) => p.id === selectedProjectId) ?? null)

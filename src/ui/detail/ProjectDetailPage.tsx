@@ -145,19 +145,29 @@ export function ProjectDetailPage() {
     };
   }, [projectId, fetchProject]);
 
-  // Abort in-flight uploads when the user navigates away or the project
-  // id changes. Reading the action via `getState` keeps the cleanup
-  // effect from re-running on every store update.
-  useEffect(() => {
-    return () => {
-      useAttachmentStore.getState().cancelUploadsForProject(projectId);
-    };
-  }, [projectId]);
+  // The store's copy is the current one; every inline edit flows through it.
+  // The last copy seen bridges the reload below.
+  const [lastSeen, setLastSeen] = useState(storeProject);
+  if (storeProject && storeProject !== lastSeen) setLastSeen(storeProject);
+  const project = storeProject ?? (lastSeen?.id === projectId ? lastSeen : null);
 
-  // Prefer the freshest copy from the store once it has arrived. The
-  // local `state` is only the fallback for the initial load / error
-  // surfaces; all inline edits flow through the store.
-  const project = storeProject ?? (state.kind === 'ok' ? state.project : null);
+  // The live refetch lists active projects the caller may see. A project that
+  // leaves the list was archived, deleted or unassigned, one that returns while
+  // the page says so is accessible again: load it to show which (AC-277).
+  const isListed = storeProject !== undefined;
+  const isUnavailable = state.kind === 'not_permitted' || state.kind === 'not_found';
+  const needsReload = project !== null && isListed === isUnavailable;
+  useEffect(() => {
+    if (!needsReload) return;
+    let cancelled = false;
+    void (async () => {
+      const outcome = await fetchProject(projectId);
+      if (!cancelled) setState(outcome);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [needsReload, projectId, fetchProject]);
 
   if (state.kind === 'loading' && !project) {
     return <div className={styles.loading}>{STRINGS.ui.loading}</div>;
@@ -387,7 +397,13 @@ export function ProjectDetailPage() {
                     effectiveMime || '(unresolved)',
                     file.size,
                   );
-                  toast.show('error', STRINGS.attachments.uploadMimeNotAllowed);
+                  toast.show(
+                    'error',
+                    STRINGS.attachments.uploadFailureToast(
+                      file.name,
+                      STRINGS.attachments.uploadMimeNotAllowed,
+                    ),
+                  );
                   continue;
                 }
                 // If file.type is empty but we inferred a valid MIME, hand

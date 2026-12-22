@@ -45,7 +45,7 @@ The assigned workers as chips, each with a remove control, and an add control of
 
 The project's photo attachments ([AC-409](../verification.md#1526-attachments)) as thumbnails; a thumbnail opens the original in a lightbox.
 
-- **Upload** — with `attachment:write`: drop zone and file browse, plus camera capture on camera-capable devices. CTA copy **[C]** ([architecture.md §12.2](../architecture.md#122-company-configurable-settings)). Photos are labeled `Foto`. A progress indicator per upload; a failed upload can be dismissed. Behavior: [AC-404](../verification.md#1526-attachments), [AC-405](../verification.md#1526-attachments), [AC-225](../verification.md#1526-attachments).
+- **Upload** — with `attachment:write`: drop zone and file browse, plus camera capture on camera-capable devices. CTA copy **[C]** ([architecture.md §12.2](../architecture.md#122-company-configurable-settings)). Photos are labeled `Foto`. A progress indicator per upload; a failed upload can be dismissed. Behavior: [AC-404](../verification.md#1526-attachments), [AC-405](../verification.md#1526-attachments), [AC-225](../verification.md#1526-attachments), [AC-827](../verification.md#1526-attachments), [AC-828](../verification.md#1526-attachments).
 - **Per photo** — delete (§8.15.6).
 - **Load failure** — [AC-808](../verification.md#1526-attachments).
 - **Unavailable content** — placeholders per [AC-436](../verification.md#1526-attachments), [AC-244](../verification.md#1526-attachments), [AC-437](../verification.md#1526-attachments).
@@ -54,7 +54,7 @@ The project's photo attachments ([AC-409](../verification.md#1526-attachments)) 
 
 The project's binary attachments — PDF, DOCX ([AC-409](../verification.md#1526-attachments)) — as a table: file name, label, uploader, upload time, `Herunterladen` ([AC-417](../verification.md#1526-attachments)).
 
-- **Upload** — with `attachment:write`: a file picker and a label dropdown ([AC-446](../verification.md#1526-attachments)), default `Sonstiges`. A progress indicator per upload; a failed upload can be dismissed. Behavior: [AC-406](../verification.md#1526-attachments), [AC-225](../verification.md#1526-attachments).
+- **Upload** — with `attachment:write`: a file picker and a label dropdown ([AC-446](../verification.md#1526-attachments)), default `Sonstiges`. A progress indicator per upload; a failed upload can be dismissed. Behavior: [AC-406](../verification.md#1526-attachments), [AC-225](../verification.md#1526-attachments), [AC-827](../verification.md#1526-attachments), [AC-828](../verification.md#1526-attachments).
 - **Per file** — delete (§8.15.6).
 - **Bulk download** — with at least one file selected, `Auswahl als ZIP` ([AC-801](../verification.md#1526-attachments), [AC-804](../verification.md#1526-attachments), [AC-805](../verification.md#1526-attachments), [AC-806](../verification.md#1526-attachments), [AC-807](../verification.md#1526-attachments)).
 - **Load failure, unavailable content** — as in §8.15.4.

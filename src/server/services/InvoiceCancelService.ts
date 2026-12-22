@@ -47,7 +47,7 @@ import { InvoiceRenderer } from './InvoiceRenderer.js';
 import { notFound, conflict, invoiceNotIssued, invoiceAlreadyCancelled } from '../errors.js';
 import { STRINGS } from '../../config/strings.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
-import { emitInvoiceChanged } from '../sse/emitters.js';
+import { emitInvoiceChanged, emitStorageUsageChanged } from '../sse/emitters.js';
 import { InvoiceBinaryService } from './InvoiceBinaryService.js';
 
 /**
@@ -193,10 +193,12 @@ export class InvoiceCancelService {
 
     // Post-commit dispatch — both audit rows ride the publisher.
     await dispatchAuditRows(collected);
-    // Exactly ONE SSE frame for the cancel atom (AC-719
-    // clause). Both rows changed; one invalidation is enough — the
-    // client refetches the gated list anyway.
+    // Exactly ONE `invoice_changed` for the cancel atom (AC-719). Both
+    // rows changed; one invalidation is enough — the client refetches the
+    // gated list anyway.
     emitInvoiceChanged();
+    // AC-450: the Storno's PDF counts in the visible total.
+    emitStorageUsageChanged();
 
     log.info({ invoiceId: id, stornoId: result.storno.id }, 'invoice_cancelled');
     return result;

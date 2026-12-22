@@ -61,6 +61,19 @@ describe('invoiceStore — VERSION_CONFLICT recovery', () => {
     expect(outcome).toEqual({ status: 'conflict', errorMessage: 'stale', invoice: draft(2) });
   });
 
+  it('AC-379: returns the refetched row while a newer live refetch is still running', async () => {
+    const live = new Promise<never>(() => {});
+    listByProjectMock.mockImplementationOnce(async () => {
+      listByProjectMock.mockReturnValueOnce(live);
+      void useInvoiceStore.getState().fetchByProject(PROJECT_ID);
+      return { ok: true, data: { data: [draft(2)] } };
+    });
+
+    const outcome = await useInvoiceStore.getState().updateDraft('i1', PROJECT_ID, 1, {});
+
+    expect(outcome).toEqual({ status: 'conflict', errorMessage: 'stale', invoice: draft(2) });
+  });
+
   it('returns a generic error, not the stale cached row, when the refetch fails', async () => {
     listByProjectMock.mockResolvedValue(failure('INTERNAL_ERROR', 'down'));
 

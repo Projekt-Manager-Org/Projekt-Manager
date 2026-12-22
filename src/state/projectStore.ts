@@ -5,6 +5,7 @@
  * Session expiry is detected by the client and delegated to the auth store.
  */
 
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { flushSync } from 'react-dom';
 import { STRINGS } from '@/config/strings';
@@ -76,6 +77,15 @@ interface ProjectState {
   getProjectsByState: (state: WorkflowState) => Project[];
   getSummary: () => SummaryData;
   isMutationInFlight: (projectId: string) => boolean;
+}
+
+/**
+ * The projects the board, the calendar and `Meine Projekte` show (AC-497).
+ * The store can also hold archived ones, loaded by id (`fetchProject`).
+ */
+export function useActiveProjects(): Project[] {
+  const projects = useProjectStore((s) => s.projects);
+  return useMemo(() => projects.filter((p) => !p.deleted), [projects]);
 }
 
 /** Monotonic counter to discard stale fetch responses. */
@@ -406,7 +416,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     },
 
     getSummary: () => {
-      return computeSummary(get().projects);
+      return computeSummary(get().projects.filter((p) => !p.deleted));
     },
 
     isMutationInFlight: (projectId: string) => {

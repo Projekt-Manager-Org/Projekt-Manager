@@ -694,6 +694,13 @@
   object-fit: contain;
 }
 
+.lightboxError {
+  padding: 16px 24px;
+  background: var(--color-surface-raised);
+  border-radius: 6px;
+  color: var(--color-text);
+}
+
 /* PDF preview — same overlay chrome as the lightbox, with an iframe
    carrier for the browser's native PDF viewer. */
 .pdfPreview {

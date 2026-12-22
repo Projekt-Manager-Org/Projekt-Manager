@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { STATE_CONFIGS } from '@/config/stateConfig';
 import type { WorkflowState } from '@/config/stateConfig';
-import { useProjectStore } from '@/state/projectStore';
+import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { STRINGS } from '@/config/strings';
 import { useCollapseTier } from './useCollapseTier';
@@ -9,7 +9,7 @@ import { KanbanColumn } from './KanbanColumn';
 import styles from './KanbanBoard.module.css';
 
 export function KanbanBoard() {
-  const projects = useProjectStore((s) => s.projects);
+  const projects = useActiveProjects();
   const filterNoDates = useUIStore((s) => s.filterNoDates);
   const clearFilters = useUIStore((s) => s.clearFilters);
   // Select the function (stable ref); call below to compute the

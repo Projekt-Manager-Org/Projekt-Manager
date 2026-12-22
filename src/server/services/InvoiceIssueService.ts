@@ -66,7 +66,11 @@ import {
 } from '../errors.js';
 import { STRINGS } from '../../config/strings.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
-import { emitInvoiceChanged, emitProjectChanged } from '../sse/emitters.js';
+import {
+  emitInvoiceChanged,
+  emitProjectChanged,
+  emitStorageUsageChanged,
+} from '../sse/emitters.js';
 import { InvoiceBinaryService } from './InvoiceBinaryService.js';
 
 export class InvoiceIssueService {
@@ -88,12 +92,11 @@ export class InvoiceIssueService {
    * so the route maps to the documented status / code combinations
    * (AC-697).
    *
-   * Post-commit emits ONE `invoice_changed` SSE event AND ONE
-   * `project_changed` SSE event (AC-719): a new issued row is
-   * visible, and the parent project's `status` flipped to
-   * `abgerechnet` inside the same transaction — both consumer surfaces
-   * (invoice list / per-invoice viewer, Kanban / project list /
-   * project detail) must invalidate.
+   * Post-commit emits ONE `invoice_changed`, ONE `project_changed` and
+   * ONE `storage_usage_changed` SSE event (AC-719, AC-277, AC-450): a
+   * new issued row is visible, the parent project's `status` flipped to
+   * `abgerechnet` inside the same transaction, and the PDF counts in the
+   * visible storage total.
    */
   async issueDraft(
     id: string,
@@ -135,6 +138,8 @@ export class InvoiceIssueService {
     // emit this (AC-704 — the cancel atom does not modify project
     // status).
     emitProjectChanged();
+    // AC-450: the rendered PDF counts in the visible total.
+    emitStorageUsageChanged();
     return toInvoiceResponse(issued, false);
   }
 
