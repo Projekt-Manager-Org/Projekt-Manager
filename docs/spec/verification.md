@@ -473,6 +473,8 @@ Upload:
 - **AC-406** `[vis]`: If a file's type is outside the whitelist ([data-model.md §5.13](data-model.md#513-attachment)), the system blocks the upload with a German message naming the supported types.
 - **AC-408** `[crit]`: If an upload stays incomplete longer than the orphan-reaper TTL **[C]**, the system deletes it and its stored objects.
 - **AC-225** `[vis]`: If an upload fails for a transient reason — network, storage, or a conflict at completion — the system shows a German error beside the file and an `Erneut versuchen` action that restarts the upload from the beginning; it never retries on its own.
+- **AC-827** `[crit]`: While a user's uploads to a project are running, when the user switches to another view, the system continues them.
+- **AC-828** `[crit]`: If an upload fails while the user is on another view, the system shows a German error message naming the file, and the project lists it as failed.
 - **AC-446** `[vis]`: The document upload's label control offers exactly the label set except `foto` ([data-model.md §5.13](data-model.md#513-attachment)), with German names **[C]**, and accepts no free text.
 
 Access and download:

@@ -12,6 +12,10 @@
  * A failed archive, restore or purge reaches the mutation error banner
  * (AC-755, #1207).
  *
+ * Uploads outlive the page (AC-827, AC-828); the open page follows an
+ * archive, a permanent delete or a changed assignment by another user
+ * (AC-277).
+ *
  * Network surface is mocked at the API-client boundary; real stores
  * and router context run.
  */
@@ -25,6 +29,7 @@ import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { STRINGS } from '@/config/strings';
 import type { Attachment, Customer, Project } from '@/domain/types';
 import type { Invoice } from '@/domain/invoice';
+import { deferred } from '@/test/dialogInFlight';
 
 type ProjectResult = ApiResult<Project>;
 
@@ -66,6 +71,7 @@ vi.mock('@/api/client', async (importActual) => {
     attachmentApi: {
       list: () => attachmentListMock(),
       initUpload: vi.fn(),
+      signUpload: vi.fn(),
       completeUpload: vi.fn(),
       delete: vi.fn(),
       downloadUrl: vi.fn(),
@@ -96,7 +102,7 @@ const { useAuthStore } = await import('@/state/authStore');
 const { useProjectStore } = await import('@/state/projectStore');
 const { useAttachmentStore } = await import('@/state/attachmentStore');
 const { useToastStore } = await import('@/state/toastStore');
-const { projectApi } = await import('@/api/client');
+const { attachmentApi, projectApi } = await import('@/api/client');
 
 const CUSTOMER: Customer = {
   id: 'c-1',
@@ -195,8 +201,8 @@ beforeEach(() => {
   });
 });
 
-function renderAt(path: string): void {
-  render(
+function renderAt(path: string): ReturnType<typeof render> {
+  return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/projects/:id" element={<ProjectDetailPage />} />
@@ -274,6 +280,7 @@ describe('ProjectDetailPage — camera FAB MIME gate', () => {
     const toasts = useToastStore.getState().toasts;
     expect(toasts).toHaveLength(1);
     expect(toasts[0].kind).toBe('error');
+    expect(toasts[0].message).toContain('photo.heic');
     expect(toasts[0].message).toContain('Dateityp nicht unterstützt');
   });
 
@@ -302,6 +309,120 @@ describe('ProjectDetailPage — camera FAB MIME gate', () => {
       expect.objectContaining({ label: 'foto', hasThumbnail: true }),
     );
     expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+});
+
+describe('ProjectDetailPage — leaving the page during an upload (AC-827, AC-828)', () => {
+  type InitResult = Awaited<ReturnType<typeof attachmentApi.initUpload>>;
+
+  /** Starts an upload of `dach.jpg`, held at its first request, and leaves the page. */
+  async function leaveDuringUpload(): Promise<(answer: InitResult) => void> {
+    setAuthUser(['owner']);
+    useAttachmentStore.setState(useAttachmentStore.getInitialState(), true);
+    useToastStore.setState({ toasts: [] });
+    const init = deferred<InitResult>();
+    vi.mocked(attachmentApi.initUpload).mockReset().mockReturnValue(init.promise);
+    const page = renderAt('/projects/p-42');
+    const file = new File([new Uint8Array([1])], 'dach.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(await screen.findByTestId('attachment-photo-input'), file);
+    await waitFor(() => expect(attachmentApi.initUpload).toHaveBeenCalledTimes(1));
+    page.unmount();
+    return init.resolve;
+  }
+
+  it('AC-827: the upload goes on to its next step', async () => {
+    vi.mocked(attachmentApi.signUpload)
+      .mockReset()
+      .mockReturnValue(new Promise(() => {}));
+    const answerInit = await leaveDuringUpload();
+    // A version-2 header (ADR-0024 § Self-describing objects): u32 BE length, envelope.
+    const envelope = Buffer.from('age-encryption.org/v1\n-> stub\n');
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(envelope.length, 0);
+
+    answerInit({
+      ok: true,
+      data: {
+        attachment: { id: 'att-1' } as Attachment,
+        originalHeader: Buffer.concat([length, envelope]).toString('base64'),
+      },
+    });
+
+    await waitFor(() => expect(attachmentApi.signUpload).toHaveBeenCalledTimes(1));
+  });
+
+  it('AC-828: a failure shows a message naming the file, and the project lists it', async () => {
+    const answerInit = await leaveDuringUpload();
+
+    answerInit({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Speicher nicht erreichbar.' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+
+    await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1));
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      kind: 'error',
+      message: expect.stringContaining('dach.jpg'),
+    });
+    renderAt('/projects/p-42');
+    expect(await screen.findByTestId('upload-failed-row')).toHaveTextContent('dach.jpg');
+  });
+});
+
+describe('ProjectDetailPage — the open project leaves the active list (AC-277)', () => {
+  /** What the live refetch does when another user archived or deleted the project. */
+  const dropFromActiveList = () => act(() => useProjectStore.setState({ projects: [] }));
+
+  it('AC-277: archived by another user, the page shows it as archived with its current values', async () => {
+    setAuthUser(['owner']);
+    renderAt('/projects/p-42');
+    await screen.findByTestId('project-detail-page');
+    projectGetMock.mockResolvedValue({
+      ok: true,
+      data: makeProject({ deleted: true, title: 'Dachsanierung Nord' }),
+    });
+
+    dropFromActiveList();
+
+    expect(await screen.findByTestId('project-archived-badge')).toBeInTheDocument();
+    expect(screen.getByText('Dachsanierung Nord')).toBeInTheDocument();
+  });
+
+  it('AC-277: deleted for good by another user, the page shows that it no longer exists', async () => {
+    setAuthUser(['owner']);
+    renderAt('/projects/p-42');
+    await screen.findByTestId('project-detail-page');
+    projectGetMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'NOT_FOUND', message: 'Nicht gefunden.' },
+      category: 'not_found',
+      sessionExpired: false,
+    });
+
+    dropFromActiveList();
+
+    expect(await screen.findByTestId('project-detail-not-found')).toBeInTheDocument();
+  });
+
+  it('AC-277: a worker taken off the project loses the page, and gets it back when assigned again', async () => {
+    setAuthUser(['worker'], 'u-worker-1');
+    renderAt('/projects/p-42');
+    await screen.findByTestId('project-detail-page');
+    projectGetMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'NOT_PERMITTED', message: 'Keine Berechtigung.' },
+      category: 'authorization',
+      sessionExpired: false,
+    });
+
+    dropFromActiveList();
+    expect(await screen.findByTestId('not-permitted-view')).toBeInTheDocument();
+
+    projectGetMock.mockResolvedValue({ ok: true, data: makeProject() });
+    act(() => useProjectStore.setState({ projects: [makeProject()] }));
+    expect(await screen.findByTestId('project-detail-page')).toBeInTheDocument();
   });
 });
 

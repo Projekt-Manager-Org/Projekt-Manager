@@ -118,13 +118,10 @@ interface AttachmentState {
   dismissUpload: (clientId: string) => void;
   /**
    * Abort the in-flight upload identified by `clientId` and drop its
-   * pending row. No-op if no such upload exists. Safe to call from
-   * unmount / nav-away effects — any concurrent `fetch` wired to the
-   * upload's AbortSignal is cancelled at the transport level.
+   * pending row. No-op if no such upload exists. Any concurrent `fetch`
+   * wired to the upload's AbortSignal is cancelled at the transport level.
    */
   cancelUpload: (clientId: string) => void;
-  /** Cancel every in-flight upload for `projectId`. */
-  cancelUploadsForProject: (projectId: string) => void;
   hideAttachment: (projectId: string, attachmentId: string) => Promise<void>;
   /**
    * Resolve a presigned-GET URL plus the unwrapped DEK for one attachment
@@ -312,11 +309,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
    * Core upload orchestration — shared by `uploadFile` (fresh) and
    * `retryUpload` (same `clientId`, fresh run-through).
    *
-   * Each run registers a fresh `AbortController` so cancellation (explicit
-   * `cancelUpload`, project-change, unmount) tears down every in-flight
-   * fetch at the transport level. After any terminal state the controller
-   * is released via `removePending` or the explicit `delete` on a failed
-   * row kept in state.
+   * Each run registers a fresh `AbortController` so cancellation (dismissal
+   * or sign-out) tears down every in-flight fetch at the transport level.
+   * After any terminal state the controller is released via
+   * `removePending` or the explicit `delete` on a failed row kept in state.
    */
   async function runUpload(clientId: string, projectId: string): Promise<void> {
     const slot = FILES_BY_CLIENT_ID.get(clientId);
@@ -744,28 +740,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     cancelUpload: (clientId) => {
       ABORTERS_BY_CLIENT_ID.get(clientId)?.abort();
       removePending(clientId);
-    },
-
-    cancelUploadsForProject: (projectId) => {
-      const state = get();
-      for (const [id, entry] of Object.entries(state.pendingUploads)) {
-        if (entry.projectId !== projectId) continue;
-        ABORTERS_BY_CLIENT_ID.get(id)?.abort();
-      }
-      // Drop all pending rows for the project in one batched update so
-      // React sees a single re-render instead of N.
-      set((s) => {
-        const next: Record<string, PendingUpload> = {};
-        for (const [id, entry] of Object.entries(s.pendingUploads)) {
-          if (entry.projectId === projectId) {
-            FILES_BY_CLIENT_ID.delete(id);
-            ABORTERS_BY_CLIENT_ID.delete(id);
-            continue;
-          }
-          next[id] = entry;
-        }
-        return { pendingUploads: next };
-      });
     },
 
     hideAttachment: async (projectId, attachmentId) => {

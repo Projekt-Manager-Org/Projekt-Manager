@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult, AttachmentInitResponse } from '@/api/client';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
@@ -122,7 +122,8 @@ beforeEach(() => {
 // An upload outlives its test unless stopped: a later test's mocks would
 // count its calls (#853). `runUpload` re-checks the abort before every API call.
 afterEach(() => {
-  useAttachmentStore.getState().cancelUploadsForProject('p-42');
+  const { pendingUploads, cancelUpload } = useAttachmentStore.getState();
+  Object.keys(pendingUploads).forEach(cancelUpload);
 });
 
 async function pickFile(name = 'photo.jpg'): Promise<void> {
@@ -344,6 +345,38 @@ describe('UploadCta — no silent retry (AC-225)', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(initMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UploadCta — a refused file (AC-406)', () => {
+  it('AC-406: names every refused file, also when another file of the same drop uploads', async () => {
+    initMock.mockReturnValue(new Promise(() => {}));
+    render(<UploadCta projectId="p-42" />);
+    const file = (name: string, type: string) => new File([new Uint8Array([1])], name, { type });
+
+    fireEvent.drop(screen.getByTestId('upload-drop-zone'), {
+      dataTransfer: {
+        files: [
+          file('dach.heic', 'image/heic'),
+          file('keller.heic', 'image/heic'),
+          file('flur.jpg', 'image/jpeg'),
+          file('notiz.txt', 'text/plain'),
+          file('plan.pdf', 'application/pdf'),
+        ],
+      },
+    });
+
+    const banner = await screen.findByTestId('upload-validation-banner');
+    for (const name of ['dach.heic', 'keller.heic', 'notiz.txt']) {
+      expect(banner).toHaveTextContent(name);
+    }
+    expect(banner).not.toHaveTextContent('flur.jpg');
+    await waitFor(() =>
+      expect(initMock.mock.calls.map(([, input]) => input.fileName).sort()).toEqual([
+        'flur.jpg',
+        'plan.pdf',
+      ]),
+    );
   });
 });
 
