@@ -10,8 +10,8 @@
  *   reads the envelope from it (AC-439).
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   startApp,
   stopApp,
@@ -32,7 +32,7 @@ import {
   uploadAttachment,
   type SignedUpload,
 } from '../../test/fixtures/attachmentUpload.js';
-import { attachments } from '../db/schema.js';
+import { attachments, projectWorkers, users } from '../db/schema.js';
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import { getEnv } from '../config/env.js';
 
@@ -124,7 +124,25 @@ describe('version-2 upload guards', () => {
           objectBody(init.originalHeader, 120_000),
           objectBody(init.thumbnailHeader!, 6_000),
         );
-      const statuses = (await Promise.all([sign(), sign()])).map((res) => res.statusCode);
+      // Both read the upload as unsigned, then wait for its row: a lock held
+      // here releases them together.
+      const { responses } = await getDb().transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT 1 FROM attachments WHERE id = ${init.attachment.id} FOR UPDATE`,
+        );
+        const pending = Promise.all([sign(), sign()]);
+        await vi.waitFor(
+          async () => {
+            const blocked = await getDb().execute(sql`
+              SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`);
+            expect(blocked.rows, 'signs waiting for the row').toHaveLength(2);
+          },
+          { timeout: 3_000, interval: 20 },
+        );
+        return { responses: pending };
+      });
+      const statuses = (await responses).map((res) => res.statusCode);
       expect(statuses.sort()).toEqual([200, 404]);
     });
 
@@ -232,6 +250,40 @@ describe('version-2 upload guards', () => {
     });
   });
 
+  it('AC-767: sign issues no PUT to a worker taken off the project after init', async () => {
+    const workerToken = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
+    const init = await initAttachment(workerToken, projectId, photoInitBody());
+    const sign = () =>
+      signAttachment(
+        workerToken,
+        projectId,
+        init.attachment.id,
+        objectBody(init.originalHeader, 120_000),
+        objectBody(init.thumbnailHeader!, 6_000),
+      );
+    const [worker] = await getDb()
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.username, SEED_USERS.worker1.username));
+    const assignment = { projectId, userId: worker!.id };
+    const removed = await getDb()
+      .delete(projectWorkers)
+      .where(and(eq(projectWorkers.projectId, projectId), eq(projectWorkers.userId, worker!.id)))
+      .returning();
+    expect(removed).toHaveLength(1);
+
+    try {
+      const res = await sign();
+      expect(res.statusCode).toBe(404);
+      expect(res.json().originalUpload).toBeUndefined();
+    } finally {
+      await getDb().insert(projectWorkers).values(assignment);
+    }
+    // Nothing but the assignment stood in the way.
+    expect((await sign()).statusCode).toBe(200);
+  });
+
+  // Uncited: a short-lived URL limits what a leaked one is worth.
   it('signs a fresh upload for at most 60 seconds', async () => {
     const init = await initAttachment(ownerToken, projectId, photoInitBody());
     if (!init.thumbnailHeader) throw new Error('photo init returned no thumbnail header');

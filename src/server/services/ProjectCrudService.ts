@@ -127,7 +127,7 @@ export class ProjectCrudService {
     // because project IDs are UUIDs and callers are internal users.
     if (isOutOfScope(result)) throw notPermitted();
     // Archived rows flow through here unchanged with `deleted: true` on
-    // the body — the UI renders them as a read-only preview. AC-499
+    // the body — the UI renders them as a read-only preview. AC-826
     // immutability is enforced by mutation paths via getProjectForMutation.
     return result;
   }
@@ -776,11 +776,10 @@ export class ProjectCrudService {
       // The FK cascade removed the project's drafts (AC-502).
       emitInvoiceChanged();
 
-      // Post-commit invalidation (AC-450). The FK cascade removed every
-      // attachment row alongside the project; the per-row delete trigger
-      // short-circuits at depth>1 and `project_storage_usage` is wiped
-      // by its own cascade, so the global figure has moved by exactly
-      // the bytes carried by the project's `ready` + `hidden` rows.
+      // Post-commit invalidation (AC-450). The FK cascades removed the
+      // project's attachments and its `project_storage_usage` row, so the
+      // global figure has moved by exactly the bytes carried by the
+      // project's `ready` + `hidden` rows.
       // Pending rows contribute zero to every counter — emitting on a
       // purge whose attachments were all `pending` (or whose project had
       // no attachments) would force every observer to refetch identical

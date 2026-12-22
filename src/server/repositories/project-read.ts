@@ -461,7 +461,7 @@ export async function listProjects(
  * returned alongside active ones; the scope check runs first so we
  * don't leak the existence of a row the caller had no right to see.
  *
- * AC-499 (mutations rejected on archived rows) is enforced separately
+ * AC-826 (mutations rejected on archived rows) is enforced separately
  * via `getProjectForMutation`, which keeps the `deleted = false`
  * filter in place — this read path is intentionally permissive.
  */

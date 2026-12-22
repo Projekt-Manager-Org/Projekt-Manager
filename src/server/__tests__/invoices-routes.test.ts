@@ -75,7 +75,7 @@ async function rechnungFaelligProjectId(
 
 /**
  * Fetch a seeded project NOT in `rechnung_faellig`. Used by the
- * AC-727 arm and by the cancel-on-wrong-state path: a draft
+ * AC-826 arm and by the cancel-on-wrong-state path: a draft
  * created here can be issued only after a status flip.
  */
 async function anyActiveProjectId(ownerToken: string): Promise<string> {
@@ -85,7 +85,7 @@ async function anyActiveProjectId(ownerToken: string): Promise<string> {
   return p.id;
 }
 
-/** Archive a project (soft-delete) for the AC-727 404 arm. */
+/** Archive a project (soft-delete) for the AC-826 404 arm. */
 async function archiveProject(ownerToken: string, projectId: string): Promise<void> {
   const res = await authDelete(ownerToken, `/api/projects/${projectId}`);
   if (res.statusCode !== 200) {
@@ -424,7 +424,7 @@ describe('Invoice routes — integration (issue #109)', () => {
       expect(res.json().code).toBe('NOT_PERMITTED');
     });
 
-    it('draft on an archived project returns 404 NOT_FOUND (AC-727)', async () => {
+    it('draft on an archived project returns 404 NOT_FOUND (AC-826)', async () => {
       // Use an in_arbeit project we can safely archive — the seeded
       // rechnung_faellig set is reserved for issue-path arms.
       const archivableId = await anyActiveProjectId(ownerToken);

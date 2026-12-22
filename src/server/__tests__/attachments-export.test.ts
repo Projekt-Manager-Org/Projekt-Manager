@@ -20,7 +20,7 @@
  * Invariants under test:
  *   - Export body carries an `attachments` array.
  *   - Every `status='ready'` row appears.
- *   - `status='pending'` rows are excluded.
+ *   - `status='pending'` and `status='hidden'` rows are excluded.
  *   - Crypto fields (`wrappedDek`, `wrappedThumbDek`, `wrappedDekVersion`),
  *     opaque storage keys (`originalKey`, `thumbKey`), and ciphertext
  *     sizes (`ciphertextSizeBytes`, `ciphertextThumbSizeBytes`) are
@@ -54,7 +54,7 @@ async function projectIdByNumber(ownerToken: string, number: string): Promise<st
 interface AttachmentSeed {
   id?: string;
   projectId: string;
-  status: 'pending' | 'ready';
+  status: 'pending' | 'ready' | 'hidden';
   label?: string;
   fileName?: string;
   mimeType?: string;
@@ -91,12 +91,13 @@ async function seedAttachment(spec: AttachmentSeed): Promise<string> {
         (id, project_id, status, kind, label, filename, mime_type, size_bytes,
          ciphertext_size_bytes, ciphertext_thumb_size_bytes,
          original_key, thumb_key, has_thumbnail,
-         wrapped_dek, wrapped_thumb_dek, wrapped_dek_version)
+         wrapped_dek, wrapped_thumb_dek, wrapped_dek_version, hidden_at)
       VALUES (${id}, ${spec.projectId}, ${spec.status}, ${kind}, ${label},
               ${fileName}, ${mimeType}, ${sizeBytes},
               ${sizeBytes}, ${kind === 'photo' ? Math.max(1, Math.floor(sizeBytes / 10)) : null},
               ${originalKey}, ${thumbKey}, ${kind === 'photo'},
-              ${wrappedDek}, ${wrappedThumbDek}, 1)
+              ${wrappedDek}, ${wrappedThumbDek}, 1,
+              ${spec.status === 'hidden' ? sql`now()` : null})
     `);
     return id;
   } finally {
@@ -127,14 +128,14 @@ describe('Attachment export envelope (AC-431)', () => {
   let projectId: string;
   let readyIds: string[];
   let pendingIds: string[];
+  let hiddenId: string;
 
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
     projectId = await projectIdByNumber(ownerToken, `${year}-007`);
 
-    // Seed three ready rows and two pending rows. The export must
-    // carry the ready rows and omit the pending ones.
+    // The export must carry the ready rows and omit the others.
     readyIds = await Promise.all([
       seedAttachment({
         projectId,
@@ -179,6 +180,7 @@ describe('Attachment export envelope (AC-431)', () => {
         sizeBytes: 500,
       }),
     ]);
+    hiddenId = await seedAttachment({ projectId, status: 'hidden', fileName: 'h.pdf' });
   });
 
   afterAll(async () => {
@@ -249,10 +251,10 @@ describe('Attachment export envelope (AC-431)', () => {
     expect(serialized).not.toMatch(/"ciphertextThumbSizeBytes"\s*:/);
   });
 
-  it('excludes every pending row', async () => {
+  it('excludes every pending and hidden row', async () => {
     const env = (await exportEnvelope()) as unknown as { attachments: AttachmentInEnvelope[] };
     const exportedIds = new Set(env.attachments.map((a) => a.id));
-    for (const id of pendingIds) {
+    for (const id of [...pendingIds, hiddenId]) {
       expect(exportedIds.has(id)).toBe(false);
     }
     for (const row of env.attachments) {

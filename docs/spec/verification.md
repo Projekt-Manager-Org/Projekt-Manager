@@ -142,8 +142,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-536** `[vis]`: When a user submits a name that a customer listed in the create form also has, ignoring letter case and surrounding whitespace, the system creates the customer only after the user confirms with "Trotzdem erstellen"; cancelling returns to the form and creates nothing.
 - **AC-85** `[vis]`: When a user has created a customer, the system lets them create a project for it without a page reload.
 - **AC-530** `[crit]`: When a user deletes a customer with no active project and no issued or cancelled invoice, the system removes it.
-- **AC-531** `[crit]`: When the system removes a customer ([AC-530](#1511-customer-management)), it permanently deletes the customer's archived projects with it, with their worker assignments and draft invoices ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md)).
-- **AC-540** `[crit]`: When a customer delete removes archived projects, the system deletes their attachments and hides their stored objects ([ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md)).
+- **AC-531** `[crit]`: When the system removes a customer ([AC-530](#1511-customer-management)), it permanently deletes the customer's archived projects with it, with their worker assignments and draft invoices ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md)); their attachments go per [AC-428](#1526-attachments).
 - **AC-541** `[crit]`: If a customer delete fails part-way, the system changes nothing.
 - **AC-92** `[crit]`: If a customer has an active project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-532** `[crit]`: If a customer without an active project has an issued or cancelled invoice on an archived project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message saying why and changes nothing ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
@@ -180,7 +179,7 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 - **AC-497** `[crit]`: When a user archives a project, the system removes it from the board, the calendar and the default project list.
 - **AC-498** `[crit]`: When a user restores an archived project, the system makes it active again, in the state it had.
 - **AC-512** `[crit]`: If a user restores a project that is not archived, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-499** `[crit]`: If a request would change an archived project — a transition, an edit, its dates, its workers, or archiving it again — the system refuses it as not found ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
+- **AC-826** `[crit]`: If a user changes an archived project — its fields, its state, its dates, its workers, its attachments or its invoices — or archives it again, the system refuses it as not found ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing. Not refused: restoring it ([AC-498](#1512-projects)), deleting it permanently ([AC-502](#1512-projects)), restoring from its Papierkorb ([AC-425](#1526-attachments)), correcting its drafts through a customer edit ([AC-543](#1530-invoices)), deleting its customer ([AC-531](#1511-customer-management)), and deleting a user it names ([AC-559](#1513-user-management), [AC-567](#1513-user-management)).
 - **AC-814** `[crit]`: When a user clicks `Archivieren`, the system asks for confirmation naming the project and archives it only once confirmed.
 - **AC-505** `[crit]`: When a user clicks `Endgültig löschen`, the system asks for confirmation naming the project and warning that its data is lost for good.
 - **AC-502** `[crit]`: When a user permanently deletes an archived project, the system removes it with its worker assignments and draft invoices; its attachments go per [AC-428](#1526-attachments).
@@ -276,7 +275,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-375** `[crit]`: If a user saves a customer, saves or discards an invoice draft, or saves the company profile, and another change was saved to it after they loaded it, the system refuses it as a conflict and changes nothing ([data-model.md §6.4](data-model.md#64-concurrency)).
 - **AC-379** `[crit]`: If a user saves a customer, invoice draft or company profile form whose record changed after the form opened, the system shows a message saying so and the current values, and sends nothing more.
 - **AC-381** `[crit]`: If two saves, discards or issues of the same customer, invoice draft or company profile run at once from the same loaded state, the system applies exactly one and refuses the other, which changes nothing.
-- **AC-763** `[crit]`: If a stale change is also refused because its target is archived ([AC-499](#1512-projects), [AC-513](#1530-invoices)) or frozen ([AC-709](#1530-invoices)), the system reports that refusal, not the stale one.
+- **AC-763** `[crit]`: If a stale change is also refused because its target is archived ([AC-826](#1512-projects)) or frozen ([AC-709](#1530-invoices)), the system reports that refusal, not the stale one.
 - **AC-770** `[crit]`: If another user changed a project after a user loaded it, the system applies the user's later edit of its title, site address, estimated value, notes, planned dates or assigned workers rather than refusing it as stale.
 - **AC-96** `[crit]`: The system never holds a project whose status is not a workflow state, a database write bypassing the application included.
 - **AC-97** `[crit]`: The system never holds a project whose planned end precedes its planned start, a database write bypassing the application included.
@@ -382,7 +381,7 @@ The database backup the [kickoff](../project/kickoff.md#done-when-final-product)
 
 The record of changes to audited entities; design in [ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md). What an entry holds: [data-model.md §5.10](data-model.md#510-audit-log-entity). Surfaces: the project activity feed ([ui/workflow-views.md §8.4.1](ui/workflow-views.md#841-activity-feed)), the Aktivität view ([ui/management.md §8.13](ui/management.md#813-audit-view)) and the activity dock ([§15.32](#1532-activity-dock)).
 
-- **AC-623** `[crit]`: When a change to an audited entity takes effect, the system records exactly one audit entry for it; a change that does not take effect records none. Not recorded per entity: sign-ins and sessions ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)), self-preference changes ([AC-659](#1524-notifications)), uploads that never complete ([AC-407](#1526-attachments)), entities removed with a purged project (its purge entry covers them) and a data import, which records one entry per job ([AC-332](#1514-data-exchange)).
+- **AC-623** `[crit]`: When a change to an audited entity takes effect, the system records exactly one audit entry for it; a change that does not take effect records none. Not recorded per entity: sign-ins and sessions ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)), self-preference changes ([AC-659](#1524-notifications)), uploads that never complete, entities removed with a purged project (its purge entry covers them) and a data import, which records one entry per job ([AC-332](#1514-data-exchange)).
 - **AC-624** `[crit]`: Each audit entry names who made the change: the signed-in user who made it, or the system with a non-empty reason for a change no user made directly — including the end of an export or import job ([AC-332](#1514-data-exchange)).
 - **AC-630** `[crit]`: When a change updates fields, its audit entry records each updated field's value before and after the change, except passwords and encryption keys ([AC-240](#1526-attachments)).
 - **AC-188** `[crit]`: An audit entry keeps the entity label it was recorded with; a later rename, deletion or purge of the entity leaves it unchanged.
@@ -472,7 +471,6 @@ Upload:
 - **AC-404** `[crit]`: When a user uploads a photo, the system stores it re-encoded within the photo encoding parameters **[C]**, with its EXIF metadata (including GPS) kept.
 - **AC-405** `[vis]`: If a file exceeds the per-file size cap **[C]** — a photo after re-encoding — the system blocks the upload with `"Datei zu groß"` and offers no retry.
 - **AC-406** `[vis]`: If a file's type is outside the whitelist ([data-model.md §5.13](data-model.md#513-attachment)), the system blocks the upload with a German message naming the supported types.
-- **AC-407** `[crit]`: If an upload never completes, the system records no audit entry for it.
 - **AC-408** `[crit]`: If an upload stays incomplete longer than the orphan-reaper TTL **[C]**, the system deletes it and its stored objects.
 - **AC-225** `[vis]`: If an upload fails for a transient reason — network, storage, or a conflict at completion — the system shows a German error beside the file and an `Erneut versuchen` action that restarts the upload from the beginning; it never retries on its own.
 - **AC-446** `[vis]`: The document upload's label control offers exactly the label set except `foto` ([data-model.md §5.13](data-model.md#513-attachment)), with German names **[C]**, and accepts no free text.
@@ -482,9 +480,7 @@ Access and download:
 - **AC-409** `[crit]`: The attachment lists show the project's complete, non-hidden attachments, newest first.
 - **AC-808** `[crit]`: If loading the attachment lists fails, the system shows in their place a German error message and `Erneut versuchen`, which reloads them — not an empty list.
 - **AC-337** `[crit]`: When a project's attachments change, every open view showing its attachment lists or its Papierkorb shows the change within 2 seconds, without a reload.
-- **AC-410** `[crit]`: If a worker requests an attachment operation on a project they are not assigned to, the system rejects it as an authorization error, as for the project itself ([AC-581](#1521-role-scoping)).
 - **AC-411** `[crit]`: If a worker hides an attachment they did not upload, or after the self-delete grace window **[C]**, the system rejects it as an authorization error.
-- **AC-412** `[crit]`: If a user uploads or hides an attachment on an archived project, the system rejects it as not found (as [AC-499](#1512-projects)).
 - **AC-413** `[crit]`: If a download requests an attachment that is incomplete or hidden, the system rejects it as not found.
 - **AC-414** `[crit]`: If a bulk-download request includes an attachment that is incomplete, hidden or of another project, the system rejects the whole request as a validation error.
 - **AC-415** `[crit]`: If a bulk-download request exceeds a bulk-download cap **[C]** — file count or summed size — the system rejects the whole request as a validation error.
@@ -638,8 +634,6 @@ Lists and export:
 
 Archived projects:
 
-- **AC-513** `[crit]`: If a user edits, deletes, issues or cancels an invoice of an archived project, the system refuses it as not found ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-727** `[crit]`: If a user creates an invoice draft for an archived project, the system refuses it as not found ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-514** `[vis]`: While an invoice's project is archived, the invoice list and the invoice viewer ([ui/invoices.md §8.16](ui/invoices.md#816-invoices-view)) offer no change to that invoice.
 
 ### 15.31 Company Profile

@@ -87,8 +87,8 @@ Ruled out: storage growth is unbounded; the diff is what both viewers and notifi
 
 `MutatingDatabase` was a plain transaction handle, so a write inside any transaction compiled and committed without an audit row (#938). It is now branded, and only two functions in `src/server/services/mutate.ts` mint it (tests aside): `mutateInTx()`, for its `run` callback, and `exemptFromAudit(tx, <name>)` for the named exceptions, drawn from AC-623's carve-outs:
 
-- `pending-upload` — the pending attachment row (AC-407);
-- `orphan-reap` — the reaper removing those rows (AC-407, AC-408);
+- `pending-upload` — the pending attachment row;
+- `orphan-reap` — the reaper removing those rows (AC-408);
 - `last-login` — sign-ins;
 - `self-preference` — a user's own theme or push mute (AC-659);
 - `restore` — the business-data restore (`src/server/repositories/businessData.ts`) and the takeout restore's attachment rows (`src/server/services/takeout-import-runner.ts`), which together record one `data_import` row (ADR-0018, AC-332).

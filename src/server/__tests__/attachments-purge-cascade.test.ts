@@ -1,7 +1,7 @@
 /**
- * API integration tests — project purge cascades attachments; for a
- * customer delete AC-540 (its archived projects' attachments go too) and
- * AC-541 (a part-way failure changes nothing).
+ * API integration tests — a project purge takes the project's attachments
+ * with it (AC-428), also when a customer delete triggers it; AC-541 (a
+ * part-way failure changes nothing).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -62,6 +62,16 @@ interface SeededAttachment {
   id: string;
   originalKey: string;
   thumbKey: string | null;
+}
+
+/** An upload whose objects are stored but which never completed. */
+async function seedPendingUpload(
+  projectId: string,
+  storage: StorageClient,
+): Promise<SeededAttachment> {
+  const upload = await seedReadyAttachment(projectId, storage, true);
+  await getDb().execute(sql`UPDATE attachments SET status = 'pending' WHERE id = ${upload.id}`);
+  return upload;
 }
 
 /** Direct-insert a ready attachment (raw SQL is allowlisted under __tests__/). */
@@ -158,29 +168,34 @@ describe('Attachment purge cascade', () => {
     await stopApp();
   });
 
-  // -------------------------------------------------------------------
-  // A customer delete purges its archived projects through the same
-  // cascade (AC-540).
-  // -------------------------------------------------------------------
-  it("AC-540: a customer delete removes its archived projects' attachments and hides their objects", async () => {
+  async function expectGone({ id, originalKey, thumbKey }: SeededAttachment): Promise<void> {
+    expect(await attachmentRowExists(id)).toBe(false);
+    // The FK cascade alone would leave the objects readable.
+    expect(await objectAbsent(storage, originalKey)).toBe(true);
+    if (thumbKey) expect(await objectAbsent(storage, thumbKey)).toBe(true);
+  }
+
+  it('AC-428: a customer delete removes the attachments of all its archived projects and hides their objects', async () => {
     const created = await authPost(ownerToken, '/api/customers', {
       name: `Delete-cascade fixture ${crypto.randomUUID().slice(0, 8)}`,
     });
     expect(created.statusCode).toBe(201);
     const ownCustomerId = created.json().id as string;
-    const projectId = await createProject(ownerToken, ownCustomerId);
-    const photo = await seedReadyAttachment(projectId, storage, true);
-    const binary = await seedReadyAttachment(projectId, storage, false);
-    await archiveProject(ownerToken, projectId);
+    const projects = [
+      await createProject(ownerToken, ownCustomerId),
+      await createProject(ownerToken, ownCustomerId),
+    ];
+    const seeded = [
+      await seedReadyAttachment(projects[0], storage, true),
+      await seedReadyAttachment(projects[1], storage, false),
+      await seedPendingUpload(projects[1], storage),
+    ];
+    for (const id of projects) await archiveProject(ownerToken, id);
 
     const del = await authDelete(ownerToken, `/api/customers/${ownCustomerId}`);
     expect(del.statusCode).toBe(204);
 
-    expect(await attachmentRowExists(photo.id)).toBe(false);
-    expect(await attachmentRowExists(binary.id)).toBe(false);
-    expect(await objectAbsent(storage, photo.originalKey)).toBe(true);
-    expect(await objectAbsent(storage, photo.thumbKey!)).toBe(true);
-    expect(await objectAbsent(storage, binary.originalKey)).toBe(true);
+    for (const attachment of seeded) await expectGone(attachment);
   });
 
   // -------------------------------------------------------------------
@@ -247,22 +262,17 @@ describe('Attachment purge cascade', () => {
 
   it('AC-428: purge removes every attachment row and hides every backing object', async () => {
     const projectId = await createProject(ownerToken, customerId);
-    const photo = await seedReadyAttachment(projectId, storage, true);
-    const binary = await seedReadyAttachment(projectId, storage, false);
+    const seeded = [
+      await seedReadyAttachment(projectId, storage, true),
+      await seedReadyAttachment(projectId, storage, false),
+      await seedPendingUpload(projectId, storage),
+    ];
     await archiveProject(ownerToken, projectId);
 
     const purgeRes = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
     expect(purgeRes.statusCode).toBe(204);
 
-    // FK cascade on the table.
-    expect(await attachmentRowExists(photo.id)).toBe(false);
-    expect(await attachmentRowExists(binary.id)).toBe(false);
-
-    // The FK cascade alone leaves the objects readable; the storage-side
-    // cleanup has to run alongside the DB delete.
-    expect(await objectAbsent(storage, photo.originalKey)).toBe(true);
-    expect(await objectAbsent(storage, photo.thumbKey!)).toBe(true);
-    expect(await objectAbsent(storage, binary.originalKey)).toBe(true);
+    for (const attachment of seeded) await expectGone(attachment);
   });
 
   it('AC-430: archive leaves attachment rows and backing objects unchanged', async () => {
@@ -312,9 +322,7 @@ describe('Attachment purge cascade', () => {
   //
   // GET /api/storage-usage no longer counts the purged project's prior
   // totals — the global sum drops by exactly the bytes the purged
-  // project carried at purge time. A usage row surviving the purge would
-  // keep its totals: the trigger short-circuit (`pg_trigger_depth() > 1`
-  // in the baseline migration) skips the cascaded attachment deletes.
+  // project carried at purge time.
   // -------------------------------------------------------------------
   describe('project purge removes the storage-usage view', () => {
     interface UsageTotals {

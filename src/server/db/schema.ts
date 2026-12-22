@@ -724,12 +724,8 @@ export const projectStorageUsage = pgTable(
       .default(0),
   },
   (table) => [
-    // Tripwire — counters can only grow from the trigger arithmetic
-    // and a divergence (broken trigger replacement, hand-edited row,
-    // status-flip without matching insert) must trip at write time
-    // rather than drift silently. The reconcilability invariant
-    // (`attachments-storage-usage-invariant.test.ts`) is the integration-test backstop;
-    // this CHECK is the row-level one.
+    // Tripwire: fails the write that drives a total below zero. The sums
+    // themselves are tested in `attachments-storage-usage.test.ts`.
     check(
       'project_storage_usage_non_negative',
       sql`${table.spaceReadyBytes} >= 0 AND ${table.spaceHiddenBytes} >= 0 AND ${table.ciphertextReadyBytes} >= 0 AND ${table.ciphertextHiddenBytes} >= 0`,

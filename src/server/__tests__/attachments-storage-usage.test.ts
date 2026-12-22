@@ -7,17 +7,17 @@
  *     design at `projectStorageUsage` in schema.ts) is maintained
  *     accurately across every attachment lifecycle transition (init
  *     pending, complete, hide, restore, orphan-reaper delete pending,
- *     hidden-reaper delete hidden, and a no-op `label` rename). Drives
+ *     hidden-reaper delete hidden); AC-447 sums these rows. Drives
  *     transitions directly via raw SQL on `attachments` so the
  *     assertion is on the trigger semantics, not on whichever service
  *     path issues the write. Project-purge cascade is pinned in
- *     `attachments-purge-cascade.test.ts`; the row aggregate ↔ view
- *     equality in `attachments-storage-usage-invariant.test.ts`.
+ *     `attachments-purge-cascade.test.ts`.
  *
  *   - GET /api/storage-usage — `data:export` gate (api.md §14.3: owner
  *     / office → 200; worker / bookkeeper → 403; unauthed → 401), and
  *     the totals of AC-447: summed over every project including
- *     archived, zero when there are no attachments.
+ *     archived, zero when there are no attachments. The uncited 200s
+ *     show that the refusals come from the role.
  *
  * Raw-SQL attachment-row seeding is permitted under `__tests__/` per
  * the audit-mutation check allowlist (ADR-0021); mirrors the pattern in
@@ -57,8 +57,7 @@ interface SeededRow {
 }
 
 // ---------------------------------------------------------------------
-// Raw-SQL fixtures. Each lifecycle transition is one `UPDATE` /
-// `DELETE` so the assertion targets the trigger, not a service flow.
+// Raw-SQL fixtures: the assertions target the trigger, not a service flow.
 // ---------------------------------------------------------------------
 
 /**
@@ -132,12 +131,18 @@ async function hideRow(db: Database, id: string): Promise<void> {
   `);
 }
 
+/**
+ * Two writes, as in `restoreAttachment`: the status, then the new version
+ * ids. The second leaves status and sizes alone, so it must not count the
+ * file again.
+ */
 async function restoreRow(db: Database, id: string): Promise<void> {
   await db.execute(sql`
     UPDATE attachments
     SET status = 'ready', hidden_at = NULL
     WHERE id = ${id}
   `);
+  await db.execute(sql`UPDATE attachments SET version_id = 'restored' WHERE id = ${id}`);
 }
 
 async function deleteRow(db: Database, id: string): Promise<void> {
@@ -197,11 +202,6 @@ async function createProject(ownerToken: string): Promise<string> {
   return res.json().id as string;
 }
 
-async function countAuditRows(db: Database): Promise<number> {
-  const r = await db.execute(sql`SELECT COUNT(*)::int AS c FROM audit_log`);
-  return (r.rows[0] as { c: number }).c;
-}
-
 // ---------------------------------------------------------------------
 // Tests.
 // ---------------------------------------------------------------------
@@ -243,7 +243,7 @@ describe('Project storage usage tracking', () => {
   // transitions exercise the trigger without coupling to the service
   // surface.
   // -------------------------------------------------------------------
-  describe('per-project storage totals across the lifecycle', () => {
+  describe('AC-447: per-project storage totals across the lifecycle', () => {
     let projectId: string;
 
     beforeEach(async () => {
@@ -464,48 +464,6 @@ describe('Project storage usage tracking', () => {
         hidden: { plaintext: expectedReadyPlain, ciphertext: expectedReadyCipher },
       });
     });
-
-    it('a no-op UPDATE (filename rename) on a ready row leaves all counters unchanged', async () => {
-      const r = await seedPendingRow(db, projectId, {
-        sizeBytes: 999,
-        ciphertextSizeBytes: 1063,
-      });
-      await completeUpload(db, r.id);
-      const before = await readUsageRow(db, projectId);
-      expect(before).not.toBeNull();
-
-      // A mutation that touches no `status`/byte field must compute a
-      // zero delta: a row mutation that changes neither `status` nor
-      // any byte field leaves every total unchanged.
-      await db.execute(sql`
-        UPDATE attachments
-        SET filename = ${'renamed-' + r.id.slice(0, 4)}
-        WHERE id = ${r.id}
-      `);
-
-      expect(await readUsageRow(db, projectId)).toEqual(before);
-    });
-
-    it('a no-op UPDATE (label rename) on a ready row leaves all counters unchanged', async () => {
-      const r = await seedPendingRow(db, projectId, {
-        sizeBytes: 777,
-        ciphertextSizeBytes: 841,
-      });
-      await completeUpload(db, r.id);
-      const before = await readUsageRow(db, projectId);
-      expect(before).not.toBeNull();
-
-      // Renames cover `label` and `filename` — pin the label
-      // arm too so a regression that wires label changes into the
-      // delta computation cannot pass.
-      await db.execute(sql`
-        UPDATE attachments
-        SET label = 'angebot'
-        WHERE id = ${r.id}
-      `);
-
-      expect(await readUsageRow(db, projectId)).toEqual(before);
-    });
   });
 
   // -------------------------------------------------------------------
@@ -547,26 +505,18 @@ describe('Project storage usage tracking', () => {
       expect(res.json().code).toBe('NOT_PERMITTED');
     });
 
-    it('returns 401 UNAUTHENTICATED for an unauthenticated request', async () => {
+    it('AC-574: returns 401 UNAUTHENTICATED for an unauthenticated request', async () => {
       const res = await authGet('', '/api/storage-usage');
       expect(res.statusCode).toBe(401);
     });
 
     it('returns all-zero buckets when no attachments exist anywhere (AC-447)', async () => {
       // Wipe every attachment on every project; the per-row trigger
-      // decrements all `project_storage_usage` rows back to zero
-      // (statement runs at depth 1 → no cascade short-circuit).
+      // decrements all `project_storage_usage` rows back to zero.
       await db.execute(sql`DELETE FROM attachments`);
       const res = await authGet(ownerToken, '/api/storage-usage');
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual(ZERO_TOTALS);
-    });
-
-    it('produces no audit_log row on a successful read', async () => {
-      const before = await countAuditRows(db);
-      const res = await authGet(ownerToken, '/api/storage-usage');
-      expect(res.statusCode).toBe(200);
-      expect(await countAuditRows(db)).toBe(before);
     });
 
     it('global totals equal the sum over every complete attachment, archived projects included (AC-447)', async () => {

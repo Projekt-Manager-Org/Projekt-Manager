@@ -63,7 +63,7 @@ function dateToIso(value: Date | null | undefined): string | null {
  * documented shape here. Casts are localised to this projection
  * function (the entrypoint for "raw row → wire shape"). `projectArchived`
  * comes from the parent project row; a successful mutation response passes
- * false, as only an active project's invoices change (AC-513).
+ * false, as only an active project's invoices change (AC-826).
  */
 export function toInvoiceResponse(row: InvoiceRow, projectArchived: boolean): Invoice {
   return {
@@ -266,7 +266,7 @@ export async function getInvoiceRowById(
  * service layer to read `payload.before` and check `version` (data-model.md
  * §6.4); the lock holds until commit, so no concurrent write lands between
  * the checks and the write. Returns null on miss and when the invoice's
- * project is archived (AC-513); callers map to `NOT_FOUND`.
+ * project is archived (AC-826); callers map to `NOT_FOUND`.
  */
 export async function getInvoiceRowForMutation(
   tx: TxHandle,

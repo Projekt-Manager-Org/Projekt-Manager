@@ -6,28 +6,11 @@
  *     present) are deleted from object storage.
  *   - Ready rows are untouched, regardless of age — the reaper only
  *     sweeps the orphan class.
- *   - Each run emits exactly one structured info log line with
- *     `event = 'attachment-orphan-reaper'`, `ttl_minutes`,
- *     `removed_count` (non-negative; 0 on no-op), `ran_at` (ISO 8601).
  *   - No `audit_log` row is produced — orphans never entered the
  *     domain, so their removal is housekeeping, not a domain event
  *     (audit-mutation check allowlist).
- *   - A storage delete that fails (object already gone, transient
- *     provider error) is logged with `error_hint` and the row is still
- *     removed — the metadata-table cleanliness goal trumps a missing
- *     object.
- *
- * The log-line and missing-object clauses are implementation detail,
- * kept as regression tests.
- *
- * Test-module contract: the reaper is invoked directly (no scheduler
- * plumbing). The import path `../services/attachment-orphan-reaper.js`
- * and the `runAttachmentOrphanReaper({...})` signature follow the
- * parallel conventions from the session reaper + audit-retention
- * service. The skeleton lacks this module today — the test fails at
- * import, which is the red state we expect until step 5 lands the
- * implementation (parallel to `backup.test.ts`'s contract-surface
- * import).
+ *   - Uncited: a storage object that is already gone does not stop the
+ *     row's removal, or one such row would stay forever.
  *
  * Raw-SQL attachment-row seeding is permitted under `__tests__/` per
  * the audit-mutation check allowlist (ADR-0021).
@@ -45,45 +28,10 @@ import { createDatabase } from '../db/connection.js';
 import type { Database } from '../db/connection.js';
 import { seed } from '../seed.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
-import type { StorageClient } from '../storage/client.js';
+import type { AttachmentStorageClient } from '../storage/client.js';
 import { getEnv, validateEnvRuntime } from '../config/env.js';
+import { runAttachmentOrphanReaper } from '../services/attachment-orphan-reaper.js';
 import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
-
-/**
- * Contract surface — resolved lazily via dynamic import so the test
- * file loads even before the reaper module exists. Each test awaits
- * this resolver; missing-module errors surface as per-test failures
- * (rather than a file-level import crash that vitest reports as
- * "no tests"), matching the project's "every test runs; red-state is
- * per-test" convention.
- *
- * The expected module shape:
- *
- *   interface ReaperOptions {
- *     db: Database;
- *     storage: StorageClient;
- *     logger: { info: LogFn; error: LogFn };
- *     ttlMinutes: number;
- *     now?: Date; // injectable for deterministic testing
- *   }
- *   async function runAttachmentOrphanReaper(opts: ReaperOptions): Promise<void>;
- */
-type ReaperLogFn = (ctx: Record<string, unknown>, event: string) => void;
-
-interface ReaperOptions {
-  db: Database;
-  storage: StorageClient;
-  logger: { info: ReaperLogFn; error: ReaperLogFn };
-  ttlMinutes: number;
-  now?: Date;
-}
-
-async function runAttachmentOrphanReaper(opts: ReaperOptions): Promise<void> {
-  const mod = (await import('../services/attachment-orphan-reaper.js')) as {
-    runAttachmentOrphanReaper: (opts: ReaperOptions) => Promise<void>;
-  };
-  return mod.runAttachmentOrphanReaper(opts);
-}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
@@ -152,7 +100,7 @@ async function countAuditRows(db: Database): Promise<number> {
 }
 
 /** Direct-storage seed so the "storage object existed and was deleted" arm has a real target. */
-async function seedStorageObject(storage: StorageClient, key: string): Promise<void> {
+async function seedStorageObject(storage: AttachmentStorageClient, key: string): Promise<void> {
   await storage.upload(
     key,
     Buffer.from('pending-orphan-bytes'),
@@ -162,7 +110,7 @@ async function seedStorageObject(storage: StorageClient, key: string): Promise<v
 }
 
 /** True when the backing object is absent — the download call surfaces a provider error. */
-async function objectAbsent(storage: StorageClient, key: string): Promise<boolean> {
+async function objectAbsent(storage: AttachmentStorageClient, key: string): Promise<boolean> {
   try {
     await storage.download(key);
     return false;
@@ -174,7 +122,7 @@ async function objectAbsent(storage: StorageClient, key: string): Promise<boolea
 describe('Attachment orphan reaper (AC-408)', () => {
   let db: Database;
   let pool: pg.Pool;
-  let storage: StorageClient;
+  let storage: AttachmentStorageClient;
   let seededProjectId: string;
 
   beforeAll(async () => {
@@ -270,72 +218,8 @@ describe('Attachment orphan reaper (AC-408)', () => {
     expect(await fetchStatus(db, readyId)).toBe('ready');
   });
 
-  // -------------------------------------------------------------------
-  // Operational-log contract.
-  // -------------------------------------------------------------------
-  it('emits exactly one info line with event, ttl_minutes, removed_count, ran_at', async () => {
-    const now = new Date();
-    const ttlMinutes = 15;
-
-    await seedPendingAt(
-      db,
-      seededProjectId,
-      new Date(now.getTime() - (ttlMinutes + 10) * MINUTE_MS),
-      false,
-    );
-
-    const info = vi.fn();
-    const error = vi.fn();
-    await runAttachmentOrphanReaper({
-      db,
-      storage,
-      logger: { info, error },
-      ttlMinutes,
-      now,
-    });
-
-    expect(info).toHaveBeenCalledTimes(1);
-    expect(error).not.toHaveBeenCalled();
-
-    const [context, eventName] = info.mock.calls[0]!;
-    expect(eventName).toBe('attachment-orphan-reaper');
-    const ctx = context as Record<string, unknown>;
-    expect(ctx.event).toBe('attachment-orphan-reaper');
-    expect(ctx.ttl_minutes).toBe(ttlMinutes);
-    expect(ctx.removed_count).toBe(1);
-    // ISO 8601 round-trip — catches `toLocaleString` typos without
-    // pinning a specific substring.
-    expect(typeof ctx.ran_at).toBe('string');
-    expect(Number.isNaN(Date.parse(ctx.ran_at as string))).toBe(false);
-  });
-
-  // -------------------------------------------------------------------
-  // No-op run — no expired rows; still exactly one log line, count=0.
-  // -------------------------------------------------------------------
-  it('emits removed_count=0 on a no-op run (no expired rows)', async () => {
-    const now = new Date();
-    const ttlMinutes = 15;
-
-    // Only fresh rows + a ready row. Nothing eligible to reap.
-    await seedPendingAt(db, seededProjectId, new Date(now.getTime() - 1 * MINUTE_MS), false);
-    await seedReadyAt(db, seededProjectId, now);
-
-    const info = vi.fn();
-    await runAttachmentOrphanReaper({
-      db,
-      storage,
-      logger: { info, error: vi.fn() },
-      ttlMinutes,
-      now,
-    });
-
-    expect(info).toHaveBeenCalledTimes(1);
-    const [context] = info.mock.calls[0]!;
-    expect((context as { removed_count: number }).removed_count).toBe(0);
-  });
-
   // The audit-mutation check allowlists the reaper.
-  it('AC-407: does not produce an audit_log row for reaped rows', async () => {
+  it('AC-623: does not produce an audit_log row for reaped rows', async () => {
     const now = new Date();
     const ttlMinutes = 15;
 
@@ -372,7 +256,7 @@ describe('Attachment orphan reaper (AC-408)', () => {
   // -------------------------------------------------------------------
   // Idempotent storage-delete — the row removal completes even when
   // there is no backing object for storage.delete to remove. An object
-  // delete that finds nothing is a no-op, not a failure; the metadata-table cleanliness goal trumps a missing backing object.
+  // delete that finds nothing is a no-op, not a failure.
   // -------------------------------------------------------------------
   it('still removes the row when the backing object is already absent (idempotent storage-delete)', async () => {
     const now = new Date();

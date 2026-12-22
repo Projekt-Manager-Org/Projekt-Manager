@@ -34,10 +34,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
 
 // ---------------------------------------------------------------
-// §15.12 AC-499: Soft-deleted projects are immutable via API
-// AC-499
+// §15.12 AC-826: Soft-deleted projects are immutable via API
+// AC-826
 // ---------------------------------------------------------------
-describe('AC-499: Mutations on soft-deleted projects', () => {
+describe('AC-826: Mutations on soft-deleted projects', () => {
   let token: string;
   let deletedProjectId: string;
   let archivedSnapshot: unknown;
@@ -60,7 +60,7 @@ describe('AC-499: Mutations on soft-deleted projects', () => {
 
     // Confirm it's archived. GET returns the archived
     // row as a regular 200 with `deleted: true` so the UI can render a
-    // read-only preview. AC-499 still holds — subsequent mutation attempts
+    // read-only preview. AC-826 still holds — subsequent mutation attempts
     // continue to return 404 via the mutation-path repository (verified
     // by the transition / date / PATCH tests below).
     const after = await authGet(token, `/api/projects/${deletedProjectId}`);
@@ -73,7 +73,7 @@ describe('AC-499: Mutations on soft-deleted projects', () => {
     await stopApp();
   });
 
-  it('AC-499: transition on a soft-deleted project returns 404', async () => {
+  it('AC-826: transition on a soft-deleted project returns 404', async () => {
     const res = await authPost(token, `/api/projects/${deletedProjectId}/transition/forward`, {
       expectedStatus: 'angebot',
     });
@@ -93,7 +93,7 @@ describe('AC-499: Mutations on soft-deleted projects', () => {
     );
   });
 
-  it('AC-499: backward transition on a soft-deleted project returns 404', async () => {
+  it('AC-826: backward transition on a soft-deleted project returns 404', async () => {
     const res = await authPost(token, `/api/projects/${deletedProjectId}/transition/backward`, {
       expectedStatus: 'angebot',
     });
@@ -101,7 +101,7 @@ describe('AC-499: Mutations on soft-deleted projects', () => {
     expect(res.json().code).toBe('NOT_FOUND');
   });
 
-  it('AC-499: date update on a soft-deleted project returns 404', async () => {
+  it('AC-826: date update on a soft-deleted project returns 404', async () => {
     const res = await authPatch(token, `/api/projects/${deletedProjectId}/dates`, {
       plannedStart: '2026-09-01',
       plannedEnd: '2026-09-15',
@@ -110,7 +110,7 @@ describe('AC-499: Mutations on soft-deleted projects', () => {
     expect(res.json().code).toBe('NOT_FOUND');
   });
 
-  it('AC-499: PATCH update on a soft-deleted project returns 404', async () => {
+  it('AC-826: PATCH update on a soft-deleted project returns 404', async () => {
     const res = await authPatch(token, `/api/projects/${deletedProjectId}`, {
       title: 'Should Not Work',
     });
@@ -118,7 +118,7 @@ describe('AC-499: Mutations on soft-deleted projects', () => {
     expect(res.json().code).toBe('NOT_FOUND');
   });
 
-  it('AC-499: worker assignment on a soft-deleted project returns 404', async () => {
+  it('AC-826: worker assignment on a soft-deleted project returns 404', async () => {
     const usersRes = await authGet(token, '/api/users');
     const users = (usersRes.json() as { users: { id: string; roles: string[] }[] }).users;
     const archived = archivedSnapshot as { assignedWorkers?: { userId: string }[] };
@@ -133,13 +133,13 @@ describe('AC-499: Mutations on soft-deleted projects', () => {
     expect(res.json().code).toBe('NOT_FOUND');
   });
 
-  it('AC-499: archiving a soft-deleted project again returns 404', async () => {
+  it('AC-826: archiving a soft-deleted project again returns 404', async () => {
     const res = await authDelete(token, `/api/projects/${deletedProjectId}`);
     expect(res.statusCode).toBe(404);
     expect(res.json().code).toBe('NOT_FOUND');
   });
 
-  it('AC-499: the refused requests change nothing', async () => {
+  it('AC-826: the refused requests change nothing', async () => {
     const res = await authGet(token, `/api/projects/${deletedProjectId}`);
     expect(res.json()).toEqual(archivedSnapshot);
   });

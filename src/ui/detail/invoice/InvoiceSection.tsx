@@ -21,7 +21,7 @@
  * `invoice:read` (workers — the server refuses them too, AC-576).
  * Every change — CTA, row actions, draft form — needs
  * `invoice:write` on a project that is not archived (the server
- * refuses it otherwise, AC-727, AC-513); the `Neue Rechnung` CTA
+ * refuses it otherwise, AC-826); the `Neue Rechnung` CTA
  * additionally needs `project.status === 'rechnung_faellig'` per spec
  * §8.15.11.
  *

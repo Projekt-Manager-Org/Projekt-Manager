@@ -1,5 +1,5 @@
 /**
- * API integration tests — attachment scope (AC-410).
+ * API integration tests — attachment scope (AC-767).
  *
  * Pins the `attachmentScopeForCaller` repository predicate and the
  * worker-scope service gate:
@@ -13,8 +13,7 @@
  *   - Any attachment endpoint on a non-existent project id → 404 NOT_FOUND.
  *
  *   - get-by-id three-way result (200 in-scope / 403 out-of-scope /
- *     404 missing) mirrors the project pattern in AC-581 /
- *     role-scoping.test.ts. AC-410 pins the symmetry explicitly.
+ *     404 missing) as for projects (ADR-0019; role-scoping.test.ts).
  *
  * Fixtures:
  *   - Worker1 (SEED_USERS.worker1, "arbeiter1") is assigned to YYYY-007,
@@ -27,7 +26,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { startApp, stopApp, login, authGet, authPost, authDelete } from '../../test/api-helpers.js';
+import { startApp, stopApp, login, authGet, authPost } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
 import { createDatabase } from '../db/connection.js';
@@ -49,9 +48,6 @@ async function projectIdByNumber(ownerToken: string, number: string): Promise<st
  * pipeline, so synthetic Buffer.alloc bytes would surface as
  * DEK_UNWRAP_FAILED instead of the 200 + dekMaterial the three-way arm
  * pins.
- *
- * Reads `process.env` directly because the env zod schema does not yet
- * carry `BINARY_AGE_*` (implementer extends it in step 5).
  */
 async function wrapFreshDek(): Promise<string> {
   const recipient = process.env.BINARY_AGE_RECIPIENT;
@@ -96,7 +92,7 @@ async function seedReadyAttachment(projectId: string, createdBy: string | null):
   }
 }
 
-describe('Attachment scope (AC-410)', () => {
+describe('Attachment scope (AC-767)', () => {
   let ownerToken: string;
   let officeToken: string;
   let workerToken: string;
@@ -122,10 +118,10 @@ describe('Attachment scope (AC-410)', () => {
   });
 
   // -------------------------------------------------------------------
-  // AC-410 — Worker attachment ops on unassigned project → 403.
+  // AC-767 — Worker attachment ops on unassigned project → 403.
   //          Non-existent project id → 404.
   // -------------------------------------------------------------------
-  describe('AC-410: worker service-layer scope on init / complete / list', () => {
+  describe('AC-767: worker service-layer scope on init / complete / list', () => {
     it('worker list on an unassigned project returns 403 NOT_PERMITTED', async () => {
       const res = await authGet(workerToken, `/api/projects/${unassignedProjectId}/attachments`);
       expect(res.statusCode).toBe(403);
@@ -183,13 +179,13 @@ describe('Attachment scope (AC-410)', () => {
   });
 
   // -------------------------------------------------------------------
-  // AC-410 — Three-way get-by-id (200 / 403 / 404) mirrors AC-581.
+  // AC-767 — Three-way get-by-id (200 / 403 / 404), ADR-0019.
   //
   // The download-url endpoint is the natural get-by-id surface for an
   // attachment — it's the one caller-facing read path that keys off an
   // attachment id. Delete is a mutation; list is collection-scoped.
   // -------------------------------------------------------------------
-  describe('AC-410: download-url three-way (200 / 403 / 404)', () => {
+  describe('AC-767: download-url three-way (200 / 403 / 404)', () => {
     let inScopeAttachmentId: string;
     let outOfScopeAttachmentId: string;
 
@@ -261,8 +257,4 @@ describe('Attachment scope (AC-410)', () => {
       },
     );
   });
-
-  // Suppress unused-warning for authDelete — kept imported so future
-  // delete-scope tests can land here without re-threading the helper.
-  void authDelete;
 });

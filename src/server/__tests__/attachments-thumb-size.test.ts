@@ -5,20 +5,28 @@
  * HEAD at `complete()`. Without the complete-side check the SigV4
  * `Content-Length` pin would be the sole defence for the thumb key.
  *
- * The mismatch arm seeds storage directly, bypassing SigV4, so the
- * complete-side check is exercised in isolation.
+ * The mismatch arm seeds the thumbnail directly, bypassing SigV4, so the
+ * complete-side check is exercised in isolation. In both refused arms the
+ * original is stored as signed, so only the thumbnail is wrong.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
+import crypto from 'node:crypto';
 import { startApp, stopApp, login, authGet, authPost } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { getEnv } from '../config/env.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
-import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
-import { initAttachment, objectBody } from '../../test/fixtures/attachmentUpload.js';
+import {
+  initAttachment,
+  objectBody,
+  putSigned,
+  signAttachment,
+  type InitResult,
+  type SignedUpload,
+} from '../../test/fixtures/attachmentUpload.js';
 import { GCM_OVERHEAD_BYTES } from '../../domain/clientEncryption.js';
 
 const year = new Date().getFullYear();
@@ -94,36 +102,65 @@ describe('Attachment thumbnail stored size', () => {
     );
   });
 
-  it('AC-402: returns 409 CONFLICT and leaves the row pending when the stored thumbnail size differs', async () => {
+  /** Sign the upload and store its original as declared; the thumbnail is left to the test. */
+  async function storeOriginalOnly(): Promise<InitResult & { thumbnailHeader: Buffer }> {
     const init = await initAttachment(
       ownerToken,
       projectId,
       photoInitBody({ thumbSizeBytes: 8000 }),
     );
-    if (!init.thumbnailHeader || !init.attachment.thumbKey) {
-      throw new Error('photo init returned no thumbnail');
-    }
-    const s = storage();
-    // The original is well-formed, so the failure comes from the thumbnail alone.
-    await s.upload(
-      init.attachment.originalKey,
-      objectBody(init.originalHeader, 120_000),
-      'application/octet-stream',
-      TEST_OBJECT_ENVELOPE,
-    );
-    await s.upload(
-      init.attachment.thumbKey,
-      objectBody(init.thumbnailHeader, 7999),
-      'application/octet-stream',
-      TEST_OBJECT_ENVELOPE,
-    );
-
-    const res = await authPost(
+    const { thumbnailHeader } = init;
+    if (!thumbnailHeader) throw new Error('photo init returned no thumbnail header');
+    const original = objectBody(init.originalHeader, 120_000);
+    const signed = await signAttachment(
       ownerToken,
-      `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
+      projectId,
+      init.attachment.id,
+      original,
+      objectBody(thumbnailHeader, 8000),
     );
+    expect(signed.statusCode, signed.body).toBe(200);
+    await putSigned((signed.json() as SignedUpload).originalUpload, original);
+    return { ...init, thumbnailHeader };
+  }
+
+  async function complete(attachmentId: string) {
+    return authPost(ownerToken, `/api/projects/${projectId}/attachments/${attachmentId}/complete`);
+  }
+
+  it.each([
+    ['one byte short', 7999],
+    ['one byte long', 8001],
+  ])('AC-402: refuses a stored thumbnail %s; the row stays pending', async (_label, size) => {
+    const { attachment, thumbnailHeader } = await storeOriginalOnly();
+    const wrappedDek = thumbnailHeader.subarray(4).toString('base64');
+    const s = storage();
+    // `upload` prepends the header it builds from the envelope.
+    const putThumbnail = (plaintextSize: number) =>
+      s.upload(
+        attachment.thumbKey!,
+        crypto.randomBytes(plaintextSize + GCM_OVERHEAD_BYTES),
+        'application/octet-stream',
+        { wrappedDek },
+      );
+    await putThumbnail(size);
+
+    const res = await complete(attachment.id);
     expect(res.statusCode).toBe(409);
     expect(res.json().code).toBe('CONFLICT');
-    expect(await fetchAttachmentStatus(init.attachment.id)).toBe('pending');
+    expect(await fetchAttachmentStatus(attachment.id)).toBe('pending');
+
+    // Nothing but the size stood in the way.
+    await putThumbnail(8000);
+    expect((await complete(attachment.id)).statusCode).toBe(200);
+  });
+
+  it('AC-402: refuses an upload whose thumbnail is missing; the row stays pending', async () => {
+    const { attachment } = await storeOriginalOnly();
+
+    const res = await complete(attachment.id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('CONFLICT');
+    expect(await fetchAttachmentStatus(attachment.id)).toBe('pending');
   });
 });

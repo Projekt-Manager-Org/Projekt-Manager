@@ -20,26 +20,17 @@
  *   - Delete (= soft-hide, ADR-0022) writes exactly one `attachment:hide`
  *     audit row with `entityType='attachment'`, `entityId=attachmentId`,
  *     and a payload `before` naming the same fields.
+ *   - Restore writes exactly one `attachment:restore` audit row.
  *
- *   - AC-240: the `wrappedDek` / `wrappedThumbDek` columns MUST NOT
- *     appear in any `audit_log` `payload` JSON — neither as column
- *     names ("wrappedDek") nor as the actual envelope bytes for the
- *     row. Schema-level audit exclusion (ADR-0024 / data-model.md
- *     §5.13) is the mechanism; this test is the AC-pinned consumer.
- *     A regression that surfaced the wrapped envelope in audit JSON
- *     would let a DB-only adversary pair the audit dump with the
- *     B2 ciphertext to reconstruct plaintext — defeating the entire
- *     e2e perimeter.
+ *   - AC-240: no audit payload carries a wrapped key, by column name or
+ *     by value.
  *
  * Attachment is a first-class member of `AuditEntityType` (data-model.md
  * §5.10), symmetric with `project_worker`. Every attachment audit row
  * carries `entityType='attachment'` and `entityId=<attachmentId>`; the
  * owning project id lives in the payload (`after.projectId` on add,
  * `before.projectId` on remove) so the activity feed can link back to
- * the project. The architecture check
- * (scripts/check-audit-mutations.sh) picks up the `attachments` table
- * via the `AuditEntityType` derivation — covered in
- * attachments-architecture.test.ts.
+ * the project.
  *
  * Raw-SQL attachment-row seeding is permitted here — the `__tests__/`
  * prefix is allowlisted by the architecture check (ADR-0021).
@@ -59,6 +50,7 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
+import { runAttachmentHiddenReaper } from '../services/attachment-hidden-reaper.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
 import {
   initAttachment,
@@ -220,7 +212,7 @@ describe('Attachment audit contract (AC-427)', () => {
     expect(row!.ancestor_entity_label).toBe(`${number} ${title}`);
   });
 
-  it('AC-407: init writes zero audit rows — an abandoned upload leaves no attachment:add row', async () => {
+  it('AC-623: init writes zero audit rows — an abandoned upload leaves no attachment:add row', async () => {
     const before = await countAuditRows();
 
     // Init ONLY — no backing bytes staged, no complete call. This is an
@@ -302,47 +294,23 @@ describe('Attachment audit contract (AC-427)', () => {
     expect(payload.before!.sizeBytes).toBe(9876);
   });
 
-  // -------------------------------------------------------------------
-  // Cross-entity isolation — attachment writes stay on
-  // `entityType='attachment'` and do NOT bleed onto sibling entities.
-  //
-  // Guard against a regression that mistakenly stamps every audit row
-  // with `entityType='attachment'` (e.g. a constant substituted for a
-  // per-call parameter in `mutate()`). Trigger two writes in the same
-  // run — one attachment op, one non-attachment op — and assert the
-  // two resulting rows carry DISTINCT `entity_type` values.
-  //
-  // Customer create is the cheapest sibling op: single POST, no
-  // fixture seeding, yields one `entity_type='customer'` audit row.
-  // -------------------------------------------------------------------
-  it('attachment and non-attachment writes produce distinct entity_type audit rows', async () => {
-    // Attachment write → `entity_type='attachment'`. The `attachment:add`
-    // row lands at complete (AC-427), so drive the full init→stage→
-    // complete flow via the shared helper to get the row.
-    const attachmentId = await stageAndComplete(
-      ownerToken,
-      projectId,
-      photoInitBody({ fileName: 'cross-entity.jpg', label: 'foto' }),
-    );
+  it('AC-427: restore writes exactly one attachment:restore row, linked to the project', async () => {
+    const attachmentId = await stageAndComplete(ownerToken, projectId, photoInitBody());
+    const url = `/api/projects/${projectId}/attachments/${attachmentId}`;
+    expect((await authDelete(ownerToken, url)).statusCode).toBe(204);
+    const before = await countAuditRows();
 
-    // Non-attachment write → `entity_type='customer'`.
-    const customerRes = await authPost(ownerToken, '/api/customers', {
-      name: 'Cross-Entity Isolation Test',
+    expect((await authPost(ownerToken, `${url}/restore`)).statusCode).toBe(200);
+
+    expect((await countAuditRows()) - before).toBe(1);
+    const { number, title } = await projectNumberTitleById(ownerToken, projectId);
+    expect(await fetchLatestAuditRow(attachmentId, 'attachment:restore')).toMatchObject({
+      entity_type: 'attachment',
+      actor_kind: 'user',
+      ancestor_entity_type: 'project',
+      ancestor_entity_id: projectId,
+      ancestor_entity_label: `${number} ${title}`,
     });
-    expect(customerRes.statusCode).toBe(201);
-    const customerId = customerRes.json().id as string;
-
-    const attachmentRow = await fetchLatestAuditRow(attachmentId, 'attachment:add');
-    const customerRow = await fetchLatestAuditRow(customerId, 'create');
-
-    expect(attachmentRow).not.toBeNull();
-    expect(customerRow).not.toBeNull();
-
-    // Core invariant — a regression that flipped every audit row to
-    // `'attachment'` would fail HERE.
-    expect(attachmentRow!.entity_type).toBe('attachment');
-    expect(customerRow!.entity_type).toBe('customer');
-    expect(attachmentRow!.entity_type).not.toBe(customerRow!.entity_type);
   });
 
   // -------------------------------------------------------------------
@@ -399,34 +367,9 @@ describe('Attachment audit contract (AC-427)', () => {
   });
 });
 
-// ---------------------------------------------------------------------
-// AC-240 — schema-level audit exclusion for wrappedDek / wrappedThumbDek
-//
-// Drives the full `attachment:add` (complete) → `attachment:hide`
-// (DELETE) → `attachment:restore` flow and asserts each resulting
-// `audit_log` row's `payload` JSON contains NEITHER the column names
-// `wrappedDek` / `wrappedThumbDek` NOR the actual envelope bytes for the
-// row. The schema-level mechanism (declarative column tag) is the
-// implementation — this test is the AC consumer pinning the contract.
-//
-// The seeded row carries fixture wrapped envelopes set via direct INSERT
-// so the test can inspect them on the audit-log read. A regression
-// could leak the bytes either by name (column appears in payload) or by
-// value (the literal envelope bytes appear in some other field). Pin
-// both — a malicious `payload` shape that smuggles the envelope under
-// a different field name would still trip the bytes-by-value branch.
-// ---------------------------------------------------------------------
-
-describe('AC-240: wrapped-DEK columns never appear in audit payloads', () => {
+describe('Attachment audit entries and the wrapped keys', () => {
   let ownerToken: string;
   let projectId: string;
-
-  const FIXTURE_WRAPPED_DEK = Buffer.from('sentinel-original-envelope-bytes-do-not-leak').toString(
-    'base64',
-  );
-  const FIXTURE_WRAPPED_THUMB_DEK = Buffer.from(
-    'sentinel-thumbnail-envelope-bytes-do-not-leak',
-  ).toString('base64');
 
   beforeAll(async () => {
     await startApp();
@@ -438,164 +381,51 @@ describe('AC-240: wrapped-DEK columns never appear in audit payloads', () => {
     await stopApp();
   });
 
-  /**
-   * Read every audit_log row for a given entity id and return the
-   * `payload` JSON serialised back to a string — easier to grep for
-   * forbidden tokens than to walk the JSON tree (and it catches both
-   * shape-level and value-level leaks in one pass).
-   */
-  async function fetchAuditPayloadStrings(entityId: string): Promise<string[]> {
+  it('AC-240: no entry of an attachment carries a wrapped key — complete, hide, restore, purge', async () => {
+    // A photo has both keys.
+    const attachmentId = await stageAndComplete(ownerToken, projectId, photoInitBody());
+    const url = `/api/projects/${projectId}/attachments/${attachmentId}`;
     const { db, pool } = createDatabase();
     try {
-      const res = await db.execute(
-        sql`SELECT payload FROM audit_log WHERE entity_id = ${entityId} ORDER BY created_at ASC`,
-      );
-      return (res.rows as { payload: unknown }[]).map((r) => JSON.stringify(r.payload));
+      const keys = (
+        await db.execute(
+          sql`SELECT wrapped_dek, wrapped_thumb_dek FROM attachments WHERE id = ${attachmentId}`,
+        )
+      ).rows[0] as { wrapped_dek: string; wrapped_thumb_dek: string };
+      expect(keys.wrapped_dek.length).toBeGreaterThan(0);
+      expect(keys.wrapped_thumb_dek.length).toBeGreaterThan(0);
+
+      expect((await authDelete(ownerToken, url)).statusCode).toBe(204);
+      expect((await authPost(ownerToken, `${url}/restore`)).statusCode).toBe(200);
+      expect((await authDelete(ownerToken, url)).statusCode).toBe(204);
+      await runAttachmentHiddenReaper({
+        db,
+        logger: { info: () => {}, error: () => {} },
+        ttlMinutes: 1,
+        now: new Date(Date.now() + 2 * 60_000),
+      });
+
+      const entries = (
+        await db.execute(
+          sql`SELECT action, payload FROM audit_log WHERE entity_id = ${attachmentId} ORDER BY created_at`,
+        )
+      ).rows as { action: string; payload: unknown }[];
+      expect(entries.map((e) => e.action)).toEqual([
+        'attachment:add',
+        'attachment:hide',
+        'attachment:restore',
+        'attachment:hide',
+        'attachment:purge',
+      ]);
+      for (const { action, payload } of entries) {
+        const json = JSON.stringify(payload);
+        // By name in either spelling, and by value under any name.
+        expect(json, action).not.toMatch(/wrapped_?(thumb_?)?dek/i);
+        expect(json, action).not.toContain(keys.wrapped_dek);
+        expect(json, action).not.toContain(keys.wrapped_thumb_dek);
+      }
     } finally {
       await pool.end();
-    }
-  }
-
-  /** Assert no audit-log row for `entityId` leaks either by name or by value. */
-  async function assertNoLeak(entityId: string): Promise<void> {
-    const payloads = await fetchAuditPayloadStrings(entityId);
-    expect(payloads.length).toBeGreaterThan(0); // sanity — a write happened
-    for (const p of payloads) {
-      // Column names — direct JSON.stringify-shape leak.
-      expect(p).not.toContain('wrappedDek');
-      expect(p).not.toContain('wrappedThumbDek');
-      // snake_case shape — DB-row mirror leak (a regression that
-      // serialised the row directly would surface the snake_case
-      // form too).
-      expect(p).not.toContain('wrapped_dek');
-      expect(p).not.toContain('wrapped_thumb_dek');
-      // The actual envelope bytes for the row — a smuggled-under-
-      // a-different-name leak still trips here.
-      expect(p).not.toContain(FIXTURE_WRAPPED_DEK);
-      expect(p).not.toContain(FIXTURE_WRAPPED_THUMB_DEK);
-    }
-  }
-
-  it('attachment:add (complete) audit row does not carry wrappedDek by name or by bytes', async () => {
-    // The `attachment:add` row is written at complete, not init (AC-427),
-    // so drive the full init→stage→complete flow via the shared helper
-    // to produce it. The route wraps the DEK server-side; AC-240 pins
-    // that the wrapped envelope must NOT surface in the audit payload —
-    // by column name OR by its literal bytes. We pin both shape (no
-    // column name) AND bytes (the row's actual wrapped_dek /
-    // wrapped_thumb_dek must not appear in any audit row for the entity).
-    const attachmentId = await stageAndComplete(
-      ownerToken,
-      projectId,
-      photoInitBody({ fileName: 'audit-complete.jpg', label: 'foto' }),
-    );
-
-    // Read the row's actual wrapped envelopes (a photo populates both
-    // original + thumbnail) for the bytes-by-value check.
-    const { db, pool } = createDatabase();
-    let actualWrappedDek: string;
-    let actualWrappedThumbDek: string;
-    try {
-      const res = await db.execute(
-        sql`SELECT wrapped_dek, wrapped_thumb_dek FROM attachments WHERE id = ${attachmentId}`,
-      );
-      const r = res.rows[0] as { wrapped_dek: string; wrapped_thumb_dek: string };
-      actualWrappedDek = r.wrapped_dek;
-      actualWrappedThumbDek = r.wrapped_thumb_dek;
-    } finally {
-      await pool.end();
-    }
-    expect(actualWrappedDek.length).toBeGreaterThan(0);
-    expect(actualWrappedThumbDek.length).toBeGreaterThan(0);
-
-    const payloads = await fetchAuditPayloadStrings(attachmentId);
-    expect(payloads.length).toBe(1); // exactly one attachment:add row
-    for (const p of payloads) {
-      expect(p).not.toContain('wrappedDek');
-      expect(p).not.toContain('wrappedThumbDek');
-      expect(p).not.toContain('wrapped_dek');
-      expect(p).not.toContain('wrapped_thumb_dek');
-      // The literal envelope bytes for THIS row (defence against a
-      // smuggle-under-another-name regression).
-      expect(p).not.toContain(actualWrappedDek);
-      expect(p).not.toContain(actualWrappedThumbDek);
-    }
-  });
-
-  it('attachment:hide (DELETE) audit row does not carry wrappedDek by name or by bytes', async () => {
-    // Seed a ready row directly with the FIXTURE wrapped envelopes so
-    // the bytes-by-value check has a deterministic target.
-    const attachmentId = crypto.randomUUID();
-    const { db, pool } = createDatabase();
-    try {
-      await db.execute(sql`
-        INSERT INTO attachments
-          (id, project_id, status, kind, label, filename, mime_type, size_bytes,
-           ciphertext_size_bytes,
-           original_key, thumb_key, has_thumbnail,
-           wrapped_dek, wrapped_thumb_dek, wrapped_dek_version, created_by)
-        VALUES (${attachmentId}, ${projectId}, 'ready', 'binary', 'angebot',
-                'audit-hide.pdf', 'application/pdf', 1234,
-                1234,
-                ${`attachments/${projectId}/${attachmentId}.orig`}, NULL, FALSE,
-                ${FIXTURE_WRAPPED_DEK}, NULL, 1, NULL)
-      `);
-    } finally {
-      await pool.end();
-    }
-
-    const res = await authDelete(
-      ownerToken,
-      `/api/projects/${projectId}/attachments/${attachmentId}`,
-    );
-    expect(res.statusCode).toBeLessThan(300);
-
-    await assertNoLeak(attachmentId);
-  });
-
-  it('attachment:restore audit row does not carry wrappedDek by name or by bytes', async () => {
-    // Seed a hidden photo row (so both wrappedDek AND wrappedThumbDek
-    // are populated) with FIXTURE envelopes. Drive restore. Inspect.
-    const attachmentId = crypto.randomUUID();
-    const { db, pool } = createDatabase();
-    try {
-      await db.execute(sql`
-        INSERT INTO attachments
-          (id, project_id, status, kind, label, filename, mime_type, size_bytes,
-           ciphertext_size_bytes, ciphertext_thumb_size_bytes,
-           original_key, thumb_key, has_thumbnail,
-           wrapped_dek, wrapped_thumb_dek, wrapped_dek_version,
-           version_id, thumb_version_id, hidden_at, created_by)
-        VALUES (${attachmentId}, ${projectId}, 'hidden', 'photo', 'foto',
-                'audit-restore.jpg', 'image/jpeg', 5000,
-                5000, 1000,
-                ${`attachments/${projectId}/${attachmentId}.orig`},
-                ${`attachments/${projectId}/${attachmentId}.thumb`}, TRUE,
-                ${FIXTURE_WRAPPED_DEK}, ${FIXTURE_WRAPPED_THUMB_DEK}, 1,
-                'fake-version-id', 'fake-thumb-version-id', NOW(), NULL)
-      `);
-    } finally {
-      await pool.end();
-    }
-
-    // Drive restore. The route may surface a 5xx because the storage
-    // copyFromVersion call fails on the fake version-id; the audit
-    // contract under AC-240 is whether the audit row (if written)
-    // leaks the envelope. If restore fails before the audit write, the
-    // assertion still holds (no audit row, no leak); the failure-mode
-    // assertion lives in attachments-routes.test.ts.
-    await authPost(ownerToken, `/api/projects/${projectId}/attachments/${attachmentId}/restore`);
-
-    // For every audit row that DID land (init wasn't called here, so
-    // we only see hide/restore rows if any committed), assert no leak.
-    const payloads = await fetchAuditPayloadStrings(attachmentId);
-    for (const p of payloads) {
-      expect(p).not.toContain('wrappedDek');
-      expect(p).not.toContain('wrappedThumbDek');
-      expect(p).not.toContain('wrapped_dek');
-      expect(p).not.toContain('wrapped_thumb_dek');
-      expect(p).not.toContain(FIXTURE_WRAPPED_DEK);
-      expect(p).not.toContain(FIXTURE_WRAPPED_THUMB_DEK);
     }
   });
 });

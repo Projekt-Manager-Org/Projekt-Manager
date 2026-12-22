@@ -255,9 +255,9 @@ export async function mutateInTx<T>(
  * call site.
  */
 export type AuditExemption =
-  /** AC-407: an upload that never completes records no audit entry. */
+  /** AC-623: an upload that never completes records no audit entry. */
   | 'pending-upload'
-  /** AC-407, AC-408: the reaper removes those uploads, still unaudited. */
+  /** AC-408, AC-623: the reaper removes those uploads, still unaudited. */
   | 'orphan-reap'
   /** AC-623: sign-ins are not audited. */
   | 'last-login'

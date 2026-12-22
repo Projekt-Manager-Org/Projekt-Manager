@@ -187,7 +187,7 @@ export function ProjectDetailPage() {
   // Archived projects are returned by GET as a regular 200 with
   // `deleted: true`. The page renders them in preview mode: every
   // editable surface is forced read-only and mutation affordances
-  // collapse to the purge action. AC-499 immutability is enforced
+  // collapse to the purge action. AC-826 immutability is enforced
   // server-side regardless, but suppressing the controls keeps the
   // user from staring at a button that always 404s.
   const isArchived = project.deleted;

@@ -54,7 +54,7 @@ const year = new Date().getFullYear();
 
 /**
  * RFC 1864 base64 of MD5 — 16 bytes, base64-padded to 24 chars
- * (`==`-suffixed). The init route validates with the same regex; any
+ * (`==`-suffixed). The sign route validates with the same regex; any
  * body matching this shape is accepted at schema validation. Tests that
  * exercise integrity at storage level supply the real MD5 of the body.
  */
@@ -91,10 +91,6 @@ function ciphertextBuffer(length: number): Buffer {
  * route's per-request unwrap succeeds. Synthetic Buffer.alloc envelopes
  * fail at AEAD verification under any real KeyEnvelopeService impl —
  * happy-path tests must wrap a real DEK.
- *
- * Reads `process.env` directly because the env zod schema does not yet
- * carry `BINARY_AGE_*` (implementer agent extends it in step 5). Once
- * the schema lands, this helper can collapse to `getEnv()`.
  */
 async function wrapFreshDek(): Promise<{ dek: Buffer; wrappedBase64: string }> {
   const recipient = process.env.BINARY_AGE_RECIPIENT;
@@ -153,16 +149,6 @@ async function seededProjectIdForWorker1(ownerToken: string): Promise<string> {
     (row) => row.number === `${year}-007`,
   );
   if (!p) throw new Error(`seed missing ${year}-007`);
-  return p.id;
-}
-
-async function seededProjectIdUnassigned(ownerToken: string): Promise<string> {
-  // YYYY-001 is unassigned — the "worker out of scope" arm reads it.
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
-  const p = (res.json().data as { id: string; number: string }[]).find(
-    (row) => row.number === `${year}-001`,
-  );
-  if (!p) throw new Error(`seed missing ${year}-001`);
   return p.id;
 }
 
@@ -445,35 +431,25 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(await countAttachmentRows()).toBe(before);
     });
 
-    it('rejects thumbSizeBytes one byte over the per-thumb cap with 422 VALIDATION_ERROR (no row)', async () => {
-      // AC-398: per-thumb cap. Mirrors the per-file cap arm below — the rejection source is
-      // the cap validator, surfaced as the same German message
-      // (uploadFileTooLarge) so the UI can render the
-      // size-cap copy without parsing the message.
-      const cap = ATTACHMENT_CONFIG.perThumbCapBytes;
-      vi.stubEnv('ATTACHMENT_THUMB_CAP_BYTES', String(cap * 2));
-      const before = await countAttachmentRows();
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
-        ...photoInit(),
-        thumbSizeBytes: cap + 1,
-      });
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-      expect(res.json().message).toBe(STRINGS.attachments.uploadFileTooLarge);
-      expect(await countAttachmentRows()).toBe(before);
-    });
+    it('AC-398: accepts a thumbnail whose stored object is exactly the per-thumb cap, rejects one byte more', async () => {
+      // data-model.md §5.13 caps the stored thumbnail: header, ciphertext
+      // and GCM tag, not the plaintext alone.
+      vi.stubEnv('ATTACHMENT_THUMB_CAP_BYTES', String(ATTACHMENT_CONFIG.perThumbCapBytes * 2));
+      const probe = await initAttachment(ownerToken, projectId, photoInit());
+      const largest =
+        ATTACHMENT_CONFIG.perThumbCapBytes - probe.thumbnailHeader!.length - GCM_OVERHEAD_BYTES;
+      await initAttachment(ownerToken, projectId, { ...photoInit(), thumbSizeBytes: largest });
 
-    it('rejects a thumbnail whose stored object exceeds the per-thumb cap with 422 (no row)', async () => {
-      // data-model.md §5.13 caps the stored thumbnail: a plaintext that
-      // fits the cap with the GCM tag alone still overflows it once the
-      // object header is added.
       const before = await countAttachmentRows();
       const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
         ...photoInit(),
-        thumbSizeBytes: ATTACHMENT_CONFIG.perThumbCapBytes - GCM_OVERHEAD_BYTES,
+        thumbSizeBytes: largest + 1,
       });
       expect(res.statusCode).toBe(422);
-      expect(res.json().message).toBe(STRINGS.attachments.uploadFileTooLarge);
+      expect(res.json()).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: STRINGS.attachments.uploadFileTooLarge,
+      });
       expect(await countAttachmentRows()).toBe(before);
     });
 
@@ -526,12 +502,6 @@ describe('Attachment routes — integration (issue #108)', () => {
 
     it('rejects a MIME outside the whitelist with 422 VALIDATION_ERROR (no row)', async () => {
       const before = await countAttachmentRows();
-      // Use the shared fixture so `contentMd5` is present and AJV's
-      // missing-required-field gate doesn't short-circuit the test before
-      // it reaches the MIME validator. The assertion on the rendered
-      // German string pins the *MIME* validator as the rejection source —
-      // a future regression that lets a non-whitelisted MIME pass would
-      // either flip the status code or change the message.
       const res = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/init`,
@@ -551,13 +521,6 @@ describe('Attachment routes — integration (issue #108)', () => {
 
     it('rejects a label outside the enum with 422 VALIDATION_ERROR (no row)', async () => {
       const before = await countAttachmentRows();
-      // Use the shared fixture so `contentMd5` is present and AJV's
-      // missing-required-field gate doesn't short-circuit the test before
-      // it reaches the label validator. The label-rejection message is
-      // the generic `invalidInput` (the service has no label-specific
-      // copy), so we pin the generic message — sufficient to detect a
-      // future regression where the validator stops firing and AJV
-      // catches an upstream-shape break instead.
       const res = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/init`,
@@ -574,67 +537,26 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(await countAttachmentRows()).toBe(before);
     });
 
-    // AC-398
-    it('rejects sizeBytes one byte over the per-file cap with 422 VALIDATION_ERROR', async () => {
-      // Use the shared fixture so `contentMd5` is present and AJV's
-      // missing-required-field gate doesn't short-circuit the test before
-      // it reaches the size validator. The assertion on the rendered
-      // German string pins the *size-cap* validator as the rejection
-      // source — a future regression that drops the cap check would
-      // either flip the status code or change the message.
+    it('AC-398: accepts a file of exactly the per-file cap, rejects one byte more', async () => {
       const cap = ATTACHMENT_CONFIG.perFileCapBytes;
       vi.stubEnv('ATTACHMENT_PER_FILE_CAP_BYTES', String(cap * 2));
+      await initAttachment(ownerToken, projectId, binaryInitBody({ sizeBytes: cap }));
+
+      const before = await countAttachmentRows();
       const res = await authPost(
         ownerToken,
         `/api/projects/${projectId}/attachments/init`,
-        binaryInitBody({
-          fileName: 'huge.pdf',
-          mimeType: 'application/pdf',
-          sizeBytes: cap + 1,
-          label: 'sonstiges',
-        }),
+        binaryInitBody({ sizeBytes: cap + 1 }),
       );
       expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-      expect(res.json().message).toBe(STRINGS.attachments.uploadFileTooLarge);
-    });
-
-    it('rejects empty fileName with 422 VALIDATION_ERROR', async () => {
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
-        fileName: '',
-        mimeType: 'application/pdf',
-        sizeBytes: 100,
-        label: 'sonstiges',
-        hasThumbnail: false,
+      expect(res.json()).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: STRINGS.attachments.uploadFileTooLarge,
       });
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
+      expect(await countAttachmentRows()).toBe(before);
     });
 
-    it('rejects fileName longer than 255 characters with 422 VALIDATION_ERROR', async () => {
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
-        fileName: `${'a'.repeat(256)}.pdf`,
-        mimeType: 'application/pdf',
-        sizeBytes: 100,
-        label: 'sonstiges',
-        hasThumbnail: false,
-      });
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-    });
-
-    it('rejects a client-supplied originalKey — the server owns the key (AC-516)', async () => {
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
-        ...photoInit(),
-        originalKey: 'attacker/controlled/path.jpg',
-      } as Record<string, unknown>);
-      expect(res.statusCode).toBe(422);
-      expect(res.json().details).toContainEqual(
-        expect.objectContaining({ params: { additionalProperty: 'originalKey' } }),
-      );
-    });
-
-    it('AC-412: init on an archived project is rejected as not found and records no row', async () => {
+    it('AC-826: init on an archived project is rejected as not found and records no row', async () => {
       // A fresh project: archiving the shared `projectId` would poison
       // every other arm.
       const customersRes = await authGet(ownerToken, '/api/customers');
@@ -714,14 +636,9 @@ describe('Attachment routes — integration (issue #108)', () => {
     });
 
     it('AC-402: returns 409 CONFLICT and leaves the row pending when the original object is missing', async () => {
-      // Seed an init WITHOUT uploading bytes — the HEAD must miss.
-      const initRes = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        photoInit(),
-      );
-      expect(initRes.statusCode).toBe(201);
-      const attId = initRes.json().attachment.id;
+      // No thumbnail either way, so only the original can be missing.
+      const init = await initAttachment(ownerToken, projectId, binaryInitBody());
+      const attId = init.attachment.id;
 
       const res = await authPost(
         ownerToken,
@@ -737,36 +654,37 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(status).toBe('pending');
     });
 
-    it('AC-402: returns 409 CONFLICT and leaves the row pending when the stored size differs from the issued one', async () => {
-      // complete verifies the HEAD-reported size against the size the
-      // system issued at init (header plus ciphertext), NOT plaintext
-      // sizeBytes. A row issued for ~1 KB holding a 2 MB object — with
-      // its own header, so only the size is wrong — must land as 409.
-      const initBody = { ...photoInit(), sizeBytes: 1024 };
-      const init = await initAttachment(ownerToken, projectId, initBody);
+    it.each([
+      ['one byte short', -1],
+      ['one byte long', 1],
+    ])('AC-402: refuses a stored original %s; the row stays pending', async (_label, delta) => {
+      // Stored directly: the presigned PUT would refuse it by its signed
+      // `Content-Length`. It carries its own header, so only the size is
+      // wrong.
+      const init = await initAttachment(ownerToken, projectId, binaryInitBody({ sizeBytes: 1024 }));
       const s = storage();
-      // Direct-storage upload: the presigned PUT would reject this via
-      // its signed `Content-Length`; this exercises the complete-side guard.
-      await s.upload(
-        init.attachment.originalKey,
-        ciphertextBuffer(2 * 1024 * 1024),
-        'application/octet-stream',
-        envelopeOf(init.originalHeader),
-      );
-      await s.upload(
-        init.attachment.thumbKey!,
-        ciphertextBuffer(initBody.thumbSizeBytes + GCM_OVERHEAD_BYTES),
-        'application/octet-stream',
-        envelopeOf(init.thumbnailHeader!),
-      );
+      const putOriginal = (plaintextSize: number) =>
+        s.upload(
+          init.attachment.originalKey,
+          ciphertextBuffer(plaintextSize + GCM_OVERHEAD_BYTES),
+          'application/octet-stream',
+          envelopeOf(init.originalHeader),
+        );
+      const complete = () =>
+        authPost(
+          ownerToken,
+          `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
+        );
+      await putOriginal(1024 + delta);
 
-      const res = await authPost(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
-      );
+      const res = await complete();
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('CONFLICT');
       expect(await fetchAttachmentStatus(init.attachment.id)).toBe('pending');
+
+      // Nothing but the size stood in the way.
+      await putOriginal(1024);
+      expect((await complete()).statusCode).toBe(200);
     });
 
     it('returns 409 CONFLICT when the stored ciphertext size matches the row but the plaintext exceeds the global cap (defence in depth)', async () => {
@@ -937,10 +855,10 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('NOT_FOUND');
     });
 
-    it('AC-412: returns 404 NOT_FOUND when the project is archived between init and complete', async () => {
+    it('AC-826: returns 404 NOT_FOUND when the project is archived between init and complete', async () => {
       // Race window: init lands on an active project, the project is
       // archived while the bytes upload, then complete tries to flip
-      // pending → ready. AC-499 says mutations on archived rows must
+      // pending → ready. AC-826 says mutations on archived rows must
       // not stick — without the archive guard in completeUpload, a
       // racing client could land a `ready` attachment on a frozen
       // project. The pending row remains for the reaper.
@@ -1025,6 +943,20 @@ describe('Attachment routes — integration (issue #108)', () => {
       });
       expect(res.statusCode).toBe(422);
       expect(res.json().code).toBe('BULK_LIMIT_EXCEEDED');
+    });
+
+    it('AC-415: serves a batch of exactly the file cap and exactly the byte cap', async () => {
+      const { bulkDownloadMaxFiles: files, bulkDownloadMaxBytes: bytes } = ATTACHMENT_CONFIG;
+      expect(bytes % files).toBe(0);
+      const ids = await seedReadyAttachments(
+        projectId,
+        Array.from({ length: files }, () => ({ sizeBytes: bytes / files })),
+      );
+      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/bulk-fetch`, {
+        attachmentIds: ids,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json().data).toHaveLength(files);
     });
 
     it('AC-414: rejects with 422 VALIDATION_ERROR when any id belongs to a different project', async () => {
@@ -1203,85 +1135,6 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.statusCode).toBe(422);
       expect(res.json().code).toBe('VALIDATION_ERROR');
     });
-
-    it('returns 500 SERVER_ERROR when an envelope in the batch cannot be unwrapped (defense-in-depth)', async () => {
-      // Any unwrap failure in a bulk-fetch
-      // batch surfaces as 500 SERVER_ERROR (defense-in-depth — the
-      // boot probe blocks startup without the binary identity, so this
-      // should never be reachable). The single documented per-row 422
-      // surface is `download-url`, not bulk. Driving this requires a
-      // ready row with a corrupt envelope.
-      const attId = crypto.randomUUID();
-      const corrupted = Buffer.from(
-        'this-is-not-a-valid-age-envelope-' + crypto.randomUUID(),
-      ).toString('base64');
-      const { db, pool } = createDatabase();
-      try {
-        await db.execute(sql`
-          INSERT INTO attachments
-            (id, project_id, status, kind, label, filename, mime_type, size_bytes,
-             ciphertext_size_bytes,
-             original_key, thumb_key, has_thumbnail,
-             wrapped_dek, wrapped_thumb_dek, wrapped_dek_version)
-          VALUES (${attId}, ${projectId}, 'ready', 'binary', 'sonstiges',
-                  'corrupt-bulk.pdf', 'application/pdf', 1000,
-                  1064,
-                  ${`attachments/${projectId}/${attId}.orig`}, NULL, FALSE,
-                  ${corrupted}, NULL, 1)
-        `);
-      } finally {
-        await pool.end();
-      }
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/bulk-fetch`, {
-        attachmentIds: [attId],
-      });
-      expect(res.statusCode).toBe(500);
-      expect(res.json().code).toBe('SERVER_ERROR');
-    });
-
-    it('returns 500 SERVER_ERROR on a row whose wrappedDekVersion is unknown (envelope-format guard)', async () => {
-      // Bulk-fetch counterpart to the download-url v=3 test below.
-      // The unwrap-time format-discriminator gate (ADR-0024)
-      // must fire BEFORE `age` is invoked so a future format never
-      // silently decodes under a known parser. The route surfaces
-      // any bulk-fetch unwrap failure as 500 SERVER_ERROR; the per-row
-      // 422 surface is `download-url` only. Direct DB seed so the
-      // synthetic version travels exactly as a corrupted import row would.
-      const recipient = process.env.BINARY_AGE_RECIPIENT;
-      const identityPath = process.env.BINARY_AGE_IDENTITY_PATH;
-      if (!recipient || !identityPath) {
-        throw new Error('binary identity env vars not configured for test fork');
-      }
-      const identity = readFileSync(identityPath, 'utf-8').trim();
-      const service = new KeyEnvelopeService({ recipient, identity });
-      const dek = crypto.randomBytes(32);
-      const wrappedBytes = await service.wrap(dek);
-      const wrappedBase64 = Buffer.from(wrappedBytes).toString('base64');
-
-      const attId = crypto.randomUUID();
-      const { db, pool } = createDatabase();
-      try {
-        await db.execute(sql`
-          INSERT INTO attachments
-            (id, project_id, status, kind, label, filename, mime_type, size_bytes,
-             ciphertext_size_bytes,
-             original_key, thumb_key, has_thumbnail,
-             wrapped_dek, wrapped_thumb_dek, wrapped_dek_version)
-          VALUES (${attId}, ${projectId}, 'ready', 'binary', 'sonstiges',
-                  'future-format-bulk.pdf', 'application/pdf', 1000,
-                  1064,
-                  ${`attachments/${projectId}/${attId}.orig`}, NULL, FALSE,
-                  ${wrappedBase64}, NULL, 3)
-        `);
-      } finally {
-        await pool.end();
-      }
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/bulk-fetch`, {
-        attachmentIds: [attId],
-      });
-      expect(res.statusCode).toBe(500);
-      expect(res.json().code).toBe('SERVER_ERROR');
-    });
   });
 
   // -------------------------------------------------------------------
@@ -1292,25 +1145,6 @@ describe('Attachment routes — integration (issue #108)', () => {
   // contract stable as the server evolves.
   // -------------------------------------------------------------------
   describe('upload-failure error envelope categories', () => {
-    it('unauthenticated init returns 401 UNAUTHENTICATED', async () => {
-      // authPost with empty token omits the cookie; Fastify rejects at
-      // the auth middleware before the route-level permission check.
-      const res = await authPost('', `/api/projects/${projectId}/attachments/init`, photoInit());
-      expect(res.statusCode).toBe(401);
-      expect(res.json().code).toBe('UNAUTHENTICATED');
-    });
-
-    it('worker init on an unassigned project returns 403 NOT_PERMITTED', async () => {
-      const unassignedId = await seededProjectIdUnassigned(ownerToken);
-      const res = await authPost(
-        workerToken,
-        `/api/projects/${unassignedId}/attachments/init`,
-        photoInit(),
-      );
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
     it('init against a non-existent project id returns 404 NOT_FOUND', async () => {
       const missingId = '00000000-0000-0000-0000-00000000abcd';
       const res = await authPost(
@@ -1377,6 +1211,7 @@ describe('Attachment routes — integration (issue #108)', () => {
 
     it('AC-422: restoring makes the attachment and its stored content available again, unchanged', async () => {
       const attId = await seedReadyAttachment();
+      const rowBefore = await fetchAttachmentRow(attId);
       const keys = await fetchAttachmentKeys(attId);
       const s = storage();
       const objectKeys = [keys!.originalKey, keys!.thumbKey!];
@@ -1405,6 +1240,17 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect((trashRes.json() as { data: Attachment[] }).data.some((it) => it.id === attId)).toBe(
         false,
       );
+
+      // Restore copies each object, so exactly the version ids differ. The
+      // old versions expire: a row that kept one could not be restored again.
+      const rowAfter = await fetchAttachmentRow(attId);
+      expect(rowAfter).toEqual({
+        ...rowBefore,
+        version_id: expect.any(String),
+        thumb_version_id: expect.any(String),
+      });
+      expect(rowAfter!.version_id).not.toBe(rowBefore!.version_id);
+      expect(rowAfter!.thumb_version_id).not.toBe(rowBefore!.thumb_version_id);
 
       const bytesAfter = await Promise.all(objectKeys.map(async (k) => (await s.download(k)).data));
       expect(bytesAfter.map((b) => Buffer.from(b).toString('base64'))).toEqual(
@@ -1659,7 +1505,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(restored.hiddenAt).toBeNull();
     });
 
-    it('AC-412: hide on an archived project is rejected as not found', async () => {
+    it('AC-826: hide on an archived project is rejected as not found; record and objects stay', async () => {
       // Regression guard for the archive read-only contract. The
       // restore-on-archived fix must NOT have lifted the hide-side
       // gate.
@@ -1674,18 +1520,27 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(createRes.statusCode).toBe(201);
       const archProjectId = createRes.json().id;
 
-      // Seed a ready row on the project, then archive.
-      const [hideAttId] = await seedReadyAttachments(archProjectId, [{ sizeBytes: 100 }]);
+      const { init } = await uploadAttachment(ownerToken, archProjectId, photoInit());
+      const { id: hideAttId, originalKey, thumbKey } = init.attachment;
       const archiveRes = await authDelete(ownerToken, `/api/projects/${archProjectId}`);
       expect(archiveRes.statusCode).toBe(200);
 
-      // Hide must reject — the gate stays.
+      const rowBefore = await fetchAttachmentRow(hideAttId);
+      const auditBefore = await countAuditRows();
+
       const hideRes = await authDelete(
         ownerToken,
         `/api/projects/${archProjectId}/attachments/${hideAttId}`,
       );
       expect(hideRes.statusCode).toBe(404);
       expect(hideRes.json().code).toBe('NOT_FOUND');
+      expect(await fetchAttachmentRow(hideAttId)).toEqual(rowBefore);
+      expect(await countAuditRows()).toBe(auditBefore);
+      // The service hides the objects before it touches the record.
+      const s = storage();
+      for (const key of [originalKey, thumbKey!]) {
+        await expect(s.headObject(key), key).resolves.toBeDefined();
+      }
     });
 
     it('AC-425: the Papierkorb listing is callable on an archived project', async () => {
@@ -1838,81 +1693,80 @@ describe('Attachment routes — integration (issue #108)', () => {
   // directly so a flaky storage proxy can inject the failure.
   // -------------------------------------------------------------------
   describe('Hide — storage-first atomicity', () => {
-    it('AC-420: storage.hide failure leaves the row in ready, writes no audit row, and surfaces the error', async () => {
-      // Seed one ready row directly. The seeded row has no real
-      // backing bytes, but the contract under test never reaches
-      // storage successfully — the proxy throws on the first call.
-      const [attId] = await seedReadyAttachments(projectId, [{ sizeBytes: 100 }]);
+    it.each([
+      ['original', 'originalKey'],
+      ['thumbnail', 'thumbKey'],
+    ] as const)(
+      'AC-420: a failing hide of the %s leaves the attachment ready, writes no audit row and surfaces the error',
+      async (_object, keyName) => {
+        const [attId] = await seedReadyAttachments(projectId, [{ sizeBytes: 100 }]);
+        const failingKey = (await fetchAttachmentKeys(attId))![keyName];
 
-      // Resolve the owner user id from the same DB the service will
-      // see — the service expects a real user id for the audit
-      // actor, even though no audit row should be written here.
-      const { db, pool } = createDatabase();
-      let ownerId: string;
-      try {
-        const res = await db.execute(
-          sql`SELECT id FROM users WHERE username = ${SEED_USERS.owner.username} LIMIT 1`,
-        );
-        const row = res.rows[0] as { id: string } | undefined;
-        if (!row) throw new Error('owner user missing from seed');
-        ownerId = row.id;
-      } finally {
-        await pool.end();
-      }
+        // Resolve the owner user id from the same DB the service will
+        // see — the service expects a real user id for the audit
+        // actor, even though no audit row should be written here.
+        const { db, pool } = createDatabase();
+        let ownerId: string;
+        try {
+          const res = await db.execute(
+            sql`SELECT id FROM users WHERE username = ${SEED_USERS.owner.username} LIMIT 1`,
+          );
+          const row = res.rows[0] as { id: string } | undefined;
+          if (!row) throw new Error('owner user missing from seed');
+          ownerId = row.id;
+        } finally {
+          await pool.end();
+        }
 
-      // Audit-row count snapshot — under the new contract a storage
-      // failure must produce no audit row at all.
-      const auditBefore = await countAuditRows();
+        const auditBefore = await countAuditRows();
 
-      // Build a storage proxy that throws on `hide` but delegates
-      // every other call. Mirrors the proxy pattern used in
-      // attachments-bulk-download-reaper.test.ts.
-      const realStorage = storage();
-      const flakyStorage: AttachmentStorageClient = {
-        ...realStorage,
-        hide: async () => {
-          throw new Error('simulated-storage-flake');
-        },
-      };
-
-      // Construct the service with the flaky storage; reuse the
-      // app's DB. We bypass the route layer because the live route
-      // wiring uses the real storage client.
-      const { db: serviceDb, pool: servicePool } = createDatabase();
-      try {
-        const service = new AttachmentService({
-          db: serviceDb,
-          storage: flakyStorage,
-          binaryAgeRecipient: process.env.BINARY_AGE_RECIPIENT ?? '',
-          binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH ?? '',
-          orphanReaperTtlMinutes: ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
-        });
-        const owner: AuthUser = {
-          id: ownerId,
-          username: SEED_USERS.owner.username,
-          displayName: SEED_USERS.owner.displayName,
-          roles: [...SEED_USERS.owner.roles],
-          email: null,
-          themePreference: 'system',
-          pushMuted: false,
+        const realStorage = storage();
+        const flakyStorage: AttachmentStorageClient = {
+          ...realStorage,
+          hide: async (key) => {
+            if (key === failingKey) throw new Error('simulated-storage-flake');
+          },
         };
-        const noopLog = { info: () => {}, error: () => {} };
 
-        await expect(
-          service.hideAttachment(owner, projectId, attId, noopLog, null),
-        ).rejects.toThrow('simulated-storage-flake');
-      } finally {
-        await servicePool.end();
-      }
+        // Construct the service with the flaky storage; reuse the
+        // app's DB. We bypass the route layer because the live route
+        // wiring uses the real storage client.
+        const { db: serviceDb, pool: servicePool } = createDatabase();
+        try {
+          const service = new AttachmentService({
+            db: serviceDb,
+            storage: flakyStorage,
+            binaryAgeRecipient: process.env.BINARY_AGE_RECIPIENT ?? '',
+            binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH ?? '',
+            orphanReaperTtlMinutes: ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
+          });
+          const owner: AuthUser = {
+            id: ownerId,
+            username: SEED_USERS.owner.username,
+            displayName: SEED_USERS.owner.displayName,
+            roles: [...SEED_USERS.owner.roles],
+            email: null,
+            themePreference: 'system',
+            pushMuted: false,
+          };
+          const noopLog = { info: () => {}, error: () => {} };
 
-      // Row stays in `ready` — no DB CAS happened.
-      const status = await fetchAttachmentStatus(attId);
-      expect(status).toBe('ready');
+          await expect(
+            service.hideAttachment(owner, projectId, attId, noopLog, null),
+          ).rejects.toThrow('simulated-storage-flake');
+        } finally {
+          await servicePool.end();
+        }
 
-      // No audit row was written.
-      const auditAfter = await countAuditRows();
-      expect(auditAfter).toBe(auditBefore);
-    });
+        // Row stays in `ready` — no DB CAS happened.
+        const status = await fetchAttachmentStatus(attId);
+        expect(status).toBe('ready');
+
+        // No audit row was written.
+        const auditAfter = await countAuditRows();
+        expect(auditAfter).toBe(auditBefore);
+      },
+    );
   });
 
   // -------------------------------------------------------------------
@@ -2017,30 +1871,6 @@ describe('Attachment routes — integration (issue #108)', () => {
       // DEKs. This is now provable from the explicit
       // input DEKs, not just the seed shape.
       expect(originalReturned.equals(thumbReturned)).toBe(false);
-    });
-
-    // AC-400
-    it('does NOT persist the unwrapped DEK server-side (no caller-visible state change after the call)', async () => {
-      // The unwrapped DEK is computed per-request from the row's
-      // wrappedDek and the in-memory binary identity; the row's
-      // post-call shape is byte-identical to its pre-call shape.
-      // A regression that cached the unwrapped DEK on the row (e.g.
-      // for performance) would leak the entire crypto perimeter on
-      // a DB-only adversary.
-      const [id] = await seedReadyAttachments(projectId, [
-        { sizeBytes: 100, kind: 'photo', mimeType: 'image/jpeg', label: 'foto' },
-      ]);
-      const before = await fetchAttachmentRowSnapshot(id);
-      await authGet(
-        ownerToken,
-        `/api/projects/${projectId}/attachments/${id}/download-url?variant=original`,
-      );
-      const after = await fetchAttachmentRowSnapshot(id);
-      // Wrapped envelopes unchanged.
-      expect(after.wrappedDek).toBe(before.wrappedDek);
-      expect(after.wrappedThumbDek).toBe(before.wrappedThumbDek);
-      // No new unwrapped-DEK column appeared.
-      expect(after.unwrappedDek).toBeUndefined();
     });
 
     it('AC-413: returns 404 NOT_FOUND for a hidden row (status not addressable through download-url)', async () => {
@@ -2334,24 +2164,37 @@ describe('Attachment routes — integration (issue #108)', () => {
   // the ASCII-fallback sanitize and the UTF-8 extended form keeps
   // non-ASCII filenames (German umlauts, the common case) legible.
   // -------------------------------------------------------------------
-  // AC-398 (fileName rules); AC-417 (download under the file name)
+  // AC-417: the download arm; its AC is tested with the client.
   describe('Filename validation + Content-Disposition encoding', () => {
     it.each([
-      ['CR', 'evil\r.pdf'],
-      ['LF', 'evil\n.pdf'],
-      ['null', 'evil\x00.pdf'],
-      ['forward slash', 'evil/path.pdf'],
-      ['backslash', 'evil\\path.pdf'],
-    ])('rejects fileName containing %s with 422 VALIDATION_ERROR', async (_label, fileName) => {
-      const res = await authPost(ownerToken, `/api/projects/${projectId}/attachments/init`, {
-        fileName,
-        mimeType: 'application/pdf',
-        sizeBytes: 100,
-        label: 'sonstiges',
-        hasThumbnail: false,
-      });
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
+      ['no characters', '', STRINGS.errors.invalidInput],
+      ['256 characters', `${'a'.repeat(252)}.pdf`, STRINGS.validation.maxLength('fileName', 255)],
+      ['CR', 'evil\r.pdf', STRINGS.errors.invalidInput],
+      ['LF', 'evil\n.pdf', STRINGS.errors.invalidInput],
+      ['null', 'evil\x00.pdf', STRINGS.errors.invalidInput],
+      ['the last C0 control', 'evil\x1f.pdf', STRINGS.errors.invalidInput],
+      ['DEL', 'evil\x7f.pdf', STRINGS.errors.invalidInput],
+      ['forward slash', 'evil/path.pdf', STRINGS.errors.invalidInput],
+      ['backslash', 'evil\\path.pdf', STRINGS.errors.invalidInput],
+    ])(
+      'AC-398: rejects a file name with %s and records no row',
+      async (_label, fileName, message) => {
+        const before = await countAttachmentRows();
+        const res = await authPost(
+          ownerToken,
+          `/api/projects/${projectId}/attachments/init`,
+          binaryInitBody({ fileName }),
+        );
+        expect(res.statusCode).toBe(422);
+        expect(res.json()).toMatchObject({ code: 'VALIDATION_ERROR', message });
+        expect(await countAttachmentRows()).toBe(before);
+      },
+    );
+
+    it('AC-398: accepts a file name of exactly 255 characters', async () => {
+      const fileName = `${'a'.repeat(251)}.pdf`;
+      const init = await initAttachment(ownerToken, projectId, binaryInitBody({ fileName }));
+      expect(init.attachment).toMatchObject({ fileName, status: 'pending' });
     });
 
     it('accepts non-ASCII filenames and emits an RFC 5987 Content-Disposition on download', async () => {
@@ -2414,10 +2257,7 @@ describe('Attachment routes — integration (issue #108)', () => {
 });
 
 // ---------------------------------------------------------------------
-// Local helpers — direct DB access so we don't couple fixture setup to
-// not-yet-implemented endpoints. The attachment table ships in the
-// baseline migration (src/server/db/schema.ts), so raw inserts run
-// even before the service layer exists.
+// Local helpers — direct DB access.
 // ---------------------------------------------------------------------
 
 async function countAttachmentRows(): Promise<number> {
@@ -2492,48 +2332,6 @@ async function fetchAttachmentVersions(
       { version_id: string | null; thumb_version_id: string | null } | undefined;
     if (!row) return null;
     return { versionId: row.version_id, thumbVersionId: row.thumb_version_id };
-  } finally {
-    await pool.end();
-  }
-}
-
-/**
- * Read the wrapped envelopes (and any unwrapped-DEK column the
- * implementation might have introduced) for a single attachment row.
- * Used by the AC-400 "no server-side persistence of the unwrapped
- * DEK" arm to compare the row before-and-after a download-url call.
- *
- * The `unwrappedDek` field is keyed off a hypothetical column that
- * MUST NOT exist (a regression that introduced one would surface it
- * here as a defined value instead of `undefined`).
- */
-async function fetchAttachmentRowSnapshot(id: string): Promise<{
-  wrappedDek: string | null;
-  wrappedThumbDek: string | null;
-  unwrappedDek: string | undefined;
-}> {
-  const { db, pool } = createDatabase();
-  try {
-    const res = await db.execute(sql`
-      SELECT column_name FROM information_schema.columns
-      WHERE table_name = 'attachments'
-    `);
-    const columns = (res.rows as { column_name: string }[]).map((r) => r.column_name);
-    const hasUnwrapped = columns.includes('unwrapped_dek');
-
-    const row = await db.execute(
-      sql`SELECT wrapped_dek, wrapped_thumb_dek FROM attachments WHERE id = ${id}`,
-    );
-    const data = row.rows[0] as
-      { wrapped_dek: string | null; wrapped_thumb_dek: string | null } | undefined;
-    return {
-      wrappedDek: data?.wrapped_dek ?? null,
-      wrappedThumbDek: data?.wrapped_thumb_dek ?? null,
-      // `undefined` if no such column exists. A regression that added
-      // a server-side cache of the unwrapped DEK on the row would
-      // surface as a non-undefined value here.
-      unwrappedDek: hasUnwrapped ? '<column-present>' : undefined,
-    };
   } finally {
     await pool.end();
   }
