@@ -266,6 +266,6 @@ describe('Attachment export envelope (AC-431)', () => {
   // `POST /api/import` route schema. The attachments-key rejection was a
   // route-schema guard with no service-layer equivalent (ImportService
   // ignores the key — it never inserts attachment rows), and the override
-  // truncate (AC-594) is owned by `data-exchange.test.ts`. Both went with
+  // truncate (AC-594) is owned by `data-exchange-import-envelope.test.ts`. Both went with
   // the route; this file is now purely the AC-431 export envelope.
 });

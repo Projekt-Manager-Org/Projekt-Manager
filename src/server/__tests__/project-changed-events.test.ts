@@ -271,8 +271,7 @@ function uuidWithPrefix(prefix: string, i: number): string {
 
 /**
  * Build a minimal valid envelope distinct from the seed so the
- * override path actually replaces business data. The shape mirrors
- * `buildOverrideEnvelope` in `data-exchange.test.ts`. One
+ * override path actually replaces business data. One
  * `project_changed` per successful commit: one coarse signal is
  * enough for every consumer to refetch. Both branches reuse this
  * envelope: the override test runs it against a non-empty target; the

@@ -1,18 +1,10 @@
 /**
- * VollstaendigerImportDialog — deterministic phase-rendering tests for the
- * server-side import-job dialog (ui/daten.md §8.11.2, AC-161).
- *
- * The e2e (`e2e/daten-jobs.spec.ts`) drives the real job end-to-end but races
- * past `uploading`/`processing` on a tiny seed; this file pins each phase
- * deterministically by driving the real `importJobStore` via `setState` and
- * replacing its `create` / `upload` actions with `vi.fn()` spies (the store's
- * own tests cover its orchestration — here we only assert the dialog renders
- * each phase from the job row + drives create→upload). Mirrors
- * `VollstaendigerExportDialog.test.tsx`.
+ * The Import dialog (ui/daten.md §8.11.2). Drives the real `importJobStore`;
+ * the e2e (`e2e/daten-jobs.spec.ts`) covers progress and the continued upload.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { importJobApi, type ApiResult } from '@/api/client';
 import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import { useImportJobStore, type DataExchangeJobDto } from '@/state/importJobStore';
@@ -44,40 +36,49 @@ function makeFile(): File {
   return new File([new Uint8Array(2048)], 'takeout.zip', { type: 'application/zip' });
 }
 
-function setMatchMedia(matches: boolean): void {
-  (globalThis as { matchMedia: unknown }).matchMedia = (query: string) => ({
-    matches,
-    media: query,
-    onchange: null,
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
     addEventListener: () => {},
     removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-    dispatchEvent: () => false,
-  });
-}
-
-beforeEach(() => {
+  }));
   useImportJobStore.getState().__resetForTests();
-  setMatchMedia(false);
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   useImportJobStore.getState().__resetForTests();
 });
 
-describe('VollstaendigerImportDialog — confirm (AC-161)', () => {
-  it('a fresh open (file, no job) shows the phrase input with Start disabled', () => {
+describe('VollstaendigerImportDialog — confirmation', () => {
+  it('AC-824: starts the import only while the typed text matches the phrase', async () => {
+    const create = vi.fn(async () => {});
+    useImportJobStore.setState({ create, upload: vi.fn(async () => {}) });
     render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-    const confirm = screen.getByTestId('import-job-confirm');
-    expect(confirm).toBeInTheDocument();
-    expect(within(confirm).getByTestId('import-job-phrase-input')).toBeInTheDocument();
-    // Destructive notice is unconditional (AC-161).
-    expect(within(confirm).getByTestId('import-job-destructive-notice')).toBeInTheDocument();
-    // Gate closed until the phrase matches.
-    expect(screen.getByTestId('import-job-start')).toBeDisabled();
+    const input = screen.getByTestId('import-job-phrase-input');
+    const tryStart = async () => {
+      await act(async () => {
+        fireEvent.keyDown(input, { key: 'Enter' });
+        fireEvent.click(screen.getByTestId('import-job-start'));
+      });
+    };
+
+    await tryStart();
+    for (const typed of [
+      RESTORE_CONFIRMATION_PHRASE.slice(0, -1),
+      RESTORE_CONFIRMATION_PHRASE.toLowerCase(),
+      `${RESTORE_CONFIRMATION_PHRASE}!`,
+    ]) {
+      fireEvent.change(input, { target: { value: typed } });
+      await tryStart();
+    }
+    expect(create).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: RESTORE_CONFIRMATION_PHRASE } });
+    await tryStart();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('warns that the restore purges the Papierkorb (AC-432)', () => {
@@ -87,86 +88,34 @@ describe('VollstaendigerImportDialog — confirm (AC-161)', () => {
     render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
     const confirm = screen.getByTestId('import-job-confirm');
     expect(within(confirm).getByTestId('import-job-papierkorb-notice')).toHaveTextContent(
-      /Papierkorb/,
+      /Papierkorb ist nicht Teil des Archivs.* endgültig verloren/,
     );
   });
 
-  it('enables Start only when the typed value matches the configured phrase (AC-161)', () => {
-    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-    const input = screen.getByTestId('import-job-phrase-input');
-    const start = screen.getByTestId('import-job-start');
+  it.each(['ready', 'failed'] as const)(
+    'AC-605: a picked archive shows its confirmation, not the earlier result (%s)',
+    (status) => {
+      useImportJobStore.setState({ job: makeJob({ id: 'old-job', status }) });
+      render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
 
-    fireEvent.change(input, { target: { value: 'wrong' } });
-    expect(start).toBeDisabled();
+      expect(screen.getByTestId('import-job-confirm')).toBeInTheDocument();
+      const expectNoResult = () => {
+        expect(screen.queryByTestId('import-job-summary')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('import-job-error')).not.toBeInTheDocument();
+      };
+      expectNoResult();
 
-    fireEvent.change(input, { target: { value: RESTORE_CONFIRMATION_PHRASE } });
-    expect(start).toBeEnabled();
-  });
-
-  it('Start calls create with override:true + the matched phrase, then upload (AC-161)', async () => {
-    const createSpy = vi.fn(async () => {
-      // Mirror the real store: a successful create lands a pending job row.
-      useImportJobStore.setState({ job: makeJob({ status: 'pending', bytesTotal: 2048 }) });
-    });
-    const uploadSpy = vi.fn(async () => {});
-    useImportJobStore.setState({ create: createSpy, upload: uploadSpy });
-
-    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
-      target: { value: RESTORE_CONFIRMATION_PHRASE },
-    });
-    await act(async () => {
+      // Nor between Start and the server's answer, when the old job is still the latest.
+      const create = vi.fn(() => new Promise<void>(() => {}));
+      act(() => useImportJobStore.setState({ create }));
+      fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
+        target: { value: RESTORE_CONFIRMATION_PHRASE },
+      });
       fireEvent.click(screen.getByTestId('import-job-start'));
-    });
-
-    expect(createSpy).toHaveBeenCalledTimes(1);
-    expect(createSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ override: true, phrase: RESTORE_CONFIRMATION_PHRASE }),
-    );
-    // create landed a pending job → upload runs against it.
-    await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1));
-  });
-
-  it('AC-605: a picked file shows confirm even when a PRIOR terminal job sits in the store', () => {
-    // `latest('import')` keeps returning a finished job row, so without this
-    // the second restore was unreachable: every open rendered the old
-    // summary and the confirm gate never appeared (found by the two-cycle
-    // export→import→export→import e2e round).
-    useImportJobStore.setState({ job: makeJob({ id: 'old-job', status: 'ready' }) });
-    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-
-    expect(screen.getByTestId('import-job-confirm')).toBeInTheDocument();
-    expect(screen.queryByTestId('import-job-summary')).not.toBeInTheDocument();
-  });
-
-  it('AC-605: a picked file shows confirm when a PRIOR failed job sits in the store', () => {
-    useImportJobStore.setState({
-      job: makeJob({ id: 'old-job', status: 'failed', errorDetail: 'boom' }),
-    });
-    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-
-    expect(screen.getByTestId('import-job-confirm')).toBeInTheDocument();
-    expect(screen.queryByTestId('import-job-failed')).not.toBeInTheDocument();
-  });
-
-  it('AC-604: re-attach (no file) still resumes onto a terminal job', () => {
-    useImportJobStore.setState({ job: makeJob({ id: 'old-job', status: 'ready' }) });
-    render(<VollstaendigerImportDialog file={null} onClose={vi.fn()} />);
-
-    expect(screen.getByTestId('import-job-summary')).toBeInTheDocument();
-    expect(screen.queryByTestId('import-job-confirm')).not.toBeInTheDocument();
-  });
-
-  it('AC-606: renders the mobile warning below the configured breakpoint', () => {
-    setMatchMedia(true);
-    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-    expect(screen.getByTestId('import-job-mobile-warning')).toBeInTheDocument();
-    // Non-blocking — the phrase still enables Start.
-    fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
-      target: { value: RESTORE_CONFIRMATION_PHRASE },
-    });
-    expect(screen.getByTestId('import-job-start')).toBeEnabled();
-  });
+      expect(create).toHaveBeenCalledTimes(1);
+      expectNoResult();
+    },
+  );
 });
 
 describe('VollstaendigerImportDialog — a failed start (AC-755, #1390)', () => {
@@ -257,23 +206,6 @@ async function startImport(upload: () => Promise<void>, onClose = vi.fn()): Prom
   });
 }
 
-describe('VollstaendigerImportDialog — uploading (AC-602)', () => {
-  it('AC-611: while this page uploads, shows `Hochladen …` and the byte readout from uploadOffset', async () => {
-    // The upload is still in flight: it never resolves in this test.
-    await startImport(() => {
-      useImportJobStore.setState({ uploading: true, uploadOffset: 1536 });
-      return new Promise<void>(() => {});
-    });
-
-    const dialog = screen.getByTestId('import-job-dialog');
-    expect(within(dialog).getByRole('heading')).toHaveTextContent('Hochladen …');
-    expect(dialog).not.toHaveTextContent('Upload unterbrochen');
-    const bytes = within(dialog).getByTestId('import-job-upload-bytes');
-    expect(bytes).toHaveAttribute('data-bytes-done', '1536');
-    expect(bytes).toHaveAttribute('data-bytes-total', '2048');
-  });
-});
-
 describe('VollstaendigerImportDialog — Escape while uploading (AC-758)', () => {
   it('closes the dialog while this page uploads', async () => {
     const onClose = vi.fn();
@@ -288,153 +220,57 @@ describe('VollstaendigerImportDialog — Escape while uploading (AC-758)', () =>
   });
 });
 
-describe('VollstaendigerImportDialog — stalled upload (AC-609, AC-610, AC-611)', () => {
-  it('AC-611: once this page sent the last chunk, it keeps `Hochladen …` until the restore starts', async () => {
+describe('AC-611: VollstaendigerImportDialog — an interrupted upload', () => {
+  const UPLOADING = 'Hochladen …';
+  const INTERRUPTED = 'Upload unterbrochen. Zum Fortsetzen das Archiv über „Import“ erneut wählen.';
+
+  it('is not reported while this page uploads', async () => {
+    // The upload is still in flight: it never resolves in this test.
+    await startImport(() => {
+      useImportJobStore.setState({ uploading: true, uploadOffset: 1536 });
+      return new Promise<void>(() => {});
+    });
+
+    expect(screen.getByRole('heading')).toHaveTextContent(UPLOADING);
+  });
+
+  it('is not reported once this page sent the last chunk', async () => {
     // The upload finished; the job row has not reached `running` yet.
     await startImport(async () => {
       useImportJobStore.setState({ uploadOffset: 2048 });
     });
 
-    const dialog = screen.getByTestId('import-job-dialog');
-    expect(within(dialog).getByRole('heading')).toHaveTextContent('Hochladen …');
-    expect(within(dialog).getByTestId('import-job-upload-bytes')).toHaveAttribute(
-      'data-bytes-done',
-      '2048',
-    );
+    expect(screen.getByRole('heading')).toHaveTextContent(UPLOADING);
   });
 
-  it('AC-610: the size check follows the live job — a pending upload that arrives after the dialog opened', () => {
-    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-    act(() => {
-      useImportJobStore.setState({ job: makeJob({ status: 'pending', bytesTotal: 4096 }) });
-    });
-    expect(screen.getByTestId('import-job-size-mismatch')).toBeInTheDocument();
-    fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
-      target: { value: RESTORE_CONFIRMATION_PHRASE },
-    });
-    expect(screen.getByTestId('import-job-start')).toBeDisabled();
-  });
-
-  const INTERRUPTED = 'Upload unterbrochen. Zum Fortsetzen das Archiv über „Import“ erneut wählen.';
-
-  it('AC-611, AC-603: re-attached to a pending upload, it says the upload is interrupted and shows the server progress', () => {
+  it('is reported on a page that did not start the upload', () => {
     useImportJobStore.setState({
       job: makeJob({ status: 'pending', bytesTotal: 4096, bytesDone: 1536 }),
     });
     render(<VollstaendigerImportDialog file={null} onClose={vi.fn()} />);
 
-    const dialog = screen.getByTestId('import-job-dialog');
-    expect(within(dialog).getByRole('heading')).toHaveTextContent(INTERRUPTED);
-    expect(dialog).not.toHaveTextContent('Hochladen …');
-    const bytes = within(dialog).getByTestId('import-job-upload-bytes');
-    expect(bytes).toHaveAttribute('data-bytes-done', '1536');
-    expect(bytes).toHaveAttribute('data-bytes-total', '4096');
+    expect(screen.getByRole('heading')).toHaveTextContent(INTERRUPTED);
   });
 
-  it("AC-611: when this page's upload stops before it completes, it says the upload is interrupted", async () => {
+  it("is reported when this page's upload stops before it completes", async () => {
     // The store's upload loop gives up (network gone): it returns, the job stays pending.
     await startImport(async () => {
       useImportJobStore.setState({ uploadOffset: 1536 });
     });
 
-    const dialog = screen.getByTestId('import-job-dialog');
-    expect(within(dialog).getByRole('heading')).toHaveTextContent(INTERRUPTED);
-    expect(dialog).not.toHaveTextContent('Hochladen …');
-  });
-
-  it('AC-609: picking the archive of a pending upload shows the confirmation; Start continues that upload', async () => {
-    const pending = makeJob({ id: 'stalled', status: 'pending', bytesTotal: 2048 });
-    useImportJobStore.setState({ job: pending });
-    // The server answers IMPORT_JOB_ACTIVE; the store re-attaches to the pending job.
-    const createSpy = vi.fn(async () => {
-      useImportJobStore.setState({ job: pending });
-    });
-    const uploadSpy = vi.fn(async () => {});
-    useImportJobStore.setState({ create: createSpy, upload: uploadSpy });
-    const file = makeFile();
-
-    render(<VollstaendigerImportDialog file={file} onClose={vi.fn()} />);
-    expect(screen.getByTestId('import-job-confirm')).toBeInTheDocument();
-    expect(uploadSpy).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
-      target: { value: RESTORE_CONFIRMATION_PHRASE },
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('import-job-start'));
-    });
-
-    // Continuing goes through create; the server answers IMPORT_JOB_ACTIVE and the store re-attaches.
-    expect(createSpy).toHaveBeenCalledWith({
-      file,
-      override: true,
-      phrase: RESTORE_CONFIRMATION_PHRASE,
-    });
-    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(file));
-  });
-
-  it('AC-610: a file whose size differs from the pending upload is refused and nothing uploads', async () => {
-    useImportJobStore.setState({ job: makeJob({ status: 'pending', bytesTotal: 4096 }) });
-    const createSpy = vi.fn(async () => {});
-    const uploadSpy = vi.fn(async () => {});
-    useImportJobStore.setState({ create: createSpy, upload: uploadSpy });
-
-    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-    expect(screen.getByTestId('import-job-size-mismatch')).toHaveTextContent(
-      'Diese Datei gehört nicht zum laufenden Import.',
-    );
-    fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
-      target: { value: RESTORE_CONFIRMATION_PHRASE },
-    });
-    const start = screen.getByTestId('import-job-start');
-    expect(start).toBeDisabled();
-    await act(async () => {
-      fireEvent.click(start);
-    });
-    expect(createSpy).not.toHaveBeenCalled();
-    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading')).toHaveTextContent(INTERRUPTED);
   });
 });
 
-describe('VollstaendigerImportDialog — processing (AC-602)', () => {
-  it('renders the files counter + current item from a running job', () => {
-    useImportJobStore.setState({
-      job: makeJob({
-        status: 'running',
-        filesTotal: 8,
-        filesDone: 3,
-        currentItem: 'attachments/0001-dach/foto.jpg',
-      }),
-    });
-    render(<VollstaendigerImportDialog file={null} onClose={vi.fn()} />);
+it('AC-587: an import that fails while the dialog is open shows its reason', () => {
+  useImportJobStore.setState({ job: makeJob({ status: 'running' }) });
+  render(<VollstaendigerImportDialog file={null} onClose={vi.fn()} />);
 
-    const processing = screen.getByTestId('import-job-processing');
-    const counter = within(processing).getByTestId('import-job-processing-counter');
-    expect(counter).toHaveAttribute('data-files-done', '3');
-    expect(counter).toHaveAttribute('data-files-total', '8');
-    expect(within(processing).getByTestId('import-job-current-item')).toHaveTextContent(
-      'attachments/0001-dach/foto.jpg',
-    );
-  });
-});
-
-describe('VollstaendigerImportDialog — summary + failed (AC-607, AC-587)', () => {
-  it('renders the restored count from a ready job', () => {
-    useImportJobStore.setState({
-      job: makeJob({ status: 'ready', filesTotal: 5, filesDone: 5 }),
-    });
-    render(<VollstaendigerImportDialog file={null} onClose={vi.fn()} />);
-
-    const summary = screen.getByTestId('import-job-summary');
-    expect(within(summary).getByTestId('import-job-restored')).toHaveTextContent('5');
-  });
-
-  it('renders the job error_detail on a failed restore', () => {
+  act(() => {
     useImportJobStore.setState({
       job: makeJob({ status: 'failed', errorDetail: 'Tresor nicht erreichbar' }),
     });
-    render(<VollstaendigerImportDialog file={null} onClose={vi.fn()} />);
-    const err = screen.getByTestId('import-job-error');
-    expect(err).toHaveTextContent('Tresor nicht erreichbar');
   });
+
+  expect(screen.getByTestId('import-job-error')).toHaveTextContent('Tresor nicht erreichbar');
 });

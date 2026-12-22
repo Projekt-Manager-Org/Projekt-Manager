@@ -222,44 +222,37 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 
 Export and import of the whole deployment. Archive format: [data-model.md §5.8](data-model.md#58-export-archive); job states: [§5.18](data-model.md#518-data-exchange-job); screens: [ui/daten.md §8.11](ui/daten.md#811-daten-view).
 
-- **AC-142** `[vis]`: The Daten navigation tab is hidden for users without `data:export`.
 - **AC-583** `[crit]`: When a user starts an export, the system builds an archive of the deployment in the format of [data-model.md §5.8](data-model.md#58-export-archive).
-- **AC-584** `[crit]`: The system puts into an export archive exactly the attachment files its data lists.
 - **AC-585** `[crit]`: If an attachment's content cannot be read while an export is built, the system ends the export as failed, naming the attachment by its file name and project, and offers no archive.
-- **AC-586** `[vis]`: When an export is ready, the Daten view offers its archive for download.
-- **AC-608** `[vis]`: When an export's archive has been deleted, the Daten view no longer offers its download and offers to start a new export.
-- **AC-587** `[vis]`: When an export or import fails, the Daten view shows the failure reason.
+- **AC-586** `[crit]`: When an export is ready, the Daten view offers its archive for download.
+- **AC-823** `[crit]`: When an export's archive has been deleted, the Daten view no longer offers its download.
+- **AC-587** `[crit]`: When an export or import fails, the Daten view shows the failure reason.
 - **AC-809** `[crit]`: If an export or import fails, its failure reason carries no stack trace, SQL text, database identifier or error detail, or server file path.
 - **AC-810** `[crit]`: When an export or import fails, the system writes a line to the operational log naming the job and the technical cause.
 - **AC-588** `[crit]`: When the download of an export is interrupted, the system lets it resume where it stopped.
 - **AC-589** `[crit]`: When the takeout staging TTL **[C]** has passed since an export or import ended, the system deletes the archive it holds for that job.
 - **AC-590** `[crit]`: When an export or import starts, the system deletes the archives it holds for earlier jobs of the same kind.
 - **AC-331** `[crit]`: While an export or import is in progress, the system refuses to start another of the same kind as a conflict ([api.md §14.4.1](api.md#1441-error-categories)); an ended one does not block a new start.
-- **AC-601** `[vis]`: When a user starts an export or import while one of the same kind is in progress, the Daten view shows the one in progress.
-- **AC-602** `[vis]`: While an export or import is in progress, the Daten view shows its progress as it advances.
-- **AC-603** `[vis]`: When a user opens the Daten view while an export or import is in progress, the view shows its progress.
+- **AC-602** `[crit]`: While an export or import is in progress, the Daten view shows its progress as it advances.
 - **AC-600** `[crit]`: If the server restarts while an export or import is in progress, the system ends it as failed.
 - **AC-332** `[crit]`: When an export or import ends, the system records exactly one audit entry for it.
-- **AC-161** `[vis]`: The Import dialog shows an input for the confirmation phrase **[C]** and keeps its start action disabled until the typed text matches the phrase.
+- **AC-824** `[crit]`: While the text typed in the Import dialog does not match the confirmation phrase **[C]**, the system does not start the import.
 - **AC-591** `[crit]`: If an import would replace a deployment that holds customers, projects, invoices or attachments and does not confirm the replacement, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) before the archive is uploaded and changes nothing.
 - **AC-592** `[crit]`: If the confirmation that [AC-591](#1514-data-exchange) requires does not match the confirmation phrase **[C]**, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) before the archive is uploaded and changes nothing.
-- **AC-605** `[vis]`: While no import is in progress, when a user picks an archive to import, the Daten view shows the confirmation for it, never the result of an earlier import.
-- **AC-606** `[vis]`: While the viewport is narrower than the mobile-warning breakpoint **[C]**, the Export and Import dialogs show the large-transfer warning and still let the user start.
+- **AC-605** `[crit]`: While no import is in progress, when a user picks an archive to import, the Daten view shows the confirmation for it, never the result of an earlier import.
 - **AC-599** `[crit]`: If an import's upload makes no progress for the takeout staging TTL **[C]**, the system ends the import as failed and deletes the partial upload.
-- **AC-609** `[crit]`: While an import's upload is in progress, when a user picks an archive whose size equals the upload's total size and confirms it ([AC-161](#1514-data-exchange)), the system continues the upload where the server stopped.
-- **AC-610** `[vis]`: While an import's upload is in progress, when a user picks a file whose size differs from the upload's total size, the Import dialog says the file does not belong to the import in progress and uploads nothing.
-- **AC-611** `[vis]`: While an import's upload is in progress and the open page is not uploading it, the Daten view says the upload is interrupted and how to continue it.
+- **AC-609** `[crit]`: While an import's upload is in progress, when a user picks an archive whose size equals the upload's total size and confirms it ([AC-824](#1514-data-exchange)), the system continues the upload where the server stopped.
+- **AC-611** `[crit]`: While an import's upload is in progress and the open page is not uploading it, the Daten view says the upload is interrupted and how to continue it.
 - **AC-593** `[crit]`: If an uploaded archive is not valid ([data-model.md §5.8](data-model.md#58-export-archive)), the system ends the import as failed and changes nothing.
 - **AC-367** `[crit]`: If an import would remove an issued or cancelled invoice, change its number, or put another document under its number, the system ends the import as failed and changes nothing ([data-model.md §6.14](data-model.md#614-immutability-of-issued-invoices)). A draft absent from the archive does not count.
 - **AC-594** `[crit]`: When an import succeeds, the deployment holds exactly the business data and attachments of the archive, IDs included; its earlier business data, attachments and Papierkorb are gone. Invoice numbering follows [AC-369](#1514-data-exchange).
 - **AC-369** `[crit]`: When an import restores invoice numbering, the system never lowers it: per year and kind, the next number is the higher of the deployment's and the archive's, and a year and kind the archive lacks keeps the deployment's ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)).
-- **AC-365** `[crit]`: When an import restores an invoice with a rendered PDF, the system restores the PDF byte-equal as that invoice's document — off the attachment surface ([AC-364](#1530-invoices)) and under the invoice lock ([AC-710](#1530-invoices)).
+- **AC-365** `[crit]`: When an import restores an invoice with a rendered PDF, the system restores the PDF byte-equal as that invoice's document.
 - **AC-595** `[crit]`: If an import cannot restore every attachment of the archive, the system ends it as failed, saying that the deployment's earlier data is already replaced.
-- **AC-596** `[vis]`: When an import restores a photo, the system generates its thumbnail anew.
+- **AC-596** `[crit]`: When an import restores a photo, the system generates its thumbnail anew.
 - **AC-597** `[crit]`: When an import replaces the users, the system ends every session.
 - **AC-598** `[crit]`: When an import ends the importing user's session, the system continues the import.
-- **AC-604** `[vis]`: When a user opens the Daten view after an import ended, the view shows the latest import's result until the user closes it; a page load shows it again.
-- **AC-607** `[vis]`: When an import succeeds, the Daten view shows the number of files it restored.
+- **AC-825** `[crit]`: While the latest import has ended, when a user opens the Daten view, the system shows its result, unless the user has closed it since they last signed in or loaded the page.
 
 ### 15.15 Navigation and Interaction
 
@@ -556,7 +549,7 @@ Optional features and their configuration: [architecture.md §12.6](architecture
 
 ### 15.28 Realtime Events
 
-Live refresh, while a view's realtime event connection is up: [AC-277](#1512-projects), [AC-681](#1523-audit-log), [AC-337](#1526-attachments), [AC-450](#1529-storage-usage), [AC-317](#1532-activity-dock), [AC-719](#1530-invoices), [AC-602](#1514-data-exchange), [AC-608](#1514-data-exchange). After a lost connection: AC-682. Design: [ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md).
+Live refresh, while a view's realtime event connection is up: [AC-277](#1512-projects), [AC-681](#1523-audit-log), [AC-337](#1526-attachments), [AC-450](#1529-storage-usage), [AC-317](#1532-activity-dock), [AC-719](#1530-invoices), [AC-602](#1514-data-exchange), [AC-823](#1514-data-exchange). After a lost connection: AC-682. Design: [ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md).
 
 - **AC-680** `[crit]`: Realtime events carry only the kind of data that changed, never the data itself ([ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md)).
 - **AC-682** `[crit]`: While an open view's session is valid, if the view lost its realtime event connection, it shows current data within 30 seconds of the server being reachable again, without a reload.

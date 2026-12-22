@@ -183,7 +183,7 @@ What a filename does not tell you. Not a file list.
 - `KeyEnvelopeService.ts` — the entire crypto perimeter on B2 ciphertext (ADR-0024).
 - `backup.ts`, `backup-drill.ts`, `ephemeralPg.ts`, `backupStorage.ts` — the Layer 2 backup pipeline (ADR-0020).
 - `threshold-monitor.ts` — runs in `app`, not `backup`: the notification publisher binds there.
-- `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-import-runner.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem. `data-exchange-failure.ts` splits a failed job's German reason from its logged technical cause (AC-809, AC-810).
+- `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-import-runner.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem. `data-exchange-failure.ts` splits a failed job's German reason from its logged technical cause (AC-809, AC-810). A staged archive is plaintext, password hashes included: files are mode `0600`, in a `0700` folder, and a failed export deletes its own at once.
 - Bulk download has **no** server-side orchestrator: the browser assembles the zip (ADR-0024). Absence is a decision.
 
 **`src/server/repositories/`** — audited-table writes take a `MutatingDatabase`, which only `mutate()` and the named exemptions (`exemptFromAudit`) mint; `local/audit-write-gate` covers what `tsc` cannot see, raw SQL included (ADR-0021). `scope.ts` holds the role-based read-scope predicates (ADR-0019). `businessData.ts` is export and restore (ADR-0018): the snapshot read and the wipe-and-insert restore. `dataExchangeJob.ts` holds the takeout jobs' queries; `DataExchangeJobService` keeps their state machine and terminal audit row.
@@ -455,7 +455,7 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 
 Contract: [verification.md §15.28](docs/spec/verification.md#1528-realtime-events); design: [ADR-0025](docs/adr/0025-realtime-ui-invalidation-via-sse.md). One SSE channel (`src/server/routes/events.ts`) carries payload-free invalidation hints; clients refetch.
 
-- **Server:** in-process bus `src/server/sse/bus.ts`; one typed emitter per event in `src/server/sse/emitters.ts`, called post-commit. Every committed change to a project as the API returns it (the project, its workers, its customer, a user's name) emits `project_changed` once.
+- **Server:** in-process bus `src/server/sse/bus.ts`; one typed emitter per event in `src/server/sse/emitters.ts`, called post-commit. Every committed change to a project as the API returns it (the project, its workers, its customer, a user's name) emits `project_changed` once; every change of an export or import job but an uploaded chunk emits `data_exchange_job_changed` once.
 - **Catalogue:** `src/config/sseEvents.ts`.
 - **Client:** `src/sse/client.ts` (`onSseEvent`); stores subscribe and refetch. A reconnect re-runs every handler; after a terminal close (a non-200 reconnect) the client probes the session, then reopens or hands over to session-expired handling.
 - **Session end:** each heartbeat re-validates the stream's session through `AuthService`; an ended session's stream closes (`src/server/routes/events.ts`).

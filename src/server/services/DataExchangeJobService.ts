@@ -48,7 +48,7 @@ export type DataExchangeJob = DataExchangeJobRow;
 /**
  * The client-facing projection of a job row — the full row MINUS `archiveRef`
  * and `createdBy`, PLUS `archiveAvailable`: whether the job's staged archive
- * exists — false before it is built and after a sweep deletes it (AC-608).
+ * exists — false before it is built and after a sweep deletes it (AC-823).
  */
 export type DataExchangeJobDto = Omit<DataExchangeJob, 'archiveRef' | 'createdBy'> & {
   archiveAvailable: boolean;

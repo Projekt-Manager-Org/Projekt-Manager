@@ -228,7 +228,7 @@ export const useImportJobStore = create<ImportJobStore>((set, get) => ({
 
   upload: async (file) => {
     const job = get().job;
-    // Only the archive of this upload continues it (AC-610).
+    // Only a file of this upload's size continues it (ui/daten.md §8.11.2).
     if (!job || job.bytesTotal !== file.size) return;
     const id = job.id;
     set({ uploading: true });

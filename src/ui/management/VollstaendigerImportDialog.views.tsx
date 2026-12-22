@@ -56,13 +56,13 @@ export interface ConfirmViewProps {
   isMobile: boolean;
   phraseInput: string;
   onPhraseInputChange: (v: string) => void;
-  /** True while the typed value matches the configured phrase (AC-161 gate). */
+  /** True while the typed value matches the configured phrase (AC-824). */
   phraseMatches: boolean;
   /** True while a create/upload is in flight — blocks a double-create. */
   startDisabled: boolean;
   /** German message of a failed start (AC-755), or null. */
   startError: string | null;
-  /** The picked file is not the archive of the upload in progress (AC-610). */
+  /** The picked file's size differs from the upload in progress. */
   sizeMismatch: boolean;
   dialogRef: RefObject<HTMLDivElement | null>;
   initialFocusRef: RefObject<HTMLInputElement | null>;
@@ -94,7 +94,7 @@ export function ConfirmView(props: ConfirmViewProps) {
       body={
         <>
           {/* A full-account restore is ALWAYS destructive, so the phrase gate
-              is unconditional (AC-161). */}
+              is unconditional (AC-824). */}
           <div
             className={styles.destructiveNotice}
             data-testid="import-job-destructive-notice"

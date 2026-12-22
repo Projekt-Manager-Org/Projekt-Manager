@@ -65,10 +65,10 @@
  * ciphertext to the `.thumb` key, and sets `hasThumbnail` / `thumbKey` /
  * `wrappedThumbDek` / `ciphertextThumbSizeBytes` / `thumbVersionId`.
  * Thumbnail derivation is opportunistic — an undecodable image logs and
- * restores without a thumb (the original still renders) rather than failing
- * the job. The thumb is DERIVED data, re-derivable from the original at any
- * time; the original bytes are the thing a restore may never drop, and those
- * do fail the job.
+ * restores without a thumb (the gallery shows an error in its place)
+ * rather than failing the job. The thumb is DERIVED data, re-derivable from
+ * the original at any time; the original bytes are the thing a restore may
+ * never drop, and those do fail the job.
  *
  * The staged upload is NOT removed on failure: the route stamped
  * `archiveRef` at `markRunning`, so the staging reaper (AC-589)
@@ -393,7 +393,7 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
     });
     // An attachment an envelope invoice references is that invoice's
     // rendered PDF: restore it into the invoice namespace, under the
-    // invoice lock, so it stays off the attachment surface (AC-365).
+    // invoice lock, so it stays off the attachment surface (AC-364).
     // Keyed by PDF id; the number rides on the restored object (AC-440).
     const invoiceNumberByPdfId = new Map(
       envelope.invoices.flatMap((inv) =>

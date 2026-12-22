@@ -122,6 +122,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-139 | retired | —                                                                                  |
 | AC-140 | retired | —                                                                                  |
 | AC-141 | retired | —                                                                                  |
+| AC-142 | retired | —                                                                                  |
 | AC-143 | retired | —                                                                                  |
 | AC-144 | retired | —                                                                                  |
 | AC-145 | retired | —                                                                                  |
@@ -139,6 +140,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-158 | retired | —                                                                                  |
 | AC-159 | retired | —                                                                                  |
 | AC-160 | retired | —                                                                                  |
+| AC-161 | retired | —                                                                                  |
 | AC-162 | retired | —                                                                                  |
 | AC-163 | retired | —                                                                                  |
 | AC-164 | retired | —                                                                                  |
@@ -346,6 +348,14 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-515 | retired | —                                                                                  |
 | AC-544 | retired | —                                                                                  |
 | AC-548 | retired | —                                                                                  |
+| AC-584 | retired | —                                                                                  |
+| AC-601 | retired | —                                                                                  |
+| AC-603 | retired | —                                                                                  |
+| AC-604 | retired | —                                                                                  |
+| AC-606 | retired | —                                                                                  |
+| AC-607 | retired | —                                                                                  |
+| AC-608 | retired | —                                                                                  |
+| AC-610 | retired | —                                                                                  |
 | AC-756 | retired | —                                                                                  |
 | AC-765 | retired | —                                                                                  |
 | AC-766 | retired | —                                                                                  |

@@ -14,8 +14,8 @@
  *     retention back (no `s3:GetObjectRetention`, parity with the B2 app
  *     key), so the arm captures the outgoing `PutObjectCommand`; the
  *     issuance succeeding against that user proves the provider accepted
- *     the lock. The import-job leg is pinned by AC-365 in
- *     data-exchange-import-archive.test.ts.
+ *     the lock. The import-job leg is tested under AC-710
+ *     in data-exchange-import-archive.test.ts.
  *
  * `INVOICE_OBJECT_LOCK_DAYS` is read when the invoice routes are wired, so
  * it is set before `startApp()` and restored afterwards.
