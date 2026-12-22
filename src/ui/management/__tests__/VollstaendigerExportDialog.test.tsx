@@ -12,8 +12,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
-import type { DataExchangeJobDto } from '@/api/client';
+import { exportJobApi, type ApiResult, type DataExchangeJobDto } from '@/api/client';
 import { useExportJobStore } from '@/state/exportJobStore';
+import * as sessionExpired from '@/state/sessionExpired';
+import { useToastStore } from '@/state/toastStore';
 import { VollstaendigerExportDialog } from '@/ui/management/VollstaendigerExportDialog';
 
 function makeJob(overrides: Partial<DataExchangeJobDto> = {}): DataExchangeJobDto {
@@ -56,6 +58,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   useExportJobStore.getState().__resetForTests();
 });
 
@@ -129,6 +132,60 @@ describe('VollstaendigerExportDialog — a fresh open over an earlier export (AC
 
     expect(screen.getByTestId('export-job-start')).toBeEnabled();
     expect(screen.queryByTestId('export-job-ready')).not.toBeInTheDocument();
+  });
+});
+
+describe('VollstaendigerExportDialog — a failed start (AC-755, #1390)', () => {
+  const SERVER_FAILURE: ApiResult<DataExchangeJobDto> = {
+    ok: false,
+    error: { code: 'SERVER_ERROR', message: 'Ein interner Fehler ist aufgetreten.' },
+    category: 'server_error',
+    sessionExpired: false,
+  };
+
+  // Drives the real store; only the request is stubbed.
+  let failStart: (result: ApiResult<DataExchangeJobDto>) => void;
+  beforeEach(() => {
+    useToastStore.setState({ toasts: [] });
+    vi.spyOn(exportJobApi, 'create').mockReturnValue(
+      new Promise((resolve) => {
+        failStart = resolve;
+      }),
+    );
+    // Undo the action stubs of the tests above.
+    useExportJobStore.setState(useExportJobStore.getInitialState());
+  });
+
+  it('shows the message', async () => {
+    render(<VollstaendigerExportDialog onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('export-job-start'));
+    await act(async () => failStart(SERVER_FAILURE));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Ein interner Fehler ist aufgetreten.');
+    expect(useToastStore.getState().toasts).toEqual([]);
+  });
+
+  it('still shows the message when the dialog was closed meanwhile', async () => {
+    const { unmount } = render(<VollstaendigerExportDialog onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('export-job-start'));
+    unmount();
+    await act(async () => failStart(SERVER_FAILURE));
+
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'Ein interner Fehler ist aufgetreten.'],
+    ]);
+  });
+
+  it('shows no message when the session expired: the login says it', async () => {
+    vi.spyOn(sessionExpired, 'handleSessionExpired').mockReturnValue();
+    render(<VollstaendigerExportDialog onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('export-job-start'));
+    await act(async () => failStart({ ...SERVER_FAILURE, sessionExpired: true }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

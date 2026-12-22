@@ -87,7 +87,7 @@ function seedDirtyState(): void {
   useImportJobStore.setState({
     job: { id: 'i-1', status: 'ready' } as never,
     uploadOffset: 4096,
-    createError: 'target_not_empty',
+    createError: 'stale',
     dismissedJobId: 'i-0',
   });
 }

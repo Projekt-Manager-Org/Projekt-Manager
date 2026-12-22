@@ -42,6 +42,7 @@ import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { restorePhraseMatches } from '@/config/dataExchangeConfig';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useImportJobStore } from '@/state/importJobStore';
+import { useToastStore } from '@/state/toastStore';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import {
   ConfirmView,
@@ -63,6 +64,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
   );
   const [phraseInput, setPhraseInput] = useState<string>('');
   const [confirmClicked, setConfirmClicked] = useState<boolean>(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputFocusRef = useRef<HTMLInputElement>(null);
   const buttonFocusRef = useRef<HTMLButtonElement>(null);
@@ -70,8 +72,8 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
   const job = useImportJobStore((s) => s.job);
   const uploadOffset = useImportJobStore((s) => s.uploadOffset);
   const uploading = useImportJobStore((s) => s.uploading);
-  const createError = useImportJobStore((s) => s.createError);
   const create = useImportJobStore((s) => s.create);
+  const dismiss = useImportJobStore((s) => s.dismiss);
 
   // Job present at mount (lazy useState — read freely during render): a dialog
   // opened onto an active/terminal job (DatenView re-attach, `file === null`)
@@ -98,17 +100,21 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
     file !== null && !confirmClicked && job?.status === 'pending' && file.size !== job.bytesTotal;
 
   // Create → upload (the load-bearing sequence). Always `override: true` — a
-  // full-account restore is always destructive. A create-time rejection
-  // (`confirmation_mismatch` / `target_not_empty`) re-enables Start and surfaces
-  // the mismatch copy; otherwise the upload begins, the server flips the job to
-  // `running`, and the SSE refetch advances the dialog into processing → summary.
+  // full-account restore is always destructive. A failed create re-enables Start
+  // and shows its message (AC-755); otherwise the upload begins, the server flips
+  // the job to `running`, and the SSE refetch advances the dialog into
+  // processing → summary.
   const onConfirm = useCallback(async () => {
     if (!file || sizeMismatch) return;
     setConfirmClicked(true);
+    setStartError(null);
     await create({ file, override: true, phrase: phraseInput });
     const s = useImportJobStore.getState();
     if (s.createError !== null) {
       setConfirmClicked(false);
+      setStartError(s.createError);
+      // The dialog can be closed while the create is in flight; a toast outlives it.
+      if (!dialogRef.current) useToastStore.getState().show('error', s.createError);
       return;
     }
     if (s.job) {
@@ -125,6 +131,16 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
       priorJob?.status === 'ready' ||
       priorJob?.status === 'failed');
   const tracking = isResume || confirmClicked;
+  // Confirm until we have a job to track: a fresh open (or the brief window
+  // after Start before the pending row arrives — Start is disabled meanwhile).
+  const confirming = !tracking || !job || showingPriorJob;
+
+  // Only closing a shown result dismisses it (AC-604): progress, or an ended
+  // import behind the confirmation, shows again on the next visit (AC-603).
+  const close = () => {
+    if (!confirming && (job.status === 'ready' || job.status === 'failed')) dismiss(job.id);
+    onClose();
+  };
 
   // Escape closes in every phase (AC-758). Closing never stops the import:
   // an active upload continues in the store, the server-side job continues,
@@ -135,12 +151,10 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
     onOpenedFocus: useCallback(() => {
       (inputFocusRef.current ?? buttonFocusRef.current)?.focus();
     }, []),
-    onEscape: onClose,
+    onEscape: close,
   });
 
-  // Confirm until we have a job to track: a fresh open (or the brief window
-  // after Start before the pending row arrives — Start is disabled meanwhile).
-  if (!tracking || !job || showingPriorJob) {
+  if (confirming) {
     // Re-attach with no job yet AND no file = nothing to confirm; bail out
     // (the resume probe will re-open once it lands a job). A fresh open always
     // carries a `file`.
@@ -152,11 +166,11 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         onPhraseInputChange={setPhraseInput}
         phraseMatches={restorePhraseMatches(phraseInput)}
         startDisabled={confirmClicked}
-        showMismatch={createError !== null}
+        startError={startError}
         sizeMismatch={sizeMismatch}
         dialogRef={dialogRef}
         initialFocusRef={inputFocusRef}
-        onCancel={onClose}
+        onCancel={close}
         onConfirm={onConfirm}
       />
     );
@@ -168,7 +182,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         job={job}
         dialogRef={dialogRef}
         initialFocusRef={buttonFocusRef}
-        onClose={onClose}
+        onClose={close}
       />
     );
   }
@@ -179,7 +193,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         job={job}
         dialogRef={dialogRef}
         initialFocusRef={buttonFocusRef}
-        onClose={onClose}
+        onClose={close}
       />
     );
   }
@@ -190,7 +204,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
         job={job}
         dialogRef={dialogRef}
         initialFocusRef={buttonFocusRef}
-        onClose={onClose}
+        onClose={close}
       />
     );
   }
@@ -203,7 +217,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
       uploading={uploading}
       dialogRef={dialogRef}
       initialFocusRef={buttonFocusRef}
-      onClose={onClose}
+      onClose={close}
     />
   );
 }

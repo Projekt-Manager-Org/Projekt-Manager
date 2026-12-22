@@ -13,8 +13,11 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
+import { importJobApi, type ApiResult } from '@/api/client';
 import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import { useImportJobStore, type DataExchangeJobDto } from '@/state/importJobStore';
+import * as sessionExpired from '@/state/sessionExpired';
+import { useToastStore } from '@/state/toastStore';
 import { VollstaendigerImportDialog } from '@/ui/management/VollstaendigerImportDialog';
 
 function makeJob(overrides: Partial<DataExchangeJobDto> = {}): DataExchangeJobDto {
@@ -61,6 +64,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   useImportJobStore.getState().__resetForTests();
 });
 
@@ -123,28 +127,6 @@ describe('VollstaendigerImportDialog — confirm (AC-161)', () => {
     await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1));
   });
 
-  it('a create-time rejection re-enables Start and surfaces the mismatch copy', async () => {
-    const createSpy = vi.fn(async () => {
-      // No job minted; the server rejected the destructive guard.
-      useImportJobStore.setState({ createError: 'confirmation_mismatch' });
-    });
-    const uploadSpy = vi.fn(async () => {});
-    useImportJobStore.setState({ create: createSpy, upload: uploadSpy });
-
-    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
-      target: { value: RESTORE_CONFIRMATION_PHRASE },
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('import-job-start'));
-    });
-
-    expect(screen.getByTestId('import-job-confirm-mismatch')).toBeInTheDocument();
-    // Re-enabled (no job in flight, phrase still matches) and no upload fired.
-    expect(screen.getByTestId('import-job-start')).toBeEnabled();
-    expect(uploadSpy).not.toHaveBeenCalled();
-  });
-
   it('AC-605: a picked file shows confirm even when a PRIOR terminal job sits in the store', () => {
     // `latest('import')` keeps returning a finished job row, so without this
     // the second restore was unreachable: every open rendered the old
@@ -184,6 +166,79 @@ describe('VollstaendigerImportDialog — confirm (AC-161)', () => {
       target: { value: RESTORE_CONFIRMATION_PHRASE },
     });
     expect(screen.getByTestId('import-job-start')).toBeEnabled();
+  });
+});
+
+describe('VollstaendigerImportDialog — a failed start (AC-755, #1390)', () => {
+  const NETWORK_FAILURE: ApiResult<DataExchangeJobDto> = {
+    ok: false,
+    error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler. Bitte Verbindung überprüfen.' },
+    category: 'network',
+    sessionExpired: false,
+  };
+
+  // Drives the real store; only the requests are stubbed.
+  let failStart: (result: ApiResult<DataExchangeJobDto>) => void;
+  beforeEach(() => {
+    useToastStore.setState({ toasts: [] });
+    vi.spyOn(importJobApi, 'create').mockReturnValue(
+      new Promise((resolve) => {
+        failStart = resolve;
+      }),
+    );
+    // Undo the action stubs of the tests above.
+    useImportJobStore.setState(useImportJobStore.getInitialState());
+  });
+
+  function clickStart(): void {
+    fireEvent.change(screen.getByTestId('import-job-phrase-input'), {
+      target: { value: RESTORE_CONFIRMATION_PHRASE },
+    });
+    fireEvent.click(screen.getByTestId('import-job-start'));
+  }
+
+  it('shows the message, lets the user retry and uploads nothing to an earlier import', async () => {
+    const headOffset = vi.spyOn(importJobApi, 'headOffset');
+    const patchChunk = vi.spyOn(importJobApi, 'patchChunk');
+    const file = makeFile();
+    // The size matches, so nothing but the failed start prevents the upload.
+    useImportJobStore.setState({
+      job: makeJob({ id: 'old-job', status: 'ready', bytesTotal: file.size }),
+    });
+    render(<VollstaendigerImportDialog file={file} onClose={vi.fn()} />);
+
+    clickStart();
+    await act(async () => failStart(NETWORK_FAILURE));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Netzwerkfehler. Bitte Verbindung überprüfen.',
+    );
+    expect(useToastStore.getState().toasts).toEqual([]);
+    expect(screen.getByTestId('import-job-start')).toBeEnabled();
+    expect(headOffset).not.toHaveBeenCalled();
+    expect(patchChunk).not.toHaveBeenCalled();
+  });
+
+  it('still shows the message when the dialog was closed meanwhile', async () => {
+    const { unmount } = render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
+
+    clickStart();
+    unmount();
+    await act(async () => failStart(NETWORK_FAILURE));
+
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'Netzwerkfehler. Bitte Verbindung überprüfen.'],
+    ]);
+  });
+
+  it('shows no message when the session expired: the login says it', async () => {
+    vi.spyOn(sessionExpired, 'handleSessionExpired').mockReturnValue();
+    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
+
+    clickStart();
+    await act(async () => failStart({ ...NETWORK_FAILURE, sessionExpired: true }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

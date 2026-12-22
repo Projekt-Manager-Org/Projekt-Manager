@@ -551,9 +551,6 @@ export const STRINGS = {
     // A picked file whose size is not the total of the upload in progress (AC-610).
     importFileSizeMismatch: 'Diese Datei gehört nicht zum laufenden Import.',
     importProcessingTitle: 'Wiederherstellung läuft',
-    // Surfaced when the server rejects the create-time destructive guard
-    // despite the client-side phrase match (clock skew, a stale config).
-    importConfirmMismatch: 'Der Bestätigungstext stimmt nicht überein.',
   },
 
   /**
