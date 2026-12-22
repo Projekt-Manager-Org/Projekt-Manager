@@ -89,6 +89,11 @@ function countInvoiceChanged(conn: SubscribedFake): number {
   return matches ? matches.length : 0;
 }
 
+function countStorageUsageChanged(conn: SubscribedFake): number {
+  const matches = conn.chunks.join('').match(/event: storage_usage_changed\n/g);
+  return matches ? matches.length : 0;
+}
+
 /**
  * Wait until `predicate()` returns true, polling every 10 ms up to
  * `ms` milliseconds. Matches the pattern in
@@ -249,7 +254,7 @@ async function seedDraftInvoice(projectId: string): Promise<string> {
 // Tests.
 // ---------------------------------------------------------------------
 
-describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704)', () => {
+describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704, AC-450)', () => {
   let ownerToken: string;
   let projectId: string;
 
@@ -395,6 +400,8 @@ describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704)', () => {
       // Exactly one post-commit SSE event for the cancel call.
       await waitFor(() => countInvoiceChanged(conn) === 1);
       expect(countInvoiceChanged(conn)).toBe(1);
+      // AC-450: the Storno's PDF raised the visible storage total.
+      expect(countStorageUsageChanged(conn)).toBe(1);
     } finally {
       bus.unsubscribe(conn);
     }
