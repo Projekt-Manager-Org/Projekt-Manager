@@ -22,6 +22,7 @@
 import { create } from 'zustand';
 import { invoicesApi } from '@/api/client';
 import type { Invoice } from '@/domain/invoice';
+import { createAnswerOrder } from './answerOrder';
 import { handleSessionExpired } from './sessionExpired';
 
 export type InvoiceDetailKind = 'loading' | 'ok' | 'not_found' | 'not_permitted' | 'error';
@@ -41,6 +42,8 @@ export interface InvoiceDetailState {
   refreshAll: () => void;
 }
 
+const answers = createAnswerOrder();
+
 export const useInvoiceDetailStore = create<InvoiceDetailState>((set, get) => ({
   byId: {},
   siblingsById: {},
@@ -48,6 +51,7 @@ export const useInvoiceDetailStore = create<InvoiceDetailState>((set, get) => ({
   errorById: {},
 
   fetch: async (invoiceId) => {
+    const isNewestAnswer = answers(invoiceId);
     // The loading shell shows only while no invoice is cached for the id. A
     // refresh keeps the loaded invoice on screen: the shell would unmount
     // the page and drop what an open dialog holds, e.g. a typed Storno
@@ -66,6 +70,7 @@ export const useInvoiceDetailStore = create<InvoiceDetailState>((set, get) => ({
         handleSessionExpired();
         return;
       }
+      if (!isNewestAnswer()) return;
       const kind: InvoiceDetailKind =
         result.category === 'not_found'
           ? 'not_found'
@@ -103,6 +108,7 @@ export const useInvoiceDetailStore = create<InvoiceDetailState>((set, get) => ({
       // fetch failed.
     }
 
+    if (!isNewestAnswer()) return;
     set((s) => ({
       byId: { ...s.byId, [invoiceId]: invoice },
       siblingsById: { ...s.siblingsById, [invoiceId]: siblings },

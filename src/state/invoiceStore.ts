@@ -28,6 +28,7 @@ import {
   type InvoiceCreateDraftInput,
   type InvoiceUpdateDraftInput,
 } from '@/api/client';
+import { createAnswerOrder } from './answerOrder';
 import { handleSessionExpired } from './sessionExpired';
 
 /**
@@ -112,6 +113,8 @@ function extractMissingFields(details: unknown): string[] | undefined {
   return undefined;
 }
 
+const listAnswers = createAnswerOrder();
+
 export const useInvoiceStore = create<InvoiceState>((set, get) => {
   /** Stale write: refetch the project's invoices, hand back the fresh row. */
   async function refetchAfterConflict(
@@ -138,6 +141,7 @@ export const useInvoiceStore = create<InvoiceState>((set, get) => {
     errorByProject: {},
 
     fetchByProject: async (projectId) => {
+      const isNewestAnswer = listAnswers(projectId);
       set((s) => ({
         loadingByProject: { ...s.loadingByProject, [projectId]: true },
         errorByProject: { ...s.errorByProject, [projectId]: null },
@@ -154,15 +158,18 @@ export const useInvoiceStore = create<InvoiceState>((set, get) => {
           }));
           return;
         }
+        if (!isNewestAnswer()) return;
         set((s) => ({
           loadingByProject: { ...s.loadingByProject, [projectId]: false },
           errorByProject: { ...s.errorByProject, [projectId]: result.error.message },
         }));
         return;
       }
+      if (!isNewestAnswer()) return;
       set((s) => ({
         byProject: { ...s.byProject, [projectId]: result.data.data },
         loadingByProject: { ...s.loadingByProject, [projectId]: false },
+        errorByProject: { ...s.errorByProject, [projectId]: null },
       }));
     },
 

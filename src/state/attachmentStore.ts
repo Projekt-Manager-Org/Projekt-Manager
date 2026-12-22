@@ -28,10 +28,14 @@ import { computeMd5Base64 } from '@/domain/attachmentChecksum';
 import { encodeDekMaterial, encryptBlob, generateDek } from '@/domain/clientEncryption';
 import { decodeObjectHeader } from '@/domain/objectBody';
 import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
+import { createAnswerOrder } from './answerOrder';
 import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
+
+const listAnswers = createAnswerOrder();
+const trashAnswers = createAnswerOrder();
 
 /**
  * Outcome of a Papierkorb fetch.
@@ -577,12 +581,14 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     loadErrorByProject: {},
 
     fetchForProject: async (projectId: string) => {
+      const isNewestAnswer = listAnswers(projectId);
       const failLoad = (message: string): void =>
         set((s) => ({ loadErrorByProject: { ...s.loadErrorByProject, [projectId]: message } }));
       let result;
       try {
         result = await attachmentApi.list(projectId);
       } catch {
+        if (!isNewestAnswer()) return;
         failLoad(STRINGS.errors.networkError);
         return;
       }
@@ -591,9 +597,11 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           handleSessionExpired();
           return;
         }
+        if (!isNewestAnswer()) return;
         failLoad(result.error.message || STRINGS.errors.serverError);
         return;
       }
+      if (!isNewestAnswer()) return;
       set((s) => {
         const { [projectId]: _cleared, ...loadErrorByProject } = s.loadErrorByProject;
         return { byProject: { ...s.byProject, [projectId]: result.data.data }, loadErrorByProject };
@@ -601,10 +609,12 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     },
 
     fetchTrashForProject: async (projectId: string) => {
+      const isNewestAnswer = trashAnswers(projectId);
       let result;
       try {
         result = await attachmentApi.listTrash(projectId);
       } catch {
+        if (!isNewestAnswer()) return { kind: 'ok' };
         return { kind: 'error', message: STRINGS.errors.mutationFailed };
       }
       if (!result.ok) {
@@ -612,15 +622,18 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           handleSessionExpired();
           return { kind: 'error', message: STRINGS.auth.sessionExpiredLogin };
         }
+        if (!isNewestAnswer()) return { kind: 'ok' };
         // 403 (caller lacks attachment:trash) leaves the map untouched —
         // the UI gates the tab on permission anyway, so this branch only
         // fires on a direct API call by an unprivileged caller.
         if (result.category === 'authorization') return { kind: 'forbidden' };
         return { kind: 'error', message: result.error.message || STRINGS.errors.mutationFailed };
       }
-      set((s) => ({
-        hiddenByProject: { ...s.hiddenByProject, [projectId]: result.data.data },
-      }));
+      if (isNewestAnswer()) {
+        set((s) => ({
+          hiddenByProject: { ...s.hiddenByProject, [projectId]: result.data.data },
+        }));
+      }
       return { kind: 'ok' };
     },
 
