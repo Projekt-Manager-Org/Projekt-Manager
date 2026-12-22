@@ -130,9 +130,6 @@ export function Header() {
 
   const handleLogout = async () => {
     setDropdownOpen(false);
-    // authStore.logout() now clears downstream project/UI state itself
-    // so the session-expired path and the interactive logout path
-    // cannot diverge (consolidation review C F-6).
     await logout();
   };
 
