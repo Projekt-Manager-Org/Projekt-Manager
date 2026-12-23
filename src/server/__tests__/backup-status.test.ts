@@ -38,6 +38,7 @@ import type { Database } from '../db/connection.js';
 import {
   makeStubUploader,
   fakeEncrypt,
+  standInDumpAndVerify,
   readStatusRowAsMirror,
   readMirrorError,
   type BackupUploader,
@@ -186,8 +187,8 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
         'tier-1-mismatch',
         'tier-1-mismatch on users',
         {
-          manifestPerturb: (m: Manifest): Manifest => ({
-            ...m,
+          verifyManifest: async () => ({
+            ...(await computeManifest(db)),
             users: { rowCount: -1, checksum: '' },
           }),
         },
@@ -199,7 +200,12 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
     it('writes the mirror equal to the DB row on success', async () => {
       const { uploader, mirrorCalls } = makeStubUploader();
 
-      const result = await runBackup({ db, uploader, encrypt: fakeEncrypt });
+      const result = await runBackup({
+        db,
+        ...standInDumpAndVerify(db),
+        uploader,
+        encrypt: fakeEncrypt,
+      });
 
       expect(result.ok).toBe(true);
       expect(mirrorCalls).toEqual([await rowAsMirror()]);
@@ -213,7 +219,13 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
           stage === 'upload' ? { upload: fail } : {},
         );
 
-        const result = await runBackup({ db, uploader, encrypt: fakeEncrypt, ...opts });
+        const result = await runBackup({
+          db,
+          ...standInDumpAndVerify(db),
+          uploader,
+          encrypt: fakeEncrypt,
+          ...opts,
+        });
 
         expect(result.ok).toBe(false);
         const row = await rowAsMirror();
@@ -232,7 +244,12 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
       const putStatusMirror = failingMirror();
       const { uploader, uploads } = makeStubUploader({ putStatusMirror });
 
-      const result = await runBackup({ db, uploader, encrypt: fakeEncrypt });
+      const result = await runBackup({
+        db,
+        ...standInDumpAndVerify(db),
+        uploader,
+        encrypt: fakeEncrypt,
+      });
 
       // Artifacts are not rolled back (lock window), and the
       // run itself still succeeded.
@@ -249,7 +266,7 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
     it("keeps the run's own failure cue alone when the mirror write also fails", async () => {
       const { uploader } = makeStubUploader({ putStatusMirror: failingMirror() });
 
-      await runBackup({ db, uploader, encrypt: fail });
+      await runBackup({ db, ...standInDumpAndVerify(db), uploader, encrypt: fail });
 
       const row = await rowAsMirror();
       expect(row.lastBackupOk).toBe(false);
@@ -260,12 +277,18 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
     it('clears mirrorError on the next successful mirror write', async () => {
       await runBackup({
         db,
+        ...standInDumpAndVerify(db),
         uploader: makeStubUploader({ putStatusMirror: failingMirror() }).uploader,
         encrypt: fakeEncrypt,
       });
       expect(await readMirrorError(db)).not.toBeNull();
 
-      await runBackup({ db, uploader: makeStubUploader().uploader, encrypt: fakeEncrypt });
+      await runBackup({
+        db,
+        ...standInDumpAndVerify(db),
+        uploader: makeStubUploader().uploader,
+        encrypt: fakeEncrypt,
+      });
 
       expect(await readMirrorError(db)).toBeNull();
     });
@@ -317,6 +340,7 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
     it("a passing drill leaves a failed backup's fields in place", async () => {
       await runBackup({
         db,
+        ...standInDumpAndVerify(db),
         uploader: makeStubUploader().uploader,
         encrypt: async () => {
           throw new Error('encryption surface unavailable (test simulation)');
@@ -339,6 +363,7 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
       // failed write no longer describes it, whatever the backup fields say.
       await runBackup({
         db,
+        ...standInDumpAndVerify(db),
         uploader: makeStubUploader({
           putStatusMirror: async () => {
             throw new Error('mirror write failed (test simulation)');
@@ -369,7 +394,9 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
       );
       const { uploader, mirrorCalls } = makeStubUploader();
 
-      expect((await runBackup({ db, uploader, encrypt: fakeEncrypt })).ok).toBe(true);
+      expect(
+        (await runBackup({ db, ...standInDumpAndVerify(db), uploader, encrypt: fakeEncrypt })).ok,
+      ).toBe(true);
 
       const after = await readStatusRowAsMirror(db);
       expect(after.lastBackupOk).toBe(true);

@@ -59,6 +59,14 @@ export interface ConnectionOptions {
    * user-visible errors during any migration.
    */
   lockTimeoutMs?: number;
+  /**
+   * Client-side limits, in milliseconds, on opening a connection and on
+   * waiting for a query's answer. Omitted = no limit. The backup runner
+   * sets both (AC-345): a server that stops answering cannot enforce a
+   * timeout of its own.
+   */
+  connectTimeoutMs?: number;
+  queryTimeoutMs?: number;
 }
 
 /**
@@ -82,7 +90,12 @@ export function createDatabase(opts: ConnectionOptions = {}): {
   const env = validateEnvRuntime();
   const connectionString = opts.connectionString ?? env.DATABASE_URL;
 
-  const pool = new Pool({ connectionString, lock_timeout: opts.lockTimeoutMs });
+  const pool = new Pool({
+    connectionString,
+    lock_timeout: opts.lockTimeoutMs,
+    connectionTimeoutMillis: opts.connectTimeoutMs,
+    query_timeout: opts.queryTimeoutMs,
+  });
   attachPoolErrorHandler(pool);
   const db = drizzle(pool, { schema });
 

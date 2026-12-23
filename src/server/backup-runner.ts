@@ -40,7 +40,9 @@ import {
   runBackup,
   pgDumpSource,
   ageEncrypt,
-  sanitizeErrorMessage,
+  errorMessage,
+  DB_CONNECT_TIMEOUT_MS,
+  DB_QUERY_TIMEOUT_MS,
   LOCK_WAIT_TIMEOUT_MS,
   type BackupUploader,
   type DumpSource,
@@ -126,12 +128,22 @@ async function main(): Promise<number> {
   return scheduleSubcommand(env, backup);
 }
 
+/** The pool of `run`, `drill` and `schedule`, bounded in every wait (AC-345). */
+export function openBackupDatabase(connectionString: string): ReturnType<typeof createDatabase> {
+  return createDatabase({
+    connectionString,
+    lockTimeoutMs: LOCK_WAIT_TIMEOUT_MS,
+    connectTimeoutMs: DB_CONNECT_TIMEOUT_MS,
+    queryTimeoutMs: DB_QUERY_TIMEOUT_MS,
+  });
+}
+
 // ---------------------------------------------------------------
 // `run` — full Layer 2 cycle (one-shot)
 // ---------------------------------------------------------------
 
 async function runSubcommand(env: Env, backup: BackupConfig): Promise<number> {
-  const { db, pool } = createDatabase({ lockTimeoutMs: LOCK_WAIT_TIMEOUT_MS });
+  const { db, pool } = openBackupDatabase(env.DATABASE_URL);
   try {
     const handler = createBackupHandler(buildBackupDeps(env, backup, db));
     const exitCode = await handler();
@@ -146,7 +158,7 @@ async function runSubcommand(env: Env, backup: BackupConfig): Promise<number> {
 // ---------------------------------------------------------------
 
 async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> {
-  const { db, pool } = createDatabase({ lockTimeoutMs: LOCK_WAIT_TIMEOUT_MS });
+  const { db, pool } = openBackupDatabase(env.DATABASE_URL);
   try {
     const handler = createDrillHandler(buildDrillDeps(env, backup, db));
     const exitCode = await handler();
@@ -241,7 +253,7 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
   }
   process.stdout.write(`backup-runner: schedule: storage ok bucket=${storage.bucket}\n`);
 
-  const { db, pool } = createDatabase({ lockTimeoutMs: LOCK_WAIT_TIMEOUT_MS });
+  const { db, pool } = openBackupDatabase(env.DATABASE_URL);
 
   const backupHandler = createBackupHandler(buildBackupDeps(env, backup, db));
   const drillHandler = createDrillHandler(buildDrillDeps(env, backup, db));
@@ -288,7 +300,7 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
 // Per-tick handlers — shared by one-shot subcommands and schedule
 // ---------------------------------------------------------------
 
-interface BackupHandlerDeps {
+export interface BackupHandlerDeps {
   db: Database;
   uploader: BackupUploader;
   dumpSource: DumpSource;
@@ -316,7 +328,7 @@ function buildBackupDeps(env: Env, backup: BackupConfig, db: Database): BackupHa
  * returns the resulting non-zero exit code so cron-like callers can
  * still see "did this run succeed?" via process exit.
  */
-function createBackupHandler(deps: BackupHandlerDeps): () => Promise<number> {
+export function createBackupHandler(deps: BackupHandlerDeps): () => Promise<number> {
   return async () => {
     try {
       const result = await runBackup({
@@ -401,11 +413,9 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
       return 1;
     } catch (err) {
       // `age -d` today does not echo the identity path, but a future
-      // age release might. Scrub credential-shaped strings (via
-      // sanitizeErrorMessage) AND any literal substring matching the
+      // age release might. Scrub any literal substring matching the
       // tmpfs identity prefix before logging. Defense in depth.
-      const raw = errorMessage(err);
-      const scrubbed = sanitizeErrorMessage(raw).replace(
+      const scrubbed = errorMessage(err).replace(
         /\/run\/backup-key\/[^\s"'`]*/g,
         '<redacted-identity-path>',
       );
@@ -519,11 +529,6 @@ async function shutdown(pool: { end(): Promise<void> }): Promise<void> {
   } catch {
     // Best-effort cleanup. If we got here the runner is already exiting.
   }
-}
-
-function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  return typeof err === 'string' ? err : 'unknown';
 }
 
 function sleep(ms: number): Promise<void> {

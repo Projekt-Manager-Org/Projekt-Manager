@@ -53,6 +53,9 @@ const artifacts = async (
   manifest: new TextEncoder().encode(JSON.stringify(manifest)),
 });
 const passthrough = async (ciphertext: Uint8Array): Promise<Uint8Array> => ciphertext;
+const notReached = async (): Promise<never> => {
+  throw new Error('a skipped drill must not verify');
+};
 
 describe('Layer 2 drill — AC-168 skip, AC-619 outcome, AC-617 mirror, AC-345 failure cue', () => {
   let db: Database;
@@ -120,6 +123,7 @@ describe('Layer 2 drill — AC-168 skip, AC-619 outcome, AC-617 mirror, AC-345 f
       decrypt: async () => {
         throw new Error('decrypt must not be called when key is absent');
       },
+      verifyManifest: notReached,
     });
 
     expect(result.outcome).toBe('skipped');
@@ -145,6 +149,7 @@ describe('Layer 2 drill — AC-168 skip, AC-619 outcome, AC-617 mirror, AC-345 f
       decrypt: async () => {
         throw new Error('decrypt must not be called for an empty identity');
       },
+      verifyManifest: notReached,
     });
 
     expect(result.outcome).toBe('skipped');
@@ -165,6 +170,7 @@ describe('Layer 2 drill — AC-168 skip, AC-619 outcome, AC-617 mirror, AC-345 f
       identityPath: missing,
       download: async () => artifacts({}),
       decrypt: passthrough,
+      verifyManifest: notReached,
     });
 
     const after = await db.execute(
@@ -202,6 +208,7 @@ describe('Layer 2 drill — AC-168 skip, AC-619 outcome, AC-617 mirror, AC-345 f
       identityPath: missing,
       download: async () => artifacts({}),
       decrypt: passthrough,
+      verifyManifest: notReached,
     });
 
     const after = await db.execute(sql`SELECT updated_at FROM meta_backup_status`);

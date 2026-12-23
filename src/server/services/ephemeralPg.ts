@@ -36,7 +36,13 @@ import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { computeManifest, type Manifest, type VerifyManifestFn } from './backup.js';
+import {
+  computeManifest,
+  DB_CONNECT_TIMEOUT_MS,
+  DB_QUERY_TIMEOUT_MS,
+  type Manifest,
+  type VerifyManifestFn,
+} from './backup.js';
 import {
   runSubprocess,
   runSubprocessWithStdin,
@@ -54,6 +60,7 @@ const { Pool } = pg;
 // slow to accept connections" case. 30s is generous for our dataset sizes.
 const PG_READY_TIMEOUT_MS = 30_000;
 const PG_READY_POLL_INTERVAL_MS = 250;
+const PG_PROBE_TIMEOUT_MS = 500;
 
 interface EphemeralInstance {
   /** Directory initdb was pointed at (PGDATA). Removed on teardown. */
@@ -193,7 +200,9 @@ async function restoreDumpIntoInstance(
   );
 }
 
-async function computeManifestInInstance(instance: EphemeralInstance): Promise<Manifest> {
+export async function computeManifestInInstance(
+  instance: Pick<EphemeralInstance, 'socketDir' | 'port'>,
+): Promise<Manifest> {
   // Use the unix socket to avoid the "listen_addresses" dance. Drizzle
   // is the same handle shape `computeManifest` already takes, so the
   // manifest logic is shared across source and ephemeral.
@@ -205,6 +214,8 @@ async function computeManifestInInstance(instance: EphemeralInstance): Promise<M
     // created only `postgres`.
     user: 'postgres',
     database: 'postgres',
+    connectionTimeoutMillis: DB_CONNECT_TIMEOUT_MS,
+    query_timeout: DB_QUERY_TIMEOUT_MS,
   });
   attachPoolErrorHandler(pool);
   // UTC is pinned server-side by the ephemeral cluster's `-c TimeZone=UTC`
@@ -346,7 +357,7 @@ async function waitForPostgresReady(
   throw new Error(`ephemeral postgres did not become ready within ${timeoutMs}ms`);
 }
 
-async function probeSocket(socketDir: string, port: number): Promise<boolean> {
+export async function probeSocket(socketDir: string, port: number): Promise<boolean> {
   const pool = new Pool({
     host: socketDir,
     port,
@@ -359,9 +370,10 @@ async function probeSocket(socketDir: string, port: number): Promise<boolean> {
     // and readiness would time out without a clear reason.
     user: 'postgres',
     database: 'postgres',
-    // Short connection timeout so a single failed probe does not
-    // consume the whole poll budget.
-    connectionTimeoutMillis: 500,
+    // Short limits so a single failed probe does not consume the whole
+    // poll budget.
+    connectionTimeoutMillis: PG_PROBE_TIMEOUT_MS,
+    query_timeout: PG_PROBE_TIMEOUT_MS,
   });
   attachPoolErrorHandler(pool);
   try {
