@@ -108,15 +108,20 @@ function mapUnitCode(unit: string): string {
       return 'C62';
     case 'h':
     case 'std':
+    case 'std.':
     case 'stunde':
     case 'stunden':
     case 'hour':
       return 'HUR';
     case 'm':
+    case 'lfm':
+    case 'lfdm':
       return 'MTR';
+    case 'm²':
     case 'm2':
     case 'qm':
       return 'MTK';
+    case 'm³':
     case 'm3':
     case 'cbm':
       return 'MTQ';
