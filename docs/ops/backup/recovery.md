@@ -96,7 +96,7 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
 4. On the VPS: drop and recreate the DB, then restore. `DROP DATABASE … WITH (FORCE)` (Postgres 13+) terminates any stray connection Postgres itself holds — defensive even after step 2, since an internal autovacuum or orphaned session can still hold a connection for a beat. `docker exec -i` pipes the local dump file into `pg_restore`'s stdin inside the container:
    ```bash
    docker exec projekt-manager-db-1 \
-     psql -U pm -d postgres -c 'DROP DATABASE projekt_manager WITH (FORCE); CREATE DATABASE projekt_manager;'
+     psql -U pm -d postgres -c 'DROP DATABASE projekt_manager WITH (FORCE)' -c 'CREATE DATABASE projekt_manager'
    docker exec -i projekt-manager-db-1 \
      pg_restore --clean --if-exists --no-owner --no-privileges -U pm -d projekt_manager < /tmp/${TS}.dump
    ```

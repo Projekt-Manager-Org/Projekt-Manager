@@ -12,9 +12,9 @@
 #      script refuses to write — a persisted identity on the VPS disk
 #      defeats the entire threat model.
 #   2. The pasted material is validated by round-tripping through
-#      age-keygen -y; a malformed paste (e.g., the operator copied the
-#      public recipient file instead of the private identity) is
-#      rejected and the partial write deleted.
+#      age-keygen -y before anything is written; a malformed paste
+#      (e.g., the operator copied the public recipient file instead of
+#      the private identity) is rejected.
 #   3. The derived recipient is compared to BACKUP_AGE_RECIPIENT. Mismatch =
 #      operator loaded the wrong key pair; reject before a drill tick
 #      tries a useless key.
@@ -103,35 +103,14 @@ if [[ -z "$IDENTITY" ]]; then
   exit 1
 fi
 
-# --- Write to tmpfs with restrictive mode ----------------------------
-# Partial-write safety (F3a): if the script is interrupted (Ctrl-C,
-# SIGTERM) or hits an error between `printf > "$BACKUP_FILE"` and the
-# final validation below, the file on tmpfs is an unvalidated paste
-# that the next drill tick would try to decrypt with. Install a trap
-# BEFORE the write so any exit path short of explicit success wipes
-# the partial file. The trap is cleared at the end of the validation
-# block on the success path.
-trap 'rm -f "$BACKUP_FILE"; unset IDENTITY; exit 1' ERR INT TERM
-
-# umask 0077 so a race between creat() and chmod() cannot expose the
-# file to other UIDs on the container. The container runs as the
-# `postgres` user (UID 70 — see Dockerfile.backup, #199); the tmpfs at
-# /run/backup-key is mounted uid=70,gid=70,mode=0700, so the only UID
-# that can reach this path is the one we already run as. Belt and
-# suspenders.
-umask 0077
-printf '%s' "$IDENTITY" > "$BACKUP_FILE"
-chmod 0400 "$BACKUP_FILE"
-
-# --- Invariant 2 + 3: validate ---------------------------------------
-# age-keygen -y reads the identity and prints the derived public
-# recipient. If the input is malformed it exits non-zero with a short
-# error.
+# --- Invariant 2 + 3: validate in memory, before any write ----------
+# age-keygen -y reads the identity from stdin (no argv exposure) and
+# prints the derived public recipient; malformed input exits non-zero.
+# Nothing touches the tmpfs until the paste is valid, so a drill never
+# sees an unvalidated file and a bad paste leaves an already-loaded key
+# in place.
 derived=""
-if ! derived="$(age-keygen -y "$BACKUP_FILE" 2>/dev/null)"; then
-  # Wipe the partial write BEFORE surfacing the error, so a bad paste
-  # never persists even for an instant after failure.
-  rm -f "$BACKUP_FILE"
+if ! derived="$(printf '%s' "$IDENTITY" | age-keygen -y 2>/dev/null)"; then
   unset IDENTITY derived
   echo "ERROR: pasted material does not parse as a valid age identity." >&2
   echo "       Expected the file produced by 'age-keygen -o ...' —" >&2
@@ -140,7 +119,6 @@ if ! derived="$(age-keygen -y "$BACKUP_FILE" 2>/dev/null)"; then
 fi
 
 if [[ "$derived" != "$BACKUP_AGE_RECIPIENT" ]]; then
-  rm -f "$BACKUP_FILE"
   unset IDENTITY derived
   echo "ERROR: the pasted identity's public recipient does not match BACKUP_AGE_RECIPIENT." >&2
   echo "       The identity is for a DIFFERENT key pair than the one backups" >&2
@@ -148,12 +126,21 @@ if [[ "$derived" != "$BACKUP_AGE_RECIPIENT" ]]; then
   exit 1
 fi
 
-# Validation passed — the file on tmpfs is the real, matching identity.
-# Disarm the cleanup trap so normal exit doesn't wipe it.
-trap - ERR INT TERM
+# --- Write to tmpfs, atomically --------------------------------------
+# Write a temp file on the same tmpfs, then rename it over the loaded
+# key, whose mode 0400 refuses a write in place: a drill sees either the
+# previous file or the complete new one. The trap wipes the temp file on
+# any exit short of success. umask 0077 so a race between creat() and
+# chmod() cannot expose it to other UIDs.
+TMP_FILE="${BACKUP_FILE}.tmp.$$"
+trap 'rm -f "$TMP_FILE"; unset IDENTITY; exit 1' ERR HUP INT TERM
+umask 0077
+printf '%s' "$IDENTITY" > "$TMP_FILE"
+chmod 0400 "$TMP_FILE"
+mv -f "$TMP_FILE" "$BACKUP_FILE"
+trap - ERR HUP INT TERM
 
-# Clear the in-memory copy; the disk copy in tmpfs is the only
-# remaining holder.
+# Clear the in-memory copy; the tmpfs file is the only remaining holder.
 unset IDENTITY derived
 
 echo "Backup key loaded. Next drill tick will use it."
