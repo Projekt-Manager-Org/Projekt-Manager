@@ -1,8 +1,8 @@
 /**
  * What the photo gallery and the document list share: a list that cannot be
- * loaded (AC-808), content that cannot be delivered (AC-436), and who is
- * offered `Löschen` (AC-121). Plus the document preview (AC-416), whose frame
- * an e2e test cannot look into.
+ * loaded (AC-808), content that cannot be delivered (AC-436), who is offered
+ * `Löschen` (AC-121), and closing what was opened (AC-758). Plus the document
+ * preview (AC-416), whose frame an e2e test cannot look into.
  *
  * The Service Worker's request handler runs behind `fetch`, as it does in the
  * browser, so these tests span from the answer of the server or the storage to
@@ -159,17 +159,19 @@ describe.each(LISTS)('$list', ({ element, items }) => {
   });
 });
 
-/** What the server answers about the content, and the storage about its bytes. */
+/** What answers the page, the server about the content, and the storage about its bytes. */
 interface Backend {
+  page: (request: Request) => Promise<Response>;
   server: () => Promise<Response>;
   storage: () => Promise<Response>;
 }
 
-/** Serves both files' content; `failure` replaces one of the two answers. */
+/** Serves both files' content; `failure` replaces one of the answers. */
 async function serveContent(failure: Partial<Backend> = {}): Promise<void> {
   const dek = generateDek();
   const stored = await encryptBlob(new TextEncoder().encode('content'), dek);
   const backend: Backend = {
+    page: handleEncryptedStorageRequest,
     server: async () =>
       Response.json({
         url: 'https://storage/object',
@@ -184,7 +186,7 @@ async function serveContent(failure: Partial<Backend> = {}): Promise<void> {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
     if (url.startsWith('/encrypted-storage/')) {
-      return handleEncryptedStorageRequest(new Request(new URL(url, 'http://localhost')));
+      return backend.page(new Request(new URL(url, 'http://localhost')));
     }
     if (url.includes('/download-url')) return backend.server();
     if (url === 'https://storage/object') return backend.storage();
@@ -222,6 +224,15 @@ const REASONS: Array<[string, Partial<Backend>, string]> = [
     'out of reach',
     {
       storage: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    },
+    FAILED,
+  ],
+  [
+    'requested without a connection',
+    {
+      page: async () => {
         throw new TypeError('Failed to fetch');
       },
     },
@@ -283,6 +294,37 @@ describe.each(WAYS)('content that cannot be delivered — $way', ({ list, open, 
     expect(place().querySelector('img, iframe')).toBeNull();
     expect(save).not.toHaveBeenCalled();
     expect(list.items()).toHaveLength(1);
+  });
+});
+
+describe('opened content', () => {
+  // jsdom has no object URLs.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = () => 'blob:preview';
+        static override revokeObjectURL = () => {};
+      },
+    );
+  });
+
+  it.each([
+    ['the full view of a photo', GALLERY, () => screen.findByTestId('photo-thumb-photo')],
+    [
+      'the preview of a document',
+      DOCUMENTS,
+      () => screen.findByRole('button', { name: 'Ansehen' }),
+    ],
+  ])('AC-758: Escape closes %s', async (_case, list, opener) => {
+    await serveContent();
+    render(list.element);
+    await userEvent.click(await opener());
+    await screen.findByRole('dialog');
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

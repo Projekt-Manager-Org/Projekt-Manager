@@ -360,6 +360,8 @@ describe('UploadCta — failed uploads', () => {
     );
     expect(Object.keys(await uploaded(1))).toEqual(['keller.jpg']);
     await waitFor(() => expect(names()).toEqual(['dach.jpg', 'flur.jpg']));
+    // Nor does it stay listed as still uploading.
+    await waitFor(() => expect(screen.queryByText(/keller\.jpg/)).not.toBeInTheDocument());
 
     await userEvent.click(
       within(await failedRow('dach.jpg')).getByRole('button', { name: 'Verwerfen' }),
