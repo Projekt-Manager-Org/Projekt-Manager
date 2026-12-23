@@ -8,10 +8,8 @@
  * additional pages while keeping the totals + footer on the last page.
  * The fonts in use are @cantoo/pdf-lib's standard 14 (Helvetica + Helvetica-
  * Bold + Helvetica-Oblique) — no fontkit dependency, no embedded fonts.
- * Standard fonts limit the glyph repertoire to the WinAnsi codepoints,
- * which suffices for German diacritics (ä ö ü ß § €) but blocks
- * non-Latin scripts. The renderer normalises any non-WinAnsi character
- * to `?` so a hostile customer name does not crash the encoder.
+ * They cover Windows-1252 only; @cantoo/pdf-lib prints `?` for any other
+ * character (Ł, ř).
  *
  * PDF/A-3 conformance: this layout produces a structurally-correct
  * PDF/A-3 candidate — every page has a MediaBox, the document carries
@@ -39,15 +37,6 @@ import { BRANDING } from '../../../config/brandingConfig.js';
 import { taxModeBoilerplate } from './boilerplate.js';
 import { loadBrandLogo, type LogoAsset } from './logoAsset.js';
 import type { PrecedingInvoice } from './facturXmlBuilder.js';
-
-/** WinAnsi-only sanitiser — drop anything @cantoo/pdf-lib's standard fonts cannot encode. */
-function sanitizeForWinAnsi(input: string): string {
-  // Helvetica supports the WinAnsi (Windows-1252) codepage. Anything
-  // outside U+0020..U+007E plus the additional WinAnsi mappings is
-  // replaced with `?` rather than crashing the encoder. Keep
-  // ASCII-printable + the common Latin-1 supplement chars we need.
-  return input.replace(/[^\x20-\x7E\xA0-\xFF€]/g, '?');
-}
 
 interface DrawCursor {
   page: PDFPage;
@@ -328,8 +317,8 @@ export async function drawInvoicePdf(
   // Metadata — Title / Author / Producer keep the document
   // self-describing even before veraPDF certification. These map to
   // /Info entries which PDF/A-3 still accepts alongside XMP.
-  doc.setTitle(sanitizeForWinAnsi(`${invoice.number ?? 'Rechnung'} ${invoice.issuer.companyName}`));
-  doc.setAuthor(sanitizeForWinAnsi(invoice.issuer.companyName));
+  doc.setTitle(`${invoice.number ?? 'Rechnung'} ${invoice.issuer.companyName}`);
+  doc.setAuthor(invoice.issuer.companyName);
   doc.setProducer('Projekt-Manager (ZUGFeRD EN 16931 / Comfort)');
   doc.setCreator('Projekt-Manager');
   doc.setCreationDate(new Date());
@@ -391,9 +380,8 @@ export async function drawInvoicePdf(
   if (invoice.issuer.ustId) issuerLines.push(`USt-IdNr.: ${invoice.issuer.ustId}`);
   if (invoice.issuer.iban) issuerLines.push(`IBAN: ${invoice.issuer.iban}`);
   for (const line of issuerLines) {
-    const txt = sanitizeForWinAnsi(line);
-    const width = font.widthOfTextAtSize(txt, FONT_SIZE_BODY);
-    cursor.page.drawText(txt, {
+    const width = font.widthOfTextAtSize(line, FONT_SIZE_BODY);
+    cursor.page.drawText(line, {
       x: issuerRightX - width,
       y: issuerY,
       size: FONT_SIZE_BODY,
@@ -410,7 +398,7 @@ export async function drawInvoicePdf(
     font: fontOblique,
   });
   cursor.y -= LINE_HEIGHT;
-  cursor.page.drawText(sanitizeForWinAnsi(invoice.recipient.name), {
+  cursor.page.drawText(invoice.recipient.name, {
     x: COL_LEFT,
     y: cursor.y,
     size: FONT_SIZE_BODY,
@@ -418,21 +406,23 @@ export async function drawInvoicePdf(
   });
   cursor.y -= LINE_HEIGHT;
   if (invoice.recipient.address) {
-    cursor.page.drawText(sanitizeForWinAnsi(invoice.recipient.address.street), {
+    cursor.page.drawText(invoice.recipient.address.street, {
       x: COL_LEFT,
       y: cursor.y,
       size: FONT_SIZE_BODY,
       font,
     });
     cursor.y -= LINE_HEIGHT;
-    cursor.page.drawText(
-      sanitizeForWinAnsi(`${invoice.recipient.address.zip} ${invoice.recipient.address.city}`),
-      { x: COL_LEFT, y: cursor.y, size: FONT_SIZE_BODY, font },
-    );
+    cursor.page.drawText(`${invoice.recipient.address.zip} ${invoice.recipient.address.city}`, {
+      x: COL_LEFT,
+      y: cursor.y,
+      size: FONT_SIZE_BODY,
+      font,
+    });
     cursor.y -= LINE_HEIGHT;
   }
   if (invoice.recipient.ustId) {
-    cursor.page.drawText(sanitizeForWinAnsi(`USt-IdNr.: ${invoice.recipient.ustId}`), {
+    cursor.page.drawText(`USt-IdNr.: ${invoice.recipient.ustId}`, {
       x: COL_LEFT,
       y: cursor.y,
       size: FONT_SIZE_BODY,
@@ -477,7 +467,7 @@ export async function drawInvoicePdf(
   cursor.y -= LINE_HEIGHT;
   if (isStorno && preceding) {
     const ref = `Stornierung von: ${preceding.number} vom ${fmtDate(preceding.issueDate)}`;
-    cursor.page.drawText(sanitizeForWinAnsi(ref), {
+    cursor.page.drawText(ref, {
       x: COL_LEFT,
       y: cursor.y,
       size: FONT_SIZE_BODY,
@@ -548,7 +538,7 @@ export async function drawInvoicePdf(
     // one LINE_HEIGHT, leaving the bottom rule of the row painted
     // through the wrapped line.
     const descriptionLines = wrapTextToWidth(
-      sanitizeForWinAnsi(line.description),
+      line.description,
       font,
       FONT_SIZE_BODY,
       TABLE_DESC_MAX_WIDTH,
@@ -574,7 +564,7 @@ export async function drawInvoicePdf(
       FONT_SIZE_BODY,
       font,
     );
-    cursor.page.drawText(sanitizeForWinAnsi(line.unit), {
+    cursor.page.drawText(line.unit, {
       x: TABLE_UNIT_X,
       y: cursor.y,
       size: FONT_SIZE_BODY,
@@ -642,10 +632,12 @@ export async function drawInvoicePdf(
   cursor.y -= LINE_HEIGHT;
   if (invoice.taxMode === 'standard') {
     for (const band of invoice.totals.perRate) {
-      cursor.page.drawText(
-        sanitizeForWinAnsi(`zzgl. ${band.taxRate}% USt auf ${fmtEur(band.netSubtotal)}`),
-        { x: totalsLeft, y: cursor.y, size: FONT_SIZE_BODY, font },
-      );
+      cursor.page.drawText(`zzgl. ${band.taxRate}% USt auf ${fmtEur(band.netSubtotal)}`, {
+        x: totalsLeft,
+        y: cursor.y,
+        size: FONT_SIZE_BODY,
+        font,
+      });
       drawRight(
         cursor.page,
         fmtEur(band.taxAmount),
@@ -696,7 +688,7 @@ export async function drawInvoicePdf(
   const boilerplate = taxModeBoilerplate(invoice.taxMode);
   if (boilerplate) {
     ensureSpace(doc, cursor, font, pageNumberCount, 30);
-    cursor.page.drawText(sanitizeForWinAnsi(boilerplate), {
+    cursor.page.drawText(boilerplate, {
       x: COL_LEFT,
       y: cursor.y,
       size: FONT_SIZE_BODY,
@@ -709,7 +701,7 @@ export async function drawInvoicePdf(
   // ----- Footer text (company-configurable) -----
   if (invoice.issuer.footerText && invoice.issuer.footerText.length > 0) {
     ensureSpace(doc, cursor, font, pageNumberCount, 30);
-    cursor.page.drawText(sanitizeForWinAnsi(invoice.issuer.footerText), {
+    cursor.page.drawText(invoice.issuer.footerText, {
       x: COL_LEFT,
       y: cursor.y,
       size: FONT_SIZE_SMALL,
