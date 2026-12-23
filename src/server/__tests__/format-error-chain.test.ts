@@ -10,6 +10,7 @@
  * Postgres is simply down.
  */
 
+import { DrizzleQueryError } from 'drizzle-orm';
 import { describe, it, expect } from 'vitest';
 
 import { formatErrorChain } from '../format-error-chain.js';
@@ -59,6 +60,17 @@ describe('formatErrorChain', () => {
     const cause = new Error('connect timeout');
     const wrapped = new Error(`upload failed: ${formatErrorChain(cause)}`, { cause });
     expect(formatErrorChain(wrapped)).toBe('upload failed: connect timeout');
+  });
+
+  // A failed status write carries the first failure's text as a parameter.
+  it('#1421: keeps a cause whose text also appears among the query parameters', () => {
+    const reason = 'connect ECONNREFUSED 127.0.0.1:5432';
+    const err = new DrizzleQueryError(
+      'update "meta_backup_status" set "last_backup_error" = $1 where "id" = $2',
+      [`upload: ${reason}`, 1],
+      new Error(reason),
+    );
+    expect(formatErrorChain(err)).toMatch(new RegExp(`caused by: ${reason}$`));
   });
 
   it('AC-620: removes credentials from every error in the chain', () => {

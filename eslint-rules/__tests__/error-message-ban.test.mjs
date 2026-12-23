@@ -36,7 +36,8 @@ describe('#1421: reading .message off an error fails lint in server code', () =>
   });
 
   it.each([
-    ['e', 'log((e as Error) && e.message);'],
+    ['e', 'log((e as Error).message);'],
+    ['err', 'log(err!.message);'],
     ['error', 'log(`failed: ${error.message}`);'],
     ['innerErr', 'if (innerErr instanceof Error) log(innerErr.message);'],
   ])('whatever the form, for a variable named %s', async (name, body) => {

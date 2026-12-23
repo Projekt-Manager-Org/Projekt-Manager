@@ -54,7 +54,7 @@ const SERVER_IMPORT_ZONES = {
   'server/config': [ERROR_FORMATTER, 'config'],
   'server/db': ['server/config', ERROR_FORMATTER, 'config'],
   'server/sse': [ERROR_FORMATTER, ...SERVER_LEAF_TARGETS],
-  'server/repositories': ['server/db', 'domain', 'config'],
+  'server/repositories': ['server/db', ERROR_FORMATTER, 'domain', 'config'],
   'server/storage': [
     'server/repositories',
     'server/db',
@@ -217,10 +217,12 @@ const BARE_REPLY_SEND = {
 // `cause` (#1421). `formatErrorChain` is the one way to turn an error into
 // text. Not reported inside `if (err instanceof X)` for a typed error X:
 // that message is written for the user. The rule goes by the variable's name.
+// `object.expression` is the variable in `(err as Error)` and `err!`.
 // Wiring: eslint-rules/__tests__/error-message-ban.test.mjs.
+const ERROR_NAME = String.raw`/^(e|err|error|cause|reason|\w+Err(or)?)$/`;
 const ERROR_MESSAGE_READ = {
   selector:
-    'MemberExpression[property.name="message"][object.name=/^(e|err|error|cause|reason|\\w+Err(or)?)$/]' +
+    `MemberExpression[property.name="message"]:matches([object.name=${ERROR_NAME}], [object.expression.name=${ERROR_NAME}])` +
     ':not(IfStatement[test.operator="instanceof"][test.right.name!="Error"] MemberExpression)',
   message:
     'Use formatErrorChain(err) (src/server/format-error-chain.ts): .message alone loses the cause (#1421).',

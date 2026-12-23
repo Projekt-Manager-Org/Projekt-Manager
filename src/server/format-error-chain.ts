@@ -12,19 +12,21 @@ const CAUSED_BY = '\n  caused by: ';
 
 /**
  * The message and code of an error and of each cause behind it, without
- * credentials (AC-620). A cause the text already quotes is not repeated.
+ * credentials (AC-620). A cause the text already ends with is not repeated;
+ * a match elsewhere in it proves nothing, since Drizzle's message includes
+ * the query parameters.
  */
 export function formatErrorChain(err: unknown): string {
-  const segments: string[] = [];
-  let cur: unknown = err;
-  const seen = new Set<unknown>();
-  while (cur && typeof cur === 'object' && !seen.has(cur)) {
-    seen.add(cur);
-    const text = describe(cur);
-    if (!segments.some((segment) => segment.includes(text))) segments.push(text);
-    cur = (cur as { cause?: unknown }).cause;
-  }
-  return sanitizeErrorMessage(segments.length > 0 ? segments.join(CAUSED_BY) : String(err));
+  return sanitizeErrorMessage(textOf(err, new Set()) ?? String(err));
+}
+
+/** `undefined` for a value that is not an object, or already in `seen`. */
+function textOf(err: unknown, seen: Set<unknown>): string | undefined {
+  if (!err || typeof err !== 'object' || seen.has(err)) return undefined;
+  seen.add(err);
+  const own = describe(err);
+  const cause = textOf((err as { cause?: unknown }).cause, seen);
+  return cause === undefined || own.endsWith(cause) ? own : own + CAUSED_BY + cause;
 }
 
 function describe(err: object): string {

@@ -93,6 +93,7 @@ expect repositories 1 "a service through the @/ alias" \
 expect repositories 1 "a re-export" "export { x } from '../services/mutate.js'; const x = 0;"
 expect repositories 0 "middleware, type-only import" \
   "import type { AuthUser as x } from '../middleware/auth.js';"
+expect repositories 0 "the error formatter" "import { x } from '../format-error-chain.js';"
 expect repositories 0 "db/" "import { x } from '../db/connection.js';"
 expect repositories 0 "src/domain/" "import { x } from '../../domain/types.js';"
 expect repositories 0 "src/config/" "import { x } from '../../config/strings.js';"
