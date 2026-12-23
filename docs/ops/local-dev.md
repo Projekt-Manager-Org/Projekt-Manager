@@ -51,9 +51,25 @@ Every checkout -- clone or git worktree -- runs [§ First-time setup](#first-tim
 
 `npm run dev` and e2e refuse to start unless `DATABASE_URL` and `STORAGE_ENDPOINT` name containers started from the same checkout (`scripts/assert-own-stack.mjs`). `npm test` does not check: it isolates itself by database and key prefix, so it may share a stack.
 
-Before deleting a checkout, run `docker compose down -v` in it to remove its containers and data.
-
 The Claude app's preview configurations know only the first checkout's ports; elsewhere run `npm run dev` and open the address setup printed.
+
+### Cleanup
+
+```
+git pull on main      -> merged branches, with their worktree and stack
+setup-checkout.sh     -> stacks of deleted worktrees
+clean-worktrees.sh    -> both, plus branches without commits; says what it keeps and why
+```
+
+`git pull` runs it through `.husky/post-merge`, but only when it brings something new; otherwise run `scripts/clean-worktrees.sh`. It needs a logged-in `gh`, since only GitHub knows which squash-merged branches are done.
+
+Uncommitted or unmerged work, notes in `docs/wip/`, a locked worktree and one with a program running in it (dev server, shell) are kept. An idle Claude session does not count as running. Other files git ignores go with the worktree.
+
+Not covered:
+
+- **A separate clone:** run `docker compose down -v` in it before deleting it.
+- **A worktree deleted with `rm -rf`:** git still lists it, so its stack stays until `git worktree prune`.
+- **A stack stopped with `docker compose down`:** its volumes stay, and without containers they are no longer recognised. Use `docker compose down -v`.
 
 ## Daily workflow
 

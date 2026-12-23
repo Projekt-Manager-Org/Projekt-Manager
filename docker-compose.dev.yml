@@ -73,6 +73,9 @@ services:
   db:
     # Built locally, like `app` above: the base `image:` names GHCR.
     build: ./docker/db
+    # Read by scripts/lib/orphan-stacks.sh. One label per stack is enough.
+    labels:
+      projekt-manager.git-dir: ${CHECKOUT_GIT_DIR:-}
     # Loopback only (#838): the seed superuser's password is public, and
     # Docker's published ports bypass ufw. CI fails a dev port off loopback.
     # DB_HOST_PORT lets a second checkout bind another host port (#1356).
