@@ -43,21 +43,21 @@ The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `A
 
 - **Header**: brand mark, app name **[C]**, navigation ([§8.7](#87-navigation)).
 - **Brand mark** (decorative): the configured logo **[C]**, or the generic mark ([architecture.md §12.2](../architecture.md#122-company-configurable-settings)).
-- **Backup badge** (owners only, [AC-612](../verification.md#1522-backup-and-recovery), [AC-613](../verification.md#1522-backup-and-recovery)): one icon in the header whose colour and a second visible cue show the state ([AC-785](../verification.md#1522-backup-and-recovery)); hovering or tapping it shows the label, followed by the last backup run's time (`lastBackupAt`, `HH:mm EEE dd.MM.yyyy`) when there is one. The first row whose condition holds wins; fields are the backup status ([data-model.md §5.9](../data-model.md#59-backup-status)), thresholds are **[C]** ([architecture.md §12.2](../architecture.md#122-company-configurable-settings)):
+- **Backup badge** (owners only, [AC-612](../verification.md#1522-backup-and-recovery)): one icon in the header whose colour and a second visible cue show the state ([AC-785](../verification.md#1522-backup-and-recovery)); hovering or tapping it shows the label, followed by the last backup run's time (`lastBackupAt`, `HH:mm EEE dd.MM.yyyy`) when there is one. The first row whose condition holds wins; fields are the backup status ([data-model.md §5.9](../data-model.md#59-backup-status)), thresholds are **[C]** ([architecture.md §12.2](../architecture.md#122-company-configurable-settings)):
 
-  | Condition                                                                     | Colour | Label                                        |
-  | ----------------------------------------------------------------------------- | ------ | -------------------------------------------- |
-  | The database holding the backup status is unreachable                         | grey   | `Status unbekannt`                           |
-  | No backup run yet                                                             | red    | `Backup: noch nie ausgeführt`                |
-  | The last backup run failed                                                    | red    | `Backup: fehlgeschlagen`                     |
-  | The last drill failed ([AC-621](../verification.md#1522-backup-and-recovery)) | red    | `Drill: fehlgeschlagen`                      |
-  | No drill yet                                                                  | red    | `Drill: noch nie ausgeführt`                 |
-  | The last backup run is more full days old than the backup red threshold       | red    | `Backup: veraltet`                           |
-  | The last drill is more full days old than the drill red threshold             | red    | `Drill: überfällig`                          |
-  | The last status-mirror write failed                                           | amber  | `Backup: Statuskopie fehlgeschlagen`         |
-  | The last backup run is more full days old than the backup amber threshold     | amber  | `Backup: wird alt`                           |
-  | The last drill is more full days old than the drill amber threshold           | amber  | `Backup: aktuell, Drill-Schlüssel neu laden` |
-  | Otherwise                                                                     | green  | `Backup: aktuell`                            |
+  | Condition                                                                 | Colour | Label                                        |
+  | ------------------------------------------------------------------------- | ------ | -------------------------------------------- |
+  | The database holding the backup status is unreachable                     | grey   | `Status unbekannt`                           |
+  | No backup run yet                                                         | red    | `Backup: noch nie ausgeführt`                |
+  | The last backup run failed                                                | red    | `Backup: fehlgeschlagen`                     |
+  | The last drill failed                                                     | red    | `Drill: fehlgeschlagen`                      |
+  | No drill yet                                                              | red    | `Drill: noch nie ausgeführt`                 |
+  | The last backup run is more full days old than the backup red threshold   | red    | `Backup: veraltet`                           |
+  | The last drill is more full days old than the drill red threshold         | red    | `Drill: überfällig`                          |
+  | The last status-mirror write failed                                       | amber  | `Backup: Statuskopie fehlgeschlagen`         |
+  | The last backup run is more full days old than the backup amber threshold | amber  | `Backup: wird alt`                           |
+  | The last drill is more full days old than the drill amber threshold       | amber  | `Backup: aktuell, Drill-Schlüssel neu laden` |
+  | Otherwise                                                                 | green  | `Backup: aktuell`                            |
 
 - **User menu**: the signed-in user's `displayName` (initials at most 768 px wide), opening the user menu ([§8.7.2](#872-user-menu)).
 - **Mutation error banner**: the message of a failed change made outside a dialog — to a project, the theme or push muting ([AC-755](../verification.md#1515-navigation-and-interaction)), with a dismiss button. Dialogs and other views show their own failures in place.

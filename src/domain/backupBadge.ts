@@ -15,7 +15,7 @@
  *   - `lastBackupOk === false`       → { kind: 'red', reason: 'last-run-failed' }
  *                                       (a real run failed — `lastBackupAt` is set)
  *   - `lastDrillOk === false`        → { kind: 'red', reason: 'drill-failed' }
- *                                       (the latest backup did not restore, AC-621)
+ *                                       (the latest backup did not restore)
  *   - `lastDrillOk === null`         → { kind: 'red', reason: 'drill-never-run' }
  *                                       (no Tier 2 drill has ever succeeded or failed —
  *                                        data-model.md §5.9 authoritative null signal)
@@ -159,7 +159,7 @@ export function deriveBadgeState(
     return { kind: 'red', reason: 'last-run-failed', lastBackupAt: status.lastBackupAt };
   }
 
-  // Failed drill (AC-621): the latest backup did not restore, so fresh
+  // Failed drill: the latest backup did not restore, so fresh
   // timestamps must not read green. Ranked below a failed backup run.
   if (status.lastDrillOk === false) {
     return { kind: 'red', reason: 'drill-failed', lastBackupAt: status.lastBackupAt };

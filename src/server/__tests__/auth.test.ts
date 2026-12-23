@@ -146,39 +146,6 @@ describe('Authentication & Session Management', () => {
       expect(body.user).not.toHaveProperty('passwordHash');
     });
 
-    // Parity with GET /api/auth/me (AC-614): the login response
-    // also carries `backupStatus` for owner callers. Before this, a
-    // deliberate log-out/log-in by the owner left the badge on the
-    // stale value set at initial session check, because the login
-    // path rehydrated `user` but not `backupStatus`. This test pins
-    // the parity — a regression would silently reintroduce the stale
-    // badge and only reveal itself as a UX report.
-    it('includes backupStatus for owner callers (parity with /api/auth/me)', async () => {
-      const res = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        payload: { username: SEED_USERS.owner.username, password: SEED_DEFAULT_PASSWORD },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = res.json();
-      expect(body).toHaveProperty('backupStatus');
-      // Pre-seed row from the baseline migration guarantees the field
-      // is present; shape is asserted in backup-status tests.
-      expect(body.backupStatus).toBeDefined();
-      expect(typeof body.backupStatus.lastBackupOk).toBe('boolean');
-    });
-
-    it('omits backupStatus for non-owner callers (AC-614)', async () => {
-      const res = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        payload: { username: SEED_USERS.office.username, password: SEED_DEFAULT_PASSWORD },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = res.json();
-      expect(body).not.toHaveProperty('backupStatus');
-    });
-
     // AC-39: session duration is driven by configuration.
     //
     // Before iteration 5 cookieMaxAgeSec and sessionDurationMs were
@@ -365,25 +332,28 @@ describe('Authentication & Session Management', () => {
       expect(body.user).not.toHaveProperty('passwordHash');
     });
 
-    // AC-614: the freshness badge's only source is the owner-only
-    // `backupStatus` field on this response — there is no public
-    // `/api/backup/status` endpoint to fall back to. Scope here is the
-    // security-relevant half: an owner gets the field, nobody else does.
-    it('carries backupStatus for owner callers and omits it for others (AC-614)', async () => {
-      const ownerRes = await authGet(
-        await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD),
-        '/api/auth/me',
-      );
-      expect(ownerRes.statusCode).toBe(200);
-      expect(ownerRes.json()).toHaveProperty('backupStatus');
+    // Sign-in and session check are the status record's only ways out.
+    it.each(['owner', 'office', 'worker1', 'bookkeeper'] as const)(
+      'AC-614: sign-in and session check carry the backup status for an owner alone (%s)',
+      async (role) => {
+        const user = SEED_USERS[role];
+        const isOwner = role === 'owner';
+        const signIn = await getApp().inject({
+          method: 'POST',
+          url: '/api/auth/login',
+          payload: { username: user.username, password: SEED_DEFAULT_PASSWORD },
+        });
+        expect(signIn.statusCode).toBe(200);
+        expect('backupStatus' in signIn.json()).toBe(isOwner);
 
-      const officeRes = await authGet(
-        await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD),
-        '/api/auth/me',
-      );
-      expect(officeRes.statusCode).toBe(200);
-      expect(officeRes.json()).not.toHaveProperty('backupStatus');
-    });
+        const check = await authGet(
+          await login(user.username, SEED_DEFAULT_PASSWORD),
+          '/api/auth/me',
+        );
+        expect(check.statusCode).toBe(200);
+        expect('backupStatus' in check.json()).toBe(isOwner);
+      },
+    );
 
     it("AC-615: hands an owner's refresh the stored status record", async () => {
       const token = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);

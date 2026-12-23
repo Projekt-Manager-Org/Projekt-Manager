@@ -145,9 +145,7 @@ export function openBackupDatabase(connectionString: string): ReturnType<typeof 
 async function runSubcommand(env: Env, backup: BackupConfig): Promise<number> {
   const { db, pool } = openBackupDatabase(env.DATABASE_URL);
   try {
-    const handler = createBackupHandler(buildBackupDeps(env, backup, db));
-    const exitCode = await handler();
-    return exitCode;
+    return await buildHandlers(env, backup, db).backupHandler();
   } finally {
     await shutdown(pool);
   }
@@ -160,9 +158,7 @@ async function runSubcommand(env: Env, backup: BackupConfig): Promise<number> {
 async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> {
   const { db, pool } = openBackupDatabase(env.DATABASE_URL);
   try {
-    const handler = createDrillHandler(buildDrillDeps(env, backup, db));
-    const exitCode = await handler();
-    return exitCode;
+    return await buildHandlers(env, backup, db).drillHandler();
   } finally {
     await shutdown(pool);
   }
@@ -255,9 +251,7 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
 
   const { db, pool } = openBackupDatabase(env.DATABASE_URL);
 
-  const backupHandler = createBackupHandler(buildBackupDeps(env, backup, db));
-  const drillHandler = createDrillHandler(buildDrillDeps(env, backup, db));
-  const jobs = buildScheduleJobs({ backupHandler, drillHandler });
+  const jobs = buildScheduleJobs(buildHandlers(env, backup, db));
 
   // Per-job next-tick log line — mirrors the spirit of dcron's NOTICE
   // wakeup lines so operators tailing `docker compose logs backup` can
@@ -299,6 +293,14 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
 // ---------------------------------------------------------------
 // Per-tick handlers — shared by one-shot subcommands and schedule
 // ---------------------------------------------------------------
+
+/** Both cycles as production runs them: `run` and `drill` use one, `schedule` both. */
+export function buildHandlers(env: Env, backup: BackupConfig, db: Database): ScheduleHandlers {
+  return {
+    backupHandler: createBackupHandler(buildBackupDeps(env, backup, db)),
+    drillHandler: createDrillHandler(buildDrillDeps(env, backup, db)),
+  };
+}
 
 export interface BackupHandlerDeps {
   db: Database;
@@ -477,7 +479,7 @@ function assertIdentityPathUnderTmpfs(identityPath: string): void {
 // age decrypt (spawns `age -d -i <identityPath>` on stdin)
 // ---------------------------------------------------------------
 
-function ageDecrypt(ciphertext: Uint8Array, identityPath: string): Promise<Uint8Array> {
+export function ageDecrypt(ciphertext: Uint8Array, identityPath: string): Promise<Uint8Array> {
   return new Promise<Uint8Array>((resolve, reject) => {
     const child = spawn('age', ['-d', '-i', identityPath], {
       stdio: ['pipe', 'pipe', 'pipe'],

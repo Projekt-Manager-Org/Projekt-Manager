@@ -13,7 +13,7 @@
  *     why. It is the write that reports every other failure, so it is the
  *     one wait whose hanging costs the report as well as the tick.
  *
- * The subprocess half lives in `subprocess-bound.test.ts`; the manifest
+ * The subprocess half lives in `backup-tools.test.ts`; the manifest
  * transaction's half in `backup-snapshot.test.ts`.
  */
 

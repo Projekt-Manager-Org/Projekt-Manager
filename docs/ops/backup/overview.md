@@ -72,7 +72,7 @@ Four consequences that change how the status row reads:
 
 ## Exercising Tier 1 outside production
 
-`scripts/backup/verify-roundtrip.sh` runs one full cycle against the real
+`scripts/backup/verify-roundtrip.sh` runs one backup and one drill against the real
 `initdb` / `pg_dump` / `pg_restore` — the binaries that ship in the backup
 image and nowhere else, which is why this is not part of `npm run test`. CI
 runs it in the `build-scan-smoke` action, on every image it names; locally it

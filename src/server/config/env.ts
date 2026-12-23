@@ -73,8 +73,8 @@ const AGE_X25519_RECIPIENT_RE = /^age1[02-9ac-hj-np-z]{58}$/;
 /**
  * A post-quantum (ML-KEM-768 + X25519 hybrid) `age` recipient: `age1pq1`
  * + 1952 bech32 characters. Same shape-only check as above. The backup
- * recipient (#1228) and the active binary recipient (#1240, AC-797) must
- * have this shape.
+ * recipient (#1228) and the active binary recipient (#1240) must have
+ * this shape (AC-797).
  */
 const AGE_PQ_RECIPIENT_RE = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
 

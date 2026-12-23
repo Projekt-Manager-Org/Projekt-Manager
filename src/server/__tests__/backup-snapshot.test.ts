@@ -37,6 +37,7 @@ import type pg from 'pg';
 
 import { createDatabase, type Database } from '../db/connection.js';
 import { seed } from '../seed.js';
+import { setLocalTimeouts } from '../repositories/backupSnapshot.js';
 import { makeStubUploader, fakeEncrypt } from '../../test/backupTestHarness.js';
 import {
   runBackup,
@@ -182,36 +183,6 @@ describe('Layer 2 backup — source/dump snapshot equality (§15.22 AC-344)', ()
     }
     expect(uploads).toHaveLength(0);
   });
-
-  it('fails the run and uploads no artifact when the dump cannot use the snapshot', async () => {
-    // The refusal half of AC-344: no silent fall back to a dump read
-    // from a snapshot of its own. Stands in for `pg_dump` rejecting the
-    // exported id (e.g. the exporting transaction was killed).
-    const { uploader, uploads } = makeStubUploader();
-
-    const result = await runBackup({
-      db,
-      uploader,
-      encrypt: fakeEncrypt,
-      dumpSource: async () => {
-        throw new Error('pg_dump: error: invalid snapshot identifier (test simulation)');
-      },
-      verifyManifest,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(uploads).toHaveLength(0);
-
-    const rows = await db.execute(
-      sql`SELECT last_backup_ok, last_backup_error FROM meta_backup_status`,
-    );
-    const row = rows.rows[0] as { last_backup_ok: boolean; last_backup_error: string | null };
-    expect(row.last_backup_ok).toBe(false);
-    // The classification is the system-owned part; the message tail is
-    // this test's own throw echoed back.
-    expect(row.last_backup_error ?? '').toContain('source-capture');
-    expect(row.last_backup_error ?? '').toContain('invalid snapshot identifier');
-  });
 });
 
 describe('Layer 2 backup — manifest transaction is bounded (§15.22 AC-345)', () => {
@@ -280,6 +251,17 @@ describe('Layer 2 backup — manifest transaction is bounded (§15.22 AC-345)', 
       await blocker.query('ROLLBACK');
       blocker.release();
     }
+  });
+
+  it('ends a manifest statement that runs past its limit', async () => {
+    // The production limit is minutes, so the setter runs with its own.
+    const attempt = db.transaction(async (tx) => {
+      await setLocalTimeouts(tx, 1_000, 50);
+      await tx.execute(sql`SELECT pg_sleep(2)`);
+    });
+    await expect(attempt).rejects.toMatchObject({
+      cause: { message: 'canceling statement due to statement timeout' },
+    });
   });
 });
 

@@ -16,9 +16,10 @@
 -- could be deleted and this round-trip would still pass.
 --
 -- Values are explicit, never `now()`: a fixture that moves makes a failure
--- unreproducible. Both DST offsets appear on purpose (January = +01,
--- July = +02 in Europe/Berlin) so the pinning is exercised on each side
--- of the transition rather than only one.
+-- unreproducible (the script's writer moves `users.last_login_at` only).
+-- Both DST offsets appear on purpose (January = +01, July = +02 in
+-- Europe/Berlin) so the pinning is exercised on each side of the
+-- transition rather than only one.
 --
 -- Ordinary tables only — no attachments / invoices / storage rows. Those
 -- carry bytes in the object store that this script does not provision,

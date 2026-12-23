@@ -18,7 +18,9 @@ import {
   GetBucketVersioningCommand,
   GetObjectLockConfigurationCommand,
   S3Client,
+  type BucketVersioningStatus,
   type LifecycleRule,
+  type ObjectLockRetentionMode,
 } from '@aws-sdk/client-s3';
 import {
   evaluateBucketSafety,
@@ -233,11 +235,11 @@ describe('AC-236: evaluateBucketSafety — R > L is a hard failure', () => {
   it('fails when R > L (lifecycle reap is blocked by Object Lock for R-L days)', () => {
     const verdict = evaluateBucketSafety({
       ...CANONICAL_CONFIG,
-      objectLock: { enabled: true, defaultMode: 'COMPLIANCE', defaultDays: 7 },
+      objectLock: { enabled: true, defaultMode: 'COMPLIANCE', defaultDays: 3 },
       lifecycleRules: [{ ...CANONICAL_RULE, noncurrentDays: 2 }],
     });
     expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/R \(7d.*\) > L \(2d/);
+    if (!verdict.ok) expect(verdict.failures.join(' ')).toMatch(/R \(3d.*\) > L \(2d/);
   });
 });
 
@@ -434,10 +436,17 @@ describe('AC-236: an unsafe bucket config read from the provider fails the valid
     NoncurrentVersionExpiration: { NoncurrentDays: 2 },
   };
 
-  /** A healthy bucket, except for the given lifecycle rules or a missing lock. */
-  function provider(answer: { rules?: LifecycleRule[]; lockMissing?: boolean }) {
+  /** A healthy bucket, except for what `answer` changes. */
+  function provider(answer: {
+    versioning?: BucketVersioningStatus;
+    lockMode?: ObjectLockRetentionMode;
+    lockMissing?: boolean;
+    rules?: LifecycleRule[];
+  }) {
     vi.spyOn(S3Client.prototype, 'send').mockImplementation(async (command: unknown) => {
-      if (command instanceof GetBucketVersioningCommand) return { Status: 'Enabled' };
+      if (command instanceof GetBucketVersioningCommand) {
+        return { Status: answer.versioning ?? 'Enabled' };
+      }
       if (command instanceof GetObjectLockConfigurationCommand) {
         if (answer.lockMissing) {
           throw Object.assign(new Error('provider answer'), {
@@ -447,7 +456,7 @@ describe('AC-236: an unsafe bucket config read from the provider fails the valid
         return {
           ObjectLockConfiguration: {
             ObjectLockEnabled: 'Enabled',
-            Rule: { DefaultRetention: { Mode: 'COMPLIANCE', Days: 1 } },
+            Rule: { DefaultRetention: { Mode: answer.lockMode ?? 'COMPLIANCE', Days: 1 } },
           },
         };
       }
@@ -492,6 +501,38 @@ describe('AC-236: an unsafe bucket config read from the provider fails the valid
   ])('a rule scoped by %s is not bucket-wide', async (_shape, rule) => {
     provider({ rules: [rule] });
     expect(await failures()).toContainEqual(expect.stringContaining('tag filter'));
+  });
+
+  // One row per action that would delete or move live data, plus a rule
+  // that does not run.
+  it.each<[string, Partial<LifecycleRule>, string]>([
+    ['Status Disabled', { Status: 'Disabled' }, 'Disabled'],
+    ['Expiration.Days', { Expiration: { Days: 30 } }, 'Expiration.Days'],
+    ['Expiration.Date', { Expiration: { Date: new Date('2030-01-01') } }, 'Expiration.Date'],
+    ['Transitions', { Transitions: [{ Days: 30, StorageClass: 'GLACIER' }] }, 'has Transitions'],
+    [
+      'NoncurrentVersionTransitions',
+      { NoncurrentVersionTransitions: [{ NoncurrentDays: 1, StorageClass: 'GLACIER' }] },
+      'NoncurrentVersionTransitions',
+    ],
+    [
+      'AbortIncompleteMultipartUpload',
+      { AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 } },
+      'AbortIncompleteMultipartUpload',
+    ],
+  ])('a rule with %s is not the expected one', async (_shape, patch, failure) => {
+    provider({ rules: [{ ...RULE, ...patch }] });
+    expect(await failures()).toContainEqual(expect.stringContaining(failure));
+  });
+
+  it('suspended versioning reads as off', async () => {
+    provider({ versioning: 'Suspended' });
+    expect(await failures()).toEqual([expect.stringContaining('versioning is not Enabled')]);
+  });
+
+  it('a Governance lock does not read as Compliance', async () => {
+    provider({ lockMode: 'GOVERNANCE' });
+    expect(await failures()).toEqual([expect.stringContaining('expected COMPLIANCE')]);
   });
 
   it('a second rule is not dropped', async () => {

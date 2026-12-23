@@ -145,7 +145,7 @@ The GFS alternative was ruled out partly on a false premise: R2 lifecycle rules 
 
 ### 2026-11-15 — Badge for signed-in owners only; a failed drill is red (#486)
 
-The badge is not on the login screen: the status reaches signed-in owners only, and every view shows it to them ([AC-612, AC-613, AC-614](../spec/verification.md#1522-backup-and-recovery)). A drill that ran and failed turns it red ([AC-621](../spec/verification.md#1522-backup-and-recovery)): it means the latest backup did not restore, which is worse than a stale drill. Decision text above updated in place. States: [spec ui/index.md §8.1.2](../spec/ui/index.md#812-authenticated-state).
+The badge is not on the login screen: the status reaches signed-in owners only, and every view shows it to them ([AC-612, AC-614](../spec/verification.md#1522-backup-and-recovery)). A drill that ran and failed turns it red: it means the latest backup did not restore, which is worse than a stale drill. Decision text above updated in place. States: [spec ui/index.md §8.1.2](../spec/ui/index.md#812-authenticated-state).
 
 ### 2026-11-15 — A failed status-mirror write is amber (#905)
 

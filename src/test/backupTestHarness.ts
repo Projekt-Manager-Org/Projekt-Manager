@@ -67,9 +67,7 @@ export function makeStubUploader(overrides: Partial<BackupUploader> = {}): {
 
 /**
  * Test-side encryption stub. Produces an "age-like" envelope —
- * enough for AC-167 to assert "not plaintext pg_dump" and "not
- * plaintext JSON" without coupling the test to age's exact header
- * bytes. Production encrypts with real age (`ageEncrypt`); this stub
+ * enough for AC-167 to tell the encryptor's output from the plaintext. Production encrypts with real age (`ageEncrypt`); this stub
  * exists so the suite needs no key material.
  */
 export async function fakeEncrypt(plaintext: Uint8Array): Promise<Uint8Array> {
@@ -97,16 +95,6 @@ export function standInDumpAndVerify(
     dumpSource: async () => new TextEncoder().encode(`${PG_DUMP_MAGIC} stand-in`),
     verifyManifest: () => computeManifest(db),
   };
-}
-
-/** True iff `data` starts with the ASCII bytes of `magic`. */
-export function startsWith(data: Uint8Array, magic: string): boolean {
-  const bytes = new TextEncoder().encode(magic);
-  if (data.byteLength < bytes.byteLength) return false;
-  for (let i = 0; i < bytes.byteLength; i += 1) {
-    if (data[i] !== bytes[i]) return false;
-  }
-  return true;
 }
 
 /** The row's `mirror_error` column, which the mirror object leaves out (data-model.md §5.9). */

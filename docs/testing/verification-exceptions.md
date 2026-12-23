@@ -148,8 +148,8 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-170 | retired | —                                                                                  |
 | AC-171 | retired | —                                                                                  |
 | AC-172 | retired | —                                                                                  |
-| AC-173 | infra   | provider-side review against the recovery runbook                                  |
-| AC-175 | infra   | repo scan of `scripts/backup/load-backup-key.sh` (tmpfs-only); runbook review      |
+| AC-173 | infra   | provider-side review against `docs/ops/backup/setup.md`                            |
+| AC-175 | infra   | `scripts/backup/load-backup-key.sh` refuses a non-tmpfs target; runbook review     |
 | AC-176 | retired | —                                                                                  |
 | AC-177 | retired | —                                                                                  |
 | AC-178 | retired | —                                                                                  |
@@ -313,7 +313,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-361 | retired | —                                                                                  |
 | AC-362 | retired | —                                                                                  |
 | AC-363 | retired | —                                                                                  |
-| AC-368 | infra   | review of `docs/ops/backup/recovery.md`                                            |
+| AC-368 | infra   | the commands of `docs/ops/backup/recovery.md`, run against a throwaway stack       |
 | AC-372 | retired | —                                                                                  |
 | AC-373 | retired | —                                                                                  |
 | AC-374 | infra   | monthly binary-key drill — `docs/ops/binary-key/drills.md`                         |
@@ -378,6 +378,8 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-607 | retired | —                                                                                  |
 | AC-608 | retired | —                                                                                  |
 | AC-610 | retired | —                                                                                  |
+| AC-613 | retired | —                                                                                  |
+| AC-621 | retired | —                                                                                  |
 | AC-681 | retired | —                                                                                  |
 | AC-699 | retired | —                                                                                  |
 | AC-706 | retired | —                                                                                  |
@@ -397,6 +399,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-771 | infra   | deploy procedure — `scripts/deploy.sh`                                             |
 | AC-777 | retired | —                                                                                  |
 | AC-778 | retired | —                                                                                  |
+| AC-790 | retired | —                                                                                  |
 | AC-791 | retired | —                                                                                  |
 | AC-792 | retired | —                                                                                  |
 | AC-807 | retired | —                                                                                  |

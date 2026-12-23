@@ -26,7 +26,7 @@
  *     env; exit 0 when every version recovered, non-zero otherwise.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { ageKeyPair } from '../../test/ageKeys.js';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -35,7 +35,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  ListObjectVersionsCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getEnv } from '../config/env.js';
 import { storageConfigFromEnv } from '../storage/fromEnv.js';
 import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
@@ -224,7 +229,18 @@ describe('binary recovery tool', () => {
 
   it('AC-441, AC-443, AC-444: recovers every version since the cutoff from the object alone and lists failures', async () => {
     const dir = outDir();
+    // Listed in pages of one: a real list has several, and one can end
+    // between two versions of a key.
+    const realSend = S3Client.prototype.send;
+    const send = vi.spyOn(S3Client.prototype, 'send').mockImplementation(function (
+      this: S3Client,
+      command: unknown,
+    ) {
+      if (command instanceof ListObjectVersionsCommand) command.input.MaxKeys = 1;
+      return Reflect.apply(realSend, this, [command]);
+    } as never);
     const result = await recoverObjects({ storage, identityPath, since: cutoff, outDir: dir });
+    send.mockRestore();
 
     // One entry per version since the cutoff, by its own version id:
     // 4 recovered (two versions of `orphan`) + 6 failed — `legacyRetired`
@@ -378,17 +394,23 @@ describe('binary recovery tool', () => {
       return { exitCode, index: index as RecoveryIndexEntry[] | null };
     };
 
-    const ok = await run(keys.invoice);
+    const [ok, failed, old, offsetless] = await Promise.all([
+      run(keys.invoice),
+      run(keys.tampered),
+      run(keys.beforeCutoff),
+      run(keys.invoice, cutoff.toISOString().replace('Z', '')),
+    ]);
     expect(ok.exitCode).toBe(0);
     expect(ok.index!.map((e) => e.outcome)).toEqual(['recovered']);
 
-    const failed = await run(keys.tampered);
     expect(failed.exitCode).not.toBe(0);
     expect(failed.index!.map((e) => e.outcome)).toEqual(['failed']);
 
+    // Written on the cutoff's day, before its time.
+    expect(old).toEqual({ exitCode: 0, index: [] });
+
     // A cutoff without an explicit offset would be read as local time and
     // shift the window — refused as a usage error, nothing read.
-    const offsetless = await run(keys.invoice, cutoff.toISOString().replace('Z', ''));
     expect(offsetless.exitCode).toBe(2);
     expect(offsetless.index).toBeNull();
   }, 30_000);

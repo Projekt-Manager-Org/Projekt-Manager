@@ -19,7 +19,8 @@
 #   rejected alternatives.
 #
 # WHAT IT ASSERTS
-#   1. `backup-runner run` exits 0 against a seeded DB.
+#   1. `backup-runner run` exits 0 against a seeded DB that is written to
+#      throughout the run (AC-344).
 #   2. `meta_backup_status.last_backup_ok` is true with `last_backup_error` and
 #      `mirror_error` NULL.
 #   3. The off-site `status/latest.json` mirror carries the same verdict —
@@ -33,6 +34,8 @@
 #   7. The operator subcommands work in the shipped image without the app
 #      configuration: `list` and `fetch` return the uploaded pair, and
 #      `verify` passes it (#1241).
+#   8. `backup-runner drill`, with the private identity loaded by the
+#      shipped loader, restores the uploaded backup and records it (AC-619).
 #
 # OWNS ITS OWN ENVIRONMENT
 #   Its own Postgres, its own storage emulator, its own Docker network, no published
@@ -324,18 +327,43 @@ step "Running 'backup-runner run' in $BACKUP_IMAGE"
 # Size on the tmpfs is explicit: a fresh PGDATA plus WAL segments needs
 # more than the daemon's small default, and running out surfaces as an
 # opaque initdb failure.
-docker run --rm --network "$NETWORK" \
-  --read-only --tmpfs /tmp:rw,size=1g \
-  -e DATABASE_URL="postgresql://${PG_USER}:${PG_PASSWORD}@${DB_CONTAINER}:5432/${PG_DB}" \
-  -e BACKUP_STORAGE_ENDPOINT="http://storage:9000" \
-  -e BACKUP_STORAGE_BUCKET="$STORAGE_BUCKET" \
-  -e BACKUP_STORAGE_ACCESS_KEY="$STORAGE_ACCESS_KEY" \
-  -e BACKUP_STORAGE_SECRET_KEY="$STORAGE_SECRET_KEY" \
-  -e BACKUP_STORAGE_REGION="us-east-1" \
-  -e BACKUP_AGE_RECIPIENT="$BACKUP_AGE_RECIPIENT" \
-  -e TZ="Europe/Berlin" \
-  -e NODE_ENV="production" \
-  "$BACKUP_IMAGE" run
+runner_container=(
+  --rm --network "$NETWORK"
+  --read-only --tmpfs "/tmp:rw,size=1g"
+  -e DATABASE_URL="postgresql://${PG_USER}:${PG_PASSWORD}@${DB_CONTAINER}:5432/${PG_DB}"
+  -e BACKUP_STORAGE_ENDPOINT="http://storage:9000"
+  -e BACKUP_STORAGE_BUCKET="$STORAGE_BUCKET"
+  -e BACKUP_STORAGE_ACCESS_KEY="$STORAGE_ACCESS_KEY"
+  -e BACKUP_STORAGE_SECRET_KEY="$STORAGE_SECRET_KEY"
+  -e BACKUP_STORAGE_REGION="us-east-1"
+  -e BACKUP_AGE_RECIPIENT="$BACKUP_AGE_RECIPIENT"
+  -e TZ="Europe/Berlin"
+  -e NODE_ENV="production"
+)
+
+# Sign-ins, one commit after the other, for as long as the run takes: the
+# manifest and `pg_dump` must read one snapshot or Tier 1 fails (AC-344).
+# `users` is the last table of the manifest, so the commits between its
+# snapshot and its reading are many.
+docker exec -d -e PGAPPNAME=roundtrip-writer "$DB_CONTAINER" \
+  psql -U "$PG_USER" -d "$PG_DB" -c \
+  'DO $$ BEGIN LOOP UPDATE users SET last_login_at = clock_timestamp(); COMMIT; END LOOP; END $$'
+writer="FROM pg_stat_activity WHERE application_name = 'roundtrip-writer'"
+started=$SECONDS
+until [ "$(psql_query "SELECT count(*) $writer")" = 1 ]; do
+  if [ $((SECONDS - started)) -ge "$READY_TIMEOUT" ]; then
+    echo "ERROR: the concurrent writer did not start" >&2
+    exit 1
+  fi
+done
+
+docker run "${runner_container[@]}" "$BACKUP_IMAGE" run
+
+# Prints a row only if the writer was still at it when the run ended.
+if [ "$(psql_query "SELECT pg_terminate_backend(pid) $writer")" != t ]; then
+  echo "ERROR: the concurrent writer stopped before the run ended" >&2
+  exit 1
+fi
 
 # --- 6. Status dual-write: DB row + off-site mirror -------------------
 
@@ -490,4 +518,23 @@ docker run --rm \
   -e TZ="Europe/Berlin" \
   "$BACKUP_IMAGE" verify /w/dump.pgdump /w/manifest.json
 
-step "Tier 1 round-trip PASSED"
+# --- 10. A drill with the key loaded (AC-619) -------------------------
+
+step "Loading the private identity and running 'backup-runner drill'"
+# One container for both: the identity lives in its tmpfs, mounted as in
+# docker-compose.yml, and goes with it.
+docker run -i "${runner_container[@]}" \
+  --tmpfs /run/backup-key:mode=0700,uid=70,gid=70 \
+  --entrypoint sh "$BACKUP_IMAGE" \
+  -c 'load-backup-key && exec node /app/dist/server/backup-runner.js drill' \
+  < "${WORKDIR}/identity"
+
+# A skipped drill exits 0 too; only the record tells them apart.
+status="$(psql_query "SELECT coalesce(last_drill_ok::text, '<null>') || '|' || coalesce(last_drill_error, '<null>') FROM meta_backup_status")"
+if [ "$status" != "true|<null>" ]; then
+  echo "ERROR: expected last_drill_ok=true with no last_drill_error, got '${status}'" >&2
+  exit 1
+fi
+echo "last_drill_ok=true, last_drill_error IS NULL"
+
+step "Round-trip PASSED"

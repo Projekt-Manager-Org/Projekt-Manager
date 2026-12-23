@@ -32,7 +32,7 @@ const migrationsFolder = path.resolve(__dirname, '../db/migrations');
  */
 const SYSTEM_TABLES = new Set(['__drizzle_migrations']);
 
-describe('Layer 2 backup — manifest coverage structural guard (issue #230)', () => {
+describe('AC-165: the manifest a run compares covers every table (#230)', () => {
   let db: Database;
   let pool: pg.Pool;
 
