@@ -10,7 +10,7 @@
  * issuance), commit; then ONE SSE event. Any failure rolls back the number (AC-695). The project
  * status is never touched (AC-704).
  *
- * Rejections (AC-705, AC-706):
+ * Rejections (AC-705):
  *   - draft → 409 `INVOICE_NOT_ISSUED`
  *   - cancelled → 409 `INVOICE_ALREADY_CANCELLED`
  *   - Storno → 409 `CONFLICT`
@@ -103,7 +103,7 @@ export class InvoiceCancelService {
    * and do not let `mutate()` (with its built-in dispatch) sneak back
    * into the cancel atom — that would double-publish.
    *
-   * Rejections (AC-705, AC-706):
+   * Rejections (AC-705):
    *   - draft → 409 `INVOICE_NOT_ISSUED`
    *   - cancelled → 409 `INVOICE_ALREADY_CANCELLED`
    *   - Storno → 409 `CONFLICT`

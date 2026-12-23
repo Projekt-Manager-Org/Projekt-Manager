@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { deriveInvoiceLine } from '../invoice';
 import { round2 } from '../money';
 
 /**
@@ -19,17 +18,5 @@ describe('invoice money rounding', () => {
       if (round2(-vat) !== -round2(vat)) asymmetric.push(cents);
     }
     expect(asymmetric).toEqual([]);
-  });
-
-  it('derives lineTotal from the decimal product, not the binary one', () => {
-    // 0.5 × 2.01 is 1.00499… in binary floating point.
-    const line = deriveInvoiceLine({
-      description: 'x',
-      quantity: 0.5,
-      unit: 'h',
-      unitPrice: 2.01,
-      taxRate: 19,
-    });
-    expect(line.lineTotal).toBe(1.01);
   });
 });

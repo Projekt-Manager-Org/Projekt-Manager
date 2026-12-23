@@ -22,7 +22,7 @@ export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
  * §5.15 / §5.17 — the supported tax modes (ADR-0026 § Tax modes), each
  * rendered with its boilerplate (AC-693).
  *
- * - `standard`: per-line VAT (19% / 7% / 0%); per-rate totals.
+ * - `standard`: per-line VAT (19% / 7%); per-rate totals.
  * - `reverse_charge`: §13b UStG; no VAT on lines, totals=net.
  */
 export const TAX_MODES = ['standard', 'reverse_charge'] as const;

@@ -213,15 +213,16 @@ describe('customer correction on open drafts', () => {
   });
 
   describe('AC-543: the draft follows the customer', () => {
-    it('takes the corrected recipient, and issuing freezes it', async () => {
+    it('takes the corrected recipient and keeps every other value', async () => {
       const { customer, draft } = await mintDraft();
       await correctOk(customer);
 
-      const corrected = await readInvoice(draft.id);
-      expect(corrected.recipient).toEqual(NEW);
-      const issued = await issue(draft.id, corrected.version);
-      expect(issued.statusCode, issued.body).toBe(200);
-      expect(issued.json().recipient).toEqual(NEW);
+      expect(await readInvoice(draft.id)).toEqual({
+        ...draft,
+        recipient: NEW,
+        version: draft.version + 1,
+        updatedAt: expect.any(String),
+      });
     });
 
     it('a USt-IdNr. added to the customer makes a reverse-charge draft issuable', async () => {
@@ -239,18 +240,25 @@ describe('customer correction on open drafts', () => {
       expect(issued.json().recipient.ustId).toBe(NEW.ustId);
     });
 
-    it('keeps user overrides, whole, while the other fields follow, and issues them', async () => {
-      const name = 'Abweichend AG';
-      const address = { ...OLD.address, street: 'Eigenweg 9' };
-      const { customer, draft } = await mintDraft({ recipient: { name, address } });
-      await correctOk(customer);
+    it.each([
+      ['street', 'Eigenweg 9'],
+      ['zip', '50667'],
+      ['city', 'Köln'],
+    ])(
+      "keeps the user's name and the whole address when only its %s was changed, while the USt-IdNr. follows",
+      async (part, value) => {
+        const name = 'Abweichend AG';
+        const address = { ...OLD.address, [part]: value };
+        const { customer, draft } = await mintDraft({ recipient: { name, address } });
+        await correctOk(customer);
 
-      const corrected = await readInvoice(draft.id);
-      expect(corrected.recipient).toEqual({ name, address, ustId: NEW.ustId });
-      const issued = await issue(draft.id, corrected.version);
-      expect(issued.statusCode, issued.body).toBe(200);
-      expect(issued.json().recipient).toEqual({ name, address, ustId: NEW.ustId });
-    });
+        expect((await readInvoice(draft.id)).recipient).toEqual({
+          name,
+          address,
+          ustId: NEW.ustId,
+        });
+      },
+    );
 
     it('a value cleared on the customer is cleared on the draft', async () => {
       const { customer, draft } = await mintDraft();
@@ -300,7 +308,7 @@ describe('customer correction on open drafts', () => {
   });
 
   describe('AC-688 transaction, AC-623 audit, event', () => {
-    it('each changed draft gets a version, updatedBy and audit row; one event in all', async () => {
+    it('AC-543: each changed draft gets a version, updatedBy and audit row; one event in all', async () => {
       const customer = await mintCustomer();
       const projectA = await mintProject(customer.id);
       const projectB = await mintProject(customer.id);

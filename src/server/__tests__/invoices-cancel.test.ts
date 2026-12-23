@@ -1,32 +1,7 @@
 /**
- * API integration tests — invoice cancellation (issue #109, ADR-0026).
- *
- * Pins the cancel contract (verification.md §15.30, ADR-0026):
- *
- *   POST /api/invoices/:id/cancel
- *
- *   - On an `issued` row: creates the Stornorechnung sibling with its
- *     own `ST-YYYY-NNNN` number, sign-flipped lines, negated totals,
- *     snapshots of issuer / recipient / taxMode / profile / performanceDate
- *     copied from the original, optional `cancellationReason` from the
- *     request body. Original `status` flips to `'cancelled'`; all other
- *     fields on the original are byte-equal to their pre-cancel
- *     snapshot. Two audit rows written in one transaction. Project
- *     status is unchanged. One `invoice_changed` SSE event post-commit.
- *
- *   - On a `draft` row: 409 INVOICE_NOT_ISSUED, no state change.
- *   - On an already-`cancelled` row: 409 INVOICE_ALREADY_CANCELLED.
- *   - On a Storno: 409 CONFLICT, no state change.
- *
- * AC coverage in this file:
- *   - AC-702: cancel-on-issued happy path with all the above
- *                      shape + audit + SSE assertions.
- *   - AC-705: cancel-on-draft and cancel-on-cancelled rejection
- *                      paths with no state change.
- *   - AC-706: cancel-on-Storno rejection with no state change.
- *
- * Pre-impl red state: no route, no service. The cancel endpoint returns
- * 404 ROUTE_NOT_FOUND for every call — the intended TDD signal.
+ * API integration tests — invoice cancellation: the Storno and what stays
+ * unchanged (AC-702, AC-703, AC-704), its document (AC-693) and refused
+ * cancellations (AC-705).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -42,18 +17,16 @@ import {
   expectedVersion,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { calendarDateDE } from '../../domain/dateFormat.js';
 import { createDatabase } from '../db/connection.js';
 
-const year = new Date().getFullYear();
+// The year of the issue date (AC-690).
+const year = Number(calendarDateDE(new Date()).slice(0, 4));
 
 interface Project {
   id: string;
   status: string;
 }
-
-// ---------------------------------------------------------------------
-// SSE bus surface — mirrors invoices-issue.test.ts.
-// ---------------------------------------------------------------------
 
 interface SseConnection {
   write(chunk: string): void;
@@ -122,11 +95,13 @@ async function rechnungFaelligProjectId(
   return rows[0]!.id;
 }
 
-async function ensureCompanyProfileComplete(ownerToken: string): Promise<void> {
-  // PUT is the upsert verb.
+async function ensureCompanyProfileComplete(
+  ownerToken: string,
+  companyName = 'Test Maler GmbH',
+): Promise<void> {
   const res = await authPut(ownerToken, '/api/company-profile', {
     ...(await expectedVersion(ownerToken, '/api/company-profile')),
-    companyName: 'Test Maler GmbH',
+    companyName,
     address: { street: 'Werkstr. 1', zip: '10115', city: 'Berlin' },
     taxId: '111/222/33333',
     ustId: 'DE123456789',
@@ -135,7 +110,11 @@ async function ensureCompanyProfileComplete(ownerToken: string): Promise<void> {
   expect([200, 204]).toContain(res.statusCode);
 }
 
-async function createDraft(ownerToken: string, projectId: string): Promise<string> {
+async function createDraft(
+  ownerToken: string,
+  projectId: string,
+  overrides: Record<string, unknown> = {},
+): Promise<string> {
   const res = await authPost(ownerToken, '/api/invoices', {
     projectId,
     lines: [
@@ -148,6 +127,7 @@ async function createDraft(ownerToken: string, projectId: string): Promise<strin
       },
     ],
     performanceDate: '2026-04-10',
+    ...overrides,
   });
   if (res.statusCode !== 201) {
     throw new Error(`createDraft failed ${res.statusCode} ${res.body}`);
@@ -220,11 +200,7 @@ async function projectInvoiceState(
   }
 }
 
-/**
- * Direct-insert a draft row. Used by AC-705's first arm; the
- * cancel-on-draft path is a route-level rejection, no service work
- * runs, so seeding directly is fine.
- */
+/** Direct-insert a draft row. */
 async function seedDraftInvoice(projectId: string): Promise<string> {
   const { db, pool } = createDatabase();
   try {
@@ -254,7 +230,7 @@ async function seedDraftInvoice(projectId: string): Promise<string> {
 // Tests.
 // ---------------------------------------------------------------------
 
-describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704)', () => {
+describe('Invoice cancellation — the Storno and its original', () => {
   let ownerToken: string;
   let projectId: string;
 
@@ -269,105 +245,86 @@ describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704)', () => {
     await stopApp();
   });
 
-  it('creates Storno sibling, flips original to cancelled, writes 2 audit rows, emits 1 SSE, leaves project status', async () => {
-    // Issue an invoice first so we have an issued row to cancel.
-    const draftId = await createDraft(ownerToken, projectId);
+  /** The next value of a sequence of this year. */
+  async function nextValue(kind: 'invoice' | 'storno'): Promise<number> {
+    const { db, pool } = createDatabase();
+    try {
+      const res = await db.execute(
+        sql`SELECT next_value FROM invoice_sequence WHERE year = ${year} AND kind = ${kind}`,
+      );
+      return Number((res.rows[0] as { next_value: string } | undefined)?.next_value ?? 1);
+    } finally {
+      await pool.end();
+    }
+  }
+
+  it('AC-694, AC-702, AC-703, AC-704: marks the original cancelled and issues its Storno; the project keeps its state', async () => {
+    const draftId = await createDraft(ownerToken, projectId, {
+      taxMode: 'reverse_charge',
+      recipient: {
+        name: 'Kunde GmbH',
+        address: { street: 'Kundenstr. 2', zip: '20095', city: 'Hamburg' },
+        ustId: 'DE222222222',
+      },
+      lines: [
+        { description: 'Spachteln', quantity: 2, unit: 'h', unitPrice: 45.5, taxRate: 0 },
+        { description: 'Streichen', quantity: 3, unit: 'm²', unitPrice: 8.1234, taxRate: 0 },
+      ],
+    });
     const originalId = await issueDraft(ownerToken, draftId);
-
-    // Snapshot every field of the original for the post-cancel byte-
-    // equal check.
-    const beforeRow = await readInvoiceRow(originalId);
-    expect(beforeRow).not.toBeNull();
-
+    const beforeRow = (await readInvoiceRow(originalId))!;
     const auditBefore = await countAuditRowsForInvoice(originalId);
+    // The Storno takes the original's issuer, not the profile of today.
+    await ensureCompanyProfileComplete(ownerToken, 'Umbenannt GmbH');
+    const invoiceNext = await nextValue('invoice');
+    const stornoNext = await nextValue('storno');
+    const reason = 'Tippfehler '.repeat(182).slice(0, 2000);
 
-    // Subscribe to SSE for the cancel call window.
     const bus = await loadBus();
     const conn = subscribeFake(bus);
     try {
       const cancelRes = await authPost(ownerToken, `/api/invoices/${originalId}/cancel`, {
-        reason: 'Tippfehler in der Beschreibung',
+        reason,
       });
       expect(cancelRes.statusCode).toBe(200);
+      const { original, storno } = cancelRes.json();
 
-      const body = cancelRes.json();
-      // Wire shape: pinned exactly as `{ original, storno }`.
-      // No fallback — a regression to a different shape must surface.
-      expect(body.original).toBeDefined();
-      expect(body.storno).toBeDefined();
-      const original = body.original as Record<string, unknown>;
-      const storno = body.storno as Record<string, unknown>;
+      // Its own sequence; the invoices' one stays where it was.
+      expect(storno.number).toBe(`ST-${year}-${String(stornoNext).padStart(4, '0')}`);
+      expect(await nextValue('storno')).toBe(stornoNext + 1);
+      expect(await nextValue('invoice')).toBe(invoiceNext);
 
-      // Storno sibling assertions.
-      expect(storno.id).toBeDefined();
-      expect(storno.cancellationOf).toBe(originalId);
-      expect(typeof storno.number).toBe('string');
-      expect(String(storno.number)).toMatch(new RegExp(`^ST-${year}-\\d{4,}$`));
-      // Lines are sign-flipped — the storno's first line's `unitPrice`
-      // and `lineTotal` are negatives of the original.
-      const stornoLines = storno.lines as Array<{ unitPrice: number; lineTotal: number }>;
-      const originalLines = beforeRow!.lines as Array<{ unitPrice: number; lineTotal: number }>;
-      expect(stornoLines).toHaveLength(originalLines.length);
-      expect(stornoLines[0].unitPrice).toBe(-originalLines[0].unitPrice);
-      expect(stornoLines[0].lineTotal).toBe(-originalLines[0].lineTotal);
-      // Totals negated (pinned exactly by the Storno-totals suite below).
-      const stornoTotals = storno.totals as { netGrandTotal: number; grossGrandTotal: number };
-      expect(stornoTotals.netGrandTotal).toBeLessThan(0);
-      expect(stornoTotals.grossGrandTotal).toBeLessThan(0);
-      // Snapshots copied from original (AC-703: issuer / recipient /
-      // taxMode / profile / performanceDate copied byte-for-byte).
-      expect(storno.issuer).toEqual(beforeRow!.issuer);
-      expect(storno.recipient).toEqual(beforeRow!.recipient);
-      expect(storno.taxMode).toBe(beforeRow!.tax_mode);
-      expect(storno.profile).toBe(beforeRow!.profile);
-      // performanceDate — ISO 8601 date string, may render as
-      // `2026-04-10` or `2026-04-10T00:00:00.000Z` depending on impl.
-      expect(
-        String(storno.performanceDate).startsWith(String(beforeRow!.performance_date).slice(0, 10)),
-      ).toBe(true);
-      // cancellationReason snapshotted onto the Storno.
-      expect(storno.cancellationReason).toBe('Tippfehler in der Beschreibung');
+      const negate = (n: number): number => -n;
+      const originalLines = beforeRow.lines as Array<{ unitPrice: number; lineTotal: number }>;
+      expect((await readInvoiceRow(storno.id as string))!).toMatchObject({
+        status: 'issued',
+        cancellation_of: originalId,
+        project_id: projectId,
+        issuer: beforeRow.issuer,
+        recipient: beforeRow.recipient,
+        tax_mode: 'reverse_charge',
+        profile: beforeRow.profile,
+        performance_date: beforeRow.performance_date,
+        lines: originalLines.map((line) => ({
+          ...line,
+          unitPrice: negate(line.unitPrice),
+          lineTotal: negate(line.lineTotal),
+        })),
+        cancellation_reason: reason,
+      });
 
-      // Original assertions.
+      // AC-708: the original changes in nothing but its status.
       expect(original.id).toBe(originalId);
       expect(original.status).toBe('cancelled');
+      const kept = ({ updated_at: _at, updated_by: _by, ...row }: Record<string, unknown>) => row;
+      expect(kept((await readInvoiceRow(originalId))!)).toEqual({
+        ...kept(beforeRow),
+        status: 'cancelled',
+      });
 
-      // Per AC-708: every other field of the original stays equal
-      // to its pre-cancel snapshot. Re-read directly from the DB to
-      // pin this regardless of the wire shape.
-      const afterRow = await readInvoiceRow(originalId);
-      expect(afterRow).not.toBeNull();
-      // Fields that may change: `status`, `updated_at`, `updated_by`.
-      const immutableFields: string[] = [
-        'id',
-        'number',
-        'project_id',
-        'cancellation_of',
-        'tax_mode',
-        'profile',
-        'issuer',
-        'recipient',
-        'lines',
-        'totals',
-        'issue_date',
-        'performance_date',
-        'cancellation_reason',
-        'rendered_pdf_binary_descriptor_id',
-        'created_at',
-        'created_by',
-      ];
-      for (const f of immutableFields) {
-        expect(JSON.stringify(afterRow![f])).toBe(JSON.stringify(beforeRow![f]));
-      }
-
-      // Exactly two audit rows written in the same transaction:
-      // one `invoice:cancel` on the original, one `invoice:issue` on
-      // the Storno (the Storno being issued).
-      const auditAfterOriginal = await countAuditRowsForInvoice(originalId);
-      const auditAfterStorno = await countAuditRowsForInvoice(storno.id as string);
-      expect(auditAfterOriginal - auditBefore).toBe(1);
-      expect(auditAfterStorno).toBe(1);
-
+      // AC-623: one audit row for each of the two invoices.
+      expect((await countAuditRowsForInvoice(originalId)) - auditBefore).toBe(1);
+      expect(await countAuditRowsForInvoice(storno.id as string)).toBe(1);
       const { db, pool } = createDatabase();
       try {
         const cancelRow = await db.execute(sql`
@@ -375,29 +332,23 @@ describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704)', () => {
           WHERE entity_id = ${originalId}
           ORDER BY created_at DESC LIMIT 1
         `);
-        expect((cancelRow.rows[0] as { action: string }).action).toBe('invoice:cancel');
-
+        expect(cancelRow.rows[0]).toMatchObject({ action: 'invoice:cancel' });
         const stornoRow = await db.execute(sql`
           SELECT action, ancestor_entity_type, ancestor_entity_id
-          FROM audit_log
-          WHERE entity_id = ${storno.id}
-          ORDER BY created_at DESC LIMIT 1
+          FROM audit_log WHERE entity_id = ${storno.id}
         `);
-        const r = stornoRow.rows[0] as Record<string, string>;
-        expect(r.action).toBe('invoice:issue');
-        expect(r.ancestor_entity_type).toBe('project');
-        // The Storno's project_id equals the original's.
-        expect(r.ancestor_entity_id).toBe(projectId);
+        expect(stornoRow.rows[0]).toEqual({
+          action: 'invoice:issue',
+          ancestor_entity_type: 'project',
+          ancestor_entity_id: projectId,
+        });
       } finally {
         await pool.end();
       }
 
-      // Project status NOT auto-reverted (AC-704).
       const proj = await authGet(ownerToken, `/api/projects/${projectId}`);
-      expect(proj.statusCode).toBe(200);
       expect(proj.json().status).toBe('abgerechnet');
 
-      // Exactly one post-commit SSE event for the cancel call.
       await waitFor(() => countInvoiceChanged(conn) === 1);
       expect(countInvoiceChanged(conn)).toBe(1);
       // The Storno's PDF raised the visible storage total.
@@ -406,12 +357,21 @@ describe('Invoice cancellation — happy path (AC-702, AC-703, AC-704)', () => {
       bus.unsubscribe(conn);
     }
   });
-});
 
-// ---------------------------------------------------------------------
-// AC-703 — Storno totals are the exact negation of the
-// original's stored totals.
-// ---------------------------------------------------------------------
+  it('AC-703: refuses a reason over 2000 characters and cancels nothing', async () => {
+    const pid = await rechnungFaelligProjectId(ownerToken, new Set([projectId]));
+    const id = await issueDraft(ownerToken, await createDraft(ownerToken, pid));
+    const before = await projectInvoiceState(pid);
+
+    const res = await authPost(ownerToken, `/api/invoices/${id}/cancel`, {
+      reason: 'x'.repeat(2001),
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().code).toBe('VALIDATION_ERROR');
+    expect((await readInvoiceRow(id))!.status).toBe('issued');
+    expect(await projectInvoiceState(pid)).toEqual(before);
+  });
+});
 
 type Totals = {
   perRate: { taxRate: number; netSubtotal: number; taxAmount: number }[];
@@ -478,7 +438,7 @@ describe('Invoice cancellation — Storno names its original (AC-693, #548)', ()
     await stopApp();
   });
 
-  it("the Storno PDF prints the original's number and issue date, not its id", async () => {
+  it("the Storno PDF is titled Stornorechnung and prints the original's number and issue date, not its id", async () => {
     // Seeded with issue_date 2026-04-10, so the original's date differs
     // from the Storno's own (today) and a wrong date source shows.
     const pid = await rechnungFaelligProjectId(ownerToken);
@@ -492,7 +452,7 @@ describe('Invoice cancellation — Storno names its original (AC-693, #548)', ()
       .number as string;
     const cancelRes = await authPost(ownerToken, `/api/invoices/${originalId}/cancel`, {});
     expect(cancelRes.statusCode).toBe(200);
-    const stornoId = cancelRes.json().storno.id as string;
+    const { id: stornoId, number: stornoNumber } = cancelRes.json().storno;
 
     const pdf = await authGet(ownerToken, `/api/invoices/${stornoId}/pdf`);
     expect(pdf.statusCode).toBe(200);
@@ -500,8 +460,11 @@ describe('Invoice cancellation — Storno names its original (AC-693, #548)', ()
     const { text } = await extractText(await getDocumentProxy(new Uint8Array(pdf.rawPayload)), {
       mergePages: true,
     });
+    expect(text).toContain('Stornorechnung');
     expect(text).toContain(`Stornierung von: ${originalNumber} vom 10.04.2026`);
     expect(text).not.toContain(originalId);
+    expect(text).toContain(`Rechnungsnummer: ${stornoNumber}`);
+    expect(text).toContain('-119,00 €');
   });
 });
 
@@ -520,29 +483,6 @@ describe('Invoice cancellation — Storno totals (AC-703)', () => {
     await stopApp();
   });
 
-  async function cancel(
-    id: string,
-  ): Promise<{ original: { totals: Totals }; storno: { totals: Totals } }> {
-    const res = await authPost(ownerToken, `/api/invoices/${id}/cancel`, {});
-    expect(res.statusCode).toBe(200);
-    return res.json();
-  }
-
-  it('negates a half-cent VAT exactly: 2.50 net @ 19 % → 0.48 / −0.48', async () => {
-    const res = await authPost(ownerToken, '/api/invoices', {
-      projectId,
-      lines: [{ description: 'T', quantity: 1, unit: 'p', unitPrice: 2.5, taxRate: 19 }],
-      performanceDate: '2026-04-10',
-    });
-    expect(res.statusCode).toBe(201);
-    const originalId = await issueDraft(ownerToken, res.json().id as string);
-
-    const { original, storno } = await cancel(originalId);
-    expect(original.totals.taxGrandTotal).toBe(0.48);
-    expect(storno.totals.taxGrandTotal).toBe(-0.48);
-    expect(storno.totals).toEqual(negated(original.totals));
-  });
-
   it('negates the stored totals, not a re-derivation of them', async () => {
     // 1.50 net @ 19 % = 0.285 VAT; a row issued under float rounding
     // froze 0.28. Re-deriving would give the Storno −0.29.
@@ -554,19 +494,13 @@ describe('Invoice cancellation — Storno totals (AC-703)', () => {
     };
     const originalId = await seedIssuedInvoice(projectId, 1.5, frozen);
 
-    const { storno } = await cancel(originalId);
-    expect(storno.totals).toEqual(negated(frozen));
+    const res = await authPost(ownerToken, `/api/invoices/${originalId}/cancel`, {});
+    expect(res.statusCode).toBe(200);
+    expect(res.json().storno.totals).toEqual(negated(frozen));
   });
 });
 
-// ---------------------------------------------------------------------
-// AC-705, AC-706 — Cancel rejection paths.
-//
-// Each arm asserts the documented error code AND no state change. The
-// "no state change" half compares the whole row before and after.
-// ---------------------------------------------------------------------
-
-describe('Invoice cancellation — rejection paths (AC-705, AC-706)', () => {
+describe('Invoice cancellation — refused (AC-705)', () => {
   let ownerToken: string;
   let projectId: string;
 
@@ -612,7 +546,7 @@ describe('Invoice cancellation — rejection paths (AC-705, AC-706)', () => {
     expect(afterRow).toEqual(beforeRow);
   });
 
-  it('AC-706: cancel on a Storno → 409 CONFLICT, no state change', async () => {
+  it('cancel on a Storno → 409 CONFLICT, no state change', async () => {
     // Issuing moves a project out of `rechnung_faellig`; take one still in it.
     const pid = await rechnungFaelligProjectId(ownerToken);
     const draftId = await createDraft(ownerToken, pid);

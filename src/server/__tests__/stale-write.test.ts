@@ -7,11 +7,10 @@
  *     with `409 VERSION_CONFLICT`; row, audit log and SSE stay untouched.
  *     A positive control with the current version succeeds, so a route
  *     that rejects everything cannot pass.
- *   - AC-699: a stale issue allocates no number and leaves the
- *     draft, the project, the sequence and the PDF prefix in storage untouched.
+ *     A stale issue also takes no number and stores no document.
  *   - AC-729, server half: an issue or discard confirmed on a version the
  *     draft has since left is refused as a conflict and changes nothing —
- *     the AC-375 `Delete draft` arm and the AC-699 arm. The client half
+ *     the `Delete draft` arm and the stale issue. The client half
  *     (the dialog keeps that version through a live refresh) is in
  *     `InvoiceSection.test.tsx` and `InvoiceListRow.test.tsx`.
  *   - AC-381: two writes carrying the same current version, queued
@@ -44,6 +43,7 @@ import {
   seedProjectStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { calendarDateDE } from '../../domain/dateFormat.js';
 import type { WorkflowState } from '../../config/stateConfig.js';
 import { createDatabase } from '../db/connection.js';
 import { getEnv } from '../config/env.js';
@@ -75,7 +75,8 @@ const PROFILE = {
   defaultTaxMode: 'standard',
 };
 
-const year = new Date().getFullYear();
+// The year of the issue date (AC-690).
+const year = Number(calendarDateDE(new Date()).slice(0, 4));
 
 // ---------------------------------------------------------------------
 // Fixtures
@@ -290,7 +291,7 @@ describe('AC-375: a stale expectedVersion is rejected and writes nothing', () =>
     expect(fresh.statusCode, fresh.body).toBe(200);
   });
 
-  it('Delete draft', async () => {
+  it('AC-729: Delete draft', async () => {
     const { invoiceId } = await mintDraft();
     const readUrl = `/api/invoices/${invoiceId}`;
     const stale = await versionOf(readUrl);
@@ -318,11 +319,7 @@ describe('AC-375: a stale expectedVersion is rejected and writes nothing', () =>
   });
 });
 
-// ---------------------------------------------------------------------
-// AC-699
-// ---------------------------------------------------------------------
-
-describe('AC-699: a stale issue allocates no number and writes nothing', () => {
+describe('AC-375, AC-729: a stale issue allocates no number and writes nothing', () => {
   it('rejects, then the current version issues with the number the rejected call would have taken', async () => {
     const { invoiceId, projectId } = await mintDraft();
     const readUrl = `/api/invoices/${invoiceId}`;
