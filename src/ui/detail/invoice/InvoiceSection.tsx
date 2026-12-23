@@ -381,16 +381,17 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
         />
       )}
 
-      <InvoiceCancelDialog
-        isOpen={cancelTarget !== null}
-        submitting={cancelLock.inFlight}
-        errorMessage={cancelError}
-        onConfirm={(reason) => void handleCancelConfirm(reason)}
-        onClose={() => {
-          setCancelTarget(null);
-          setCancelError(null);
-        }}
-      />
+      {cancelTarget && (
+        <InvoiceCancelDialog
+          submitting={cancelLock.inFlight}
+          errorMessage={cancelError}
+          onConfirm={(reason) => void handleCancelConfirm(reason)}
+          onClose={() => {
+            setCancelTarget(null);
+            setCancelError(null);
+          }}
+        />
+      )}
     </section>
   );
 }
