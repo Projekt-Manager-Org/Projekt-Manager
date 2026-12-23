@@ -108,13 +108,9 @@ export function Header() {
     ? secondaryRoutes.some((r) => r.view === activeView)
     : false;
 
-  // AC-612 + AC-613: the backup-freshness badge renders on every
-  // authenticated surface for role `owner`. The login screen stays
-  // badge-free because it renders no Header at all (see App.tsx).
-  // Non-owners never see the badge — the server also omits
-  // `backupStatus` for them, so the state would be `unknown`, but
-  // hiding the surface entirely matches AC-613's "show no backup
-  // badge" wording.
+  // AC-612: the backup-freshness badge renders on every view of an
+  // owner. Other roles get no badge: the server sends them no
+  // `backupStatus`, so it could only say "unknown".
   //
   // `backupStatus === undefined` for an owner means the last session
   // check failed, e.g. because the DB is down. AC-612 forbids silently

@@ -13,6 +13,8 @@
  *     (AC-275, `attachments-events-route.test.ts`); this file pins the
  *     client's 30 s from there. An owner's session check can notice the
  *     end first; the outcome is the same.
+ *   - AC-612: signing in shows the owner the backup badge, judged by
+ *     today's date.
  *   - A session check without an answer about the session (no connection,
  *     5xx) leaves the user signed in (#1397).
  *
@@ -26,6 +28,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import type { AuthUser } from '@/api/client';
 import type { Project } from '@/domain/types';
+import type { BackupStatus } from '@/domain/backupBadge';
+import { BACKUP_THRESHOLDS } from '@/config/backupThresholds';
 import { BRANDING } from '@/config/brandingConfig';
 import { ROUTES } from '@/config/routes';
 import { STRINGS } from '@/config/strings';
@@ -65,6 +69,17 @@ const PROJECT = {
   updatedBy: null,
 } as Project;
 
+const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+
+/** Amber by age alone: green for any clock but today's. */
+const AGING_STATUS: BackupStatus = {
+  lastBackupAt: daysAgo(BACKUP_THRESHOLDS.backupAmberDays + 1),
+  lastBackupOk: true,
+  lastDrillAt: daysAgo(0),
+  lastDrillOk: true,
+  updatedAt: daysAgo(0),
+};
+
 /** Set when the server's session ends — logout here, or elsewhere. */
 let sessionEnded: boolean;
 /** Latency of the session probe (`GET /api/auth/me`). */
@@ -84,6 +99,10 @@ async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
   if (path === '/api/auth/logout') {
     sessionEnded = true;
     return json(200, { success: true });
+  }
+  if (path === '/api/auth/login') {
+    sessionEnded = false;
+    return json(200, { user: OWNER, backupStatus: AGING_STATUS });
   }
   if (path === '/api/auth/me') {
     if (probeFailure) return probeFailure();
@@ -176,6 +195,20 @@ describe('AC-573: while no one is signed in, only the login screen shows', () =>
     await screen.findByTestId('login-form');
     expect(screen.queryByTestId('login-error')).toBeNull();
   });
+});
+
+it('AC-612: signing in shows an owner the state of the backup', async () => {
+  sessionEnded = true;
+  render(
+    <MemoryRouter initialEntries={['/']}>
+      <App />
+    </MemoryRouter>,
+  );
+  await userEvent.type(screen.getByLabelText('Benutzername'), OWNER.username);
+  await userEvent.type(screen.getByLabelText('Passwort'), 'any');
+  await userEvent.click(screen.getByRole('button', { name: 'Anmelden' }));
+
+  expect(await screen.findByTestId('backup-badge')).toHaveAccessibleName(/^Backup: wird alt/);
 });
 
 describe('AC-26: after signing out, the back button shows no project data', () => {

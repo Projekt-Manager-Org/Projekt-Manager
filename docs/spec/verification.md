@@ -364,14 +364,11 @@ The database backup the [kickoff](../project/kickoff.md#done-when-final-product)
 - **AC-620** `[crit]`: The status record carries no credential.
 - **AC-614** `[crit]`: The system discloses the status record to no caller except an owner.
 - **AC-612** `[crit]`: While an owner is signed in, the system shows on every view the backup badge in the first state of the badge table ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) whose condition holds.
-- **AC-621** `[crit]`: If the last drill failed, the backup badge shows red.
-- **AC-785** `[vis]`: The backup badge's icon tells the states apart by more than colour.
+- **AC-785** `[crit]`: The backup badge's icon tells the states apart by more than colour.
 - **AC-615** `[crit]`: While an owner's view is visible, the system refreshes the backup badge from the status record at least once a minute.
-- **AC-613** `[vis]`: The system shows no backup badge on the sign-in screen or to a non-owner.
 - **AC-173** `[infra]`: The off-site store keeps every backup for the retention window and protects it from deletion and overwrite for the lock window, and deletes it after the retention window ([ADR-0020 §Retention](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention)).
 - **AC-175** `[infra]`: The operator's private identity never reaches the server's disk; a loaded identity is gone after a restart ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
 - **AC-774** `[crit]`: If a production deployment lacks any value the backup needs ([architecture.md §12.6](architecture.md#126-feature-manifest-and-operator-confidence)), the system refuses to start.
-- **AC-790** `[crit]`: If the backup public recipient is set and is not a post-quantum public key, the system refuses to start ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
 - **AC-799** `[crit]`: If the backup's storage credential can destroy object versions, or the provider's answer doesn't prove it can't, the backup refuses to start ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
 - **AC-800** `[crit]`: If the backup's bucket has no default Compliance lock of at least one day, the backup refuses to start ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention)).
 - **AC-368** `[infra]`: When the operator restores a backup, then before the system serves again, every attachment the restored backup has no row for, or holds as pending, is recovered where readable ([AC-441](#1526-attachments)), and no invoice number issued since the backup can be issued again ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)); an unreadable attachment is recorded and does not block serving; attachments hidden since the backup and still restorable return to the Papierkorb ([AC-802](#1526-attachments)).
@@ -518,7 +515,7 @@ Storage safety and recovery:
 - **AC-438** `[crit]`: If the binary keyring is absent, unreadable, malformed, or its identities don't match the configured recipients — the active one plus each listed retired one, none missing, none extra — the system refuses to start and logs which check failed ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
 - **AC-802** `[crit]`: When the system starts, before serving, it moves to the Papierkorb every complete, non-hidden attachment whose stored content is hidden and still restorable, as hidden since that content was hidden.
 - **AC-803** `[crit]`: If the system cannot check or move the attachments of [AC-802](#1526-attachments) at start, the system refuses to start and logs why.
-- **AC-797** `[crit]`: If the active binary recipient is not a post-quantum public key, the system refuses to start ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+- **AC-797** `[crit]`: If the active binary recipient, or the backup public recipient when set, is not a post-quantum public key, the system refuses to start ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md), [ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
 - **AC-439** `[crit]`: Every object the system writes outside the deploy-probe namespace ([data-model.md §5.13](data-model.md#513-attachment)) decrypts with the binary keyring alone, without its database row ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
 - **AC-440** `[crit]`: Every rendered invoice PDF object names its invoice number, readable without the database ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
 - **AC-441** `[crit]`: When the operator runs the recovery tool with only the binary keyring, storage credentials and a cutoff time — no database — it writes the plaintext of every object version written since the cutoff outside the deploy-probe namespace, hidden versions and objects no attachment refers to included, and reads no older version.

@@ -1,7 +1,7 @@
 /**
  * Backup badge rendering — AC-612 [crit]: each state shows the colour and
  * label of its ui/index.md §8.1.2 badge-table row, followed by the last
- * backup run's time when there is one. AC-785 [vis]: the icon's shape,
+ * backup run's time when there is one. AC-785 [crit]: the icon's shape,
  * not only its colour, tells the states apart.
  *
  * Condition → state is pinned by `src/domain/__tests__/backupBadge.test.ts`;

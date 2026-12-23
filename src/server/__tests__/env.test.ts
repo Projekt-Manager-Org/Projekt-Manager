@@ -231,7 +231,7 @@ describe('assertStoragePublicEndpointInProduction', () => {
  */
 /**
  * BACKUP_AGE_RECIPIENT — public recipient for Layer 2 backup encryption.
- * Schema accepts only a post-quantum recipient (AC-790), so neither a
+ * Schema accepts only a post-quantum recipient (AC-797), so neither a
  * legacy X25519 key nor a private identity pasted by mistake reaches a
  * backup run. Compose forwards
  * `${BACKUP_AGE_RECIPIENT:-}` which materialises as `""` when the operator
@@ -247,12 +247,12 @@ describe('envSchema BACKUP_AGE_RECIPIENT handling (#199)', () => {
     expect(parsed.BACKUP_AGE_RECIPIENT).toBeUndefined();
   });
 
-  it('accepts a post-quantum recipient (AC-790)', () => {
+  it('accepts a post-quantum recipient (AC-797)', () => {
     const parsed = envSchema.parse({ ...minimal, BACKUP_AGE_RECIPIENT: BACKUP_RECIPIENT });
     expect(parsed.BACKUP_AGE_RECIPIENT).toBe(BACKUP_RECIPIENT);
   });
 
-  it('rejects a legacy X25519 recipient at the deploy pre-flight (AC-790)', () => {
+  it('rejects a legacy X25519 recipient at the deploy pre-flight (AC-797)', () => {
     expect(() =>
       validateEnvAggregated(
         baseAggregatedInput({ BACKUP_AGE_RECIPIENT: ageKeyPair('x25519').recipient }),
@@ -260,13 +260,13 @@ describe('envSchema BACKUP_AGE_RECIPIENT handling (#199)', () => {
     ).toThrow(/BACKUP_AGE_RECIPIENT must be a post-quantum public age recipient/);
   });
 
-  it('rejects a truncated post-quantum recipient (AC-790)', () => {
+  it('rejects a truncated post-quantum recipient (AC-797)', () => {
     expect(() =>
       envSchema.parse({ ...minimal, BACKUP_AGE_RECIPIENT: BACKUP_RECIPIENT.slice(0, -1) }),
     ).toThrow(/BACKUP_AGE_RECIPIENT must be a post-quantum public age recipient/);
   });
 
-  it('rejects a private identity pasted by mistake (AC-790)', () => {
+  it('rejects a private identity pasted by mistake (AC-797)', () => {
     expect(() =>
       envSchema.parse({ ...minimal, BACKUP_AGE_RECIPIENT: ageKeyPair('pq').identity }),
     ).toThrow(/BACKUP_AGE_RECIPIENT must be a post-quantum public age recipient/);

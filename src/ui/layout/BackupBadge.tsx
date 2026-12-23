@@ -17,9 +17,8 @@
  * muted ? (unknown).
  *
  * Spec pins ([verification.md §15.22](../../../docs/spec/verification.md#1522-backup-and-recovery)):
- *   - AC-612, AC-613 — rendered for owners only (not on the
- *     login screen, not on other roles' surfaces). Caller gates the
- *     render; this component renders unconditionally when asked.
+ *   - AC-612 — rendered for owners. Caller gates the render; this
+ *     component renders unconditionally when asked.
  *   - AC-612 — never silently hidden; an `unknown` state still paints
  *     the icon in the muted colour and carries "Status unbekannt" in
  *     the tooltip / aria-label, so an unreachable status source is
