@@ -327,6 +327,7 @@ A bill for a project's work, issued as an e-invoice. A project may have several 
 - `standard`: VAT per line and the per-rate breakdown. `reverse_charge`: no VAT, and `Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG.`
 - A Storno names its original's number and issue date — in the text and as the preceding-invoice reference (EN 16931 BT-25, BT-26).
 - XML amounts are signed: as stored for an invoice (type code `380`), negated for a Storno (`381`), lines, per-rate bands and totals alike. A negative unit price renders as a negative quantity at the positive price (EN 16931 BR-27).
+- XML units are UN/ECE codes: that of `lines[].unit` where the system knows it, else `C62` (piece).
 - Downloaded as `<number>_<recipient name>.pdf`, the name reduced to characters safe in a file name; `<number>.pdf` without one.
 
 **Export archive** — the bookkeeper's export ([AC-717](verification.md#1530-invoices)):

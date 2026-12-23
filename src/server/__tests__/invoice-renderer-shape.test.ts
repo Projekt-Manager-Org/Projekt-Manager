@@ -192,6 +192,23 @@ describe('InvoiceRenderer — typographic characters (AC-693)', () => {
   });
 });
 
+describe('AC-693: unit codes in the XML', () => {
+  it.each([
+    ['h', 'HUR'],
+    ['Std.', 'HUR'],
+    ['lfm', 'MTR'],
+    ['lfdm', 'MTR'],
+    ['m²', 'MTK'],
+    ['m³', 'MTQ'],
+    ['Rolle', 'C62'],
+  ])('%s is coded as %s', async (unit, code) => {
+    const invoice = makeInvoice('standard');
+    invoice.lines = [{ ...invoice.lines[0]!, unit }];
+    const { facturXml } = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
+    expect(facturXml).toContain(`<ram:BilledQuantity unitCode="${code}">`);
+  });
+});
+
 describe('InvoiceRenderer — factur-x.xml + EN 16931 XSD (AC-693 shape, route-free)', () => {
   const renderer = new InvoiceRenderer();
 
