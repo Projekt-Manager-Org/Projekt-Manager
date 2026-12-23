@@ -386,7 +386,13 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
   /** The seed without its invoices and their PDFs; an import ended the session. */
   async function reset(): Promise<void> {
     await db.execute(sql`DELETE FROM data_exchange_job`);
-    await db.execute(sql`DELETE FROM invoices WHERE rendered_pdf_binary_descriptor_id IS NOT NULL`);
+    // Past the delete guard on purpose (docs/ops/remove-protected-data.md);
+    // TRUNCATE would take the drafts too.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`ALTER TABLE invoices DISABLE TRIGGER invoices_block_delete`);
+      await tx.execute(sql`DELETE FROM invoices WHERE status <> 'draft'`);
+      await tx.execute(sql`ALTER TABLE invoices ENABLE TRIGGER invoices_block_delete`);
+    });
     await db.execute(sql`DELETE FROM attachments`);
     await db.execute(sql`DELETE FROM customers WHERE name = 'Nur im Ziel'`);
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);

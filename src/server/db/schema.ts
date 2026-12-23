@@ -843,9 +843,9 @@ export const invoiceSequence = pgTable(
 //
 // Issued rows are write-once at the persistence layer (AC-708,
 // §6.14). The route layer rejects mutations on issued rows with
-// INVOICE_FROZEN; the DB-level immutability backstop is a row-level
-// trigger in src/server/db/baseline/tail/ (drizzle-kit does not emit
-// triggers).
+// INVOICE_FROZEN; the DB-level backstop against changes and deletes is
+// two row-level triggers in src/server/db/baseline/tail/ (drizzle-kit
+// does not emit triggers).
 //
 // `number` CHECK pins the canonical RE-YYYY-NNNN / ST-YYYY-NNNN
 // shape; null is allowed for drafts. A partial unique index over

@@ -1,9 +1,10 @@
 /**
- * What the database itself guarantees about invoices, for writes that
- * bypass the application (raw SQL on purpose):
+ * What the database itself guarantees about invoices, below the
+ * services' own checks (raw SQL on purpose):
  *
- *   - AC-708: an issued or cancelled invoice never changes, except
- *     issued → cancelled.
+ *   - AC-708: an issued or cancelled invoice is never changed or deleted
+ *     (#1409), except issued → cancelled. ARCHITECTURE.md § Invoices
+ *     Module: "Immutability backstop below the services".
  *   - data-model.md §5.15: the number format, and an issue date exactly
  *     on issued and cancelled rows (#561).
  */
@@ -30,19 +31,23 @@ interface PgErrorShape {
   message?: string;
 }
 
-describe('AC-708: the database keeps issued and cancelled invoices unchanged', () => {
+describe('AC-708: the database keeps issued and cancelled invoices', () => {
   let db: Database;
   let pool: pg.Pool;
   let testProjectId: string;
   let issuedInvoiceId: string;
 
-  async function insertInvoice(status: 'issued' | 'cancelled', value: number): Promise<string> {
+  async function insertInvoice(
+    status: 'issued' | 'cancelled',
+    value: number,
+    projectId = testProjectId,
+  ): Promise<string> {
     const id = crypto.randomUUID();
     await pool.query(
       `INSERT INTO invoices
         (id, project_id, status, number, issue_date, performance_date, tax_mode, profile)
        VALUES ($1, $2, $3, $4, CURRENT_DATE, CURRENT_DATE, 'standard', 'zugferd-en16931')`,
-      [id, testProjectId, status, `RE-${year}-${value}`],
+      [id, projectId, status, `RE-${year}-${value}`],
     );
     return id;
   }
@@ -137,6 +142,32 @@ describe('AC-708: the database keeps issued and cancelled invoices unchanged', (
 
     const after = await pool.query(`SELECT status FROM invoices WHERE id = $1`, [id]);
     expect((after.rows[0] as { status: string }).status).toBe('cancelled');
+  });
+
+  // #1409. The project case is the foreign key's cascade: no code path has to
+  // name `invoices` to remove one.
+  it.each([
+    ['an issued invoice', 'issued', 'invoices', 9505],
+    ['a cancelled invoice', 'cancelled', 'invoices', 9506],
+    ['the project of an issued invoice', 'issued', 'projects', 9507],
+  ] as const)('refuses to delete %s', async (_case, status, table, value) => {
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO projects (number, title, customer_id)
+       SELECT $1, 'Löschschutz', id FROM customers LIMIT 1 RETURNING id`,
+      [`DEL-${value}`],
+    );
+    const projectId = project.rows[0]!.id;
+    const invoiceId = await insertInvoice(status, value, projectId);
+
+    // P0001: the protection itself, not another constraint.
+    await expect(
+      pool.query(`DELETE FROM ${table} WHERE id = $1`, [
+        table === 'invoices' ? invoiceId : projectId,
+      ]),
+    ).rejects.toMatchObject({ code: 'P0001' });
+
+    const { rows } = await pool.query(`SELECT id FROM invoices WHERE id = $1`, [invoiceId]);
+    expect(rows).toHaveLength(1);
   });
 });
 
