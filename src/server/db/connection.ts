@@ -9,6 +9,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { validateEnvRuntime } from '../config/env.js';
 import * as schema from './schema.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 const { Pool } = pg;
 
@@ -116,6 +117,8 @@ export function createDatabase(opts: ConnectionOptions = {}): {
  */
 export function attachPoolErrorHandler(pool: pg.Pool): void {
   pool.on('error', (err) => {
-    console.error(JSON.stringify({ event: 'pg-pool-client-error', message: err.message }));
+    console.error(
+      JSON.stringify({ event: 'pg-pool-client-error', message: formatErrorChain(err) }),
+    );
   });
 }

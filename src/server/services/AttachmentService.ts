@@ -121,6 +121,7 @@ import {
 import { STRINGS } from '../../config/strings.js';
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import { KeyEnvelopeService, KeyEnvelopeUnwrapError } from './KeyEnvelopeService.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 const FILE_NAME_MAX = 255;
 /**
@@ -1468,7 +1469,7 @@ export async function bestEffortHideStorageKeys(
         {
           event: 'attachment_storage_hide_failed',
           key: entry.originalKey,
-          error_hint: err instanceof Error ? err.message : String(err),
+          error_hint: formatErrorChain(err),
         },
         'attachment_storage_hide_failed',
       );
@@ -1481,7 +1482,7 @@ export async function bestEffortHideStorageKeys(
           {
             event: 'attachment_storage_hide_failed',
             key: entry.thumbKey,
-            error_hint: err instanceof Error ? err.message : String(err),
+            error_hint: formatErrorChain(err),
           },
           'attachment_storage_hide_failed',
         );

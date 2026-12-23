@@ -21,6 +21,7 @@ import type { AttachmentStorageClient } from '../storage/client.js';
 import type { ServiceLogger } from './Logger.js';
 import { deleteOrphans } from '../repositories/attachment.js';
 import { exemptFromAudit } from './mutate.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 const MS_PER_MINUTE = 60 * 1000;
 
@@ -93,7 +94,7 @@ async function bestEffortDelete(
     logger.error(
       {
         event: EVENT_ATTACHMENT_ORPHAN_REAPER,
-        error_hint: err instanceof Error ? err.message : String(err),
+        error_hint: formatErrorChain(err),
         key,
       },
       EVENT_ATTACHMENT_ORPHAN_REAPER,

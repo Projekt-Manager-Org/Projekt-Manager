@@ -24,6 +24,7 @@
  */
 
 import type { ServiceLogger } from './services/Logger.js';
+import { formatErrorChain } from './format-error-chain.js';
 
 /**
  * Event-name triple emitted by a sweeper. Kept caller-owned so each
@@ -98,7 +99,7 @@ async function runSweep(opts: CreatePeriodicSweeperOptions, state: SweepState): 
     state.ticksToSkip = 0;
   } catch (err) {
     state.consecutiveFailures += 1;
-    const errorMessage = err instanceof Error ? err.message : String(err);
+    const errorMessage = formatErrorChain(err);
     opts.logger.error(
       { event: opts.events.sweepFailed, error_message: errorMessage },
       opts.events.sweepFailed,

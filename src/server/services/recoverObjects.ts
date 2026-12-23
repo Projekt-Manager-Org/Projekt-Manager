@@ -34,6 +34,7 @@ import { AGE_KEYGEN_BIN } from '../storage/binaryIdentity.js';
 import { fromObjectMetadata } from '../storage/objectMetadata.js';
 import { parseObjectBody } from '../../domain/objectBody.js';
 import { isReservedKey } from '../storage/keyNamespaces.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -203,7 +204,7 @@ async function recoverVersion(
     await writeFile(target, plaintext, { mode: FILE_MODE });
     return { ...base, outcome: 'recovered', file, ...numberField(invoiceNumber) };
   } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
+    const error = formatErrorChain(err);
     return { ...base, outcome: 'failed', error, ...numberField(invoiceNumber) };
   }
 }

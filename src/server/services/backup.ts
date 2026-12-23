@@ -49,6 +49,7 @@ import {
   type BackupStatus,
   type BackupStatusPatch,
 } from '../repositories/backupStatus.js';
+import { formatErrorChain, sanitizeErrorMessage } from '../format-error-chain.js';
 
 // ---------------------------------------------------------------
 // Public contract types
@@ -354,7 +355,7 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
       },
     ));
   } catch (err) {
-    return fail(`source-capture: ${errorMessage(err)}`);
+    return fail(`source-capture: ${formatErrorChain(err)}`);
   }
 
   // ---------------------------------------------------------------
@@ -364,7 +365,7 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
   try {
     restoreManifest = await opts.verifyManifest(dump);
   } catch (err) {
-    return fail(`verify: ${errorMessage(err)}`);
+    return fail(`verify: ${formatErrorChain(err)}`);
   }
 
   const mismatch = firstDivergingTable(sourceManifest, restoreManifest);
@@ -382,7 +383,7 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
     dumpCipher = await opts.encrypt(dump);
     manifestCipher = await opts.encrypt(new TextEncoder().encode(JSON.stringify(sourceManifest)));
   } catch (err) {
-    return fail(`encrypt: ${errorMessage(err)}`);
+    return fail(`encrypt: ${formatErrorChain(err)}`);
   }
 
   const iso = now.toISOString();
@@ -395,7 +396,7 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
     await opts.uploader.upload(manifestKey, manifestCipher, 'application/octet-stream');
     await opts.uploader.upload(dumpKey, dumpCipher, 'application/octet-stream');
   } catch (err) {
-    return fail(`upload: ${errorMessage(err)}`);
+    return fail(`upload: ${formatErrorChain(err)}`);
   }
 
   await recordBackupStatus(opts.db, opts.uploader, 'backup', {
@@ -446,7 +447,7 @@ export async function recordBackupStatus(
   try {
     await mirror.putStatusMirror(toMirror(status));
   } catch (err) {
-    await updateBackupStatus(db, { mirrorError: errorMessage(err) });
+    await updateBackupStatus(db, { mirrorError: formatErrorChain(err) });
     return;
   }
   if (status.mirrorError !== undefined) {
@@ -473,33 +474,6 @@ export function firstDivergingTable(source: Manifest, restore: Manifest): string
     if (s.checksum !== r.checksum) return table;
   }
   return null;
-}
-
-/**
- * Extract a string message from an unknown throwable and scrub any
- * credential-shaped substrings. Every call site that writes a
- * `meta_backup_status` error field (returned to the owner via
- * the `backupStatus` field on `GET /api/auth/me`) goes through this —
- * defense in depth against a future throw path that includes a
- * connection string or similar.
- */
-export function errorMessage(err: unknown): string {
-  if (typeof err === 'string') return sanitizeErrorMessage(err);
-  if (!(err instanceof Error)) return sanitizeErrorMessage('unknown');
-
-  // Walk the cause chain. Drizzle wraps driver errors: its own message
-  // is "Failed query: SELECT …" and the reason Postgres actually gave
-  // ("canceling statement due to lock timeout") sits on `cause`. Taking
-  // only the top message records *which* statement failed but never
-  // *why* — and the why is the half an operator needs off the status row
-  // (AC-345). Bounded depth because a cause chain can be cyclic.
-  const seen: string[] = [];
-  let current: Error | undefined = err;
-  for (let depth = 0; current && depth < 4; depth++) {
-    if (current.message && !seen.includes(current.message)) seen.push(current.message);
-    current = current.cause instanceof Error ? current.cause : undefined;
-  }
-  return sanitizeErrorMessage(seen.join(': ') || 'unknown');
 }
 
 /**
@@ -660,45 +634,6 @@ export function parsePgEnv(databaseUrl: string): {
     PGPASSWORD: decodeURIComponent(url.password),
     PGDATABASE: database,
   };
-}
-
-/**
- * Strip credential-like substrings from an error message before it is
- * persisted to a `meta_backup_status` error field or returned from a
- * public endpoint. Applied defensively on every path that writes one.
- *
- * Patterns covered:
- *   - `postgresql://user:password@host` — replaces with
- *     `postgresql://<redacted>@host`
- *   - query-string `password=...` — replaces the value with `<redacted>`
- *   - literal substrings supplied via `knownSecrets` — replaces with
- *     `<redacted>` (used to scrub PGPASSWORD and similar)
- *
- * Returns a safe fallback when the raw message is empty/missing.
- */
-export function sanitizeErrorMessage(
-  raw: string,
-  knownSecrets: ReadonlyArray<string> = [],
-): string {
-  if (!raw) return '<no error message>';
-  let out = raw;
-  // postgresql://user:password@host → postgresql://<redacted>@host
-  out = out.replace(/\b(postgres(?:ql)?:\/\/)[^\s:@/]*:[^\s@/]*@/gi, '$1<redacted>@');
-  // libpq conninfo form `password=X` (whitespace-delimited) and URL
-  // query form `?password=X` / `&password=X`. Both appear in real
-  // error surfaces.
-  out = out.replace(/\b(password|pwd)=([^&\s]*)/gi, '$1=<redacted>');
-  // Literal known-secret substitution — strips any accidental appearance
-  // of the current password even outside a URL/query context. Sorted
-  // longest-first so a shorter secret that is a substring of a longer
-  // one does not partially mask it.
-  const secrets = [...knownSecrets].filter((s) => s.length > 0).sort((a, b) => b.length - a.length);
-  for (const secret of secrets) {
-    // Escape regex metacharacters in the literal secret.
-    const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(escaped, 'g'), '<redacted>');
-  }
-  return out;
 }
 
 /**

@@ -24,6 +24,7 @@ import {
   deletePushSubscriptionById,
   findPushTargetsByUserIds,
 } from '../repositories/pushSubscription.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export interface PushSubscriptionTarget {
   id: string;
@@ -104,7 +105,7 @@ export async function dispatchToSubscriptions(
       results.push({ subscriptionId: row.id, status });
       if (status === 'gone') deadIds.push(row.id);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatErrorChain(err);
       results.push({ subscriptionId: row.id, status: 'error', error: message });
     }
   }

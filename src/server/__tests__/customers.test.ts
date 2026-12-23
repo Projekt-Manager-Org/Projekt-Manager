@@ -28,6 +28,7 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { STRINGS } from '../../config/strings.js';
+import { createDatabase } from '../db/connection.js';
 
 describe('Customer CRUD Operations', () => {
   let ownerToken: string;
@@ -428,6 +429,35 @@ describe('Customer CRUD Operations', () => {
       expect(customer.statusCode).toBe(200);
       const project = await authGet(ownerToken, `/api/projects/${projectRes.json().id}`);
       expect(project.statusCode).toBe(200);
+    });
+
+    // The trigger stands in for a project that arrives between the check for
+    // active projects and the DELETE.
+    it('AC-92: rejects deletion when a project appears during the delete', async () => {
+      const customerRes = await authPost(ownerToken, '/api/customers', { name: 'Wettlauf' });
+      const customerId = customerRes.json().id as string;
+      const { pool } = createDatabase();
+      try {
+        // DDL takes no bind parameters; the id is a uuid this test minted.
+        await pool.query(`
+          CREATE FUNCTION test_race_project() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            INSERT INTO projects (number, title, customer_id) VALUES ('RACE-001', 'x', OLD.id);
+            RETURN OLD;
+          END $$;
+          CREATE TRIGGER test_race_project BEFORE DELETE ON customers
+          FOR EACH ROW WHEN (OLD.id = '${customerId}') EXECUTE FUNCTION test_race_project();
+        `);
+        const res = await authDelete(ownerToken, `/api/customers/${customerId}`);
+        expect(res.statusCode).toBe(409);
+        expect(res.json().message).toBe(STRINGS.customers.hasProjects);
+      } finally {
+        await pool.query(`
+          DROP TRIGGER IF EXISTS test_race_project ON customers;
+          DROP FUNCTION IF EXISTS test_race_project();
+        `);
+        await pool.end();
+      }
     });
 
     it('AC-530: deletes customer with no projects', async () => {

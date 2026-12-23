@@ -99,7 +99,7 @@ export async function validateFacturXml(xml: string): Promise<void> {
     preload: bundle.preload,
   });
   if (!result.valid) {
-    const errors = result.errors.map((e) => e.message);
+    const errors = result.errors.map((issue) => issue.message);
     throw new FacturXValidationError(errors);
   }
 }

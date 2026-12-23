@@ -22,6 +22,7 @@ import { taxModeBoilerplate } from './boilerplate.js';
 import { embedInvoiceFonts, toPrintable } from './invoiceFonts.js';
 import { loadBrandLogo, type LogoAsset } from './logoAsset.js';
 import type { PrecedingInvoice } from './facturXmlBuilder.js';
+import { formatErrorChain } from '../../format-error-chain.js';
 
 interface DrawCursor {
   page: PDFPage;
@@ -282,9 +283,9 @@ async function embedLogo(doc: PDFDocument, logo: LogoAsset): Promise<PDFImage | 
     return await doc.embedJpg(logo.bytes);
   } catch (err) {
     console.warn(
-      `[branding] the configured logo is not embeddable (${logo.format}: ${
-        err instanceof Error ? err.message : String(err)
-      }) — logo omitted from rendered invoices.`,
+      `[branding] the configured logo is not embeddable (${logo.format}: ${formatErrorChain(
+        err,
+      )}) — logo omitted from rendered invoices.`,
     );
     return null;
   }

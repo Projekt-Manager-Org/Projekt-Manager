@@ -40,14 +40,29 @@ const ROUTES_BANNED = ['**/repositories/**', '**/db/schema*', '**/db/connection*
 //
 // Leaves are root files of src/server/ that the zones may import; they
 // import only SERVER_LEAF_TARGETS.
-const SERVER_LEAVES = ['server/errors.js', 'server/password.js', 'server/staticRoot.js'];
+// The error formatter imports nothing and is the one way to turn an error
+// into text (`ERROR_MESSAGE_READ` below), so the lower zones list it too.
+const ERROR_FORMATTER = 'server/format-error-chain.js';
+const SERVER_LEAVES = [
+  'server/errors.js',
+  'server/password.js',
+  'server/staticRoot.js',
+  ERROR_FORMATTER,
+];
 const SERVER_LEAF_TARGETS = ['domain', 'config'];
 const SERVER_IMPORT_ZONES = {
-  'server/config': ['config'],
-  'server/db': ['server/config', 'config'],
-  'server/sse': SERVER_LEAF_TARGETS,
-  'server/repositories': ['server/db', 'domain', 'config'],
-  'server/storage': ['server/repositories', 'server/db', 'server/config', 'domain', 'config'],
+  'server/config': [ERROR_FORMATTER, 'config'],
+  'server/db': ['server/config', ERROR_FORMATTER, 'config'],
+  'server/sse': [ERROR_FORMATTER, ...SERVER_LEAF_TARGETS],
+  'server/repositories': ['server/db', ERROR_FORMATTER, 'domain', 'config'],
+  'server/storage': [
+    'server/repositories',
+    'server/db',
+    'server/config',
+    ERROR_FORMATTER,
+    'domain',
+    'config',
+  ],
   'server/services': [
     'server/repositories',
     'server/storage',
@@ -196,6 +211,21 @@ const BARE_REPLY_SEND = {
   selector: 'ExpressionStatement > CallExpression[callee.property.name=/^(send|redirect)$/]',
   message:
     'In a hook, throw an AppError; elsewhere return or await reply.send()/redirect() (#1302).',
+};
+
+// Reading `.message` off an error loses the reason: Drizzle keeps it on
+// `cause` (#1421). `formatErrorChain` is the one way to turn an error into
+// text. Not reported inside `if (err instanceof X)` for a typed error X:
+// that message is written for the user. The rule goes by the variable's name.
+// `object.expression` is the variable in `(err as Error)` and `err!`.
+// Wiring: eslint-rules/__tests__/error-message-ban.test.mjs.
+const ERROR_NAME = String.raw`/^(e|err|error|cause|reason|\w+Err(or)?)$/`;
+const ERROR_MESSAGE_READ = {
+  selector:
+    `MemberExpression[property.name="message"]:matches([object.name=${ERROR_NAME}], [object.expression.name=${ERROR_NAME}])` +
+    ':not(IfStatement[test.operator="instanceof"][test.right.name!="Error"] MemberExpression)',
+  message:
+    'Use formatErrorChain(err) (src/server/format-error-chain.ts): .message alone loses the cause (#1421).',
 };
 
 export default tseslint.config(
@@ -446,6 +476,7 @@ export default tseslint.config(
             'Register HTTP routes inside buildApp() (src/server/app.ts) — the generated OpenAPI document only sees the app factory. See ARCHITECTURE.md § API Surface.',
         },
         BARE_REPLY_SEND,
+        ERROR_MESSAGE_READ,
       ],
     },
   },
@@ -454,7 +485,7 @@ export default tseslint.config(
     files: ['src/server/routes/**/*.ts', 'src/server/app.ts'],
     ignores: ['src/server/**/__tests__/**'],
     rules: {
-      'no-restricted-syntax': ['error', BARE_REPLY_SEND],
+      'no-restricted-syntax': ['error', BARE_REPLY_SEND, ERROR_MESSAGE_READ],
     },
   },
   // `sql.raw` splices its argument into the query unparameterized — one call

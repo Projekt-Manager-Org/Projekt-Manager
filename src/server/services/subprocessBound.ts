@@ -33,6 +33,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /**
  * Ceiling for any single backup subprocess.
@@ -198,7 +199,7 @@ function runToCompletion(
     });
     child.once('error', (err) => {
       bound.release();
-      reject(new Error(`${label} failed to spawn: ${err.message}`));
+      reject(new Error(`${label} failed to spawn: ${formatErrorChain(err)}`));
     });
     child.once('close', (code) => {
       bound.release();

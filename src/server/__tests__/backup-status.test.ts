@@ -157,7 +157,7 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
         cause: new Error(`refused by postgresql://pm:${PASSWORD}@db/pm`),
       });
     };
-    const REASON = 'Failed query: refused by postgresql://<redacted>@db/pm';
+    const REASON = 'Failed query\n  caused by: refused by postgresql://<redacted>@db/pm';
 
     const SIDECAR: Manifest = { users: { rowCount: 1, checksum: 'a' } };
     const DUMP = new Uint8Array([1, 2, 3]);

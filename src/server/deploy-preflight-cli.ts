@@ -83,6 +83,7 @@ import { assertStorageBucketSafe } from './storage/safety.js';
 import { fromObjectMetadata } from './storage/objectMetadata.js';
 import { AGE_HEADER, buildObjectHeader } from '../domain/objectBody.js';
 import { WRAPPED_DEK_CURRENT_VERSION } from '../domain/attachments.js';
+import { formatErrorChain } from './format-error-chain.js';
 
 async function main(): Promise<void> {
   // Snapshot process.env into a record so the aggregated path runs
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
     );
   } catch (err) {
     const name = err instanceof Error ? err.name : 'Error';
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = formatErrorChain(err);
     throw new Error(
       `probe-storage: FAILED bucket=${env.STORAGE_BUCKET} endpoint=${env.STORAGE_ENDPOINT}\n` +
         `  ${name}: ${msg}\n` +
@@ -152,7 +153,7 @@ async function probeBucketSafety(storage: AttachmentStorageClient): Promise<void
   try {
     await assertStorageBucketSafe(storage);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = formatErrorChain(err);
     throw new Error(`probe-bucketsafe: FAILED\n${msg}`, { cause: err });
   }
   console.error('probe-bucketsafe: OK');
@@ -196,7 +197,7 @@ async function probeUploadVerb(storage: AttachmentStorageClient, bucket: string)
     );
   } catch (err) {
     const name = err instanceof Error ? err.name : 'Error';
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = formatErrorChain(err);
     throw new Error(
       `probe-upload: FAILED to sign presigned PUT (bucket=${bucket})\n  ${name}: ${msg}`,
       { cause: err },
@@ -215,7 +216,7 @@ async function probeUploadVerb(storage: AttachmentStorageClient, bucket: string)
   try {
     res = await fetch(descriptor.url, { method: 'PUT', headers, body });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = formatErrorChain(err);
     throw new Error(`probe-upload: FAILED PUT request (bucket=${bucket})\n  ${msg}`, {
       cause: err,
     });
@@ -322,7 +323,7 @@ async function probeCopyObjectVerb(env: {
     );
   } catch (err) {
     const name = err instanceof Error ? err.name : 'Error';
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = formatErrorChain(err);
     const elapsed = Date.now() - t0;
     throw new Error(
       `probe-copyobj: FAILED bucket=${bucket} elapsed=${elapsed}ms\n` +
@@ -346,7 +347,7 @@ async function probeCopyObjectVerb(env: {
 main().then(
   () => process.exit(0),
   (err: unknown) => {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = formatErrorChain(err);
     console.error(`deploy-preflight: FAILED:\n${msg}`);
     process.exit(1);
   },

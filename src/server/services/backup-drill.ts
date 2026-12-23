@@ -36,13 +36,9 @@
 import fs from 'node:fs/promises';
 import type { Database } from '../db/connection.js';
 import { getBackupStatus } from '../repositories/backupStatus.js';
-import {
-  errorMessage,
-  recordBackupStatus,
-  type StatusMirrorWriter,
-  type VerifyManifestFn,
-} from './backup.js';
+import { recordBackupStatus, type StatusMirrorWriter, type VerifyManifestFn } from './backup.js';
 import { checkArtifact } from './backupArtifactCheck.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export interface DrillResult {
   outcome: 'ok' | 'failed' | 'skipped';
@@ -108,7 +104,7 @@ export async function runDrill(opts: DrillOptions): Promise<DrillResult> {
   try {
     downloaded = await opts.download();
   } catch (err) {
-    const message = errorMessage(err);
+    const message = formatErrorChain(err);
     await record(false, `drill-download: ${message}`);
     return { outcome: 'failed', reason: `download: ${message}` };
   }
@@ -124,7 +120,7 @@ export async function runDrill(opts: DrillOptions): Promise<DrillResult> {
     // The reason (wrong key vs. timeout) is kept (AC-345), the identity
     // path is not: an operator tailing logs should not see the literal
     // tmpfs path in an error cue (defense-in-depth).
-    const message = errorMessage(err).replaceAll(opts.identityPath, '<identity>');
+    const message = formatErrorChain(err).replaceAll(opts.identityPath, '<identity>');
     await record(false, `drill-decrypt: ${message}`);
     return { outcome: 'failed', reason: `decrypt: ${message}` };
   }

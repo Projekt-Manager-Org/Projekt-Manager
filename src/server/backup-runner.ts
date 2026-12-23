@@ -40,7 +40,6 @@ import {
   runBackup,
   pgDumpSource,
   ageEncrypt,
-  errorMessage,
   DB_CONNECT_TIMEOUT_MS,
   DB_QUERY_TIMEOUT_MS,
   LOCK_WAIT_TIMEOUT_MS,
@@ -65,6 +64,7 @@ import {
   type BackupStorageConfig,
 } from './services/backupStorage.js';
 import { probeBackupStorage } from './services/backupStorageProbe.js';
+import { formatErrorChain } from './format-error-chain.js';
 
 /**
  * Re-exported so the shipped bundle exposes it.
@@ -244,7 +244,7 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
   try {
     await probeBackupStorage(storage);
   } catch (err) {
-    process.stderr.write(`backup-runner: schedule: ${errorMessage(err)}\n`);
+    process.stderr.write(`backup-runner: schedule: ${formatErrorChain(err)}\n`);
     return 1;
   }
   process.stdout.write(`backup-runner: schedule: storage ok bucket=${storage.bucket}\n`);
@@ -354,7 +354,7 @@ export function createBackupHandler(deps: BackupHandlerDeps): () => Promise<numb
       );
       return 1;
     } catch (err) {
-      process.stderr.write(`backup-runner: run unexpected error: ${errorMessage(err)}\n`);
+      process.stderr.write(`backup-runner: run unexpected error: ${formatErrorChain(err)}\n`);
       return 1;
     }
   };
@@ -417,7 +417,7 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
       // `age -d` today does not echo the identity path, but a future
       // age release might. Scrub any literal substring matching the
       // tmpfs identity prefix before logging. Defense in depth.
-      const scrubbed = errorMessage(err).replace(
+      const scrubbed = formatErrorChain(err).replace(
         /\/run\/backup-key\/[^\s"'`]*/g,
         '<redacted-identity-path>',
       );
@@ -495,7 +495,7 @@ export function ageDecrypt(ciphertext: Uint8Array, identityPath: string): Promis
     });
     child.once('error', (err) => {
       bound.release();
-      reject(new Error(`age -d failed to spawn: ${err.message}`));
+      reject(new Error(`age -d failed to spawn: ${formatErrorChain(err)}`));
     });
     child.once('close', (code) => {
       bound.release();
@@ -544,7 +544,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main()
     .then((code) => process.exit(code))
     .catch((err) => {
-      process.stderr.write(`backup-runner: fatal: ${errorMessage(err)}\n`);
+      process.stderr.write(`backup-runner: fatal: ${formatErrorChain(err)}\n`);
       process.exit(1);
     });
 }

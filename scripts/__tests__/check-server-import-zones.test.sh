@@ -93,6 +93,7 @@ expect repositories 1 "a service through the @/ alias" \
 expect repositories 1 "a re-export" "export { x } from '../services/mutate.js'; const x = 0;"
 expect repositories 0 "middleware, type-only import" \
   "import type { AuthUser as x } from '../middleware/auth.js';"
+expect repositories 0 "the error formatter" "import { x } from '../format-error-chain.js';"
 expect repositories 0 "db/" "import { x } from '../db/connection.js';"
 expect repositories 0 "src/domain/" "import { x } from '../../domain/types.js';"
 expect repositories 0 "src/config/" "import { x } from '../../config/strings.js';"
@@ -110,6 +111,7 @@ expect storage 1 "a service through the @/ alias" "import { x } from '@/server/s
 expect storage 0 "a repository" "import { x } from '../repositories/attachment.js';"
 expect storage 0 "server config" "import { x } from '../config/index.js';"
 expect storage 0 "src/config/" "import { x } from '../../config/strings.js';"
+expect storage 0 "the error formatter" "import { x } from '../format-error-chain.js';"
 expect storage 0 "a sibling" "import { x } from './keyNamespaces.js';"
 expect storage/__tests__ 0 "a test (exempt)" "import { x } from '../../services/mutate.js';"
 
@@ -129,6 +131,7 @@ expect services 0 "db/" "import { x } from '../db/connection.js';"
 expect services 0 "server config" "import { x } from '../config/index.js';"
 expect services 0 "the SSE bus" "import { x } from '../sse/emitters.js';"
 expect services 0 "error factories" "import { x } from '../errors.js';"
+expect services 0 "the error formatter" "import { x } from '../format-error-chain.js';"
 expect services 0 "password hashing" "import { x } from '../password.js';"
 expect services 0 "the static root" "import { x } from '../staticRoot.js';"
 expect services 0 "src/domain/" "import { x } from '../../domain/types.js';"
@@ -161,16 +164,20 @@ expect middleware 0 "src/config/" "import { x } from '../../config/permissions.j
 
 # --- config/ (src/server/config/, #976) -------------------------------------
 expect config 1 "a service" "import { x } from '../services/AuthService.js';"
+expect config 1 "another src/server/ root file" "import { x } from '../errors.js';"
 expect config 1 "src/domain/" "import { x } from '../../domain/types.js';"
+expect config 0 "the error formatter" "import { x } from '../format-error-chain.js';"
 expect config 0 "a sibling" "import { x } from './common-passwords.js';"
 expect config 0 "src/config/" "import { x } from '../../config/strings.js';"
 
 # --- db/ (#976) -------------------------------------------------------------
 expect db 1 "a repository" "import { x } from '../repositories/user.js';"
+expect db 0 "the error formatter" "import { x } from '../format-error-chain.js';"
 expect db 0 "server config" "import { x } from '../config/env.js';"
 
 # --- sse/ (#976) ------------------------------------------------------------
 expect sse 1 "a service" "import { x } from '../services/AuthService.js';"
+expect sse 0 "the error formatter" "import { x } from '../format-error-chain.js';"
 expect sse 0 "src/config/" "import { x } from '../../config/sseEvents.js';"
 
 # --- A directory with no zone ---------------------------------------------------

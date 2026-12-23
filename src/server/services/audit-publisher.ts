@@ -26,6 +26,7 @@
  */
 
 import type { AuditEntityType } from '../db/schema.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /**
  * The committed audit-log row as observed by subscribers. Shape mirrors
@@ -129,7 +130,7 @@ export async function dispatch(row: AuditLogRow): Promise<void> {
       logger?.error({
         event: EVENT_HANDLER_ERROR,
         audit_entry_id: row.id,
-        error_message: err instanceof Error ? err.message : String(err),
+        error_message: formatErrorChain(err),
       });
     }
   }

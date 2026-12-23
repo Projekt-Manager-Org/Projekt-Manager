@@ -87,6 +87,7 @@ import { stagedArtifactPath } from './takeout-staging.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { STRINGS } from '../../config/strings.js';
 import { JobFailure } from './data-exchange-failure.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /**
  * Filename-component sanitiser: a single zip-path segment follows the
@@ -230,7 +231,7 @@ export async function buildExportArchive(
   const archive = new ZipArchive({ zlib: { level: 9 } });
   archive.on('warning', (err: Error) => {
     deps.logger.error(
-      { event: 'takeout-export-archive-warning', error_hint: err.message },
+      { event: 'takeout-export-archive-warning', error_hint: formatErrorChain(err) },
       'takeout-export-archive-warning',
     );
   });
@@ -428,7 +429,7 @@ async function decryptAttachment(
     const plaintext = decryptInvoicePayload(ciphertextOf(body, keys.wrappedDekVersion), dek);
     return Buffer.from(plaintext);
   } catch (err) {
-    const hint = err instanceof Error ? err.message : String(err);
+    const hint = formatErrorChain(err);
     logger.error(
       { event: 'takeout-export-row-failed', attachment_id: attachmentId, error_hint: hint },
       'takeout-export-row-failed',
