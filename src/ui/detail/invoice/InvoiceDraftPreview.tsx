@@ -9,6 +9,7 @@
 import { STRINGS } from '@/config/strings';
 import { labelForTaxMode, type Invoice } from '@/domain/invoice';
 import { formatCurrencyDE, formatCalendarDateDE } from '@/domain/dateFormat';
+import { decimalInputValue } from '@/ui/utils/decimalInput';
 import styles from './InvoiceDraftPreview.module.css';
 
 export function InvoiceDraftPreview({ invoice }: { invoice: Invoice }) {
@@ -23,6 +24,12 @@ export function InvoiceDraftPreview({ invoice }: { invoice: Invoice }) {
             <>
               <br />
               {recipient.address.street}, {recipient.address.zip} {recipient.address.city}
+            </>
+          )}
+          {recipient.ustId && (
+            <>
+              <br />
+              {STRINGS.invoices.formRecipientUstId}: {recipient.ustId}
             </>
           )}
         </dd>
@@ -40,7 +47,7 @@ export function InvoiceDraftPreview({ invoice }: { invoice: Invoice }) {
         {invoice.lines.map((line, i) => (
           <li key={i}>
             <span>
-              {line.quantity} {line.unit} {line.description}
+              {decimalInputValue(line.quantity)} {line.unit} {line.description}
             </span>
             <span>{formatCurrencyDE(line.lineTotal)}</span>
           </li>

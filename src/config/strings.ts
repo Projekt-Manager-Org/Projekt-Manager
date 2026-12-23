@@ -691,6 +691,7 @@ export const STRINGS = {
     totalsTaxAt: (rate: number) => `MwSt ${rate}%`,
     totalsGross: 'Bruttosumme',
 
+    issueMissingDraftFields: (fields: string) => `Im Entwurf fehlt: ${fields}.`,
     // COMPANY_PROFILE_REQUIRED banner (ui/project-detail.md §8.15.11) —
     // surfaces when the issue call returns 422 with that code. The banner
     // names the missing fields and links to the Rechnungen view's

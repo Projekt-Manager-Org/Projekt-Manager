@@ -88,11 +88,16 @@ describe('AC-713: orderInvoicesWithStornoGrouping', () => {
     ]);
   });
 
-  it('appends orphan stornos (cancellationOf not present in input) at the end', () => {
+  it('keeps a Storno in place when its original is not in the list', () => {
     const a = mkInvoice('a', null);
+    const b = mkInvoice('b', null);
     const orphan = mkInvoice('ghost', 'not-in-list');
 
-    expect(orderInvoicesWithStornoGrouping([a, orphan]).map((i) => i.id)).toEqual(['a', 'ghost']);
+    expect(orderInvoicesWithStornoGrouping([a, orphan, b]).map((i) => i.id)).toEqual([
+      'a',
+      'ghost',
+      'b',
+    ]);
   });
 
   it('emits a duplicate id only once (defensive de-dup)', () => {

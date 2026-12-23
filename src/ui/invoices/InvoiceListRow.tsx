@@ -146,6 +146,8 @@ export function InvoiceListRow({ invoice, originalNumber }: Props) {
       className={attrs.rowClassName}
       onClick={navigateOnRowClick}
       onKeyDown={(e) => {
+        // Keys on the row's own checkbox and buttons are theirs.
+        if (e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           navigateOnRowClick();

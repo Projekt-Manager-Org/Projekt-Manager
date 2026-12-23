@@ -180,15 +180,27 @@ export class InvoiceIssueService {
     // (AC-697). Order matters: the cheaper checks (no DB
     // round-trip) run first so they don't waste a sequence lock.
 
+    // Every missing field at once, so the user can fill them in one go.
     const lines = before.lines as InvoiceLine[];
-    if (lines.length === 0) {
-      throw validationError(STRINGS.errors.invalidInput, { missingFields: ['lines'] });
+    const taxMode = before.taxMode as TaxMode;
+    const recipient = before.recipient as InvoiceRecipientSnapshot;
+    const missingFields = [
+      ...(lines.length === 0 ? ['lines'] : []),
+      ...(!before.performanceDate ? ['performanceDate'] : []),
+      ...(!recipient.name ? ['recipient.name'] : []),
+      ...(!recipient.address?.street ? ['recipient.address.street'] : []),
+      ...(!recipient.address?.zip ? ['recipient.address.zip'] : []),
+      ...(!recipient.address?.city ? ['recipient.address.city'] : []),
+      ...(taxMode === 'reverse_charge' && !recipient.ustId ? ['recipient.ustId'] : []),
+    ];
+    if (missingFields.length > 0) {
+      throw validationError(STRINGS.errors.invalidInput, { missingFields });
     }
+
     // Writes validate lines; a restored draft or a row written before
     // derivation bypasses them. A stored `lineTotal` mismatch is rejected,
     // not re-derived — the issued invoice is exactly the draft the issuer
     // saw (AC-697).
-    const taxMode = before.taxMode as TaxMode;
     for (const [i, line] of lines.entries()) {
       const [field] = invalidStoredLineFields(line, taxRatesFor(taxMode));
       if (field !== undefined) {
@@ -200,31 +212,6 @@ export class InvoiceIssueService {
     const totals = computeInvoiceTotals(lines, taxMode);
     if (!invoiceTotalsAreFinite(totals)) {
       throw validationError(STRINGS.errors.invalidInput, { invalidFields: ['totals'] });
-    }
-    if (!before.performanceDate) {
-      throw validationError(STRINGS.errors.invalidInput, { missingFields: ['performanceDate'] });
-    }
-    const recipient = before.recipient as InvoiceRecipientSnapshot;
-    if (!recipient.name || recipient.name.length === 0) {
-      throw validationError(STRINGS.errors.invalidInput, { missingFields: ['recipient.name'] });
-    }
-    if (!recipient.address || !recipient.address.street || recipient.address.street.length === 0) {
-      throw validationError(STRINGS.errors.invalidInput, {
-        missingFields: ['recipient.address.street'],
-      });
-    }
-    if (!recipient.address.zip || recipient.address.zip.length === 0) {
-      throw validationError(STRINGS.errors.invalidInput, {
-        missingFields: ['recipient.address.zip'],
-      });
-    }
-    if (!recipient.address.city || recipient.address.city.length === 0) {
-      throw validationError(STRINGS.errors.invalidInput, {
-        missingFields: ['recipient.address.city'],
-      });
-    }
-    if (taxMode === 'reverse_charge' && (!recipient.ustId || recipient.ustId.length === 0)) {
-      throw validationError(STRINGS.errors.invalidInput, { missingFields: ['recipient.ustId'] });
     }
 
     // 2. Project state precondition — the project must be in
