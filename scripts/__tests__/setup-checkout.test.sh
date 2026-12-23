@@ -18,31 +18,13 @@ TMP_ROOT="$(mktemp -d)"
 listener=""
 trap '[[ -z "$listener" ]] || kill "$listener" 2>/dev/null; rm -rf "$TMP_ROOT"' EXIT
 
-PORT_VARS=(PORT VITE_DEV_PORT DB_HOST_PORT STORAGE_HOST_PORT STORAGE_CONSOLE_HOST_PORT E2E_API_PORT E2E_VITE_PORT)
-# Any of them would override the sandboxes' .env.
-unset "${PORT_VARS[@]}" COMPOSE_FILE COMPOSE_PROJECT_NAME APP_IMAGE_TAG DATABASE_URL STORAGE_ENDPOINT
-unset VITE_API_PROXY_TARGET BINARY_AGE_IDENTITY_PATH ENV_FILE
-
-# The dev age key lands under $HOME.
-export HOME="$TMP_ROOT/home"
-mkdir -p "$HOME" "$TMP_ROOT/bin"
-cat >"$TMP_ROOT/bin/age-keygen" <<'STUB'
-#!/usr/bin/env bash
-[[ "$1" == -y ]] && { echo age1pq1stub; exit 0; }
-echo AGE-SECRET-KEY-STUB >"${!#}"
-STUB
-chmod +x "$TMP_ROOT/bin/age-keygen"
-export PATH="$TMP_ROOT/bin:$PATH"
+# shellcheck source=scripts/__tests__/lib/checkout-sandbox.sh
+. "$REPO_ROOT/scripts/__tests__/lib/checkout-sandbox.sh"
+sandbox_env "$TMP_ROOT"
 
 FIRST="$TMP_ROOT/first-checkout"
 SECOND="$TMP_ROOT/second-checkout"
-mkdir -p "$FIRST/docker"
-cp -r "$REPO_ROOT"/{scripts,src,.env.example,vite.config.ts,package.json} "$REPO_ROOT"/docker-compose*.yml "$FIRST/"
-cp -r "$REPO_ROOT/docker/." "$FIRST/docker/"
-printf '.env\nnode_modules\n' >"$FIRST/.gitignore"
-git -C "$FIRST" init -q
-git -C "$FIRST" add -A
-git -C "$FIRST" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm init
+make_checkout "$FIRST"
 git -C "$FIRST" worktree add -q "$SECOND"
 
 pass=0

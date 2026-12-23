@@ -238,9 +238,11 @@ ALLOWLIST=(
 
   # (5) The scratch directory, gitignored and created on demand, so it is
   # absent from a clean checkout. CLAUDE.md is the document that DEFINES
-  # the convention — it has to be able to name it. This is the only
-  # citation of an ignored path that is not a generated artifact.
+  # the convention — it has to be able to name it. local-dev.md says the
+  # worktree cleanup keeps it. No other ignored path is cited that is not a
+  # generated artifact.
   "CLAUDE.md|docs/wip/"
+  "docs/ops/local-dev.md|docs/wip/"
 
   # (5) Pixabay stock photos and the phone backdrop, gitignored per
   # .gitignore and written by the opt-in demo recording flow.

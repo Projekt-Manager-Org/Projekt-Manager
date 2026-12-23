@@ -10,6 +10,9 @@
 # The compose project stays the directory name and is not written down, so a
 # copied .env cannot address another checkout's containers.
 #
+# Before that it removes the stacks of deleted worktrees, which would hold
+# their port blocks (#1418).
+#
 # Usage:
 #   scripts/setup-checkout.sh
 set -euo pipefail
@@ -35,6 +38,10 @@ if [[ -e "$ENV_FILE" ]]; then
   echo "ERROR: $ENV_FILE exists — nothing changed. Remove it first to set this checkout up again." >&2
   exit 1
 fi
+
+# shellcheck source=scripts/lib/orphan-stacks.sh
+. "$REPO_ROOT/scripts/lib/orphan-stacks.sh"
+remove_orphan_stacks "$REPO_ROOT" || echo "WARNING: stacks of deleted worktrees may be left; continuing" >&2
 
 # Ports the other worktrees claim; an unset variable means its default.
 declare -A claimed=()
@@ -89,6 +96,7 @@ done
 db_port=$((DEFAULT_PORT[DB_HOST_PORT] + offset))
 set_var DATABASE_URL "postgresql://pm:changeme@localhost:$db_port/projekt_manager"
 set_var STORAGE_ENDPOINT "http://localhost:$((DEFAULT_PORT[STORAGE_HOST_PORT] + offset))"
+set_var CHECKOUT_GIT_DIR "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)"
 # Its own tag, so a local image build does not replace the first checkout's.
 [[ "$offset" -eq 0 ]] || set_var APP_IMAGE_TAG "dev-$project"
 

@@ -1,0 +1,6 @@
+# After a `git pull` on main: remove what the merged PRs left behind on this
+# machine (#1418). A failed cleanup only warns; the pull itself is done.
+if [ "$(git branch --show-current)" = main ]; then
+  bash scripts/clean-worktrees.sh --merged-only ||
+    echo "warn: dev cleanup incomplete, see above. Retry: scripts/clean-worktrees.sh --merged-only"
+fi
