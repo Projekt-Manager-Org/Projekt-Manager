@@ -305,9 +305,6 @@ export async function drawInvoicePdf(
 
   const doc = await PDFDocument.create();
 
-  // `embedFacturX` mirrors these into the XMP metadata.
-  doc.setTitle(`${issued.number ?? 'Rechnung'} ${issued.issuer.companyName}`);
-  doc.setAuthor(issued.issuer.companyName);
   doc.setProducer('Projekt-Manager (ZUGFeRD EN 16931 / Comfort)');
   doc.setCreator('Projekt-Manager');
   doc.setCreationDate(new Date());
@@ -315,6 +312,11 @@ export async function drawInvoicePdf(
   const fonts = await embedInvoiceFonts(doc);
   const { regular: font, bold: fontBold, italic: fontItalic } = fonts;
   const invoice = toPrintable(issued, fonts);
+
+  // `embedFacturX` mirrors these into the XMP metadata, which is XML: only
+  // printable text is sure to hold no character XML forbids.
+  doc.setTitle(`${invoice.number ?? 'Rechnung'} ${invoice.issuer.companyName}`);
+  doc.setAuthor(invoice.issuer.companyName);
 
   // Page tracking — the page-number footer is patched at the end so
   // the "X / N" totals are known.
