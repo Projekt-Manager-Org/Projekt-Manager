@@ -3,26 +3,26 @@
  * embedded `factur-x.xml`.
  *
  * ADR-0026 pins the wire shape: profile `zugferd-en16931`, PDF/A-3
- * structural wrapper, embedded `factur-x.xml`, German-language
- * human-readable body carrying the per-tax-mode boilerplate. The
- * pure-Node toolchain is pinned at `@cantoo/pdf-lib` (PDF generation +
- * embedded-file attachment) + `xmllint-wasm` (per-render XSD validation
- * against EN 16931 so a non-conformant XML aborts the issuance atom
- * rather than landing on B2; see `invoice/xsdValidator.ts`).
+ * wrapper, embedded `factur-x.xml`, German-language human-readable body
+ * carrying the per-tax-mode boilerplate. The pure-Node toolchain is pinned
+ * at `@cantoo/pdf-lib` + `fontkit` (PDF generation, PDF/A-3 and Factur-X
+ * metadata) + `xmllint-wasm` (per-render XSD validation against EN 16931 so
+ * a non-conformant XML aborts the issuance atom rather than landing on B2;
+ * see `invoice/xsdValidator.ts`).
  *
  * Why pure-Node instead of Mustangproject / JVM: the alternative would
  * pull a JVM and a 300 MB native dependency into the `app` service for
- * a single transactional render. The Handwerker B2B receiver mix
- * accepts structurally-correct ZUGFeRD; certified PDF/A-3 (via
- * veraPDF) is a future-work seam and not a §14a UStG requirement.
+ * a single transactional render. PDF/A-3 conformance is checked in tests
+ * instead, by veraPDF.
  *
  * The issue and cancel services take `InvoiceRenderer` by constructor
  * injection; `invoices-issue.test.ts` passes a subclass.
  *
- * Split across four sibling files for readability:
+ * Split across sibling files for readability:
  *   - `invoice/facturXmlBuilder.ts` — EN 16931 CII-100 XML builder.
  *   - `invoice/xsdValidator.ts`     — per-render EN 16931 XSD check.
- *   - `invoice/pdfDrawer.ts`        — @cantoo/pdf-lib drawing + attach().
+ *   - `invoice/pdfDrawer.ts`        — @cantoo/pdf-lib drawing + embedFacturX().
+ *   - `invoice/invoiceFonts.ts`     — the embedded fonts.
  *   - `invoice/boilerplate.ts`      — per-tax-mode legal strings.
  */
 
