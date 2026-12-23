@@ -258,6 +258,16 @@ export const LOCK_WAIT_TIMEOUT_MS = 30_000;
  */
 const MANIFEST_STATEMENT_TIMEOUT_MS = 5 * 60_000;
 
+/** How long a run waits for a database to accept a connection (AC-345). */
+export const DB_CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * How long a run waits for the answer to any query before it takes the
+ * database for dead (AC-345). Above `MANIFEST_STATEMENT_TIMEOUT_MS`, so a
+ * database that still answers reports its own reason first.
+ */
+export const DB_QUERY_TIMEOUT_MS = MANIFEST_STATEMENT_TIMEOUT_MS + 60_000;
+
 /**
  * Execute a full Tier 1 backup run. See module header.
  */

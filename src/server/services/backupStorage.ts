@@ -165,6 +165,9 @@ export function createBackupDownloader(config: BackupStorageConfig): BackupDownl
  * `throwOnRequestTimeout` is not optional garnish: without it the
  * handler only logs a warning at the bound and keeps waiting.
  *
+ * `requestTimeout` ends once the response has begun; `socketTimeout`, the
+ * same length without any traffic, covers a body that then stalls.
+ *
  * Sized like `PG_DUMP_TIMEOUT_MS` — unreachable in normal operation
  * (attachment binaries live in their own bucket under Layer 3, so the dump itself
  * stays small) while keeping a wedged run's collateral to minutes. The
@@ -179,6 +182,7 @@ const CONNECTION_TIMEOUT_MS = 10_000;
 const REQUEST_HANDLER = {
   requestTimeout: REQUEST_TIMEOUT_MS,
   connectionTimeout: CONNECTION_TIMEOUT_MS,
+  socketTimeout: REQUEST_TIMEOUT_MS,
   throwOnRequestTimeout: true,
 } as const;
 
