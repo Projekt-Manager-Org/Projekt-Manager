@@ -139,11 +139,16 @@ async function startEphemeralPostgres(): Promise<EphemeralInstance> {
     /* drain */
   });
 
-  // If postgres exits before we ever connect, surface the error.
+  // If postgres cannot be started or exits before we ever connect, surface
+  // the error. Without a listener, 'error' would end the backup service.
+  // 'close', not 'exit': by then its stderr has been read to the end.
   let earlyExitError: Error | null = null;
-  postgres.on('exit', (code, signal) => {
+  postgres.on('error', (err) => {
+    earlyExitError = err;
+  });
+  postgres.on('close', (code, signal) => {
     if (code !== 0 && code !== null) {
-      earlyExitError = new Error(
+      earlyExitError ??= new Error(
         `postgres subprocess exited early (code=${code}, signal=${signal ?? 'none'}): ${stderrTail.join('').trim()}`,
       );
     }

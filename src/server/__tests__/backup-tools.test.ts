@@ -177,6 +177,14 @@ it.each(WITH_INPUT)(
   },
 );
 
+it('AC-345: a throwaway Postgres that does not start fails its step with the reason', async () => {
+  standIn('initdb', 'exit 0');
+  await expect(verify()).rejects.toThrow('spawn postgres ENOENT');
+
+  standIn('postgres', 'echo "no space left" >&2; exit 1');
+  await expect(verify()).rejects.toThrow(/exited early .*: no space left$/);
+});
+
 it('AC-345: a throwaway Postgres that never gets ready is given up on', async () => {
   standIn('initdb', 'exit 0');
   standIn('postgres', 'exec sleep 25');
