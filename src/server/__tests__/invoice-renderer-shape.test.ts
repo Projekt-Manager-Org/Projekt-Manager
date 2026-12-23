@@ -146,6 +146,52 @@ describe('InvoiceRenderer — line precision (AC-693)', () => {
   });
 });
 
+describe('InvoiceRenderer — typographic characters (AC-693)', () => {
+  it('prints them in every free-text field as entered', async () => {
+    // Every Windows-1252 character beyond Latin-1.
+    const extra = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
+    const invoice = makeInvoice('standard');
+    invoice.issuer = {
+      ...invoice.issuer,
+      companyName: 'Maler „Blau“ – Köln',
+      address: { street: 'Allee 3–5', zip: '50667', city: 'Köln – Süd' },
+      footerText: 'Danke … „bis bald“',
+    };
+    invoice.recipient = {
+      ...invoice.recipient,
+      name: 'O’Neill – Bau',
+      address: { street: 'Weg 7–9', zip: '20097', city: 'Hamburg – Mitte' },
+    };
+    invoice.lines = [{ ...invoice.lines[0]!, description: extra, unit: 'm – lfd.' }];
+
+    const out = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
+
+    const text = await pdfText(out.pdfBytes);
+    for (const entered of [
+      extra,
+      'Maler „Blau“ – Köln',
+      'Allee 3–5',
+      'Köln – Süd',
+      'Danke … „bis bald“',
+      'O’Neill – Bau',
+      'Weg 7–9',
+      'Hamburg – Mitte',
+      'm – lfd.',
+    ]) {
+      expect(text).toContain(entered);
+    }
+  });
+
+  it('renders the invoice when the font lacks a character', async () => {
+    const invoice = makeInvoice('standard');
+    invoice.recipient = { ...invoice.recipient, name: 'Łukasz Bau' };
+
+    const out = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
+
+    expect(await pdfText(out.pdfBytes)).toContain('ukasz Bau');
+  });
+});
+
 describe('InvoiceRenderer — factur-x.xml + EN 16931 XSD (AC-693 shape, route-free)', () => {
   const renderer = new InvoiceRenderer();
 
