@@ -7,6 +7,9 @@
  * `Invoice.cancellationReason`. The dialog enforces the reason as
  * required client-side (AC-707); the server accepts a cancel without
  * one.
+ *
+ * Mounted only while open, so a typed reason never reaches the next
+ * invoice's Storno.
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -16,7 +19,6 @@ import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import styles from './InvoiceSection.module.css';
 
 interface Props {
-  isOpen: boolean;
   submitting: boolean;
   errorMessage: string | null;
   onConfirm: (reason: string) => void;
@@ -25,13 +27,7 @@ interface Props {
 
 const TITLE_ID = 'invoice-cancel-dialog-title';
 
-export function InvoiceCancelDialog({
-  isOpen,
-  submitting,
-  errorMessage,
-  onConfirm,
-  onClose,
-}: Props) {
+export function InvoiceCancelDialog({ submitting, errorMessage, onConfirm, onClose }: Props) {
   const [reason, setReason] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -44,9 +40,7 @@ export function InvoiceCancelDialog({
 
   const onOpenedFocus = useCallback(() => textareaRef.current?.focus(), []);
 
-  useDialogA11y({ isOpen, dialogRef, onOpenedFocus, onEscape });
-
-  if (!isOpen) return null;
+  useDialogA11y({ isOpen: true, dialogRef, onOpenedFocus, onEscape });
 
   const handleConfirm = () => {
     const trimmed = reason.trim();

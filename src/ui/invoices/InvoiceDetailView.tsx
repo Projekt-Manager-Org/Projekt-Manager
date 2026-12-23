@@ -417,16 +417,17 @@ export function InvoiceDetailView() {
         </section>
       )}
 
-      <InvoiceCancelDialog
-        isOpen={cancelOpen}
-        submitting={cancelLock.inFlight}
-        errorMessage={cancelError}
-        onConfirm={(reason) => void handleCancelConfirm(reason)}
-        onClose={() => {
-          setCancelOpen(false);
-          setCancelError(null);
-        }}
-      />
+      {cancelOpen && (
+        <InvoiceCancelDialog
+          submitting={cancelLock.inFlight}
+          errorMessage={cancelError}
+          onConfirm={(reason) => void handleCancelConfirm(reason)}
+          onClose={() => {
+            setCancelOpen(false);
+            setCancelError(null);
+          }}
+        />
+      )}
     </article>
   );
 }

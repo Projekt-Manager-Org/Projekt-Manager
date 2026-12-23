@@ -4,7 +4,7 @@ acs.crit 346
 acs.infra 14
 acs.vis 107
 test-files.citing-no-reason 71
-test-lines.component 10545
+test-lines.component 10579
 test-lines.e2e 12403
 test-lines.other 914
 test-lines.scripts 12160
