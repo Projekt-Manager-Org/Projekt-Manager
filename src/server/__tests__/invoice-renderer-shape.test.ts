@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { InvoiceRenderer } from '../services/InvoiceRenderer.js';
 import type { PrecedingInvoice } from '../services/invoice/facturXmlBuilder.js';
+import { drawInvoicePdf } from '../services/invoice/pdfDrawer.js';
 import { validateFacturXml } from '../services/invoice/xsdValidator.js';
 import type { CompanyProfile, Invoice, TaxMode } from '../../domain/invoice.js';
 import { pdfA3Violations } from '../../test/verapdf.js';
@@ -252,9 +253,8 @@ describe('AC-693: what the rendered document says', () => {
         ...line!,
         description: `Posten-${i + 1}.`,
       }));
-      const out = await renderer.render({ invoice, companyProfile: profile });
-
-      const pages = await pdfPages(out.pdfBytes);
+      // Drawn directly: only the pages matter here, and 26 schema checks of the XML cost a third of the time.
+      const pages = await pdfPages(await drawInvoicePdf(invoice, '<x/>', profile));
       longest = Math.max(longest, pages.length);
       for (const page of pages) {
         expect(page.lowest, `${count} lines`).toBeGreaterThan(PAGE_NUMBER_TOP);
