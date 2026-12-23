@@ -29,7 +29,7 @@ import { SEED_USERS } from '../src/test/seedAssumptions';
  *     `src/server/__tests__/audit-log.test.ts`.
  *   - AC-75 — worker and bookkeeper lack `audit:read`: the nav tab and
  *     the deep link are denied.
- *   - AC-629, AC-631, AC-639, AC-641, AC-672, AC-681 — one flow over the
+ *   - AC-629, AC-631, AC-639, AC-641, AC-672, AC-833 — one flow over the
  *     Aktivität view, the project activity feed and the activity dock
  *     (`walks the Activity ACs`).
  *
@@ -464,7 +464,7 @@ test.describe('AC-625: destructive entries — owner sees them, others do not', 
 });
 
 // ---------------------------------------------------------------
-// AC-629, AC-631, AC-639, AC-641, AC-672, AC-681 — the Activity screen
+// AC-629, AC-631, AC-639, AC-641, AC-672, AC-833 — the Activity screen
 // ---------------------------------------------------------------
 //
 // One flow over the Aktivität view, the project activity feed and the
@@ -478,7 +478,7 @@ const PDF_FIXTURE = path.resolve(
   'sample.pdf',
 );
 
-/** AC-681: a recorded entry shows in an open feed within 2 seconds. */
+/** AC-833: a recorded entry shows in an open feed within 2 seconds. */
 const LIVE_REFRESH_MS = 2_000;
 
 /** An audit entry as `GET /api/audit` returns it (data-model.md §5.10). */
@@ -895,7 +895,7 @@ test.describe('Activity screen', () => {
         await page.setViewportSize(viewport);
       });
 
-      await test.step('AC-681 a recorded entry appears in the open Aktivität view and project activity feed within 2 s, without a refresh', async () => {
+      await test.step('AC-833 a recorded entry appears in the open Aktivität view and project activity feed within 2 s, without a refresh', async () => {
         const appearsInTime = (row: Locator, recordedAt: number) =>
           expect(row).toBeVisible({
             timeout: Math.max(1, LIVE_REFRESH_MS - (Date.now() - recordedAt)),

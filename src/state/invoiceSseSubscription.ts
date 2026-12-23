@@ -12,7 +12,7 @@
  *     visited `/rechnungen` at least once); skipping the initial fetch
  *     keeps an idle login from issuing a list query the user hasn't
  *     asked for.
- *   - `useInvoiceDetailStore` — per-id viewer cache (AC-719,
+ *   - `useInvoiceDetailStore` — per-id viewer cache (AC-833,
  *     AC-720). Every id the user has already loaded gets refetched;
  *     the store keeps a cached invoice on screen meanwhile, so an open
  *     `Stornorechnung` confirmation keeps its input.

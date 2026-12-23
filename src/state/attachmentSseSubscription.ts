@@ -1,7 +1,7 @@
 /**
  * Cross-cutting subscription that refreshes the attachment caches on
  * every `attachment_changed` SSE frame (ADR-0025,
- * AC-337). Closes the gallery cross-user view-sync gap (#237):
+ * AC-833). Closes the gallery cross-user view-sync gap (#237):
  * before this, `attachmentStore` fetched once on mount and never again,
  * so an always-open gallery never saw another user's add / hide /
  * restore / purge.

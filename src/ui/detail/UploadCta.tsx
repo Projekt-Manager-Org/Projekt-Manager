@@ -55,7 +55,7 @@ export function UploadCta({ projectId }: UploadCtaProps) {
   const isAllowedMime = (mime: string): boolean =>
     (ATTACHMENT_MIME_WHITELIST as readonly string[]).includes(mime);
 
-  /** Uploads the files of one pick or drop and names those it refuses (AC-406). */
+  /** Uploads the files of one pick or drop and names those it refuses (AC-831). */
   const dispatchFiles = (files: File[], labelOf: (file: File) => AttachmentLabel): void => {
     const refused = files.filter((file) => !isAllowedMime(file.type));
     setValidationError(
@@ -203,7 +203,7 @@ export function UploadCta({ projectId }: UploadCtaProps) {
       </div>
 
       {/* A failed upload keeps its own row until retried or dismissed
-          (AC-225), so each error stays beside the file it belongs to. */}
+          (AC-832), so each error stays beside the file it belongs to. */}
       {failed.map((p) => (
         <div
           key={p.clientId}

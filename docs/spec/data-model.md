@@ -275,7 +275,7 @@ A file attached to a project. Its content lives encrypted in object storage ([AD
 
 ### 5.14 Storage Usage
 
-Deployment-wide totals over the attachments of every project ([§5.13](#513-attachment)). Behavior: [verification.md §15.29](verification.md#1529-storage-usage).
+Deployment-wide totals over the attachments of every project ([§5.13](#513-attachment)), invoice PDFs included. Behavior: [verification.md §15.29](verification.md#1529-storage-usage).
 
 | Total      | Sum of                                             | Over attachments with `status` |
 | ---------- | -------------------------------------------------- | ------------------------------ |

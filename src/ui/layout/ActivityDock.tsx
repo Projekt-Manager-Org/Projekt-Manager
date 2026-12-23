@@ -1,6 +1,5 @@
 /**
- * App-shell activity dock (spec ui/index.md §8.1.2,
- * AC-317/318/319/339/340/341).
+ * App-shell activity dock (spec ui/index.md §8.1.2).
  *
  * A collapsible panel docked at the bottom of the authenticated layout,
  * directly above the Footer, surfacing the live activity feed so a
@@ -46,7 +45,7 @@
  *   at `max-width: 768px`, parity with the Footer (mobile users reach the
  *   same history through Verwaltung → Aktivität).
  *
- * - Live update (AC-317): handled entirely by the embedded ActivityFeed,
+ * - Live update (AC-833): handled entirely by the embedded ActivityFeed,
  *   which already subscribes to the `audit_changed` SSE event and refetches.
  */
 

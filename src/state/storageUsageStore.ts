@@ -48,7 +48,6 @@ interface StorageUsageStore {
   data: StorageUsageDto | null;
   subscribe: () => () => void;
   refresh: () => Promise<void>;
-  __resetForTests: () => void;
 }
 
 let subscriberCount = 0;
@@ -107,7 +106,7 @@ function detachListeners(): void {
   }
 }
 
-export const useStorageUsageStore = create<StorageUsageStore>((set) => ({
+export const useStorageUsageStore = create<StorageUsageStore>(() => ({
   data: null,
 
   subscribe: () => {
@@ -129,12 +128,5 @@ export const useStorageUsageStore = create<StorageUsageStore>((set) => ({
 
   refresh: async () => {
     await refetch();
-  },
-
-  __resetForTests: () => {
-    detachListeners();
-    subscriberCount = 0;
-    refetchEpoch = 0;
-    set({ data: null });
   },
 }));

@@ -2,15 +2,13 @@
  * API integration tests — `attachment_changed` emission per call site
  * (#237, ADR-0025).
  *
- * The emit half of AC-337 (open attachment lists and Papierkorb show
- * another session's change): each attachment mutation that changes a
- * project's attachment list emits one `attachment_changed` frame
- * post-commit to a subscribed `/api/events` connection. The consumer
- * refetch is `attachmentSseSubscription.test.ts`; the two-browser value
- * test is `e2e/attachment-lifecycle-multi-user.spec.ts`.
+ * Each attachment mutation that changes a project's attachment list emits
+ * one `attachment_changed` frame post-commit to a subscribed `/api/events`
+ * connection. A forgotten event leaves views stale, and the e2e tests of
+ * AC-833 use only a few of the operations.
  *
  * Emitter list under test (co-located with the `storage_usage_changed`
- * emits, AC-450):
+ * emits):
  *
  *   1. AttachmentService.completeUpload (pending → ready)
  *   2. AttachmentService.hideAttachment (ready → hidden)
@@ -158,7 +156,7 @@ async function loadHiddenReaper(): Promise<
   return mod.runAttachmentHiddenReaper;
 }
 
-describe('attachment_changed emission per call site (AC-337, #237)', () => {
+describe('attachment_changed emission per call site (#237)', () => {
   let ownerToken: string;
   let db: Database;
   let pool: ReturnType<typeof createDatabase>['pool'];

@@ -389,7 +389,7 @@ export const STRINGS = {
     storageBucketHidden: 'Im Papierkorb',
 
     /**
-     * App-shell activity dock (ui/index.md §8.1.2, AC-317/318/319). The
+     * App-shell activity dock (ui/index.md §8.1.2). The
      * collapsible live-feed panel docked above the Footer for `audit:read`
      * holders. `dockToggle*` are the aria-labels on the collapse/expand
      * control (its visible affordance is a chevron, so the label carries
@@ -939,9 +939,9 @@ export const STRINGS = {
     uploadProgressComplete: 'Fertigstellen…',
     uploadFileTooLarge: 'Datei zu groß.',
     uploadImageProcessingFailed: 'Bildbearbeitung fehlgeschlagen.',
-    /** The bytes never reached storage before completion (AC-225). */
+    /** The bytes never reached storage before completion (AC-832). */
     uploadIncomplete: 'Datei wurde nicht vollständig übertragen. Bitte erneut versuchen.',
-    /** Storage refused the transfer (AC-225). */
+    /** Storage refused the transfer (AC-832). */
     uploadTransferFailed: 'Übertragung fehlgeschlagen. Bitte erneut versuchen.',
     uploadSuccessToast: (fileName: string) => `Hochgeladen: ${fileName}`,
     uploadFailureToast: (fileName: string, reason: string) =>
@@ -959,10 +959,10 @@ export const STRINGS = {
     // Missing-file placeholder (AC-436)
     fileMissing: 'Datei fehlt',
 
-    // Unwrappable-envelope placeholder (AC-244, ADR-0024)
+    // Unwrappable-envelope placeholder (AC-436, ADR-0024)
     keyUnavailable: 'Schlüssel nicht verfügbar',
 
-    // Load failure carrying neither code — no verdict on the row (AC-437)
+    // Load failure carrying neither code — no verdict on the row (AC-436)
     loadFailed: 'Datei konnte nicht geladen werden',
 
     // Deletion (soft-hide → Papierkorb, ADR-0022)
@@ -1007,7 +1007,7 @@ export const STRINGS = {
     selectAll: 'Alle auswählen',
     // ZIP download that left out files whose stored content is missing (AC-801)
     zipFilesMissing: (fileNames: string[]) => `Nicht im ZIP, Datei fehlt: ${fileNames.join(', ')}`,
-    // ZIP download that failed for any other reason (AC-807)
+    // ZIP download that failed for any other reason (AC-806)
     zipDownloadFailed: 'Der ZIP-Download ist fehlgeschlagen. Bitte erneut versuchen.',
 
     // Table headers for the binary list

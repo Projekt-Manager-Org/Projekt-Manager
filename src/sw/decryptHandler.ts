@@ -19,16 +19,16 @@
  *      `<img src="/encrypted-storage/...">` and friends keep working.
  *
  * Failure-mode signal contract — defined here; the UI maps it to the
- * AC-436 / AC-244 / AC-437 placeholders. Only two codes are sanctioned:
+ * AC-436 placeholders. Only two codes are sanctioned:
  *
  *   - `OBJECT_ABSENT` — storage 404 / NoSuchKey on the presigned-GET
  *     fetch. Drives the `"Datei fehlt"` placeholder (AC-436).
  *   - `DEK_UNWRAP_FAILED` — `download-url` returned exactly
  *     `422 VALIDATION_ERROR { code: 'DEK_UNWRAP_FAILED' }`. Drives the
- *     `"Schlüssel nicht verfügbar"` placeholder (AC-244). The AES-GCM
+ *     `"Schlüssel nicht verfügbar"` placeholder (AC-436). The AES-GCM
  *     auth-tag path on read also collapses to this code: from the
  *     consumer's perspective a tag mismatch reads identically to an
- *     envelope-unwrap fault — the key "cannot be unwrapped" (AC-244),
+ *     envelope-unwrap fault — the content cannot be decrypted (AC-436),
  *     and the bytes are refused either way (AC-418). The handler does not invent
  *     additional codes.
  *
@@ -162,13 +162,13 @@ export async function handleEncryptedStorageRequest(request: Request): Promise<R
   } catch {
     // Network failure on the metadata call — neither pinned code
     // applies (DEK_UNWRAP_FAILED needs a 422 + explicit body code). Surface generic so the UI does not
-    // mis-route to AC-244 placeholders.
+    // claim that the content is missing or cannot be decrypted (AC-436).
     return genericFailureResponse(502, 'download-url metadata fetch failed in transit');
   }
 
   if (!descriptorResponse.ok) {
     // Only `422 VALIDATION_ERROR` with
-    // `body.code === 'DEK_UNWRAP_FAILED'` produces the AC-244 signal.
+    // `body.code === 'DEK_UNWRAP_FAILED'` says "cannot be decrypted".
     // Every other status (401, 403, 404, 5xx, …) is generic. We
     // attempt to read the body only on 422 to keep the parse cost
     // off the common-error path.
@@ -273,7 +273,7 @@ export async function handleEncryptedStorageRequest(request: Request): Promise<R
   // Step 3 — decrypt. AES-GCM auth-tag failure (tampered bytes,
   // corrupted ciphertext, or wrong DEK) throws an OperationError;
   // the consumer cannot tell envelope-unwrap-fail from cipher-mismatch
-  // from the outside, so both collapse to DEK_UNWRAP_FAILED (AC-244);
+  // from the outside, so both collapse to DEK_UNWRAP_FAILED (AC-436);
   // the bytes are refused either way (AC-418).
   let body: Uint8Array;
   try {

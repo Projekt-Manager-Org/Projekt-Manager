@@ -1,35 +1,20 @@
 /**
- * attachmentStore — state-shape + action-behavior tests.
- *
- * Covers the store contract the project-detail page depends on:
- *   - `byProject` caches the list keyed by project id.
- *   - `pendingUploads` is keyed by a stable client-generated id so the
- *     UI can render per-row progress and retry without waiting for a
- *     server-assigned attachmentId.
- *   - A failed hide rolls back and says so in a German toast (AC-755).
- *   - AC-401: every object the upload PUTs is ciphertext, each under its
- *     own key.
+ * attachmentStore — what an upload sends to object storage (AC-401, AC-439), a
+ * hide that fails (AC-755), and a cancelled upload (#855). Uploads as the user
+ * sees them: `src/ui/detail/__tests__/UploadCta.test.tsx`.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import crypto from 'node:crypto';
-import type {
-  ApiResult,
-  AttachmentInitResponse,
-  AttachmentSignResponse,
-  AttachmentDownloadUrlResponse,
-} from '@/api/client';
+import type { ApiResult, AttachmentInitResponse, AttachmentSignResponse } from '@/api/client';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import type { ProcessedUpload } from '@/domain/imagePipeline';
-import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
-import { STRINGS } from '@/config/strings';
 import { useAuthStore } from '@/state/authStore';
 
 type ListResult = ApiResult<{ data: Attachment[] }>;
 type InitResult = ApiResult<AttachmentInitResponse>;
 type SignResult = ApiResult<AttachmentSignResponse>;
 type CompleteResult = ApiResult<Attachment>;
-type DownloadUrlResult = ApiResult<AttachmentDownloadUrlResponse>;
 type DeleteResult = ApiResult<null>;
 
 type InitInput = {
@@ -59,18 +44,8 @@ const signMock =
   >();
 const completeMock = vi.fn<(projectId: string, attachmentId: string) => Promise<CompleteResult>>();
 const deleteMock = vi.fn<(projectId: string, attachmentId: string) => Promise<DeleteResult>>();
-const downloadUrlMock =
-  vi.fn<
-    (
-      projectId: string,
-      attachmentId: string,
-      variant: 'original' | 'thumbnail',
-    ) => Promise<DownloadUrlResult>
-  >();
 
-// Pipeline mock — observable so the retry-cache test can assert the
-// canvas-heavy work runs at most once across a failed-then-retried
-// upload. The real pipeline touches `document.createElement('canvas')`,
+// Pipeline mock — the real pipeline touches `document.createElement('canvas')`,
 // which adds nothing to store-behaviour coverage and confuses failure
 // attribution; a passthrough mock keeps the store's orchestration in
 // focus.
@@ -97,8 +72,6 @@ vi.mock('@/api/client', async (importActual) => {
       completeUpload: (...args: unknown[]) =>
         completeMock(...(args as Parameters<typeof completeMock>)),
       delete: (...args: unknown[]) => deleteMock(...(args as Parameters<typeof deleteMock>)),
-      downloadUrl: (...args: unknown[]) =>
-        downloadUrlMock(...(args as Parameters<typeof downloadUrlMock>)),
     },
     authApi: {
       login: vi.fn(),
@@ -170,7 +143,6 @@ beforeEach(() => {
   );
   completeMock.mockReset();
   deleteMock.mockReset();
-  downloadUrlMock.mockReset();
   runImagePipelineMock.mockReset();
   // Default: passthrough — echo the input file's bytes. Tests that want
   // to observe re-encoding override per-call with `mockImplementationOnce`.
@@ -189,38 +161,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-describe('attachmentStore — per-project list cache', () => {
-  it('populates byProject[projectId] after a successful list fetch', async () => {
-    const rows = [
-      makeAttachment({ id: 'a1', projectId: 'proj-1', fileName: 'one.jpg' }),
-      makeAttachment({ id: 'a2', projectId: 'proj-1', fileName: 'two.pdf', kind: 'binary' }),
-    ];
-    listMock.mockResolvedValue(ok({ data: rows }));
-
-    await useAttachmentStore.getState().fetchForProject('proj-1');
-
-    const cached = useAttachmentStore.getState().byProject['proj-1'];
-    expect(cached).toBeDefined();
-    expect(cached).toHaveLength(2);
-    expect(cached?.map((a) => a.id)).toEqual(['a1', 'a2']);
-  });
-
-  it('isolates caches per project — fetching one does not clobber another', async () => {
-    listMock.mockImplementation(async (projectId: unknown) => {
-      if (projectId === 'proj-1') return ok({ data: [makeAttachment({ id: 'a1' })] });
-      if (projectId === 'proj-2') return ok({ data: [makeAttachment({ id: 'b1' })] });
-      return ok({ data: [] });
-    });
-
-    await useAttachmentStore.getState().fetchForProject('proj-1');
-    await useAttachmentStore.getState().fetchForProject('proj-2');
-
-    const state = useAttachmentStore.getState();
-    expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['a1']);
-    expect(state.byProject['proj-2']?.map((a) => a.id)).toEqual(['b1']);
-  });
 });
 
 describe('attachmentStore — upload encrypts every object (AC-401, AC-439)', () => {
@@ -280,70 +220,33 @@ describe('attachmentStore — upload encrypts every object (AC-401, AC-439)', ()
       true,
     );
   });
-});
 
-describe('attachmentStore — pending uploads keyed by client id', () => {
-  it('records an initializing entry the moment uploadFile is invoked', async () => {
-    // Hold init open so we can observe the initializing state before
-    // the flow progresses.
-    let resolveInit!: (value: InitResult) => void;
-    initMock.mockImplementation(
-      () =>
-        new Promise<InitResult>((resolve) => {
-          resolveInit = resolve;
-        }),
-    );
-
-    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
-    void useAttachmentStore
-      .getState()
-      .uploadFile('proj-1', file, { label: 'foto', hasThumbnail: true });
-
-    // Wait until the orchestrator has run pipeline + MD5 + reached
-    // init. The pending row is written synchronously before runUpload
-    // begins, but `resolveInit` is only assigned once the mock fires.
-    await vi.waitFor(() => expect(initMock).toHaveBeenCalled());
-
-    const pending = Object.values(useAttachmentStore.getState().pendingUploads);
-    expect(pending).toHaveLength(1);
-    expect(pending[0].projectId).toBe('proj-1');
-    expect(pending[0].fileName).toBe('photo.jpg');
-    expect(pending[0].status).toBe('initializing');
-    expect(pending[0].attachmentId).toBeNull();
-    // The key is the client-generated id — it must be stable and match
-    // the entry's own clientId.
-    const [key] = Object.keys(useAttachmentStore.getState().pendingUploads);
-    expect(key).toBe(pending[0].clientId);
-
-    // Release the hanging promise so the test runner doesn't hold it.
-    resolveInit({
+  it('AC-401: encrypts every object of every upload with its own key', async () => {
+    runImagePipelineMock.mockImplementation(async (file) => ({
+      original: file,
+      thumbnail: new Blob(['thumbnail'], { type: 'image/webp' }),
+      mimeType: file.type,
+      sizeBytes: file.size,
+    }));
+    initMock.mockResolvedValue({
       ok: false,
       error: { code: 'SERVER_ERROR', message: 'stop' },
       category: 'server_error',
       sessionExpired: false,
     });
-  });
 
-  it('removes a pending entry when the user dismisses it', async () => {
-    useAttachmentStore.setState({
-      pendingUploads: {
-        'client-1': {
-          clientId: 'client-1',
-          projectId: 'proj-1',
-          fileName: 'broken.jpg',
-          mimeType: 'image/jpeg',
-          sizeBytes: 10,
+    for (const name of ['dach.jpg', 'keller.jpg']) {
+      await useAttachmentStore
+        .getState()
+        .uploadFile('proj-1', new File(['content'], name, { type: 'image/jpeg' }), {
           label: 'foto',
-          status: 'failed',
-          attachmentId: null,
-          errorMessage: 'Netzwerkfehler.',
-        },
-      },
-    });
+          hasThumbnail: true,
+        });
+    }
 
-    useAttachmentStore.getState().dismissUpload('client-1');
-
-    expect(useAttachmentStore.getState().pendingUploads['client-1']).toBeUndefined();
+    const keys = initMock.mock.calls.flatMap(([, i]) => [i.dekMaterial, i.thumbDekMaterial]);
+    expect(keys).toHaveLength(4);
+    expect(new Set(keys).size).toBe(4);
   });
 });
 
@@ -473,128 +376,6 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
   });
 });
 
-describe('attachmentStore — a failed storage transfer names its cause (AC-225)', () => {
-  async function uploadWithPut(put: () => Promise<Response>): Promise<string | null> {
-    initMock.mockResolvedValueOnce(initOk('att-put'));
-    vi.spyOn(globalThis, 'fetch').mockImplementation(put);
-    const file = new File([new Uint8Array([1, 2, 3])], 'plan.pdf', { type: 'application/pdf' });
-    await useAttachmentStore
-      .getState()
-      .uploadFile('proj-1', file, { label: 'sonstiges', hasThumbnail: false });
-    const [pending] = Object.values(useAttachmentStore.getState().pendingUploads);
-    return pending?.status === 'failed' ? pending.errorMessage : null;
-  }
-
-  it('a refused PUT reads as a failed transfer', async () => {
-    expect(await uploadWithPut(async () => new Response(null, { status: 503 }))).toBe(
-      STRINGS.attachments.uploadTransferFailed,
-    );
-  });
-
-  it('a PUT that never reaches storage reads as a network error', async () => {
-    expect(
-      await uploadWithPut(async () => {
-        throw new TypeError('Failed to fetch');
-      }),
-    ).toBe(STRINGS.errors.networkError);
-  });
-});
-
-describe('attachmentStore — retry and download URL plumbing', () => {
-  it('retryUpload re-runs init for the retained client id (no caching of failure, AC-225)', async () => {
-    // Drive a real upload through the store so the internal file map is
-    // populated — retryUpload depends on it per the store's contract.
-    initMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'stop' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', {
-      type: 'image/jpeg',
-    });
-    await useAttachmentStore.getState().uploadFile('proj-1', file, {
-      label: 'foto',
-      hasThumbnail: true,
-    });
-
-    const clientId = Object.keys(useAttachmentStore.getState().pendingUploads)[0];
-    expect(clientId).toBeDefined();
-    expect(initMock).toHaveBeenCalledTimes(1);
-
-    await useAttachmentStore.getState().retryUpload(clientId!);
-
-    // init must fire again — no silent caching of the prior failure.
-    expect(initMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('retry reuses the cached pipeline output so the canvas work runs exactly once', async () => {
-    // The store caches the ProcessedUpload on `FILES_BY_CLIENT_ID` after
-    // a first successful pipeline run so a network-level failure at init
-    // / POST / complete does NOT force a re-encode on retry. Force `init`
-    // to fail on both attempts; assert the pipeline mock fires only once.
-    initMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'server busy' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', {
-      type: 'image/jpeg',
-    });
-    await useAttachmentStore.getState().uploadFile('proj-1', file, {
-      label: 'foto',
-      hasThumbnail: true,
-    });
-
-    const clientId = Object.keys(useAttachmentStore.getState().pendingUploads)[0];
-    expect(clientId).toBeDefined();
-    expect(runImagePipelineMock).toHaveBeenCalledTimes(1);
-
-    await useAttachmentStore.getState().retryUpload(clientId!);
-
-    // Pipeline stays at one invocation across both attempts — the second
-    // run pulls the cached `ProcessedUpload` from the side-map.
-    expect(runImagePipelineMock).toHaveBeenCalledTimes(1);
-    // Init did fire twice — the retry actually ran, it just skipped the
-    // expensive pipeline step.
-    expect(initMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('requestDownloadUrl returns { url, dekMaterial } on success and null on failure', async () => {
-    // ADR-0024 — the download-url surface returns the
-    // presigned-GET URL plus the unwrapped DEK so the SW decrypt handler
-    // can fetch + decrypt with one round-trip per blob. The state layer
-    // forwards both fields verbatim; consuming the DEK is the SW's job.
-    const dekMaterial = 'A'.repeat(44); // base64 of 32 bytes (typical sample)
-    downloadUrlMock.mockResolvedValueOnce(
-      ok({
-        url: 'https://storage/thumb',
-        expiresAt: '2026-04-20T10:05:00Z',
-        dekMaterial,
-        wrappedDekVersion: 2,
-      }),
-    );
-    const okResult = await useAttachmentStore
-      .getState()
-      .requestDownloadUrl('proj-1', 'att-1', 'thumbnail');
-    expect(okResult).toEqual({ url: 'https://storage/thumb', dekMaterial });
-
-    downloadUrlMock.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'NOT_FOUND', message: 'Datei nicht gefunden.' },
-      category: 'not_found',
-      sessionExpired: false,
-    });
-    const fail = await useAttachmentStore
-      .getState()
-      .requestDownloadUrl('proj-1', 'att-1', 'original');
-    expect(fail).toBeNull();
-  });
-});
-
 /**
  * Deferred-promise helper — lets a test hold a mock call open at a chosen
  * point in the orchestrator, so the surrounding orchestration can be
@@ -674,160 +455,5 @@ describe('attachmentStore — cancellation', () => {
       sessionExpired: false,
     });
     await uploadPromise;
-  });
-});
-
-describe('attachmentStore — image processing failures and stale-row sweep', () => {
-  it('emits a structured console diagnostic when an upload fails (developer triage)', async () => {
-    // The user-facing toast / banner is intentionally generic, but a
-    // developer triaging an upload failure must see WHICH stage tripped
-    // and the underlying server error. Without this hook every failure
-    // surfaces as opaque "Bildbearbeitung fehlgeschlagen" or "Änderung
-    // fehlgeschlagen", and the developer has nothing to grep for in the
-    // browser console.
-    initMock.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'init exploded' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
-    await useAttachmentStore.getState().uploadFile('proj-1', file, {
-      label: 'foto',
-      hasThumbnail: false,
-    });
-
-    expect(warn).toHaveBeenCalledWith(
-      '[upload] failed',
-      expect.objectContaining({
-        fileName: 'photo.jpg',
-        mimeType: 'image/jpeg',
-        stage: 'init',
-        userMessage: 'init exploded',
-        details: expect.objectContaining({ code: 'SERVER_ERROR' }),
-      }),
-    );
-  });
-
-  it('marks the upload failed with uploadImageProcessingFailed when the pipeline throws the tagged error', async () => {
-    // The pipeline surfaces a distinct IMAGE_PROCESSING_FAILED tag for
-    // compression crashes (canvas OOM, worker crash, decoder bug) so
-    // they can be diagnosed separately from size-cap failures. The
-    // store must map it to the German "Bildbearbeitung fehlgeschlagen"
-    // message — collapsing it into mutationFailed would hide the
-    // specific cause from the user and from log triage.
-    runImagePipelineMock.mockImplementationOnce(async () => {
-      throw new Error('IMAGE_PROCESSING_FAILED');
-    });
-
-    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
-    await useAttachmentStore.getState().uploadFile('proj-1', file, {
-      label: 'foto',
-      hasThumbnail: true,
-    });
-
-    const rows = Object.values(useAttachmentStore.getState().pendingUploads);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].status).toBe('failed');
-    expect(rows[0].errorMessage).toBe('Bildbearbeitung fehlgeschlagen.');
-    // init must never have fired — the pipeline threw before the server
-    // round-trip, so no phantom attachment rows are created.
-    expect(initMock).not.toHaveBeenCalled();
-  });
-
-  it('AC-405: blocks a photo over the per-file cap after re-encoding before init', async () => {
-    const original = new Blob([new Uint8Array(ATTACHMENT_CONFIG.perFileCapBytes + 1)]);
-    runImagePipelineMock.mockResolvedValueOnce({
-      original,
-      thumbnail: null,
-      mimeType: 'image/jpeg',
-      sizeBytes: original.size,
-    });
-
-    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
-    await useAttachmentStore.getState().uploadFile('proj-1', file, {
-      label: 'foto',
-      hasThumbnail: true,
-    });
-
-    const rows = Object.values(useAttachmentStore.getState().pendingUploads);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].status).toBe('failed');
-    expect(rows[0].errorMessage).toBe(STRINGS.attachments.uploadFileTooLarge);
-    expect(initMock).not.toHaveBeenCalled();
-  });
-
-  it('AC-404: re-encodes a photo whatever its picked size (#1175)', async () => {
-    const original = new Blob([new Uint8Array(512)], { type: 'image/jpeg' });
-    runImagePipelineMock.mockResolvedValueOnce({
-      original,
-      thumbnail: null,
-      mimeType: 'image/jpeg',
-      sizeBytes: original.size,
-    });
-    initMock.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'stop' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    // `size` stubbed: a real 1 GB buffer would exhaust the test heap.
-    const file = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
-    Object.defineProperty(file, 'size', { value: 1024 ** 3 });
-    await useAttachmentStore.getState().uploadFile('proj-1', file, {
-      label: 'foto',
-      hasThumbnail: false,
-    });
-
-    expect(runImagePipelineMock).toHaveBeenCalledWith(file, { hasThumbnail: false });
-    expect(initMock).toHaveBeenCalledWith(
-      'proj-1',
-      expect.objectContaining({ sizeBytes: original.size }),
-      expect.anything(),
-    );
-  });
-
-  it('a successful upload leaves the other failed rows in place (AC-225)', async () => {
-    // Each failed file keeps its row until the user retries or dismisses
-    // it; a success on another file must not hide that it never landed.
-    useAttachmentStore.setState({
-      pendingUploads: {
-        'stale-1': {
-          clientId: 'stale-1',
-          projectId: 'proj-1',
-          fileName: 'huge.jpg',
-          mimeType: 'image/jpeg',
-          sizeBytes: 10,
-          label: 'foto',
-          status: 'failed',
-          attachmentId: null,
-          errorMessage: 'Datei zu groß.',
-        },
-      },
-    });
-
-    // Drive a real success through the full orchestrator: init → POST
-    // original → complete. postPresignedForm is stubbed via fetch so
-    // the store sees a 2xx and completes cleanly.
-    initMock.mockResolvedValueOnce(initOk('att-new'));
-    completeMock.mockResolvedValueOnce(ok(makeAttachment({ id: 'att-new', projectId: 'proj-1' })));
-    listMock.mockResolvedValueOnce(ok({ data: [] }));
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(null, { status: 204 }));
-
-    const file = new File([new Uint8Array([1, 2, 3])], 'good.jpg', { type: 'image/jpeg' });
-    await useAttachmentStore.getState().uploadFile('proj-1', file, {
-      label: 'foto',
-      hasThumbnail: false,
-    });
-
-    // Success removes its own row only.
-    expect(Object.keys(useAttachmentStore.getState().pendingUploads)).toEqual(['stale-1']);
-
-    fetchSpy.mockRestore();
   });
 });

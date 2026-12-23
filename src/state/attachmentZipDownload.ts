@@ -10,8 +10,8 @@
  * that cannot deliver any file never starts.
  *
  * Outcomes: a missing file is left out and named (AC-801); any other
- * failure ends the download as failed (AC-806) with a German message
- * (AC-807); a cancel by the user ends it silently.
+ * failure ends the download as failed, with a German message (AC-806);
+ * a cancel by the user ends it silently.
  */
 
 import { makeZip } from 'client-zip';

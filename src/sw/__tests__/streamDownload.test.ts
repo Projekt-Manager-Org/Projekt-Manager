@@ -1,6 +1,6 @@
 /**
  * Page half of a streamed download — a handover the Service Worker does
- * not accept must fail, so the caller shows its message (AC-807), and
+ * not accept must fail, so the caller shows its message (AC-806), and
  * must leave nothing running (#1307): no keep-alive, no iframe, the
  * archive stream unlocked for the caller to cancel.
  */
@@ -17,7 +17,7 @@ function stubController(postMessage: (message: unknown) => void): void {
 
 const archive = () => new ReadableStream<Uint8Array>({ pull() {} });
 
-describe('stream download handover (AC-807)', () => {
+describe('stream download handover', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -28,7 +28,7 @@ describe('stream download handover (AC-807)', () => {
     document.body.replaceChildren();
   });
 
-  it('fails when the Service Worker never acknowledges, leaving nothing running', async () => {
+  it('AC-806: fails when the Service Worker never acknowledges, leaving nothing running', async () => {
     const posted: unknown[] = [];
     stubController((message) => posted.push(message));
     const stream = archive();
@@ -43,7 +43,18 @@ describe('stream download handover (AC-807)', () => {
     expect(document.querySelector('iframe')).toBeNull();
   });
 
-  it('fails when the handover cannot be posted, leaving nothing running', async () => {
+  it('AC-806: fails when no Service Worker controls the page', async () => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: null },
+    });
+
+    await expect(saveStreamAsDownload(archive(), 'P.zip')).rejects.toThrow();
+
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('AC-806: fails when the handover cannot be posted, leaving nothing running', async () => {
     let posts = 0;
     stubController(() => {
       posts += 1;

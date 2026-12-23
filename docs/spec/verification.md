@@ -188,7 +188,6 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 - **AC-509** `[crit]`: When a user who may read a project ([api.md §14.3](api.md#143-authorization-rules), [AC-581](#1521-role-scoping)) opens its Project Detail Page, the system shows it.
 - **AC-820** `[crit]`: While a project is archived, the system shows on its Project Detail Page that it is archived.
 - **AC-207** `[crit]`: While the detail panel is open, it offers `Öffnen`, which opens the project's Project Detail Page.
-- **AC-277** `[crit]`: When a project changes — its customer and assigned workers included — every open view showing the project shows the change within 2 seconds, without a reload.
 
 ### 15.13 User Management
 
@@ -398,7 +397,6 @@ The record of changes to audited entities; design in [ADR-0021](../adr/0021-audi
 - **AC-629** `[vis]`: When a user sets valid filters on the Aktivität view, the system shows only the entries matching all of them.
 - **AC-186** `[vis]`: The system offers `Details anzeigen` on an entry of the project activity feed or the Aktivität view exactly when the entry carries details ([data-model.md §5.10](data-model.md#510-audit-log-entity) `payload`); it opens in place, without leaving the view.
 - **AC-641** `[vis]`: The Aktivität view and the activity dock show, for each entry, the project it belongs to ([data-model.md §5.10](data-model.md#510-audit-log-entity)), or `—` for an entry without one.
-- **AC-681** `[vis]`: While the Aktivität view or a project activity feed is open, when an audit entry it would list is recorded, the entry appears in it within 2 seconds, without a manual refresh.
 
 ### 15.24 Notifications
 
@@ -468,35 +466,29 @@ Upload:
 - **AC-798** `[crit]`: If permission to store an upload's content is requested for anything other than the user's own incomplete upload, a second time for it, or less than a minute before the orphan-reaper TTL **[C]**, the system rejects the request as not found and grants nothing ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
 - **AC-796** `[crit]`: If, at completion, a stored object does not carry its own wrapped encryption key, the system rejects the completion as a conflict and the upload stays incomplete ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
 - **AC-403** `[crit]`: If a completed upload is completed again, the system rejects it as a conflict and changes nothing.
-- **AC-404** `[crit]`: When a user uploads a photo, the system stores it re-encoded within the photo encoding parameters **[C]**, with its EXIF metadata (including GPS) kept.
-- **AC-405** `[vis]`: If a file exceeds the per-file size cap **[C]** — a photo after re-encoding — the system blocks the upload with `"Datei zu groß"` and offers no retry.
-- **AC-406** `[vis]`: If a file's type is outside the whitelist ([data-model.md §5.13](data-model.md#513-attachment)), the system blocks the upload with a German message naming the supported types.
+- **AC-829** `[crit]`: When a user uploads a photo over the per-file size cap **[C]**, the system shrinks it to fit, its longest edge at least half the configured maximum **[C]**, or half its own if that is smaller.
+- **AC-830** `[crit]`: When a user uploads a JPEG photo, the system keeps its EXIF metadata, GPS position included.
+- **AC-831** `[crit]`: If a file picked for upload is over the per-file size cap **[C]** — a photo after re-encoding — or of a type outside the whitelist ([data-model.md §5.13](data-model.md#513-attachment)), the system uploads nothing of it and shows a German message naming the file and the reason.
 - **AC-408** `[crit]`: If an upload stays incomplete longer than the orphan-reaper TTL **[C]**, the system deletes it and its stored objects.
-- **AC-225** `[vis]`: If an upload fails for a transient reason — network, storage, or a conflict at completion — the system shows a German error beside the file and an `Erneut versuchen` action that restarts the upload from the beginning; it never retries on its own.
+- **AC-832** `[crit]`: If an upload fails for a reason other than those of [AC-831](#1526-attachments), the system shows a German error beside the file until the user dismisses it or starts the upload again, which works without picking the file again.
 - **AC-827** `[crit]`: While a user's uploads to a project are running, when the user switches to another view, the system continues them.
 - **AC-828** `[crit]`: If an upload fails while the user is on another view, the system shows a German error message naming the file, and the project lists it as failed.
-- **AC-446** `[vis]`: The document upload's label control offers exactly the label set except `foto` ([data-model.md §5.13](data-model.md#513-attachment)), with German names **[C]**, and accepts no free text.
 
 Access and download:
 
 - **AC-409** `[crit]`: The attachment lists show the project's complete, non-hidden attachments, newest first.
 - **AC-808** `[crit]`: If loading the attachment lists fails, the system shows in their place a German error message and `Erneut versuchen`, which reloads them — not an empty list.
-- **AC-337** `[crit]`: When a project's attachments change, every open view showing its attachment lists or its Papierkorb shows the change within 2 seconds, without a reload.
 - **AC-411** `[crit]`: If a worker hides an attachment they did not upload, or after the self-delete grace window **[C]**, the system rejects it as an authorization error.
 - **AC-413** `[crit]`: If a download requests an attachment that is incomplete or hidden, the system rejects it as not found.
 - **AC-414** `[crit]`: If a bulk-download request includes an attachment that is incomplete, hidden or of another project, the system rejects the whole request as a validation error.
 - **AC-415** `[crit]`: If a bulk-download request exceeds a bulk-download cap **[C]** — file count or summed size — the system rejects the whole request as a validation error.
-- **AC-416** `[crit]`: When a user views or downloads an attachment, the system delivers its content as uploaded.
-- **AC-417** `[vis]`: When a user downloads an attachment, the system saves it under its file name.
+- **AC-416** `[crit]`: When a user views or downloads an attachment, the system delivers its content as stored at upload, a download under its file name.
 - **AC-418** `[crit]`: If stored content was altered, the system refuses to deliver it ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
-- **AC-804** `[crit]`: When a user downloads a project's attachments as ZIP — all, or a selection — the system delivers one archive of their content as uploaded, whatever their number and summed size, except as [AC-801](#1526-attachments).
-- **AC-805** `[vis]`: If a ZIP download holds files whose names differ at most in letter case, the archive keeps each file under a name distinct ignoring letter case.
-- **AC-806** `[crit]`: If a ZIP download fails for a reason other than missing stored content ([AC-801](#1526-attachments)), the system ends it as a failed download, never as a complete archive.
-- **AC-807** `[vis]`: If a ZIP download fails for a reason other than missing stored content ([AC-801](#1526-attachments)) or the user cancelling it, the system shows a German error message.
-- **AC-801** `[vis]`: If a ZIP download — a selection or all attachments — holds a file whose stored content is missing, the system delivers an archive of the remaining files, if any, and shows a German message naming each missing file.
-- **AC-436** `[vis]`: If an attachment's stored content is missing, the system shows it as `"Datei fehlt"` with a placeholder, disables download, ZIP selection and lightbox, and keeps the attachment, with delete available.
-- **AC-244** `[vis]`: If an attachment's encryption key cannot be unwrapped, the system shows it as `"Schlüssel nicht verfügbar"` with a placeholder, disables download, ZIP selection and lightbox, and keeps the attachment, with delete available.
-- **AC-437** `[vis]`: If loading an attachment fails for another reason, the system shows `"Datei konnte nicht geladen werden"` and keeps download and delete available.
+- **AC-804** `[crit]`: When a user downloads a project's attachments as ZIP — all, or a selection — the system delivers one archive of their content as stored at upload, whatever their number and summed size, except as [AC-801](#1526-attachments).
+- **AC-805** `[crit]`: If a ZIP download holds files whose names differ at most in letter case, the archive keeps each file under a name distinct ignoring letter case.
+- **AC-806** `[crit]`: If a ZIP download fails for a reason other than missing stored content ([AC-801](#1526-attachments)), the system ends it as a failed download, never as a complete archive, and shows a German error message.
+- **AC-801** `[crit]`: If a ZIP download — a selection or all attachments — holds a file whose stored content is missing, the system delivers an archive of the remaining files, if any, and shows a German message naming each missing file.
+- **AC-436** `[crit]`: If an attachment's content cannot be shown, or downloaded outside a ZIP, the system says which applies — it is missing, it cannot be decrypted, or loading failed for another reason — and keeps the attachment.
 
 Papierkorb:
 
@@ -547,9 +539,10 @@ Optional features and their configuration: [architecture.md §12.6](architecture
 
 ### 15.28 Realtime Events
 
-Live refresh, while a view's realtime event connection is up: [AC-277](#1512-projects), [AC-681](#1523-audit-log), [AC-337](#1526-attachments), [AC-450](#1529-storage-usage), [AC-317](#1532-activity-dock), [AC-719](#1530-invoices), [AC-602](#1514-data-exchange), [AC-823](#1514-data-exchange). After a lost connection: AC-682. Design: [ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md).
+Live refresh, while a view's realtime event connection is up: AC-833, [AC-602](#1514-data-exchange), [AC-823](#1514-data-exchange). After a lost connection: AC-682. Design: [ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md).
 
 - **AC-680** `[crit]`: Realtime events carry only the kind of data that changed, never the data itself ([ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md)).
+- **AC-833** `[crit]`: When a project — its customer and assigned workers included —, an attachment, a storage total, an invoice or an audit entry is added, changed or removed, every open view that shows or would list it shows the change within 2 seconds, without a reload.
 - **AC-682** `[crit]`: While an open view's session is valid, if the view lost its realtime event connection, it shows current data within 30 seconds of the server being reachable again, without a reload.
 - **AC-275** `[crit]`: When a session ends ([data-model.md §5.4](data-model.md#54-session)), the system closes that session's realtime event connections within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)).
 
@@ -558,10 +551,6 @@ Live refresh, while a view's realtime event connection is up: [AC-277](#1512-pro
 Totals: [data-model.md §5.14](data-model.md#514-storage-usage). What the screens show: [ui/daten.md §8.11.3](ui/daten.md#8113-speichernutzung), [ui/index.md §8.1.2](ui/index.md#812-authenticated-state). Who may read them: [api.md §14.3](api.md#143-authorization-rules).
 
 - **AC-447** `[crit]`: Each storage total equals, at every read, its [data-model.md §5.14](data-model.md#514-storage-usage) sum over the attachments of every project, archived ones included.
-- **AC-448** `[vis]`: While a user holding `data:export` is signed in, the footer shows "Daten:" followed by the visible total; otherwise it shows no storage badge.
-- **AC-449** `[vis]`: When the user hovers the footer storage badge, it shows the visible and Papierkorb totals with their [ui/daten.md §8.11.3](ui/daten.md#8113-speichernutzung) labels.
-- **AC-450** `[crit]`: When a storage total changes, every open session showing it shows the new value within 2 seconds, without a reload.
-- **AC-451** `[vis]`: The storage totals and the Export and Import progress byte counts are shown in powers of 1024: B and KB as whole numbers, MB and GB with two decimals after a decimal comma ("1,50 MB").
 
 ### 15.30 Invoices
 
@@ -631,7 +620,6 @@ Lists and export:
 - **AC-717** `[crit]`: When a user exports invoices, the system delivers one archive with the documents of the selected invoices — or, with none selected, of every issued or cancelled invoice the list filters match — and a manifest listing them ([data-model.md §5.15](data-model.md#515-invoice-entity)).
 - **AC-718** `[crit]`: If an export's selection or filter matches more invoices than the export cap ([data-model.md §5.15](data-model.md#515-invoice-entity)), the system refuses it as a validation error and delivers nothing.
 - **AC-730** `[crit]`: If an export cannot include every document it covers, the system delivers no archive and reports the failure.
-- **AC-719** `[crit]`: When an invoice is created, changed or removed, every open invoice list, invoice viewer and project invoice block that shows or would list it shows the change within 2 seconds, without a reload.
 - **AC-720** `[vis]`: While a user has a draft form or a Storno confirmation open, a live refresh keeps it open with its input.
 
 Archived projects:
@@ -654,7 +642,6 @@ The live audit feed in the app shell ([ui/index.md §8.1.2](ui/index.md#812-auth
 
 - **AC-638** `[vis]`: The system shows the activity dock only to callers holding `audit:read`.
 - **AC-637** `[vis]`: The activity dock lists the entries the Aktivität view lists while `Alles anzeigen` is on ([AC-672](#1524-notifications)).
-- **AC-317** `[vis]`: While the activity dock is expanded, an audit entry recorded in another session appears in it within 2 seconds, without a manual refresh.
 - **AC-634** `[vis]`: When a page loads, the system shows the activity dock collapsed.
 - **AC-635** `[vis]`: When a user switches views, the activity dock stays expanded or collapsed as it was.
 - **AC-636** `[vis]`: While the viewport is at most 768 px wide, the system shows no activity dock.

@@ -8,7 +8,7 @@ import {
 import { STORAGE_STATES } from './storage-states';
 
 /**
- * AC-277 — multi-user project-lifecycle invalidation over the SSE channel.
+ * AC-833 — multi-user project-lifecycle invalidation over the SSE channel.
  *
  * Two actors on the same install: an office session (the always-open
  * observer, parked on the Project Management list with the Kanban surface
@@ -24,14 +24,14 @@ import { STORAGE_STATES } from './storage-states';
  * both project stores (`src/state/projectSseSubscription.ts`), whatever the
  * mutation. That each mutation emits the frame is pinned server-side
  * (`src/server/__tests__/project-changed-events.test.ts`), so these arms
- * cover the browser side once per store and for the clauses AC-277 names:
+ * cover the browser side once per store and for the clauses AC-833 names:
  * a project field (dates), its assigned workers, its customer.
  *
  * Why no worker actor: workers do not hold `project:update`,
  * `project:dates` or `customer:write` per the permission matrix in
  * `src/config/permissions.ts` (mirrored in api.md §14.3). None of
  * the project mutations are worker-reachable, so a worker
- * session adds no value here. Contrast with storage usage (`storage-usage-multi-user.spec.ts`),
+ * session adds no value here. Contrast with attachments (`attachment-lifecycle-multi-user.spec.ts`),
  * where workers DO hold `attachment:write` / `attachment:hide` and a
  * worker arm is meaningful.
  *
@@ -46,7 +46,7 @@ import { STORAGE_STATES } from './storage-states';
  * This is the value test the realtime channel exists to deliver for
  * project lifecycle — the always-open-observer gap that mount +
  * `visibilitychange` + post-mutation refresh alone leave open
- * (ADR-0025), parity with `storage-usage-multi-user.spec.ts`.
+ * (ADR-0025), parity with `attachment-lifecycle-multi-user.spec.ts`.
  *
  * Topology:
  *   - One long-lived browser context: office (observer).
@@ -67,7 +67,7 @@ import { STORAGE_STATES } from './storage-states';
  */
 
 /**
- * AC-277 budget — every project-list surface mirrors the same project
+ * AC-833 budget — every project-list surface mirrors the same project
  * store, so the same window applies to whichever surface the assertion
  * picks.
  */
@@ -121,8 +121,8 @@ async function resolveUserIdByUsername(
  * Park the office observer on the Project Management list. This view
  * renders one row per project with the planned-date column and the
  * assigned workers — every field the list arms mutate. The whole point
- * of AC-277 is "without manual refresh" — every assertion below is allowed to consume only the SSE-driven
- * invalidation; no `goto`, `reload`, or visibility-change after this
+ * of AC-833 is "without a reload" — every assertion below may consume only the
+ * SSE-driven invalidation; no `goto`, `reload`, or visibility-change after this
  * initial mount.
  */
 async function parkOfficeOnProjectList(officePage: Page): Promise<void> {
@@ -162,7 +162,7 @@ async function readProjectRow(officePage: Page, numberRegex: RegExp): Promise<Ro
 }
 
 /**
- * Assert the office session's row readout changes within the AC-277
+ * Assert the office session's row readout changes within the AC-833
  * propagation budget. The poll's 2 s timeout is the gate; a passing
  * implementation resolves on the first project-store re-fetch tick
  * after the SSE frame lands.
@@ -185,7 +185,7 @@ async function expectOfficeRowChanges(
         return now.matchCount !== before.matchCount || now.text !== before.text;
       },
       {
-        message: `office project-list did not reflect ${description} within the AC-277 propagation budget`,
+        message: `office project-list did not reflect ${description} within the AC-833 propagation budget`,
         timeout: SSE_PROPAGATION_TIMEOUT_MS,
       },
     )
@@ -193,7 +193,7 @@ async function expectOfficeRowChanges(
   return readProjectRow(officePage, numberRegex);
 }
 
-test.describe('AC-277: project lifecycle propagates from owner mutations to office observer over SSE', () => {
+test.describe('AC-833: project lifecycle propagates from owner mutations to office observer over SSE', () => {
   let officeContext: BrowserContext;
   let officePage: Page;
 
@@ -218,7 +218,7 @@ test.describe('AC-277: project lifecycle propagates from owner mutations to offi
   // planned end by one day produces a date-cell text diff the
   // row-readout catches.
   // ------------------------------------------------------------------
-  test('AC-277: office observer reflects owner planned-dates edit within 2s', async ({
+  test('AC-833: office observer reflects owner planned-dates edit within 2s', async ({
     browser,
   }) => {
     const SUFFIX = '009';
@@ -257,12 +257,12 @@ test.describe('AC-277: project lifecycle propagates from owner mutations to offi
   //
   // Target: `-010` (in_arbeit, seeded with arbeiter2 only). Adding
   // arbeiter1 produces a `project_changed` event (an assignment is
-  // part of the project, AC-277). The Project Management list renders
+  // part of the project, AC-833). The Project Management list renders
   // the assigned-worker names inline, so the row-text diff catches the
   // new worker landing in the office surface — same shape as the
   // dates arm above.
   // ------------------------------------------------------------------
-  test('AC-277: office observer reflects owner assigned-worker edit within 2s', async ({
+  test('AC-833: office observer reflects owner assigned-worker edit within 2s', async ({
     browser,
   }) => {
     const SUFFIX = '010';
@@ -303,7 +303,7 @@ test.describe('AC-277: project lifecycle propagates from owner mutations to offi
   // its own page, which waits for its SSE connection before the edit;
   // the phone number is restored for later specs in the same run.
   // ------------------------------------------------------------------
-  test('AC-277: an open project page reflects an owner customer edit within 2s', async ({
+  test('AC-833: an open project page reflects an owner customer edit within 2s', async ({
     browser,
   }) => {
     const ownerContext = await browser.newContext({ storageState: STORAGE_STATES.owner });

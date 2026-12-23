@@ -153,7 +153,7 @@ export function ProjectDetailPage() {
 
   // The live refetch lists active projects the caller may see. A project that
   // leaves the list was archived, deleted or unassigned, one that returns while
-  // the page says so is accessible again: load it to show which (AC-277).
+  // the page says so is accessible again: load it to show which (AC-833).
   const isListed = storeProject !== undefined;
   const isUnavailable = state.kind === 'not_permitted' || state.kind === 'not_found';
   const needsReload = project !== null && isListed === isUnavailable;

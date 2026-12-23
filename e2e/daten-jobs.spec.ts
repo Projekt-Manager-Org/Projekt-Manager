@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { unzipSync, zipSync } from 'fflate';
 import {
@@ -226,58 +225,6 @@ test('AC-602: the view shows a running export’s progress as the server advance
   }
   // The next test starts with no export running.
   await expect(page.getByTestId('export-job-download')).toBeVisible({ timeout: 60_000 });
-});
-
-function jobRow(kind: JobRow['kind'], status: JobRow['status'], p: Partial<JobRow>): JobRow {
-  const now = new Date().toISOString();
-  return {
-    id: crypto.randomUUID(),
-    kind,
-    status,
-    filesTotal: 0,
-    filesDone: 0,
-    bytesTotal: 0,
-    bytesDone: 0,
-    currentItem: null,
-    errorDetail: null,
-    createdAt: now,
-    updatedAt: now,
-    startedAt: now,
-    finishedAt: null,
-    archiveAvailable: false,
-    ...p,
-  };
-}
-
-test('AC-451: Export and Import progress byte counts are shown in powers of 1024', async ({
-  page,
-}) => {
-  // Each tier and its boundaries on exact values the live jobs cannot
-  // reach, then fractional KB values, whose rounding mode is open.
-  let exportLatest: JobRow;
-  let importLatest: JobRow;
-  await page.route('**/api/export-jobs', (route) => route.fulfill({ json: { job: exportLatest } }));
-  await page.route('**/api/import-jobs', (route) => route.fulfill({ json: { job: importLatest } }));
-  for (const [done, total, text] of [
-    [1023, KIB, '1023 B / 1 KB'],
-    [1023 * KIB, KIB ** 2, '1023 KB / 1,00 MB'],
-    [1.5 * KIB ** 2, 2.25 * KIB ** 3, '1,50 MB / 2,25 GB'],
-    [1500, 2.5 * KIB, null],
-  ] as const) {
-    exportLatest = jobRow('export', 'running', {
-      filesTotal: 2,
-      bytesTotal: total,
-      bytesDone: done,
-      currentItem: 'Rechnung.pdf',
-    });
-    importLatest = jobRow('import', 'pending', { bytesTotal: total, bytesDone: done });
-    await page.goto('/daten');
-    for (const id of ['export-job-progress-bytes', 'import-job-upload-bytes']) {
-      const readout = page.getByTestId(id);
-      if (text) await expect(readout).toHaveText(text);
-      else await expectByteCounts(readout, done, total);
-    }
-  }
 });
 
 /**

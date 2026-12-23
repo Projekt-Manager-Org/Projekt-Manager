@@ -2,8 +2,8 @@
  * ProjectDetailPage — the page at `/projects/:id`.
  *
  * A worker not assigned to the project lands on the not-permitted surface
- * (AC-149). The Kunde and Baustelle edit forms open only for a caller who
- * may save them (AC-121).
+ * (AC-149). The Kunde and Baustelle edit forms and the upload controls are
+ * offered only to a caller who may use them (AC-121).
  *
  * `Archivieren` asks for confirmation naming the project and archives only
  * once confirmed (AC-814); `Endgültig löschen` asks for confirmation naming
@@ -12,9 +12,9 @@
  * A failed archive, restore or purge reaches the mutation error banner
  * (AC-755, #1207).
  *
- * Uploads outlive the page (AC-827, AC-828); the open page follows an
- * archive, a permanent delete or a changed assignment by another user
- * (AC-277).
+ * The camera button uploads (AC-397, AC-831). Uploads outlive the page
+ * (AC-827, AC-828); the open page follows an archive, a permanent delete or a
+ * changed assignment by another user (#1401).
  *
  * Network surface is mocked at the API-client boundary; real stores
  * and router context run.
@@ -25,7 +25,6 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult } from '@/api/client';
-import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { STRINGS } from '@/config/strings';
 import type { Attachment, Customer, Project } from '@/domain/types';
 import type { Invoice } from '@/domain/invoice';
@@ -74,7 +73,6 @@ vi.mock('@/api/client', async (importActual) => {
       signUpload: vi.fn(),
       completeUpload: vi.fn(),
       delete: vi.fn(),
-      downloadUrl: vi.fn(),
       // Per-blob bulk wire shape — replaces the
       // legacy server-side zip-URL endpoint per ADR-0024.
       bulkFetch: vi.fn(),
@@ -233,82 +231,44 @@ describe('ProjectDetailPage — out-of-scope worker surface (AC-149 mirror)', ()
   });
 });
 
-describe('ProjectDetailPage — camera FAB MIME gate', () => {
+describe('ProjectDetailPage — the camera button', () => {
+  const uploadFile = vi.fn();
+
   beforeEach(() => {
-    // Replace uploadFile with an observable no-op so the test can
-    // assert call-site behaviour without spinning up the full upload
-    // orchestrator (which would hit the `attachmentApi.initUpload`
-    // stub at `vi.fn()` and crash on an undefined response).
-    const uploadFileStub = vi.fn().mockResolvedValue(undefined);
-    useAttachmentStore.setState({
-      uploadFile: uploadFileStub as unknown as ReturnType<
-        typeof useAttachmentStore.getState
-      >['uploadFile'],
-      pendingUploads: {},
-      byProject: {},
-    });
+    uploadFile.mockReset().mockResolvedValue(undefined);
+    useAttachmentStore.setState({ uploadFile, pendingUploads: {}, byProject: {} });
     useToastStore.setState({ toasts: [] });
+    setAuthUser(['owner']);
   });
 
-  it('AC-406: rejects a non-whitelisted MIME (e.g. HEIC) with a toast and does not dispatch uploadFile', async () => {
-    // Mirror of UploadCta.dispatchUpload's whitelist gate. Without
-    // this check a HEIC from an exotic camera app reaches the upload
-    // orchestrator, trips the per-file size cap at the post-pipeline
-    // check, and surfaces the misleading "Datei zu groß" banner.
-    setAuthUser(['owner']);
+  async function takePhoto(name: string, type: string): Promise<File> {
     renderAt('/projects/p-42');
+    const photo = new File([new Uint8Array([1, 2, 3])], name, { type });
+    const input = (await screen.findByTestId('detail-camera-capture')).querySelector('input')!;
+    // `accept` is a hint a browser may ignore.
+    await userEvent.upload(input, photo, { applyAccept: false });
+    return photo;
+  }
 
-    const fab = await screen.findByTestId('detail-camera-capture');
-    const input = fab.querySelector('input[type="file"]') as HTMLInputElement;
-    expect(input).toBeTruthy();
+  it('AC-397: uploads the photo as Foto', async () => {
+    const photo = await takePhoto('dach.jpg', 'image/jpeg');
 
-    const heic = new File([new Uint8Array([1, 2, 3])], 'photo.heic', { type: 'image/heic' });
-    // `applyAccept: false` — the browser's `accept` attribute is a
-    // hint, not a gate (this is exactly why we need the JS-level
-    // whitelist check). userEvent's default is to simulate the
-    // browser's hint and skip mismatched files, which would mean the
-    // onChange handler never fires in this test. Turning off the
-    // hint simulates a browser that let the file through, which is
-    // the behaviour the gate exists to defend against.
-    await userEvent.upload(input, heic, { applyAccept: false });
-
-    const uploadFileMock = useAttachmentStore.getState().uploadFile as unknown as ReturnType<
-      typeof vi.fn
-    >;
-    expect(uploadFileMock).not.toHaveBeenCalled();
-
-    const toasts = useToastStore.getState().toasts;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0].kind).toBe('error');
-    expect(toasts[0].message).toContain('photo.heic');
-    expect(toasts[0].message).toContain('Dateityp nicht unterstützt');
-  });
-
-  it('dispatches uploadFile for a whitelisted photo MIME (image/jpeg)', async () => {
-    // Happy path: a regular JPEG from the camera roll or phone camera
-    // reaches uploadFile with the `foto` label and `hasThumbnail: true`
-    // — the FAB's canonical contract.
-    setAuthUser(['owner']);
-    renderAt('/projects/p-42');
-
-    const fab = await screen.findByTestId('detail-camera-capture');
-    const input = fab.querySelector('input[type="file"]') as HTMLInputElement;
-
-    const jpeg = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
-    await userEvent.upload(input, jpeg);
-
-    const uploadFileMock = useAttachmentStore.getState().uploadFile as unknown as ReturnType<
-      typeof vi.fn
-    >;
-    await waitFor(() => {
-      expect(uploadFileMock).toHaveBeenCalledTimes(1);
+    expect(uploadFile).toHaveBeenCalledExactlyOnceWith('p-42', photo, {
+      label: 'foto',
+      hasThumbnail: true,
     });
-    expect(uploadFileMock).toHaveBeenCalledWith(
-      'p-42',
-      expect.any(File),
-      expect.objectContaining({ label: 'foto', hasThumbnail: true }),
-    );
-    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it('AC-831: uploads nothing of another type and names the file with the reason', async () => {
+    await takePhoto('dach.heic', 'image/heic');
+
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({
+        kind: 'error',
+        message: expect.stringMatching(/dach\.heic.*Dateityp nicht unterstützt/),
+      }),
+    ]);
   });
 });
 
@@ -371,11 +331,11 @@ describe('ProjectDetailPage — leaving the page during an upload (AC-827, AC-82
   });
 });
 
-describe('ProjectDetailPage — the open project leaves the active list (AC-277)', () => {
+describe('ProjectDetailPage — the open project leaves the active list (#1401)', () => {
   /** What the live refetch does when another user archived or deleted the project. */
   const dropFromActiveList = () => act(() => useProjectStore.setState({ projects: [] }));
 
-  it('AC-277: archived by another user, the page shows it as archived with its current values', async () => {
+  it('#1401: archived by another user, the page shows it as archived with its current values', async () => {
     setAuthUser(['owner']);
     renderAt('/projects/p-42');
     await screen.findByTestId('project-detail-page');
@@ -390,7 +350,7 @@ describe('ProjectDetailPage — the open project leaves the active list (AC-277)
     expect(screen.getByText('Dachsanierung Nord')).toBeInTheDocument();
   });
 
-  it('AC-277: deleted for good by another user, the page shows that it no longer exists', async () => {
+  it('#1401: deleted for good by another user, the page shows that it no longer exists', async () => {
     setAuthUser(['owner']);
     renderAt('/projects/p-42');
     await screen.findByTestId('project-detail-page');
@@ -406,7 +366,7 @@ describe('ProjectDetailPage — the open project leaves the active list (AC-277)
     expect(await screen.findByTestId('project-detail-not-found')).toBeInTheDocument();
   });
 
-  it('AC-277: a worker taken off the project loses the page, and gets it back when assigned again', async () => {
+  it('#1401: a worker taken off the project loses the page, and gets it back when assigned again', async () => {
     setAuthUser(['worker'], 'u-worker-1');
     renderAt('/projects/p-42');
     await screen.findByTestId('project-detail-page');
@@ -454,6 +414,21 @@ describe('AC-121: ProjectDetailPage — the Kunde and Baustelle edit forms only 
     await userEvent.click(lineEl);
     if (offered) expect(await screen.findByTestId(form)).toBeInTheDocument();
     else expect(screen.queryByTestId(form)).toBeNull();
+  });
+});
+
+describe('AC-121: ProjectDetailPage — the upload controls only for a caller who may upload', () => {
+  it.each([
+    { role: 'worker', offered: true },
+    { role: 'bookkeeper', offered: false },
+  ])('for $role: offered $offered', async ({ role, offered }) => {
+    setAuthUser([role]);
+    renderAt('/projects/p-42');
+    await screen.findByTestId('project-detail-binaries');
+
+    for (const control of ['project-detail-upload-cta', 'detail-camera-capture']) {
+      expect(screen.queryAllByTestId(control)).toHaveLength(offered ? 1 : 0);
+    }
   });
 });
 
@@ -569,26 +544,6 @@ describe('ProjectDetailPage — a failed edit shows the error and the stored val
     expect(projectApi.update).toHaveBeenCalledTimes(1);
   });
 });
-
-function makeAttachment(overrides: Partial<Attachment>): Attachment {
-  return {
-    id: 'att-1',
-    projectId: 'p-42',
-    status: 'ready',
-    kind: 'binary',
-    label: 'sonstiges',
-    fileName: 'plan.pdf',
-    mimeType: 'application/pdf',
-    sizeBytes: 200_000,
-    originalKey: 'proj/p-42/att-1/o.pdf',
-    thumbKey: null,
-    hasThumbnail: false,
-    hiddenAt: null,
-    createdAt: '2026-04-20T10:00:00Z',
-    createdBy: { id: 'u-w1', displayName: 'Anna Arbeiter' },
-    ...overrides,
-  };
-}
 
 // The notation itself is pinned in src/ui/utils/__tests__/decimalInput.test.ts.
 describe('ProjectDetailPage — estimated value entry (AC-821)', () => {
@@ -767,35 +722,5 @@ describe('ProjectDetailPage — permanent delete (AC-505)', () => {
     await userEvent.click(purge);
     await userEvent.click(screen.getByTestId('confirm-ok'));
     expect(projectPurgeMock).toHaveBeenCalledExactlyOnceWith('p-42');
-  });
-});
-
-describe('ProjectDetailPage — Alle herunterladen (AC-804)', () => {
-  it('downloads every ready attachment as one ZIP, past the bulk-download caps', async () => {
-    const ready = Array.from({ length: ATTACHMENT_CONFIG.bulkDownloadMaxFiles + 5 }, (_, i) =>
-      makeAttachment({ id: `att-${i}`, fileName: `plan-${i}.pdf` }),
-    );
-    attachmentListMock.mockResolvedValue({
-      ok: true,
-      data: { data: [...ready, makeAttachment({ id: 'att-pending', status: 'pending' })] },
-    });
-    const downloadZipStub = vi.fn().mockResolvedValue(undefined);
-    useAttachmentStore.setState({
-      downloadZip: downloadZipStub as unknown as ReturnType<
-        typeof useAttachmentStore.getState
-      >['downloadZip'],
-    });
-    setAuthUser(['owner']);
-    renderAt('/projects/p-42');
-
-    const button = await screen.findByTestId('project-download-all');
-    await waitFor(() => expect(button).toBeEnabled());
-    await userEvent.click(button);
-
-    await waitFor(() => expect(downloadZipStub).toHaveBeenCalledTimes(1));
-    const [projectId, ids, fileName] = downloadZipStub.mock.calls[0]!;
-    expect(projectId).toBe('p-42');
-    expect(new Set(ids)).toEqual(new Set(ready.map((a) => a.id)));
-    expect(fileName).toMatch(/\.zip$/);
   });
 });

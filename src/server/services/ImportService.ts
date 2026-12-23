@@ -854,7 +854,7 @@ export class ImportService {
       } // end writeAuditRow guard
     });
 
-    // Post-commit project-list invalidation (AC-277). Both branches write
+    // Post-commit project-list invalidation (AC-833). Both branches write
     // project rows: override TRUNCATEs and re-inserts (replacing the
     // corpus); empty-target inserts into empty tables (establishing the
     // corpus). One coarse signal is sufficient for every consumer to

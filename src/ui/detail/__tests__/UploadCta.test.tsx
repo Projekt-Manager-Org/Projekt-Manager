@@ -1,26 +1,15 @@
 /**
- * UploadCta — failed uploads + "Erneut versuchen" retry.
- *
- * Covers AC-225: on any upload failure (network error, storage 4xx/5xx,
- * complete returning a conflict) the upload stays in the list as its own
- * row: the file name, a German error, a `Erneut versuchen` action that
- * restarts the flow from init, and dismiss. No silent retry.
- *
- * The flow is:
- *   1. user picks a file → init call is made
- *   2. init fails → the file's row shows the server-supplied German
- *      message (or the canonical fallback), plus Erneut versuchen
- *   3. user clicks Erneut versuchen → init is called again
+ * UploadCta with the real attachment store: what a pick or a drop sends to the
+ * server (AC-397), the files it refuses (AC-831), and uploads that fail (AC-832).
+ * The API, object storage and the browser's image decoding and encoding are stubbed.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult, AttachmentInitResponse } from '@/api/client';
-import type { Attachment, AttachmentLabel } from '@/domain/types';
-import { ATTACHMENT_LABELS } from '@/domain/attachments';
-
-type InitResult = ApiResult<AttachmentInitResponse>;
+import type { AttachmentLabel } from '@/domain/types';
+import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 
 type InitInput = {
   fileName: string;
@@ -30,377 +19,351 @@ type InitInput = {
   hasThumbnail: boolean;
 };
 
-const initMock = vi.fn<(projectId: string, input: InitInput) => Promise<InitResult>>();
-const completeMock = vi.fn();
-function put(url: string, contentType: string) {
-  return {
-    url,
-    headers: {
-      'Content-Type': contentType,
-      'Content-Length': '3',
-      'Content-MD5': '1B2M2Y8AsgTpgAmY7PhCfg==',
-    },
-    expiresAt: '2026-04-20T10:05:00Z',
-  };
-}
-const signMock = vi.fn(
-  async (_projectId: string, _attachmentId: string, input: { thumbContentMd5?: string }) => ({
-    ok: true as const,
-    data: {
-      originalUpload: put('https://storage/put', 'image/jpeg'),
-      ...(input.thumbContentMd5
-        ? { thumbnailUpload: put('https://storage/put-thumb', 'image/webp') }
-        : {}),
-    },
-  }),
-);
-const listMock = vi.fn().mockResolvedValue({ ok: true, data: { data: [] } });
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const CAP = ATTACHMENT_CONFIG.perFileCapBytes;
 
-vi.mock('@/api/client', async (importActual) => {
-  const actual = (await importActual()) as Record<string, unknown>;
-  return {
-    ...actual,
-    attachmentApi: {
-      list: (...args: unknown[]) => listMock(...args),
-      initUpload: (...args: unknown[]) => initMock(...(args as Parameters<typeof initMock>)),
-      signUpload: (...args: unknown[]) => signMock(...(args as Parameters<typeof signMock>)),
-      completeUpload: (...args: unknown[]) => completeMock(...args),
-      delete: vi.fn(),
-      downloadUrl: vi.fn(),
-      bulkFetch: vi.fn(),
-    },
-    authApi: {
-      login: vi.fn(),
-      logout: vi.fn(),
-      me: vi.fn().mockResolvedValue({ ok: false }),
-    },
-  };
-});
+const listMock = vi.fn();
+const initMock =
+  vi.fn<(projectId: string, input: InitInput) => Promise<ApiResult<AttachmentInitResponse>>>();
+const signMock = vi.fn();
+const completeMock = vi.fn();
+const encodeMock = vi.fn<(file: Blob) => Promise<Blob>>();
+const putMock = vi.fn<typeof fetch>();
+
+vi.mock('@/api/client', async (importActual) => ({
+  ...((await importActual()) as Record<string, unknown>),
+  attachmentApi: {
+    list: (...args: unknown[]) => listMock(...args),
+    initUpload: (...args: Parameters<typeof initMock>) => initMock(...args),
+    signUpload: (...args: unknown[]) => signMock(...args),
+    completeUpload: (...args: unknown[]) => completeMock(...args),
+  },
+}));
+vi.mock('@uploadcare/image-shrink', () => ({ shrinkFile: (file: Blob) => encodeMock(file) }));
 
 const { UploadCta } = await import('@/ui/detail/UploadCta');
-const { useAuthStore } = await import('@/state/authStore');
 const { useAttachmentStore } = await import('@/state/attachmentStore');
 
-function makeAttachment(): Attachment {
-  return {
-    id: 'att-new',
-    projectId: 'p-42',
-    status: 'pending',
-    kind: 'photo',
-    label: 'foto',
-    fileName: 'photo.jpg',
-    mimeType: 'image/jpeg',
-    sizeBytes: 100_000,
-    originalKey: 'proj/p-42/att-new/o.jpg',
-    thumbKey: 'proj/p-42/att-new/thumb.webp',
-    hasThumbnail: true,
-    hiddenAt: null,
-    createdAt: '2026-04-20T10:00:00Z',
-    createdBy: { id: 'u-1', displayName: 'Test User' },
-  };
+/** A version-2 header (ADR-0024 § Self-describing objects): u32 BE length, envelope. */
+function stubHeader(): string {
+  const envelope = 'age-encryption.org/v1\n-> stub\n';
+  return btoa(String.fromCharCode(0, 0, 0, envelope.length) + envelope);
+}
+
+const put = (name: string) => ({
+  url: `https://storage/${name}`,
+  headers: {},
+  expiresAt: '2026-04-20T10:05:00Z',
+});
+
+const refused = (message: string) => ({
+  ok: false as const,
+  error: { code: 'SERVER_ERROR', message },
+  category: 'server_error' as const,
+  sessionExpired: false,
+});
+
+const file = (name: string, type: string, size = 3) =>
+  new File([new Uint8Array(size)], name, { type });
+
+const encodedTo = (type: string, size: number) => async () =>
+  new Blob([new Uint8Array(size)], { type });
+
+/** jsdom neither decodes nor encodes images: every photo is 4032 x 3024. */
+function stubImages(): void {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: () => {},
+  } as unknown as null);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done, type) =>
+    done(new Blob([new Uint8Array(2)], { type })),
+  );
+  vi.stubGlobal(
+    'Image',
+    class {
+      onload: (() => void) | null = null;
+      naturalWidth = 4032;
+      naturalHeight = 3024;
+      set src(_url: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    },
+  );
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = () => 'blob:photo';
+      static override revokeObjectURL = () => {};
+    },
+  );
 }
 
 beforeEach(() => {
-  initMock.mockReset();
-  completeMock.mockReset();
+  vi.resetAllMocks();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.stubGlobal('fetch', putMock);
+  stubImages();
   useAttachmentStore.setState({ byProject: {}, pendingUploads: {} });
-  useAuthStore.setState({
-    authUser: {
-      id: 'u-1',
-      username: 'owner',
-      displayName: 'Owner',
-      roles: ['owner'],
-      email: null,
-      themePreference: 'system',
-      pushMuted: false,
+
+  encodeMock.mockImplementation(encodedTo('image/jpeg', 512));
+  listMock.mockResolvedValue({ ok: true, data: { data: [] } });
+  initMock.mockImplementation(async (_projectId, input) => ({
+    ok: true,
+    data: {
+      attachment: { id: `id-of-${input.fileName}` },
+      originalHeader: stubHeader(),
+      thumbnailHeader: stubHeader(),
+    } as AttachmentInitResponse,
+  }));
+  signMock.mockImplementation(async (_projectId, _id, input: { thumbContentMd5?: string }) => ({
+    ok: true,
+    data: {
+      originalUpload: put('original'),
+      ...(input.thumbContentMd5 ? { thumbnailUpload: put('thumbnail') } : {}),
     },
-    authError: null,
-    sessionChecked: true,
-  });
+  }));
+  putMock.mockImplementation(async () => new Response(null, { status: 200 }));
+  completeMock.mockResolvedValue({ ok: true, data: {} });
 });
 
 // An upload outlives its test unless stopped: a later test's mocks would
-// count its calls (#853). `runUpload` re-checks the abort before every API call.
+// count its calls (#853).
 afterEach(() => {
   const { pendingUploads, cancelUpload } = useAttachmentStore.getState();
   Object.keys(pendingUploads).forEach(cancelUpload);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-async function pickFile(name = 'photo.jpg'): Promise<void> {
-  const input = screen.getByTestId('attachment-photo-input') as HTMLInputElement;
-  const file = new File([new Uint8Array([1, 2, 3])], name, { type: 'image/jpeg' });
-  await userEvent.upload(input, file);
-}
+const pick = (kind: 'photo' | 'binary', ...files: File[]) =>
+  fireEvent.change(screen.getByTestId(`attachment-${kind}-input`), { target: { files } });
+const drop = (...files: File[]) =>
+  fireEvent.drop(screen.getByTestId('upload-drop-zone'), { dataTransfer: { files } });
 
-/** An init that succeeds, with presigned PUTs for the original and thumbnail. */
-/** A version-2 header (ADR-0024 § Self-describing objects): u32 BE length, envelope. */
-function stubHeader(): string {
-  const envelope = new TextEncoder().encode('age-encryption.org/v1\n-> stub\n');
-  const header = new Uint8Array(4 + envelope.byteLength);
-  new DataView(header.buffer).setUint32(0, envelope.byteLength, false);
-  header.set(envelope, 4);
-  return btoa(String.fromCharCode(...header));
-}
-
-function initOk() {
-  return {
-    ok: true as const,
-    data: {
-      attachment: makeAttachment(),
-      originalHeader: stubHeader(),
-      thumbnailHeader: stubHeader(),
-    },
-  };
-}
-
-// Filter inside waitFor: another file's row may render before this one.
-const failedRow = (name: string) =>
-  waitFor(() => {
-    const row = screen
-      .getAllByTestId('upload-failed-row')
-      .find((r) => r.textContent?.includes(name));
-    if (!row) throw new Error(`no failed row for ${name}`);
-    return row;
-  });
-
-describe('UploadCta — failed upload row (AC-225)', () => {
-  it('renders the German error message and a Erneut versuchen action on init failure', async () => {
-    initMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Upload fehlgeschlagen.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    render(<UploadCta projectId="p-42" />);
-    await pickFile();
-
-    const row = await failedRow('photo.jpg');
-    expect(row.textContent).toContain('Upload fehlgeschlagen');
-    expect(within(row).getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument();
-  });
-
-  it('falls back to the canonical German error on network rejection', async () => {
-    initMock.mockRejectedValue(new Error('fetch failed'));
-
-    render(<UploadCta projectId="p-42" />);
-    await pickFile();
-
-    expect((await failedRow('photo.jpg')).textContent).toContain('Änderung fehlgeschlagen');
-  });
-});
-
-describe('UploadCta — each failed upload keeps its own row (AC-225)', () => {
-  it('names every failed file; retry and dismiss act on their own row only', async () => {
-    initMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Upload fehlgeschlagen.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    render(<UploadCta projectId="p-42" />);
-    await pickFile('erstes.jpg');
-    await pickFile('zweites.jpg');
-
-    const first = await failedRow('erstes.jpg');
-    const second = await failedRow('zweites.jpg');
-    expect(first).not.toBe(second);
-    expect(second.textContent).toContain('Upload fehlgeschlagen');
-    await waitFor(() => expect(initMock).toHaveBeenCalledTimes(2));
-
-    await userEvent.click(within(second).getByRole('button', { name: 'Erneut versuchen' }));
-    await waitFor(() => expect(initMock).toHaveBeenCalledTimes(3));
-    expect(initMock.mock.calls[2]![1].fileName).toBe('zweites.jpg');
-
-    await userEvent.click(
-      within(await failedRow('erstes.jpg')).getByRole('button', { name: 'Verwerfen' }),
-    );
-    await waitFor(() =>
-      expect(screen.getAllByTestId('upload-failed-row').map((r) => r.textContent)).toEqual([
-        expect.stringContaining('zweites.jpg'),
+/** What the server was told about each completed upload, by file name. */
+async function uploaded(count: number): Promise<Record<string, unknown>> {
+  await waitFor(() => expect(completeMock).toHaveBeenCalledTimes(count));
+  const completed = new Set(completeMock.mock.calls.map(([, id]) => id));
+  return Object.fromEntries(
+    initMock.mock.calls
+      .filter(([, input]) => completed.has(`id-of-${input.fileName}`))
+      .map(([, { fileName, label, mimeType, sizeBytes }]) => [
+        fileName,
+        { label, mimeType, sizeBytes },
       ]),
+  );
+}
+
+describe('UploadCta — uploads', () => {
+  it('AC-397: uploads every picked photo as Foto, described as it was re-encoded', async () => {
+    render(<UploadCta projectId="p-42" />);
+
+    pick(
+      'photo',
+      // Over the cap as picked: only the re-encoded size counts (#1175).
+      file('IMG_0012.JPG', 'image/jpeg', CAP + 1),
+      file('keller.png', 'image/png'),
+      file('flur.webp', 'image/webp'),
     );
+
+    const asUploaded = { label: 'foto', mimeType: 'image/jpeg', sizeBytes: 512 };
+    expect(await uploaded(3)).toEqual({
+      'IMG_0012.JPG': asUploaded,
+      'keller.png': asUploaded,
+      'flur.webp': asUploaded,
+    });
   });
 
-  it('a retry that succeeds leaves the other failed row in place', async () => {
-    const initFailed = {
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Upload fehlgeschlagen.' },
-      category: 'server_error',
-      sessionExpired: false,
-    } as const;
-    initMock
-      .mockResolvedValueOnce(initFailed)
-      .mockResolvedValueOnce(initFailed)
-      .mockResolvedValueOnce(initOk());
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(null, { status: 200 }));
-    completeMock.mockResolvedValue({ ok: true, data: makeAttachment() });
+  it('#1167: names the type a photo was re-encoded to', async () => {
+    encodeMock.mockImplementation(encodedTo('image/png', 512));
+    render(<UploadCta projectId="p-42" />);
 
-    try {
-      render(<UploadCta projectId="p-42" />);
-      await pickFile('erstes.jpg');
-      await pickFile('zweites.jpg');
-      await failedRow('erstes.jpg');
+    pick('photo', file('logo.webp', 'image/webp'));
 
-      await userEvent.click(
-        within(await failedRow('zweites.jpg')).getByRole('button', { name: 'Erneut versuchen' }),
-      );
-      await waitFor(() => expect(completeMock).toHaveBeenCalledTimes(1));
-      await waitFor(() =>
-        expect(screen.getAllByTestId('upload-failed-row').map((r) => r.textContent)).toEqual([
-          expect.stringContaining('erstes.jpg'),
-        ]),
-      );
-    } finally {
-      fetchSpy.mockRestore();
-    }
+    expect(await uploaded(1)).toMatchObject({ 'logo.webp': { mimeType: 'image/png' } });
+  });
+
+  it('AC-397: uploads a picked document under the chosen label', async () => {
+    render(<UploadCta projectId="p-42" />);
+
+    await userEvent.selectOptions(screen.getByLabelText('Beschriftung'), 'Aufmaß');
+    pick('binary', file('Aufmaß Küche.pdf', 'application/pdf'));
+
+    expect(await uploaded(1)).toEqual({
+      'Aufmaß Küche.pdf': { label: 'aufmass', mimeType: 'application/pdf', sizeBytes: 3 },
+    });
+  });
+
+  it('AC-397: uploads every dropped file, documents under the chosen label, photos as Foto', async () => {
+    render(<UploadCta projectId="p-42" />);
+
+    await userEvent.selectOptions(screen.getByLabelText('Beschriftung'), 'Angebot');
+    drop(
+      file('IMG_0012.JPG', 'image/jpeg'),
+      file('angebot.pdf', 'application/pdf'),
+      file('angebot.docx', DOCX),
+      file('keller.jpg', 'image/jpeg'),
+    );
+
+    const photo = { label: 'foto', mimeType: 'image/jpeg', sizeBytes: 512 };
+    expect(await uploaded(4)).toEqual({
+      'IMG_0012.JPG': photo,
+      'angebot.pdf': { label: 'angebot', mimeType: 'application/pdf', sizeBytes: 3 },
+      'angebot.docx': { label: 'angebot', mimeType: DOCX, sizeBytes: 3 },
+      'keller.jpg': photo,
+    });
   });
 });
 
-describe('UploadCta — Erneut versuchen restarts init (AC-225)', () => {
-  it('invokes initUpload again when the retry action is clicked', async () => {
-    initMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Upload fehlgeschlagen.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
+describe('UploadCta — refused files', () => {
+  it.each([
+    [
+      'a document over the cap',
+      () => pick('binary', file('plan.pdf', 'application/pdf', CAP + 1)),
+      ['plan.pdf', 'Datei zu groß'],
+    ],
+    [
+      'a photo over the cap after re-encoding',
+      () => {
+        encodeMock.mockImplementation(encodedTo('image/jpeg', CAP + 1));
+        pick('photo', file('dach.jpg', 'image/jpeg'));
+      },
+      ['dach.jpg', 'Datei zu groß'],
+    ],
+    [
+      'a picked file of another type',
+      () => pick('binary', file('notiz.txt', 'text/plain')),
+      ['notiz.txt', 'Dateityp nicht unterstützt'],
+    ],
+    [
+      'dropped files of another type',
+      () => drop(file('dach.heic', 'image/heic'), file('notiz.txt', 'text/plain')),
+      ['dach.heic', 'notiz.txt', 'Dateityp nicht unterstützt'],
+    ],
+  ])('AC-831: uploads nothing of %s and names it with the reason', async (_case, act, texts) => {
     render(<UploadCta projectId="p-42" />);
-    await pickFile();
 
-    await waitFor(() => {
-      expect(initMock).toHaveBeenCalledTimes(1);
-    });
+    act();
 
-    await userEvent.click(
-      within(await failedRow('photo.jpg')).getByRole('button', { name: 'Erneut versuchen' }),
-    );
-
-    await waitFor(() => {
-      expect(initMock).toHaveBeenCalledTimes(2);
-    });
+    const alert = await screen.findByRole('alert');
+    for (const text of texts) expect(alert).toHaveTextContent(text);
+    expect(initMock).not.toHaveBeenCalled();
+    expect(putMock).not.toHaveBeenCalled();
   });
 
-  it('retry succeeds when init recovers — the failed row is cleared', async () => {
-    // First attempt fails, second attempt succeeds end-to-end, so every
-    // network step of the happy path is stubbed.
-    initMock
-      .mockResolvedValueOnce({
-        ok: false,
-        error: { code: 'SERVER_ERROR', message: 'Upload fehlgeschlagen.' },
-        category: 'server_error',
-        sessionExpired: false,
-      })
-      .mockResolvedValueOnce(initOk());
-    // Presigned PUTs — return a 200 so `putPresigned` reads `ok`.
-    const fetchStub = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = fetchStub as unknown as typeof globalThis.fetch;
-    // Complete call — succeeds, which triggers `removePending` and drops
-    // the failed row for good.
-    completeMock.mockResolvedValue({ ok: true, data: makeAttachment() });
+  it('AC-831: names the refused files of a drop whose other files upload', async () => {
+    render(<UploadCta projectId="p-42" />);
 
-    try {
+    drop(
+      file('dach.heic', 'image/heic'),
+      file('flur.jpg', 'image/jpeg'),
+      file('notiz.txt', 'text/plain'),
+      file('plan.pdf', 'application/pdf'),
+    );
+
+    expect(Object.keys(await uploaded(2)).sort()).toEqual(['flur.jpg', 'plan.pdf']);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('dach.heic');
+    expect(alert).toHaveTextContent('notiz.txt');
+    expect(alert).not.toHaveTextContent('flur.jpg');
+    expect(alert).not.toHaveTextContent('plan.pdf');
+  });
+});
+
+describe('UploadCta — failed uploads', () => {
+  const failedRows = () => screen.queryAllByTestId('upload-failed-row');
+  const failedRow = (name: string) =>
+    waitFor(() => {
+      const row = failedRows().find((r) => r.textContent?.includes(name));
+      if (!row) throw new Error(`no failed row for ${name}`);
+      return row;
+    });
+  const unreachable = async (): Promise<never> => {
+    throw new TypeError('Failed to fetch');
+  };
+
+  it.each([
+    [
+      'the photo cannot be processed',
+      () => encodeMock.mockRejectedValueOnce(new Error('out of memory')),
+      'Bildbearbeitung fehlgeschlagen',
+    ],
+    [
+      'the server refuses to start it',
+      () => initMock.mockResolvedValueOnce(refused('Ein interner Fehler ist aufgetreten.')),
+      'Ein interner Fehler ist aufgetreten',
+    ],
+    [
+      'the server cannot be reached',
+      () => initMock.mockImplementationOnce(unreachable),
+      'Änderung fehlgeschlagen',
+    ],
+    [
+      'the server refuses to sign it',
+      () => signMock.mockResolvedValueOnce(refused('Ein interner Fehler ist aufgetreten.')),
+      'Ein interner Fehler ist aufgetreten',
+    ],
+    [
+      'the storage refuses the photo',
+      () => putMock.mockResolvedValueOnce(new Response(null, { status: 503 })),
+      'Übertragung fehlgeschlagen',
+    ],
+    [
+      'the storage cannot be reached',
+      () => putMock.mockImplementationOnce(unreachable),
+      'Netzwerkfehler',
+    ],
+    [
+      'the server does not complete it',
+      () =>
+        completeMock.mockResolvedValueOnce(refused('Datei wurde nicht vollständig übertragen.')),
+      'nicht vollständig übertragen',
+    ],
+  ])(
+    'AC-832: when %s, says so beside the file, which can be started again whole',
+    async (_case, fail, message) => {
+      fail();
       render(<UploadCta projectId="p-42" />);
-      await pickFile();
-      const row = await failedRow('photo.jpg');
+      pick('photo', file('dach.jpg', 'image/jpeg'));
 
+      const row = await failedRow('dach.jpg');
+      expect(row).toHaveTextContent(message);
+
+      putMock.mockClear();
+      completeMock.mockClear();
       await userEvent.click(within(row).getByRole('button', { name: 'Erneut versuchen' }));
 
-      // `retryUpload` clears the failure as the retry starts, so its absence
-      // alone proves nothing: wait until the upload completed and its
-      // pending row is gone.
-      await waitFor(() => {
-        expect(completeMock).toHaveBeenCalledTimes(1);
-        expect(useAttachmentStore.getState().pendingUploads).toEqual({});
-      });
-      expect(initMock).toHaveBeenCalledTimes(2);
-      expect(screen.queryByTestId('upload-failed-row')).not.toBeInTheDocument();
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-});
+      expect(Object.keys(await uploaded(1))).toEqual(['dach.jpg']);
+      // A photo without its thumbnail cannot be opened.
+      const urls = putMock.mock.calls.map(([url]) => url);
+      expect(urls).toEqual(expect.arrayContaining([put('original').url, put('thumbnail').url]));
+      await waitFor(() => expect(failedRows()).toEqual([]));
+    },
+  );
 
-describe('UploadCta — no silent retry (AC-225)', () => {
-  it('does not auto-retry after a failure — only the manual action does', async () => {
-    initMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Upload fehlgeschlagen.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    render(<UploadCta projectId="p-42" />);
-    await pickFile();
-
-    await failedRow('photo.jpg');
-
-    // Give the microtask + effect queue time to run. A regression that
-    // silently re-tries would raise the call count above 1 here.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(initMock).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('UploadCta — a refused file (AC-406)', () => {
-  it('AC-406: names every refused file, also when another file of the same drop uploads', async () => {
-    initMock.mockReturnValue(new Promise(() => {}));
-    render(<UploadCta projectId="p-42" />);
-    const file = (name: string, type: string) => new File([new Uint8Array([1])], name, { type });
-
-    fireEvent.drop(screen.getByTestId('upload-drop-zone'), {
-      dataTransfer: {
-        files: [
-          file('dach.heic', 'image/heic'),
-          file('keller.heic', 'image/heic'),
-          file('flur.jpg', 'image/jpeg'),
-          file('notiz.txt', 'text/plain'),
-          file('plan.pdf', 'application/pdf'),
-        ],
-      },
-    });
-
-    const banner = await screen.findByTestId('upload-validation-banner');
-    for (const name of ['dach.heic', 'keller.heic', 'notiz.txt']) {
-      expect(banner).toHaveTextContent(name);
-    }
-    expect(banner).not.toHaveTextContent('flur.jpg');
-    await waitFor(() =>
-      expect(initMock.mock.calls.map(([, input]) => input.fileName).sort()).toEqual([
-        'flur.jpg',
-        'plan.pdf',
-      ]),
+  it('AC-832: a failed file stays until it is dismissed or its own new upload succeeds', async () => {
+    const failing = new Set(['dach.jpg', 'keller.jpg', 'flur.jpg']);
+    const succeed = initMock.getMockImplementation()!;
+    initMock.mockImplementation(async (projectId, input) =>
+      failing.has(input.fileName) ? refused('Fehler.') : succeed(projectId, input),
     );
-  });
-});
-
-describe('UploadCta — closed-enum label dropdown (AC-446)', () => {
-  it('renders a label selector populated with the document (non-photo) labels', async () => {
-    // The dropdown belongs to the document block — photos are hardcoded
-    // to `foto`, so `foto` is excluded from the picker. The remaining
-    // options are the closed enum minus `foto`.
     render(<UploadCta projectId="p-42" />);
-    await pickFile();
+    pick('photo', ...[...failing].map((name) => file(name, 'image/jpeg')));
+    const names = () =>
+      ['dach.jpg', 'keller.jpg', 'flur.jpg'].filter((name) =>
+        failedRows().some((row) => row.textContent?.includes(name)),
+      );
+    await waitFor(() => expect(names()).toEqual(['dach.jpg', 'keller.jpg', 'flur.jpg']));
 
-    const select = (await screen.findByTestId('upload-label-select')) as HTMLSelectElement;
-    const optionValues = Array.from(select.options).map((o) => o.value);
-    const expected = ATTACHMENT_LABELS.map((l) => l.value).filter((v) => v !== 'foto');
-    expect(new Set(optionValues)).toEqual(new Set(expected));
-  });
+    failing.delete('keller.jpg');
+    await userEvent.click(
+      within(await failedRow('keller.jpg')).getByRole('button', { name: 'Erneut versuchen' }),
+    );
+    expect(Object.keys(await uploaded(1))).toEqual(['keller.jpg']);
+    await waitFor(() => expect(names()).toEqual(['dach.jpg', 'flur.jpg']));
 
-  it('does not expose a free-text input for the label', async () => {
-    // A free-text input for labels would let the user persist a value
-    // outside the closed catalog — the catalog is closed precisely to
-    // prevent that (see domain/attachments.ts and the [C] catalogue).
-    render(<UploadCta projectId="p-42" />);
-    await pickFile();
-
-    expect(screen.queryByTestId('upload-label-input')).not.toBeInTheDocument();
+    await userEvent.click(
+      within(await failedRow('dach.jpg')).getByRole('button', { name: 'Verwerfen' }),
+    );
+    expect(names()).toEqual(['flur.jpg']);
   });
 });

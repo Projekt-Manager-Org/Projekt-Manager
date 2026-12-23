@@ -344,8 +344,8 @@ export function bulkLimitExceeded(details: BulkLimitDetails): AppError {
  * `wrappedDek` (or `wrappedThumbDek` for thumbnail variant), or when
  * the row's envelope was wrapped to a different recipient than the
  * currently-loaded binary identity (partial key rotation). The SW
- * translates the code to the AC-244 "Schlüssel nicht verfügbar"
- * placeholder render path. A wholesale "identity not loaded" failure
+ * translates the code to the "Schlüssel nicht verfügbar"
+ * placeholder (AC-436). A wholesale "identity not loaded" failure
  * is a different surface (500 SERVER_ERROR — the boot probe blocks
  * startup, so it should never reach a live request).
  */

@@ -6,9 +6,9 @@ import { SEED_USERS } from '../src/test/seedAssumptions';
 /**
  * E2E — app-shell live activity dock (docs/spec/verification.md §15.32):
  *
- *   - AC-317 — while expanded, an audit entry from another session appears
+ *   - AC-833 — while expanded, an audit entry from another session appears
  *     within 2 seconds. The multi-session "always-open observer" mirrors
- *     `storage-usage-multi-user.spec.ts`: a long-lived office context plus
+ *     `attachment-lifecycle-multi-user.spec.ts`: a long-lived office context plus
  *     a one-shot owner request context, gated by `expect.poll`.
  *   - AC-634 (starts collapsed), AC-635 (state survives view switches),
  *     AC-636 (absent on phones), AC-637 (full readable feed, not the
@@ -30,16 +30,16 @@ import { SEED_USERS } from '../src/test/seedAssumptions';
  * load a pre-authenticated storage state (e2e/auth.setup.ts) — no per-test
  * login, so the suite does not burn the dev-mode login rate limit.
  *
- * Runs under `chromium-mutating`: the AC-317 arm commits audit rows
+ * Runs under `chromium-mutating`: the AC-833 arm commits audit rows
  * (notification rule + project + assignment) that persist, so it must
  * serialize after the read-only specs. The `MUTATING_TESTS` regex in
  * `playwright.config.ts` matches `activity-dock`.
  */
 
 /**
- * AC-317 propagation budget — the dock must reflect a cross-session audit
+ * AC-833 propagation budget — the dock must reflect a cross-session audit
  * commit within this window, driven by the `audit_changed` SSE frame.
- * The 2 s poll timeout is the contractual gate (parity with storage usage and AC-277):
+ * The 2 s poll timeout is the contractual gate (parity with the other AC-833 specs):
  * it resolves on the first refetch after the frame lands, and a regression
  * to a slow path (long-poll, 30 s reconnect) surfaces as a timeout here.
  */
@@ -84,7 +84,7 @@ async function resolveUserId(context: BrowserContext, username: string): Promise
   return match.id;
 }
 
-test.describe('AC-317: activity dock reflects a cross-session audit commit within 2s while expanded', () => {
+test.describe('AC-833: activity dock reflects a cross-session audit commit within 2s while expanded', () => {
   let officeContext: BrowserContext;
   let officePage: Page;
   /**
@@ -117,7 +117,7 @@ test.describe('AC-317: activity dock reflects a cross-session audit commit withi
     browser,
   }) => {
     // The office observer parks on /kanban and EXPANDS the dock. The whole
-    // point of AC-317 is "without manual refresh" — after this initial
+    // point of AC-833 is "without manual refresh" — after this initial
     // mount + expand, the new-row assertion is allowed to consume only the
     // SSE-driven refetch; no goto / reload / visibilitychange on the
     // observer below.
@@ -142,7 +142,7 @@ test.describe('AC-317: activity dock reflects a cross-session audit commit withi
     // mutation surfaces. The rule posted below dates from when the dock was
     // recipient-scoped; it is no longer needed for visibility and is kept
     // so this flow stays unchanged. All writes come from the owner
-    // session, distinct from the office observer — AC-317's "another
+    // session, distinct from the office observer — AC-833's "another
     // session".
     const ownerContext = await browser.newContext({ storageState: STORAGE_STATES.owner });
     try {
@@ -163,15 +163,15 @@ test.describe('AC-317: activity dock reflects a cross-session audit commit withi
       createdRuleId = (await ruleRes.json()).id as string;
 
       const custRes = await ownerContext.request.post('/api/customers', {
-        data: { name: `AC-317 dock fixture ${Date.now()}` },
+        data: { name: `AC-833 dock fixture ${Date.now()}` },
       });
       expect(custRes.ok(), `customer POST failed: ${custRes.status()}`).toBe(true);
       const customerId = (await custRes.json()).id as string;
 
       const projRes = await ownerContext.request.post('/api/projects', {
         data: {
-          number: `AC317-${Date.now()}`,
-          title: 'AC-317 dock fixture',
+          number: `DOCK-${Date.now()}`,
+          title: 'AC-833 dock fixture',
           customerId,
         },
       });
@@ -191,7 +191,7 @@ test.describe('AC-317: activity dock reflects a cross-session audit commit withi
       await ownerContext.close();
     }
 
-    // The AC-317 gate: a NEW row appears in the expanded dock within the
+    // The AC-833 gate: a NEW row appears in the expanded dock within the
     // propagation budget, driven solely by the `audit_changed` SSE frame +
     // the dock's refetch. The poll resolves on the first refetch after the
     // frame lands; a timeout means the realtime path regressed.
@@ -205,7 +205,7 @@ test.describe('AC-317: activity dock reflects a cross-session audit commit withi
         },
         {
           message:
-            'expanded activity dock did not surface the cross-session audit row within the AC-317 budget',
+            'expanded activity dock did not surface the cross-session audit row within the AC-833 budget',
           timeout: SSE_PROPAGATION_TIMEOUT_MS,
         },
       )

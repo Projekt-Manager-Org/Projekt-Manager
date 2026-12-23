@@ -150,12 +150,12 @@ export function App() {
     }
   }, [authUser]);
 
-  // Cross-cutting `project_changed` SSE subscription (ADR-0025,
-  // AC-277). Auth-gated: opening `/api/events` before the
-  // session cookie is set yields 401, and the client's recovery would
-  // read that as an expired session. The cleanup runs on logout
-  // (authUser → null) so the server-side connection is released
-  // promptly instead of waiting for the heartbeat re-validation tick.
+  // Cross-cutting `project_changed` SSE subscription (ADR-0025, AC-833).
+  // Auth-gated: opening `/api/events` before the session cookie is set
+  // yields 401, and the client's recovery would read that as an expired
+  // session. The cleanup runs on logout (authUser → null) so the
+  // server-side connection is released promptly instead of waiting for
+  // the heartbeat re-validation tick.
   useEffect(() => {
     if (!authUser) return;
     return subscribeProjectStoresToSse();
@@ -166,11 +166,11 @@ export function App() {
     return subscribeInvoiceStoreToSse();
   }, [authUser]);
 
-  // Cross-cutting `attachment_changed` SSE subscription (ADR-0025,
-  // AC-337). Same auth-gated lifecycle as the
-  // project / invoice subscriptions above — refreshes the per-project
-  // attachment caches so an always-open gallery / Papierkorb reflects
-  // another user's add / hide / restore / purge (#237).
+  // Cross-cutting `attachment_changed` SSE subscription (ADR-0025, AC-833).
+  // Same auth-gated lifecycle as the project / invoice subscriptions
+  // above — refreshes the per-project attachment caches so an always-open
+  // gallery / Papierkorb reflects another user's add / hide / restore /
+  // purge (#237).
   useEffect(() => {
     if (!authUser) return;
     return subscribeAttachmentStoreToSse();
@@ -222,7 +222,7 @@ export function App() {
           )}
           {viewContent}
         </main>
-        {/* App-shell activity dock (AC-317/318/319). Mounted as a shell
+        {/* App-shell activity dock. Mounted as a shell
             sibling — not inside the routed `<main>` — so a view switch
             does not remount it and its collapse state persists across
             navigation (AC-635). Gated to `audit:read` holders internally. */}

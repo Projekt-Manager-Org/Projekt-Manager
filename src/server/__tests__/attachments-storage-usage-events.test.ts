@@ -2,10 +2,10 @@
  * API integration tests — `storage_usage_changed` emission per call site
  * (issue #171, ADR-0025).
  *
- * The emit half of AC-450 (open sessions show a changed storage total):
- * each emitter sends exactly one `storage_usage_changed` event
- * post-commit to a subscribed `/api/events` connection. Regression
- * guard, not AC-450: a tx that aborts emits nothing.
+ * Each emitter sends exactly one `storage_usage_changed` event post-commit
+ * to a subscribed `/api/events` connection; a tx that aborts emits nothing.
+ * A forgotten event leaves views stale, and the e2e tests of AC-833 use only
+ * a few of the operations.
  *
  * Emitters under test:
  *
@@ -46,16 +46,6 @@
  * `attachments-storage-usage.test.ts`'s job. This file pins ONLY the
  * SSE emission side: "did the event reach the bus, and only after the
  * tx committed".
- *
- * Pre-impl red state: the bus module + the AttachmentService / reaper
- * emission wiring don't exist yet, so:
- *   - `import('../sse/bus.js')` surfaces MODULE_NOT_FOUND per test.
- *   - Even if the bus existed, `completeUpload` / `hideAttachment` /
- *     `restoreAttachment` / both reapers wouldn't call `broadcast`.
- *   - The "no event on abort" arm passes only because the bus throws
- *     at import — once the bus lands but emission is wired BEFORE the
- *     tx commits (a regression), the abort arm flips red and pins the
- *     post-commit ordering. ACBS-clean.
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -314,7 +304,7 @@ async function seedPendingBackdated(
 // Tests.
 // ---------------------------------------------------------------------
 
-describe('storage_usage_changed emission per call site (AC-450)', () => {
+describe('storage_usage_changed emission per call site (#171)', () => {
   let ownerToken: string;
   let db: Database;
   let pool: ReturnType<typeof createDatabase>['pool'];
@@ -335,7 +325,7 @@ describe('storage_usage_changed emission per call site (AC-450)', () => {
   // -------------------------------------------------------------------
   // (1) AttachmentService.completeUpload — pending → ready.
   // -------------------------------------------------------------------
-  describe('AC-450: AttachmentService.completeUpload (pending → ready) emits exactly one event', () => {
+  describe('AttachmentService.completeUpload (pending → ready) emits exactly one event', () => {
     it('a subscribed connection observes one storage_usage_changed event after a successful complete', async () => {
       const bus = await loadBus();
       const conn = subscribeFake(bus);
@@ -370,7 +360,7 @@ describe('storage_usage_changed emission per call site (AC-450)', () => {
   // -------------------------------------------------------------------
   // (2) AttachmentService.hideAttachment — ready → hidden.
   // -------------------------------------------------------------------
-  describe('AC-450: AttachmentService.hideAttachment (ready → hidden) emits exactly one event', () => {
+  describe('AttachmentService.hideAttachment (ready → hidden) emits exactly one event', () => {
     it('a subscribed connection observes one storage_usage_changed event after a successful hide', async () => {
       const bus = await loadBus();
       const projectId = await projectIdAny(ownerToken);
@@ -399,7 +389,7 @@ describe('storage_usage_changed emission per call site (AC-450)', () => {
   // -------------------------------------------------------------------
   // (3) AttachmentService.restoreAttachment — hidden → ready.
   // -------------------------------------------------------------------
-  describe('AC-450: AttachmentService.restoreAttachment (hidden → ready) emits exactly one event', () => {
+  describe('AttachmentService.restoreAttachment (hidden → ready) emits exactly one event', () => {
     it('a subscribed connection observes one storage_usage_changed event after a successful restore', async () => {
       const bus = await loadBus();
       const projectId = await projectIdAny(ownerToken);
@@ -429,7 +419,7 @@ describe('storage_usage_changed emission per call site (AC-450)', () => {
   // deletes only `pending` rows, which contribute zero to every counter,
   // so emission would be wasted (data-model.md §5.14).
   // -------------------------------------------------------------------
-  describe('AC-450: attachment-hidden-reaper (hidden delete) emits exactly one event per purged row', () => {
+  describe('attachment-hidden-reaper (hidden delete) emits exactly one event per purged row', () => {
     it('a subscribed connection observes one storage_usage_changed event after each hidden delete', async () => {
       const bus = await loadBus();
       const runHiddenReaper = await loadHiddenReaper();
@@ -506,7 +496,7 @@ describe('storage_usage_changed emission per call site (AC-450)', () => {
   // counter-moving (zero attachments, or `pending`-only). Three arms
   // pin the trichotomy.
   // -------------------------------------------------------------------
-  describe('AC-450: ProjectCrudService.purgeProject (cascade) emits exactly one event when bytes moved', () => {
+  describe('ProjectCrudService.purgeProject (cascade) emits exactly one event when bytes moved', () => {
     it('a subscribed connection observes one storage_usage_changed event after a purge that cascades a ready attachment', async () => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
@@ -589,7 +579,7 @@ describe('storage_usage_changed emission per call site (AC-450)', () => {
   // when multiple archived projects are purged atomically — observers
   // refetch the global figure once per commit, not per project.
   // -------------------------------------------------------------------
-  describe('AC-450: CustomerService.deleteCustomer (cascade) emits exactly one event when bytes moved', () => {
+  describe('CustomerService.deleteCustomer (cascade) emits exactly one event when bytes moved', () => {
     it('a subscribed connection observes one event after deleting a customer whose archived project carried a ready attachment', async () => {
       const bus = await loadBus();
       const customerId = await createCustomer(ownerToken);

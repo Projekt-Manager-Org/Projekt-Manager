@@ -18,7 +18,7 @@ import { SYNTHETIC_ORIGIN_PREFIX } from '@/config/syntheticOrigin';
 
 export type AttachmentVariant = 'original' | 'thumbnail';
 
-/** Per-row outcome of a failed synthetic-origin load (AC-436, AC-244, AC-437). */
+/** Per-row outcome of a failed synthetic-origin load (AC-436). */
 export type AttachmentLoadError = 'object-absent' | 'key-unavailable' | 'load-failed';
 
 /** Response header carrying the SW's failure code (signal contract in `decryptHandler.ts`). */

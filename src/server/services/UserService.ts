@@ -197,7 +197,7 @@ export class UserService {
         },
       },
     );
-    // Post-commit: project reads carry assigned workers' display names (AC-277).
+    // Post-commit: project reads carry assigned workers' display names (AC-833).
     if (data.displayName !== undefined) emitProjectChanged();
     log.info({ userId: id }, 'user_updated');
     return user;
@@ -319,7 +319,7 @@ export class UserService {
       },
     );
 
-    // Post-commit: the FK cascade dropped the user's worker assignments (AC-559, AC-277).
+    // Post-commit: the FK cascade dropped the user's worker assignments (AC-559, AC-833).
     emitProjectChanged();
     log.info({ userId: id, actorId }, 'user_deleted');
   }

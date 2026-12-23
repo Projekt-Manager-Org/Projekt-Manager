@@ -30,7 +30,7 @@ test.use({ storageState: STORAGE_STATES.owner });
 const STALE_MESSAGE =
   'Inzwischen geändert. Die aktuelle Fassung wurde geladen – bitte erneut versuchen.';
 
-/** Budget for a `*_changed` SSE frame to reach the owner page (AC-277 parity). */
+/** Budget for a `*_changed` SSE frame to reach the owner page (AC-833 parity). */
 const SSE_PROPAGATION_TIMEOUT_MS = 2_000;
 
 const LINE = {

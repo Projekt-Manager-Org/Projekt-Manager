@@ -661,21 +661,6 @@ export interface AttachmentSignResponse {
 }
 
 /**
- * Download-URL response — ADR-0024. The server
- * unwraps `wrappedDek` (or `wrappedThumbDek` for the thumbnail variant)
- * per request and returns the raw 32-byte DEK as base64 alongside the
- * presigned-GET URL. The Service Worker fetches `url` and decrypts with
- * `dekMaterial`.
- */
-export interface AttachmentDownloadUrlResponse {
-  url: string;
-  expiresAt: string;
-  dekMaterial: string;
-  /** Envelope format of the stored object: 1 = ciphertext alone, 2 = header first. */
-  wrappedDekVersion: number;
-}
-
-/**
  * One row in a bulk-fetch response (server `BulkFetchEntry`).
  * Photos carry both the original and thumbnail triplet; binaries omit
  * the thumbnail fields. Ordered by request: the response array's
@@ -755,11 +740,6 @@ export const attachmentApi = {
     apiCall<Attachment>(`/api/projects/${projectId}/attachments/${attachmentId}/restore`, {
       method: 'POST',
     }),
-
-  downloadUrl: (projectId: string, attachmentId: string, variant: 'original' | 'thumbnail') =>
-    apiCall<AttachmentDownloadUrlResponse>(
-      `/api/projects/${projectId}/attachments/${attachmentId}/download-url` + toQuery({ variant }),
-    ),
 
   bulkFetch: (projectId: string, attachmentIds: string[]) =>
     apiCall<BulkFetchResponse>(`/api/projects/${projectId}/attachments/bulk-fetch`, {

@@ -1,8 +1,8 @@
 /**
  * Concurrent list-fetch correctness for `customerStore.fetchCustomers`,
  * `projectManagementStore.fetchProjects` and (item 2 only)
- * `invoiceListStore.fetch` / `fetchMore` (#1357) and the per-project and
- * per-invoice fetches (AC-337, AC-719):
+ * `invoiceListStore.fetch` / `fetchMore` (#1357), the per-project and
+ * per-invoice fetches (#1401) and the storage totals:
  *
  *   1. The store's current `search` / `sortBy` / `sortDir` (and the
  *      project-store's `showArchived` / `assignedWorkerIds` /
@@ -29,6 +29,7 @@ const invoicesByProjectMock = vi.fn();
 const invoiceByIdMock = vi.fn();
 const attachmentListMock = vi.fn();
 const trashListMock = vi.fn();
+const storageUsageMock = vi.fn();
 
 vi.mock('@/api/client', () => ({
   authApi: { me: vi.fn(), login: vi.fn(), logout: vi.fn() },
@@ -60,6 +61,7 @@ vi.mock('@/api/client', () => ({
     list: (...args: unknown[]) => attachmentListMock(...args),
     listTrash: (...args: unknown[]) => trashListMock(...args),
   },
+  storageUsageApi: { getGlobal: () => storageUsageMock() },
   workerApi: { list: vi.fn() },
   userApi: { list: vi.fn() },
 }));
@@ -70,6 +72,7 @@ const { useInvoiceListStore } = await import('@/state/invoiceListStore');
 const { useInvoiceStore } = await import('@/state/invoiceStore');
 const { useInvoiceDetailStore } = await import('@/state/invoiceDetailStore');
 const { useAttachmentStore } = await import('@/state/attachmentStore');
+const { useStorageUsageStore } = await import('@/state/storageUsageStore');
 
 beforeEach(() => {
   customerListMock.mockReset();
@@ -303,7 +306,7 @@ describe('#1357: invoiceListStore — drops superseded responses', () => {
   });
 });
 
-describe('per-project and per-invoice fetches: the newer answer stays', () => {
+describe('#1401: live refetches — the newer answer stays', () => {
   const rows = (id: string) => ({ ok: true, data: { data: [{ id }], total: 1 } });
   const FAILED = {
     ok: false,
@@ -320,7 +323,7 @@ describe('per-project and per-invoice fetches: the newer answer stays', () => {
 
   const cases = [
     {
-      name: 'AC-337: attachments of a project',
+      name: 'attachments of a project',
       mock: attachmentListMock,
       answer: rows,
       fetch: () => useAttachmentStore.getState().fetchForProject('p-1'),
@@ -328,7 +331,7 @@ describe('per-project and per-invoice fetches: the newer answer stays', () => {
       error: () => useAttachmentStore.getState().loadErrorByProject['p-1'],
     },
     {
-      name: 'AC-337: Papierkorb of a project',
+      name: 'Papierkorb of a project',
       mock: trashListMock,
       answer: rows,
       fetch: () => useAttachmentStore.getState().fetchTrashForProject('p-1'),
@@ -336,7 +339,7 @@ describe('per-project and per-invoice fetches: the newer answer stays', () => {
       error: () => undefined,
     },
     {
-      name: 'AC-719: invoices of a project',
+      name: 'invoices of a project',
       mock: invoicesByProjectMock,
       answer: rows,
       fetch: () => useInvoiceStore.getState().fetchByProject('p-1'),
@@ -344,13 +347,21 @@ describe('per-project and per-invoice fetches: the newer answer stays', () => {
       error: () => useInvoiceStore.getState().errorByProject['p-1'],
     },
     {
-      name: 'AC-719: one open invoice',
+      name: 'one open invoice',
       mock: invoiceByIdMock,
       // `cancellationOf` set: no second request for its Storno siblings.
       answer: (number: string) => ({ ok: true, data: { id: 'i-1', number, cancellationOf: 'o' } }),
       fetch: () => useInvoiceDetailStore.getState().fetch('i-1'),
       shown: () => [useInvoiceDetailStore.getState().byId['i-1'].number],
       error: () => useInvoiceDetailStore.getState().errorById['i-1'],
+    },
+    {
+      name: 'storage totals',
+      mock: storageUsageMock,
+      answer: (total: string) => ({ ok: true, data: total }),
+      fetch: () => useStorageUsageStore.getState().refresh(),
+      shown: () => [useStorageUsageStore.getState().data],
+      error: () => undefined,
     },
   ];
 

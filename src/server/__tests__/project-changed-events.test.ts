@@ -4,7 +4,8 @@
  *
  * Each project-mutation site emits exactly one `project_changed` event
  * post-commit to a subscribed `/api/events` connection (ARCHITECTURE.md
- * § Realtime Invalidation). A tx that aborts emits nothing; failure
+ * § Realtime Invalidation). A forgotten event leaves views stale, and the e2e
+ * tests of AC-833 use only a few of the operations. A tx that aborts emits nothing; failure
  * isolation, post-commit and tx-abort are pinned narrowly here (the broad
  * bus-level isolation lives in `attachments-sse-bus.test.ts`).
  *

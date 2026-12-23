@@ -7,12 +7,12 @@
  * and serves plaintext bytes. The component never calls `download-url`
  * itself — that is the SW's job (AC-416).
  *
- * Failure-mode placeholders, distinguished by the `data-sw-error-code`
+ * Failure-mode placeholders (AC-436), distinguished by the `data-sw-error-code`
  * header of the SW's response:
- *   - `OBJECT_ABSENT` → AC-436 `"Datei fehlt"`
- *   - `DEK_UNWRAP_FAILED` → AC-244 `"Schlüssel nicht verfügbar"`
+ *   - `OBJECT_ABSENT` → `"Datei fehlt"`
+ *   - `DEK_UNWRAP_FAILED` → `"Schlüssel nicht verfügbar"`
  *   - no code (SW not controlling the page, generic SW failure) →
- *     AC-437 `"Datei konnte nicht geladen werden"`
+ *     `"Datei konnte nicht geladen werden"`
  *
  * List fetching goes through the attachment store; this component is a
  * thin renderer.
@@ -41,9 +41,9 @@ interface PhotoGalleryProps {
 type RowError = AttachmentLoadError;
 
 /**
- * The placeholder that replaces a thumbnail; delete stays available on each
- * (AC-436, AC-244, AC-437). `load-failed` is no verdict: `controllerchange`
- * or the next mount re-probes.
+ * The placeholder that replaces a thumbnail (AC-436); delete stays available
+ * on each. `load-failed` is no verdict: `controllerchange` or the next mount
+ * re-probes.
  */
 const PLACEHOLDERS: Record<RowError, { label: string; testIdPrefix: string }> = {
   'object-absent': { label: STRINGS.attachments.fileMissing, testIdPrefix: 'photo-missing' },

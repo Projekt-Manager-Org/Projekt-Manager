@@ -259,7 +259,7 @@ async function shrinkUntilUnderCap(
     last = out;
   }
   // No attempt fits: the store's post-pipeline cap check blocks the last
-  // one with "Datei zu groß", without retry (AC-405).
+  // one with "Datei zu groß" (AC-831).
   return last;
 }
 

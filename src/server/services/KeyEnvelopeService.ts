@@ -21,8 +21,8 @@
  * unwrap-side fault — a key not in the loaded keyring, corrupted
  * envelope bytes (AEAD verify), structurally-invalid input (header
  * parse). The caller need not distinguish these — the route layer
- * surfaces `DEK_UNWRAP_FAILED` 422 on download-url and the SW renders the AC-244 "Schlüssel
- * nicht verfügbar" placeholder. `wrap` failures throw the underlying
+ * surfaces `DEK_UNWRAP_FAILED` 422 on download-url and the SW renders the "Schlüssel
+ * nicht verfügbar" placeholder (AC-436). `wrap` failures throw the underlying
  * error (operator-side condition: missing recipient, broken `age`
  * binary, malformed identity file); they're not part of the per-row
  * 422 surface.

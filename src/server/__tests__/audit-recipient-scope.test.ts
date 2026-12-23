@@ -331,7 +331,7 @@ describe('GET /api/audit recipientScope (AC-660)', () => {
   // completed upload writes an `attachment:add` row on entity_type
   // 'attachment'; with a rule targeting office for
   // `project.attachment_added`, office's scoped feed must include that
-  // row — it is the row the activity dock (AC-317) surfaces live. A
+  // row — it is the row the activity dock (AC-833) surfaces live. A
   // missing CASE arm drops it (fails closed), so the dock would never
   // show file uploads.
   it('includes a completed upload attachment:add row for a configured recipient', async () => {

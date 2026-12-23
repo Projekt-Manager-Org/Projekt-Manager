@@ -1,7 +1,7 @@
 /**
- * ZIP download of a project's attachments — all or a selection (AC-804):
- * bulk-download requests within the caps, each file fetched, decrypted
- * and streamed into one archive, handed to the browser as a download.
+ * ZIP download of a project's attachments: distinct names (AC-805), missing
+ * files (AC-801), failures (AC-806, AC-418). That the browser saves the
+ * content as uploaded (AC-804) is `e2e/attachment-zip.spec.ts`.
  *
  * The save step (`saveStreamAsDownload`) is mocked: the test reads the
  * archive stream it receives, as the browser would. A stream that
@@ -153,33 +153,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('downloadAttachmentsZip — one archive of any size (AC-804)', () => {
-  it('delivers every file as uploaded across requests within the file cap, as one download', async () => {
-    const { bulkDownloadMaxFiles } = ATTACHMENT_CONFIG;
-    // More than three requests' worth. The byte cap cannot bind here — 20
-    // files under the 1 MB per-file cap stay within 20 MB; the splitter's
-    // own test covers it.
-    const files: StoredFile[] = Array.from({ length: 3 * bulkDownloadMaxFiles + 5 }, (_, i) => ({
-      id: `att-${i}`,
-      fileName: `datei-${i}.pdf`,
-      content: crypto.getRandomValues(new Uint8Array(1 + ((i * 977) % 4096))),
-    }));
-    const { attachments } = await store(files);
-
-    await downloadAttachmentsZip('proj-1', attachments, BUNDLE);
-
-    expect(saveMock).toHaveBeenCalledTimes(1);
-    expect(saveMock.mock.calls[0]![1]).toBe(BUNDLE);
-    for (const [, ids] of bulkFetchMock.mock.calls) {
-      expect(ids.length).toBeLessThanOrEqual(bulkDownloadMaxFiles);
-    }
-    const archive = await archiveOf();
-    expect(Object.keys(archive).sort()).toEqual(files.map((f) => f.fileName).sort());
-    for (const f of files) expect(archive[f.fileName]).toEqual(f.content);
-    expect(toasts()).toEqual([]);
-  });
-
-  it('starts the download while later files are still being fetched', async () => {
+describe('downloadAttachmentsZip', () => {
+  it('#1307: starts the download while later files are still being fetched', async () => {
     // A download that waits for every file first holds the whole archive
     // in memory (ADR-0024 § Bulk download: one in-flight file).
     const files: StoredFile[] = Array.from({ length: 3 }, (_, i) => ({
@@ -208,39 +183,6 @@ describe('downloadAttachmentsZip — one archive of any size (AC-804)', () => {
     release();
     while (!(await reader.read()).done);
     await done;
-  });
-
-  it('AC-416: decrypts a version-2 body: the ciphertext after its envelope header', async () => {
-    const dek = generateDek();
-    const ciphertext = await encryptBlob(text('v2 cargo'), dek);
-    const envelope = text('age-encryption.org/v1\n-> mlkem768x25519 stub\n');
-    const body = new Uint8Array(4 + envelope.byteLength + ciphertext.byteLength);
-    new DataView(body.buffer).setUint32(0, envelope.byteLength, false);
-    body.set(envelope, 4);
-    body.set(ciphertext, 4 + envelope.byteLength);
-    bulkFetchMock.mockResolvedValue({
-      ok: true,
-      data: {
-        data: [
-          {
-            attachmentId: 'att-1',
-            originalUrl: 'https://storage/att-1.ct',
-            originalDekMaterial: encodeDekMaterial(dek),
-            wrappedDekVersion: 2,
-            ciphertextSizeBytes: body.byteLength,
-          },
-        ],
-      },
-    });
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body.slice(0).buffer));
-
-    await downloadAttachmentsZip(
-      'proj-1',
-      [attachmentOf({ id: 'att-1', fileName: 'v2.txt', content: body })],
-      BUNDLE,
-    );
-
-    expect(new TextDecoder().decode((await archiveOf())['v2.txt'])).toBe('v2 cargo');
   });
 });
 
@@ -377,21 +319,28 @@ const neverComplete = async () => {
   expect(result === 'not started' || !result.ok).toBe(true);
 };
 
-describe('downloadAttachmentsZip — a failed download is never a complete archive (AC-806)', () => {
-  it.each(FAILURES)('%s, partway: the download ends as failed', async (kind) => {
-    const { attachments } = await storeWithFailure(kind);
+describe('downloadAttachmentsZip — a failed download', () => {
+  it.each(FAILURES.flatMap((kind) => [LATE, 0].map((at) => [kind, at] as const)))(
+    'AC-806: %s at file %i leaves no complete archive and shows a German message',
+    async (kind, at) => {
+      const { attachments } = await storeWithFailure(kind, at);
+
+      await downloadAttachmentsZip('proj-1', attachments, BUNDLE);
+
+      await neverComplete();
+      expect(toasts().map((t) => [t.kind, t.message])).toEqual([
+        ['error', STRINGS.attachments.zipDownloadFailed],
+      ]);
+    },
+  );
+
+  it('AC-806: a download the browser does not take over shows the message too', async () => {
+    const { attachments } = await store([{ id: 'att-1', fileName: 'a.pdf', content: text('a') }]);
+    saveMock.mockRejectedValue(new Error('page is not Service-Worker-controlled'));
 
     await downloadAttachmentsZip('proj-1', attachments, BUNDLE);
 
-    expect(await outcome()).toMatchObject({ ok: false });
-  });
-
-  it.each(FAILURES)('%s, on the first file: no complete archive', async (kind) => {
-    const { attachments } = await storeWithFailure(kind, 0);
-
-    await downloadAttachmentsZip('proj-1', attachments, BUNDLE);
-
-    await neverComplete();
+    expect(toasts().map((t) => t.message)).toEqual([STRINGS.attachments.zipDownloadFailed]);
   });
 
   it('AC-418: a body of unknown format version leaves no complete archive', async () => {
@@ -421,21 +370,6 @@ describe('downloadAttachmentsZip — a failed download is never a complete archi
 
     await neverComplete();
   });
-});
-
-describe('downloadAttachmentsZip — a failed download shows a German message (AC-807)', () => {
-  it.each(FAILURES.flatMap((kind) => [LATE, 0].map((at) => [kind, at] as const)))(
-    '%s at file %i: shows the ZIP failure message',
-    async (kind, at) => {
-      const { attachments } = await storeWithFailure(kind, at);
-
-      await downloadAttachmentsZip('proj-1', attachments, BUNDLE);
-
-      expect(toasts().map((t) => [t.kind, t.message])).toEqual([
-        ['error', STRINGS.attachments.zipDownloadFailed],
-      ]);
-    },
-  );
 
   it('shows no message when the user cancels the download', async () => {
     const files: StoredFile[] = Array.from({ length: LATE }, (_, i) => ({
