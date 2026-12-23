@@ -26,6 +26,8 @@
  * no number is marked and not saved. The notation itself is pinned in
  * `src/ui/utils/__tests__/decimalInput.test.ts`.
  *
+ * AC-683: a new draft starts with the company profile's default tax mode.
+ *
  * AC-757: the draft form and the cancel dialog are locked while their
  * request is in flight.
  *
@@ -41,12 +43,14 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
 import type { ApiResult, InvoiceCancelResult } from '@/api/client';
 import type { Customer, Project } from '@/domain/types';
-import type { Invoice } from '@/domain/invoice';
+import type { CompanyProfile, Invoice, TaxMode } from '@/domain/invoice';
 import { STRINGS } from '@/config/strings';
 import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 type InvoiceListResult = ApiResult<{ data: Invoice[]; total: number }>;
 const listByProjectMock = vi.fn<(projectId: string) => Promise<InvoiceListResult>>();
+
+const getProfileMock = vi.fn<() => Promise<ApiResult<CompanyProfile>>>();
 
 vi.mock('@/api/client', async (importActual) => {
   const actual = (await importActual()) as Record<string, unknown>;
@@ -64,6 +68,10 @@ vi.mock('@/api/client', async (importActual) => {
       cancel: vi.fn(),
       pdfUrl: (id: string) => `/api/invoices/${id}/pdf`,
     },
+    companyProfileApi: {
+      get: () => getProfileMock(),
+      put: vi.fn(),
+    },
     authApi: {
       login: vi.fn(),
       logout: vi.fn(),
@@ -76,6 +84,7 @@ const { InvoiceSection } = await import('@/ui/detail/invoice/InvoiceSection');
 const { ConfirmDialog } = await import('@/ui/common/ConfirmDialog');
 const { invoicesApi } = await import('@/api/client');
 const { useAuthStore } = await import('@/state/authStore');
+const { useCompanyProfileStore } = await import('@/state/companyProfileStore');
 const { useInvoiceStore } = await import('@/state/invoiceStore');
 const { useProjectStore } = await import('@/state/projectStore');
 
@@ -170,6 +179,23 @@ function makeDraft(overrides: Partial<Invoice> = {}): Invoice {
   };
 }
 
+function makeProfile(defaultTaxMode: TaxMode): CompanyProfile {
+  return {
+    id: 'profile-1',
+    companyName: 'Test GmbH',
+    address: { street: 'Hauptstr. 1', zip: '10115', city: 'Berlin' },
+    taxId: '12/345/67890',
+    ustId: 'DE123456789',
+    iban: null,
+    accentColor: null,
+    footerText: null,
+    defaultTaxMode,
+    version: 1,
+    updatedAt: '2026-04-01T00:00:00Z',
+    updatedBy: null,
+  };
+}
+
 function setAuthUser(roles: string[]): void {
   useAuthStore.setState({
     authUser: {
@@ -197,6 +223,9 @@ function LocationProbe() {
 }
 
 beforeEach(() => {
+  getProfileMock.mockReset();
+  getProfileMock.mockResolvedValue({ ok: true, data: makeProfile('standard') });
+  useCompanyProfileStore.setState({ data: null });
   listByProjectMock.mockReset();
   listByProjectMock.mockResolvedValue({ ok: true, data: { data: [makeDraft()], total: 1 } });
   setAuthUser(['owner']);
@@ -538,6 +567,50 @@ describe('InvoiceSection — recipient USt-IdNr.', () => {
     await screen.findByTestId('invoice-form');
 
     expect(ustIdInput()).toHaveValue('DE555555555');
+  });
+});
+
+describe('AC-683: InvoiceSection — tax mode of a new draft', () => {
+  const taxMode = () => screen.getByTestId('invoice-tax-mode-select');
+  const sent = () => vi.mocked(invoicesApi.createDraft).mock.calls[0]![1].taxMode;
+
+  async function openNewDraft() {
+    vi.mocked(invoicesApi.createDraft).mockReset();
+    vi.mocked(invoicesApi.createDraft).mockResolvedValue({ ok: true, data: makeDraft() });
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-draft-create'));
+  }
+  async function save() {
+    await userEvent.type(screen.getByTestId('invoice-line-description-input'), 'Anstrich');
+    await userEvent.type(screen.getByTestId('invoice-line-unit-price-input'), '100');
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+    await waitFor(() => expect(invoicesApi.createDraft).toHaveBeenCalledTimes(1));
+  }
+
+  it("shows and sends the company profile's default", async () => {
+    getProfileMock.mockResolvedValue({ ok: true, data: makeProfile('reverse_charge') });
+    await openNewDraft();
+    await waitFor(() => expect(taxMode()).toHaveValue('reverse_charge'));
+    await save();
+    expect(sent()).toBe('reverse_charge');
+  });
+
+  it("sends the user's choice instead of the default", async () => {
+    getProfileMock.mockResolvedValue({ ok: true, data: makeProfile('reverse_charge') });
+    await openNewDraft();
+    await waitFor(() => expect(taxMode()).toHaveValue('reverse_charge'));
+    await userEvent.selectOptions(taxMode(), 'standard');
+    await save();
+    expect(sent()).toBe('standard');
+  });
+
+  it('leaves the mode to the server while the default is unknown, and says so', async () => {
+    getProfileMock.mockReturnValue(new Promise(() => {}));
+    await openNewDraft();
+    expect(taxMode()).toHaveDisplayValue('Standard-Steuermodus');
+    expect(screen.getByTestId('invoice-totals-gross')).toHaveTextContent('—');
+    await save();
+    expect(sent()).toBeUndefined();
   });
 });
 

@@ -25,7 +25,7 @@
  * write (AC-685).
  */
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
 import {
   TAX_MODES,
@@ -43,6 +43,7 @@ import { formatCurrencyDE } from '@/domain/dateFormat';
 import { useInFlight } from '@/hooks/useInFlight';
 import { LockFieldset } from '@/ui/common/LockFieldset';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
+import { useCompanyProfileStore } from '@/state/companyProfileStore';
 import { useInvoiceStore } from '@/state/invoiceStore';
 import { decimalInputValue, parseDecimalInput } from '@/ui/utils/decimalInput';
 import { dateInputValue } from '../dateInputValue';
@@ -190,7 +191,17 @@ export function InvoiceDraftForm({
   );
   const prefilledRecipient = useRef(recipient);
   const [lines, setLines] = useState<LineDraft[]>(draft ? linesFromInvoice(draft) : [emptyLine()]);
-  const [taxMode, setTaxMode] = useState<TaxMode>(draft?.taxMode ?? 'standard');
+  // A new draft follows the company's default until the user picks a mode
+  // (AC-683). While that default is not loaded, the form says so, shows no
+  // totals, and the create leaves the mode to the server.
+  const defaultTaxMode = useCompanyProfileStore((s) => s.data?.defaultTaxMode);
+  const fetchProfile = useCompanyProfileStore((s) => s.fetch);
+  const isNewDraft = draft === null;
+  useEffect(() => {
+    if (isNewDraft) void fetchProfile();
+  }, [isNewDraft, fetchProfile]);
+  const [chosenTaxMode, setTaxMode] = useState<TaxMode | undefined>(draft?.taxMode);
+  const taxMode = chosenTaxMode ?? defaultTaxMode;
   const [performanceDate, setPerformanceDate] = useState<string>(
     dateInputValue(draft?.performanceDate ?? defaultPerformanceDate),
   );
@@ -223,16 +234,16 @@ export function InvoiceDraftForm({
   // §8.16.2). The server derives them on every write (AC-685) and
   // remains authoritative.
   // `null` while a typed value is no number (AC-822) or a total overflows a
-  // double; the server rejects the latter.
+  // double (the server rejects the latter), or while the tax mode is unknown.
   const previewTotals = useMemo(() => {
     const derived = toWireLines(lines)?.map(deriveInvoiceLine);
-    if (!derived) return null;
+    if (!derived || !taxMode) return null;
     if (!derived.every((l) => Number.isFinite(l.lineTotal))) return null;
     const totals = computeInvoiceTotals(derived, taxMode);
     return invoiceTotalsAreFinite(totals) ? totals : null;
   }, [lines, taxMode]);
 
-  const allowedRates = taxRatesFor(taxMode);
+  const allowedRates = taxRatesFor(taxMode ?? 'standard');
   const rateInvalid = (line: { taxRate: string }) => !allowedRates.includes(Number(line.taxRate));
   // A line keeps a rate the mode does not allow until the user picks one.
   const rateOptions = (line: { taxRate: string }) => [
@@ -520,10 +531,11 @@ export function InvoiceDraftForm({
                 <select
                   id="invoice-tax-mode"
                   className={styles.formSelect}
-                  value={taxMode}
+                  value={taxMode ?? ''}
                   onChange={(e) => setTaxMode(e.target.value as TaxMode)}
                   data-testid="invoice-tax-mode-select"
                 >
+                  {!taxMode && <option value="">{STRINGS.companyProfile.defaultTaxMode}</option>}
                   {TAX_MODES.map((mode) => (
                     <option key={mode} value={mode}>
                       {labelForTaxMode(mode, {
