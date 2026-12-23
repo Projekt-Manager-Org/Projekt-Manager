@@ -2,10 +2,9 @@
  * Human-readable PDF body for ZUGFeRD EN 16931 invoices (ADR-0026
  * §E-invoice format, AC-693).
  *
- * Layout: a single A4 page with header (issuer), recipient block,
- * line-item table, totals block, and a footer carrying the statutory
- * tax-mode boilerplate. Multi-page support spills the line table into
- * additional pages while keeping the totals + footer on the last page.
+ * Layout, on as many A4 pages as it takes: header (issuer), recipient
+ * block, line-item table, totals block, the statutory tax-mode
+ * boilerplate and the company's footer text.
  * The fonts in use are @cantoo/pdf-lib's standard 14 (Helvetica + Helvetica-
  * Bold + Helvetica-Oblique) — no fontkit dependency, no embedded fonts.
  * They cover Windows-1252 only; @cantoo/pdf-lib prints `?` for any other
@@ -81,6 +80,11 @@ const COL_RIGHT = PAGE_WIDTH - MARGIN_RIGHT;
 const LOGO_MAX_WIDTH = 140;
 const LOGO_MAX_HEIGHT = 42;
 const LOGO_GAP_BELOW = 10;
+
+// The issuer block takes at most half the width, the recipient block the
+// rest: long names wrap instead of running into each other.
+const HEADER_GAP = 20;
+const ISSUER_MAX_WIDTH = (CONTENT_WIDTH - HEADER_GAP) / 2;
 
 /**
  * Line-item table column layout. All numeric columns (`menge`, `einzelpreis`,
@@ -338,6 +342,7 @@ export async function drawInvoicePdf(
   // unusable is the normal case for a default install and draws nothing.
   const issuerRightX = PAGE_WIDTH - MARGIN_RIGHT;
   let issuerY = PAGE_HEIGHT - MARGIN_TOP;
+  let issuerWidth = 0;
   const logo = loadBrandLogo();
   // `loadBrandLogo` sniffs only the PNG signature / JPEG SOI marker; the
   // rest of the file is parsed here, inside pdf-lib, which throws on a
@@ -363,6 +368,7 @@ export async function drawInvoicePdf(
       height: drawHeight,
     });
     issuerY -= drawHeight + LOGO_GAP_BELOW;
+    issuerWidth = drawWidth;
   }
 
   // ----- Issuer block (top-right) -----
@@ -374,8 +380,11 @@ export async function drawInvoicePdf(
   ];
   if (invoice.issuer.ustId) issuerLines.push(`USt-IdNr.: ${invoice.issuer.ustId}`);
   if (invoice.issuer.iban) issuerLines.push(`IBAN: ${invoice.issuer.iban}`);
-  for (const line of issuerLines) {
+  for (const line of issuerLines.flatMap((text) =>
+    wrapTextToWidth(text, font, FONT_SIZE_BODY, ISSUER_MAX_WIDTH),
+  )) {
     const width = font.widthOfTextAtSize(line, FONT_SIZE_BODY);
+    issuerWidth = Math.max(issuerWidth, width);
     cursor.page.drawText(line, {
       x: issuerRightX - width,
       y: issuerY,
@@ -393,37 +402,25 @@ export async function drawInvoicePdf(
     font: fontOblique,
   });
   cursor.y -= LINE_HEIGHT;
-  cursor.page.drawText(invoice.recipient.name, {
-    x: COL_LEFT,
-    y: cursor.y,
-    size: FONT_SIZE_BODY,
-    font: fontBold,
-  });
-  cursor.y -= LINE_HEIGHT;
+  const recipientLines: [string, PDFFont][] = [[invoice.recipient.name, fontBold]];
   if (invoice.recipient.address) {
-    cursor.page.drawText(invoice.recipient.address.street, {
-      x: COL_LEFT,
-      y: cursor.y,
-      size: FONT_SIZE_BODY,
-      font,
-    });
-    cursor.y -= LINE_HEIGHT;
-    cursor.page.drawText(`${invoice.recipient.address.zip} ${invoice.recipient.address.city}`, {
-      x: COL_LEFT,
-      y: cursor.y,
-      size: FONT_SIZE_BODY,
-      font,
-    });
-    cursor.y -= LINE_HEIGHT;
+    const { street, zip, city } = invoice.recipient.address;
+    recipientLines.push([street, font], [`${zip} ${city}`, font]);
   }
   if (invoice.recipient.ustId) {
-    cursor.page.drawText(`USt-IdNr.: ${invoice.recipient.ustId}`, {
-      x: COL_LEFT,
-      y: cursor.y,
-      size: FONT_SIZE_BODY,
-      font,
-    });
-    cursor.y -= LINE_HEIGHT;
+    recipientLines.push([`USt-IdNr.: ${invoice.recipient.ustId}`, font]);
+  }
+  const recipientMaxWidth = CONTENT_WIDTH - HEADER_GAP - issuerWidth;
+  for (const [text, lineFont] of recipientLines) {
+    for (const line of wrapTextToWidth(text, lineFont, FONT_SIZE_BODY, recipientMaxWidth)) {
+      cursor.page.drawText(line, {
+        x: COL_LEFT,
+        y: cursor.y,
+        size: FONT_SIZE_BODY,
+        font: lineFont,
+      });
+      cursor.y -= LINE_HEIGHT;
+    }
   }
   // Visually align the title slot below the recipient block.
   cursor.y = Math.min(cursor.y, issuerY) - 30;
@@ -694,15 +691,22 @@ export async function drawInvoicePdf(
   }
 
   // ----- Footer text (company-configurable) -----
-  if (invoice.issuer.footerText && invoice.issuer.footerText.length > 0) {
-    ensureSpace(doc, cursor, font, pageNumberCount, 30);
-    cursor.page.drawText(invoice.issuer.footerText, {
-      x: COL_LEFT,
-      y: cursor.y,
-      size: FONT_SIZE_SMALL,
-      font: fontOblique,
-      maxWidth: CONTENT_WIDTH,
-    });
+  if (invoice.issuer.footerText) {
+    for (const line of wrapTextToWidth(
+      invoice.issuer.footerText,
+      fontOblique,
+      FONT_SIZE_SMALL,
+      CONTENT_WIDTH,
+    )) {
+      ensureSpace(doc, cursor, font, pageNumberCount, 0);
+      cursor.page.drawText(line, {
+        x: COL_LEFT,
+        y: cursor.y,
+        size: FONT_SIZE_SMALL,
+        font: fontOblique,
+      });
+      cursor.y -= LINE_HEIGHT;
+    }
   }
 
   // Patch the total-page-count into every page footer now that we know
