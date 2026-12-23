@@ -9,7 +9,7 @@
  * project row and the audit log, equal before and after the call.
  *
  * Reads carry `projectArchived`, the state the `/rechnungen` surfaces gate
- * their changes on (AC-514). Archive and restore flip it, and a
+ * their changes on (ui/invoices.md §8.16). Archive and restore flip it, and a
  * purge — direct or through customer delete — cascades the drafts away, so
  * each emits `invoice_changed` (ADR-0025).
  */

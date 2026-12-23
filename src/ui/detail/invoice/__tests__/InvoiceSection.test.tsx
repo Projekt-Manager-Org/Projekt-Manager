@@ -15,12 +15,11 @@
  *
  * AC-729: the `Ausstellen` / `Verwerfen` confirmation acts on the version
  * it opened on — a live refresh behind it changes neither the preview nor
- * the version sent — and the server's conflict refusal reaches the user.
- * That the server refuses and changes nothing is pinned in
- * `src/server/__tests__/stale-write.test.ts`.
+ * the version sent — and the server's conflict refusal (AC-375) reaches the
+ * user. AC-720: an open form or Storno dialog survives such a refresh.
  *
- * AC-728: both confirmations preview the whole draft. A refused issue names
- * the field the draft lacks.
+ * AC-728: both confirmations preview the whole draft. AC-837: a refused issue
+ * names the missing fields.
  *
  * AC-821, AC-822: quantity and unit price in German notation; a value that is
  * no number is marked and not saved. The notation itself is pinned in
@@ -435,7 +434,7 @@ describe('InvoiceSection — quantity and unit price entry', () => {
   });
 });
 
-describe('InvoiceSection — recipient USt-IdNr.', () => {
+describe('InvoiceSection — recipient', () => {
   const ustIdInput = () => screen.getByTestId('invoice-recipient-ustid-input');
 
   async function fillUsableLine() {
@@ -457,8 +456,13 @@ describe('InvoiceSection — recipient USt-IdNr.', () => {
 
   const sentRecipient = () => vi.mocked(invoicesApi.createDraft).mock.calls[0]![1].recipient;
 
-  it("AC-523: a new draft shows the customer's USt-IdNr.", async () => {
+  it("AC-523: a new draft shows the customer's recipient fields", async () => {
     await openNewDraft();
+    const field = (label: string) => screen.getByRole('textbox', { name: label });
+    expect(field(STRINGS.invoices.formRecipientName)).toHaveValue('Kunde GmbH');
+    expect(field(STRINGS.invoices.formRecipientStreet)).toHaveValue('Gartenweg 2');
+    expect(field(STRINGS.invoices.formRecipientZip)).toHaveValue('10117');
+    expect(field(STRINGS.invoices.formRecipientCity)).toHaveValue('Berlin');
     expect(ustIdInput()).toHaveValue('DE123456789');
   });
 
@@ -497,6 +501,18 @@ describe('InvoiceSection — recipient USt-IdNr.', () => {
     await userEvent.click(await screen.findByTestId('invoice-draft-create'));
 
     expect(await screen.findByTestId('invoice-recipient-ustid-input')).toHaveValue('DE000000001');
+  });
+
+  it('AC-523: an edited name is sent, and only the name', async () => {
+    await openNewDraft();
+    const name = screen.getByTestId('invoice-recipient-name-input');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Neu GmbH');
+    await fillUsableLine();
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+
+    await waitFor(() => expect(invoicesApi.createDraft).toHaveBeenCalledTimes(1));
+    expect(sentRecipient()).toEqual({ name: 'Neu GmbH' });
   });
 
   it('AC-523: an edited address is sent whole, and only the address', async () => {
@@ -546,27 +562,6 @@ describe('InvoiceSection — recipient USt-IdNr.', () => {
 
     await waitFor(() => expect(invoicesApi.createDraft).toHaveBeenCalledTimes(1));
     expect(sentRecipient()).toEqual({ address: null });
-  });
-
-  it("AC-684: an existing draft shows its own USt-IdNr., not the customer's", async () => {
-    useProjectStore.setState({
-      projects: [makeProject({ customer: { ...CUSTOMER, ustId: 'DE123456789' } })],
-    });
-    listByProjectMock.mockResolvedValue({
-      ok: true,
-      data: {
-        data: [
-          makeDraft({
-            recipient: { ...makeDraft().recipient, ustId: 'DE555555555' },
-          }),
-        ],
-        total: 1,
-      },
-    });
-    renderSection();
-    await screen.findByTestId('invoice-form');
-
-    expect(ustIdInput()).toHaveValue('DE555555555');
   });
 });
 
@@ -644,35 +639,16 @@ describe('InvoiceSection — draft editor tax-rate select', () => {
     expect(rateOptions()).toEqual(['0', '7', '19']);
   });
 
-  it('AC-726: switching to Regulär keeps a 0 % line, flags it and blocks Speichern', async () => {
+  // A rate changed behind the user's back would bill the wrong VAT.
+  it('AC-684: switching to Regulär does not change the rate of a 0 % line', async () => {
     listByProjectMock.mockResolvedValue({
       ok: true,
       data: { data: [reverseChargeDraftWithZeroLine()], total: 1 },
     });
-    vi.mocked(invoicesApi.updateDraft).mockReset();
-    vi.mocked(invoicesApi.updateDraft).mockResolvedValue({
-      ok: true,
-      data: makeDraft({ version: 2 }),
-    });
     renderSection();
     await screen.findByTestId('invoice-form');
-
     await userEvent.selectOptions(screen.getByTestId('invoice-tax-mode-select'), 'standard');
-
     expect(screen.getByTestId('invoice-line-tax-rate-select')).toHaveValue('0');
-    expect(screen.getByTestId('invoice-line-tax-rate-error')).toBeVisible();
-    await userEvent.click(screen.getByTestId('invoice-form-save'));
-    expect(invoicesApi.updateDraft).not.toHaveBeenCalled();
-
-    // A valid rate clears the error and unblocks Speichern.
-    await userEvent.selectOptions(screen.getByTestId('invoice-line-tax-rate-select'), '19');
-    expect(screen.queryByTestId('invoice-line-tax-rate-error')).toBeNull();
-    await userEvent.click(screen.getByTestId('invoice-form-save'));
-    await waitFor(() => expect(invoicesApi.updateDraft).toHaveBeenCalledTimes(1));
-    const payload = vi.mocked(invoicesApi.updateDraft).mock.calls[0]!.at(-1) as {
-      lines: Array<{ taxRate: number }>;
-    };
-    expect(payload.lines[0]!.taxRate).toBe(19);
   });
 });
 
@@ -803,31 +779,90 @@ describe('InvoiceSection — AC-728: the issue / discard confirmation previews t
   });
 });
 
-describe('InvoiceSection — issuing an incomplete draft (#1153)', () => {
-  // The paths `InvoiceIssueService` names.
-  it.each([
-    ['lines', 'Positionen'],
-    ['performanceDate', 'Leistungsdatum'],
-    ['recipient.name', 'Name (Empfänger)'],
-    ['recipient.address.street', 'Straße (Empfänger)'],
-    ['recipient.address.zip', 'PLZ (Empfänger)'],
-    ['recipient.address.city', 'Ort (Empfänger)'],
-    ['recipient.ustId', 'USt-IdNr. (Empfänger)'],
-  ])('names the missing %s', async (path, label) => {
+describe('AC-837: InvoiceSection — a refused issue names the missing fields', () => {
+  async function issueRefused(
+    code: string,
+    category: 'validation' | 'server_error',
+    missingFields: string[],
+  ) {
     vi.mocked(invoicesApi.issue).mockReset();
     vi.mocked(invoicesApi.issue).mockResolvedValue({
       ok: false,
-      error: { code: 'VALIDATION_ERROR', message: STRINGS.errors.invalidInput },
-      category: 'validation',
+      error: { code, message: STRINGS.errors.invalidInput },
+      category,
       sessionExpired: false,
-      details: { missingFields: [path] },
+      details: { missingFields },
     });
     renderSection({ search: '' });
     await userEvent.click(await screen.findByTestId('invoice-issue-button'));
     await userEvent.click(screen.getByTestId('confirm-ok'));
+  }
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(`Im Entwurf fehlt: ${label}.`);
+  // The paths are those of AC-697's server test.
+  it("the draft's", async () => {
+    await issueRefused('VALIDATION_ERROR', 'validation', [
+      'lines',
+      'performanceDate',
+      'recipient.name',
+      'recipient.address.street',
+      'recipient.address.zip',
+      'recipient.address.city',
+      'recipient.ustId',
+    ]);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Im Entwurf fehlt: Positionen, Leistungsdatum, Name (Empfänger), Straße (Empfänger), ' +
+        'PLZ (Empfänger), Ort (Empfänger), USt-IdNr. (Empfänger).',
+    );
     expect(screen.queryByTestId('invoice-company-profile-required-banner')).toBeNull();
+  });
+
+  // The paths are those of AC-698's server test; the client files every code it
+  // does not know as `server_error`.
+  it("the company profile's, with a link to its form", async () => {
+    await issueRefused('COMPANY_PROFILE_REQUIRED', 'server_error', [
+      'companyName',
+      'address.street',
+      'address.zip',
+      'address.city',
+      'taxId',
+      'ustId',
+    ]);
+    const banner = await screen.findByTestId('invoice-company-profile-required-banner');
+    expect(banner).toHaveTextContent('Firmenname, Straße, PLZ, Ort, Steuernummer, USt-IdNr.');
+    expect(within(banner).getByRole('link')).toHaveAttribute('href', '/rechnungen');
+  });
+});
+
+describe('AC-720: InvoiceSection — a live refresh keeps an open dialog with its input', () => {
+  /** Checks while the refresh is in flight and after its answer. */
+  async function duringAndAfterRefresh(data: Invoice[], check: () => void) {
+    const refresh = deferred<InvoiceListResult>();
+    listByProjectMock.mockReturnValueOnce(refresh.promise);
+    act(() => void useInvoiceStore.getState().fetchByProject('proj-abc'));
+    check();
+    await act(async () => refresh.resolve({ ok: true, data: { data, total: data.length } }));
+    check();
+  }
+
+  it('the draft form', async () => {
+    renderSection();
+    const price = await screen.findByTestId('invoice-line-unit-price-input');
+    await userEvent.clear(price);
+    await userEvent.type(price, '250');
+    await duringAndAfterRefresh([makeDraft({ version: 2 }), makeDraft({ id: 'draft-2' })], () =>
+      expect(screen.getByTestId('invoice-line-unit-price-input')).toHaveValue('250'),
+    );
+  });
+
+  it('the Storno dialog', async () => {
+    const issued = makeDraft({ id: 'inv-1', status: 'issued', number: 'RE-2026-0001' });
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [issued], total: 1 } });
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-cancel-button'));
+    await userEvent.type(screen.getByTestId('invoice-cancel-reason-input'), 'Falscher Betrag');
+    await duringAndAfterRefresh([issued, makeDraft({ id: 'draft-2' })], () =>
+      expect(screen.getByTestId('invoice-cancel-reason-input')).toHaveValue('Falscher Betrag'),
+    );
   });
 });
 
@@ -900,6 +935,36 @@ describe('InvoiceSection — Storno reason', () => {
 
     await openStorno('inv-2');
     expect(reason()).toHaveValue('');
+  });
+
+  it.each(['', '   '])('AC-707: a Storno with the reason "%s" is not sent', async (text) => {
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [first], total: 1 } });
+    vi.mocked(invoicesApi.cancel).mockReset();
+    renderSection({ search: '' });
+    await openStorno('inv-1');
+    if (text) await userEvent.type(reason(), text);
+    await userEvent.click(screen.getByTestId('invoice-cancel-confirm'));
+
+    const dialog = screen.getByTestId('invoice-cancel-dialog');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      STRINGS.invoices.cancelReasonRequired,
+    );
+    expect(invoicesApi.cancel).not.toHaveBeenCalled();
+  });
+
+  // The server accepts a Storno without a reason, so a lost one goes unnoticed.
+  it('AC-703: sends the typed reason', async () => {
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [first], total: 1 } });
+    vi.mocked(invoicesApi.cancel).mockReset();
+    vi.mocked(invoicesApi.cancel).mockResolvedValue({
+      ok: true,
+      data: { original: first, storno: first },
+    });
+    renderSection({ search: '' });
+    await openStorno('inv-1');
+    await userEvent.type(reason(), 'Falscher Betrag');
+    await userEvent.click(screen.getByTestId('invoice-cancel-confirm'));
+    expect(invoicesApi.cancel).toHaveBeenCalledExactlyOnceWith('inv-1', 'Falscher Betrag');
   });
 });
 

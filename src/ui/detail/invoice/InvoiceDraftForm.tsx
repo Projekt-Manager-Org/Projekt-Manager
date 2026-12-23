@@ -254,7 +254,7 @@ export function InvoiceDraftForm({
   const handleSave = async () => {
     setErrorMessage(null);
 
-    // A rate the mode does not allow (AC-726) and a quantity or price that
+    // A rate the mode does not allow (AC-686) and a quantity or price that
     // is no number (AC-822) carry their inline error. Focus the first one
     // so the error is in view.
     const wireLines = toWireLines(lines);
@@ -266,7 +266,7 @@ export function InvoiceDraftForm({
     const wirePerformanceDate = performanceDate ? performanceDate : null;
 
     // Client-side aggregate validation: block the submit if no line
-    // carries both a description and a non-zero unit price (AC-731).
+    // carries both a description and a non-zero unit price (ui/invoices.md §8.16.2).
     // The server accepts such a draft; this is a form rule. The server
     // remains authoritative on field-level validation (AC-686).
     const hasUsableLine = wireLines.some((l) => l.description.length > 0 && l.unitPrice !== 0);

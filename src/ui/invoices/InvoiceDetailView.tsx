@@ -205,7 +205,7 @@ export function InvoiceDetailView() {
 
   const recipientAddress = invoice.recipient.address;
   const issuerAddress = invoice.issuer.address;
-  // An archived project's invoices change only after a restore (AC-514).
+  // An archived project's invoices change only after a restore (AC-826).
   const showCancelButton = isIssuedOriginal && canWrite && !invoice.projectArchived;
 
   return (

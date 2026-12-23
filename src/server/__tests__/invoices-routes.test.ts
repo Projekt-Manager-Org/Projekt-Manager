@@ -400,6 +400,18 @@ describe('Invoice drafts and documents', () => {
       });
       expect(overridden.statusCode).toBe(201);
       expect(overridden.json().recipient).toEqual({ ...corrected, ustId: 'DE333333333' });
+
+      // Cleared is set, not "unset": the customer's values stay out.
+      const cleared = await authPost(ownerToken, '/api/invoices', {
+        projectId: project.json().id,
+        lines: [],
+        recipient: { address: null, ustId: null },
+      });
+      expect(cleared.statusCode).toBe(201);
+      const stored = await authGet(ownerToken, `/api/invoices/${cleared.json().id}`);
+      expect(stored.json().recipient).toMatchObject({ name: corrected.name });
+      expect(stored.json().recipient.address ?? null).toBeNull();
+      expect(stored.json().recipient.ustId ?? null).toBeNull();
     });
   });
 
@@ -432,7 +444,7 @@ describe('Invoice drafts and documents', () => {
       });
     });
 
-    it('AC-684: clears the performance date, and keeps every field not sent', async () => {
+    it('AC-684: clears the performance date and the address, and keeps every field not sent', async () => {
       const recipient = {
         name: 'Alt GmbH',
         address: { street: 'Altweg 1', zip: '10115', city: 'Berlin' },
@@ -459,6 +471,11 @@ describe('Invoice drafts and documents', () => {
 
       await save({ performanceDate: null });
       expect((await authGet(ownerToken, url)).json().performanceDate).toBeNull();
+
+      await save({ recipient: { address: null } });
+      const noAddress = (await authGet(ownerToken, url)).json().recipient;
+      expect(noAddress).toMatchObject({ name: 'Neu GmbH', ustId: recipient.ustId });
+      expect(noAddress.address ?? null).toBeNull();
     });
 
     it('AC-686: PATCH with a taxMode outside TaxMode (kleinunternehmer) → 422 VALIDATION_ERROR; draft unchanged', async () => {

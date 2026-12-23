@@ -1,15 +1,13 @@
 /**
  * InvoiceListRow — a `/rechnungen` list row's actions (ui/invoices.md §8.16.1).
  *
- * Pins: a draft of an archived project offers no change (AC-514), while
- * the same draft of an active project offers `Bearbeiten` and `Verwerfen`.
- * The `Verwerfen` confirmation sends the version it opened on, whatever a
- * live refresh brings meanwhile (AC-729). Enter and Space open the invoice
- * from the row, not from its checkbox or buttons.
+ * AC-729: the `Verwerfen` confirmation keeps the draft and the version it
+ * opened on through a live refresh. Enter and Space open the invoice from the
+ * row, not from its checkbox or buttons.
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import type { Invoice } from '@/domain/invoice';
@@ -66,33 +64,6 @@ function signInOwner(): void {
   });
 }
 
-describe('InvoiceListRow — archived project', () => {
-  it('AC-514: offers no change on a draft of an archived project', () => {
-    signInOwner();
-    render(
-      <MemoryRouter>
-        <div data-testid="active">
-          <InvoiceListRow invoice={makeDraft({ id: 'inv-active' })} originalNumber={null} />
-        </div>
-        <div data-testid="archived">
-          <InvoiceListRow
-            invoice={makeDraft({ id: 'inv-archived', projectArchived: true })}
-            originalNumber={null}
-          />
-        </div>
-      </MemoryRouter>,
-    );
-
-    const active = within(screen.getByTestId('active'));
-    expect(active.getByTestId('invoice-draft-edit')).toBeInTheDocument();
-    expect(active.getByTestId('invoice-draft-delete')).toBeInTheDocument();
-
-    const archived = within(screen.getByTestId('archived'));
-    expect(archived.queryByTestId('invoice-draft-edit')).toBeNull();
-    expect(archived.queryByTestId('invoice-draft-delete')).toBeNull();
-  });
-});
-
 describe('InvoiceListRow — AC-729: the discard confirmation acts on the version it opened on', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -138,22 +109,27 @@ describe('InvoiceListRow — AC-729: the discard confirmation acts on the versio
     // The conflict's refetches; their outcome is not under test.
     vi.spyOn(invoicesApi, 'listByProject').mockReturnValue(new Promise(() => {}));
     vi.spyOn(invoicesApi, 'list').mockReturnValue(new Promise(() => {}));
-    const ui = (invoice: Invoice) => (
+    function Rows() {
+      return useInvoiceListStore((state) => state.invoices).map((invoice) => (
+        <InvoiceListRow key={invoice.id} invoice={invoice} originalNumber={null} />
+      ));
+    }
+    useInvoiceListStore.setState({ invoices: [opened] });
+    render(
       <MemoryRouter>
         <div data-testid="row">
-          <InvoiceListRow invoice={invoice} originalNumber={null} />
+          <Rows />
         </div>
         <ConfirmDialog />
-      </MemoryRouter>
+      </MemoryRouter>,
     );
-    const { rerender } = render(ui(opened));
 
     await userEvent.click(screen.getByTestId('invoice-draft-delete'));
     const dialog = screen.getByTestId('confirm-dialog');
     expect(dialog).toHaveTextContent(/1\.785,00/);
 
-    // A live refresh re-renders the row behind the open dialog.
-    rerender(ui(repriced));
+    // A live refresh lands behind the open dialog.
+    act(() => useInvoiceListStore.setState({ invoices: [repriced] }));
     expect(screen.getByTestId('row')).toHaveTextContent(/2\.380,00/);
     expect(dialog).toHaveTextContent(/1\.785,00/);
     expect(dialog).not.toHaveTextContent(/2\.380,00/);

@@ -86,7 +86,7 @@ interface Props {
 export function InvoiceListRow({ invoice, originalNumber }: Props) {
   const navigate = useNavigate();
   const location = useLocation();
-  // An archived project's invoices change only after a restore (AC-514).
+  // An archived project's invoices change only after a restore (AC-826).
   const canWrite = usePermission('invoice:write') && !invoice.projectArchived;
   const fetchList = useInvoiceListStore((s) => s.fetch);
   const deleteDraft = useInvoiceStore((s) => s.deleteDraft);

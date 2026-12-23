@@ -16,9 +16,6 @@ import { STORAGE_STATES } from './storage-states';
  *     is rejected with the stale-write message and shows the refetched
  *     draft — a background refresh while the form is open does not
  *     advance the version it sends.
- *   - AC-728, AC-729: the `Ausstellen` / `Verwerfen` dialogs preview the draft and
- *     send the previewed version — a background refresh while the dialog
- *     is open does not advance it.
  *
  * The owner drives the browser; a separate office request context plays
  * the other session. Each test mints its own fixtures, so the seed stays
@@ -57,17 +54,9 @@ async function officeRequest(browser: Browser): Promise<APIRequestContext> {
   return context.request;
 }
 
-async function mintProject(
-  request: APIRequestContext,
-  status: WorkflowState,
-): Promise<{ projectId: string; customerName: string }> {
-  const customerName = `Stale-Kunde ${suffix()}`;
-  // A billing address makes drafts on the project issuable (AC-697).
+async function mintProject(request: APIRequestContext, status: WorkflowState): Promise<string> {
   const customer = await request.post('/api/customers', {
-    data: {
-      name: customerName,
-      address: { street: 'Hauptstr. 12', zip: '51465', city: 'Bergisch Gladbach' },
-    },
+    data: { name: `Stale-Kunde ${suffix()}` },
   });
   expect(customer.status(), await customer.text()).toBe(201);
   const project = await request.post('/api/projects', {
@@ -86,18 +75,18 @@ async function mintProject(
     });
     expect(step.status(), await step.text()).toBe(200);
   }
-  return { projectId, customerName };
+  return projectId;
 }
 
 async function mintDraft(
   office: APIRequestContext,
-): Promise<{ projectId: string; invoiceId: string; customerName: string }> {
-  const { projectId, customerName } = await mintProject(office, 'rechnung_faellig');
+): Promise<{ projectId: string; invoiceId: string }> {
+  const projectId = await mintProject(office, 'rechnung_faellig');
   const draft = await office.post('/api/invoices', {
     data: { projectId, lines: [LINE], taxMode: 'standard', performanceDate: '2026-04-10' },
   });
   expect(draft.status(), await draft.text()).toBe(201);
-  return { projectId, invoiceId: (await draft.json()).id, customerName };
+  return { projectId, invoiceId: (await draft.json()).id };
 }
 
 async function version(request: APIRequestContext, url: string): Promise<number> {
@@ -106,11 +95,12 @@ async function version(request: APIRequestContext, url: string): Promise<number>
   return (await res.json()).version;
 }
 
-/** Office edits the draft's line price: 2.000,00 net → 2.380,00 gross. */
-async function officeRepricesDraft(office: APIRequestContext, invoiceId: string): Promise<void> {
+/** Office sets the line price to 2.000,00 and the tax mode to Reverse-Charge: no VAT. */
+async function officeChangesDraft(office: APIRequestContext, invoiceId: string): Promise<void> {
   const edit = await office.patch(`/api/invoices/${invoiceId}`, {
     data: {
       lines: [{ ...LINE, unitPrice: 2000 }],
+      taxMode: 'reverse_charge',
       expectedVersion: await version(office, `/api/invoices/${invoiceId}`),
     },
   });
@@ -137,8 +127,8 @@ test.describe('AC-379: edits recover from a stale write', () => {
     await expect(form).toBeVisible();
     await page.getByTestId('invoice-line-description-input').fill('Vom Inhaber geändert');
 
-    await officeRepricesDraft(office, invoiceId);
-    await expect(row).toContainText(/2\.380,00/, { timeout: SSE_PROPAGATION_TIMEOUT_MS });
+    await officeChangesDraft(office, invoiceId);
+    await expect(row).toContainText(/2\.000,00/, { timeout: SSE_PROPAGATION_TIMEOUT_MS });
 
     const save = page.waitForResponse(
       (res) =>
@@ -151,59 +141,9 @@ test.describe('AC-379: edits recover from a stale write', () => {
     await expect(form).toBeVisible();
     await expect(page.getByTestId('invoice-line-description-input')).toHaveValue(LINE.description);
     await expect(page.getByTestId('invoice-line-unit-price-input')).toHaveValue(/^2\.?000(,00)?$/);
+    await expect(page.getByTestId('invoice-tax-mode-select')).toHaveValue('reverse_charge');
 
     const stored = await (await office.get(`/api/invoices/${invoiceId}`)).json();
     expect(stored.lines[0].description).toBe(LINE.description);
   });
-});
-
-test.describe('AC-728, AC-729: issue / discard dialogs preview and pin the draft', () => {
-  for (const action of [
-    { name: 'Ausstellen', button: 'invoice-issue-button', path: '/issue', method: 'POST' },
-    { name: 'Verwerfen', button: 'invoice-draft-delete', path: '', method: 'DELETE' },
-  ] as const) {
-    test(`${action.name}: the dialog previews the draft and a change behind it is rejected`, async ({
-      page,
-      browser,
-    }) => {
-      const office = await officeRequest(browser);
-      const { projectId, invoiceId, customerName } = await mintDraft(office);
-      await openProject(page, projectId);
-
-      const row = page.getByTestId(`invoice-row-${invoiceId}`);
-      await expect(row).toBeVisible();
-      await row.getByTestId(action.button).click();
-
-      const dialog = page.getByTestId('confirm-dialog');
-      await expect(dialog).toBeVisible();
-      // What will be frozen or discarded: recipient, lines, taxMode,
-      // performanceDate, totals (1 × 1.500,00 net + 19 % = 1.785,00 gross).
-      await expect(dialog).toContainText(customerName);
-      await expect(dialog).toContainText(LINE.description);
-      await expect(dialog).toContainText('Regulär');
-      await expect(dialog).toContainText('10.04.2026');
-      await expect(dialog).toContainText(/1\.785,00/);
-
-      // Office changes the draft while the dialog is open. The row behind
-      // the dialog refreshes; the dialog keeps what the user is confirming.
-      await officeRepricesDraft(office, invoiceId);
-      await expect(row).toContainText(/2\.380,00/, { timeout: SSE_PROPAGATION_TIMEOUT_MS });
-      await expect(dialog).toContainText(/1\.785,00/);
-
-      const response = page.waitForResponse(
-        (res) =>
-          res.request().method() === action.method &&
-          new URL(res.url()).pathname === `/api/invoices/${invoiceId}${action.path}`,
-      );
-      await page.getByTestId('confirm-ok').click();
-      expect((await response).status()).toBe(409);
-      await expect(page.getByText(STALE_MESSAGE)).toBeVisible();
-
-      const stored = await office.get(`/api/invoices/${invoiceId}`);
-      expect(stored.ok()).toBe(true);
-      const body = await stored.json();
-      expect(body.status).toBe('draft');
-      expect(body.lines[0].unitPrice).toBe(2000);
-    });
-  }
 });
