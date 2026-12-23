@@ -5,9 +5,8 @@
  * Covers verification.md §15.22:
  *   - AC-165 / AC-166 [crit], implementation side: the Tier 1 verdict is
  *     produced by `ephemeralPgVerify`, whose correctness rests on the
- *     argv it hands `initdb` / `postgres` and on every subprocess
- *     failure becoming a typed rejection rather than a hang or a
- *     silent pass.
+ *     argv it hands `initdb` / `postgres` and on the dump reaching
+ *     `pg_restore`.
  *   - AC-345 [crit], teardown side: the verify server is exempt from the
  *     wall-clock bound (long-lived by contract), so `terminateChild` is
  *     the only thing guaranteeing a run outlives it.
@@ -29,23 +28,14 @@
  * Tier 1 mismatch), and a regression in either is silent — every
  * DB-level backup test stays green because none of them reach this file.
  *
- * Driven against coreutils (`sh`, `grep`, `sleep`) rather than the
- * Postgres binaries: the subprocess properties are "a failing child is
- * reported, a hung child is killed", which is independent of which
- * binary fails. Same rationale as `subprocess-bound.test.ts`, which
- * covers `boundRuntime` / `writeStdin` directly; this file covers the
- * two wrappers built on them.
+ * Programs that fail, hang or close their input: `backup-tools.test.ts`.
  */
 
 import { describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
 
 import { buildInitdbCommand, buildPostgresArgv } from '../services/ephemeralPg.js';
-import {
-  runSubprocess,
-  runSubprocessWithStdin,
-  terminateChild,
-} from '../services/subprocessBound.js';
+import { runSubprocessWithStdin, terminateChild } from '../services/subprocessBound.js';
 
 const DATA_DIR = '/tmp/pg-verify-test/data';
 const SOCKET_DIR = '/tmp/pg-verify-test/sock';
@@ -121,82 +111,27 @@ describe('ephemeral Postgres argv (§15.22 AC-165, AC-166)', () => {
   });
 });
 
-describe('ephemeral Postgres subprocess wrappers (§15.22 AC-165)', () => {
-  // `runSubprocess` and `runSubprocessWithStdin` share one
-  // implementation; the cases below split on the properties that
-  // differ, not on the two entry points.
-
-  it('resolves when the child exits 0', async () => {
-    await expect(
-      runSubprocess({ cmd: 'sh', args: ['-c', 'exit 0'] }, 'initdb'),
-    ).resolves.toBeUndefined();
-  });
-
-  it('rejects with the label and the stderr cue on a non-zero exit', async () => {
-    // This rejection is what `runBackup` turns into
-    // `lastBackupError = "verify: initdb exited 1: …"`. Without the stderr
-    // tail the operator gets an exit code and no reason.
-    await expect(
-      runSubprocess(
-        { cmd: 'sh', args: ['-c', 'echo "initdb: directory not empty" >&2; exit 1'] },
-        'initdb',
-      ),
-    ).rejects.toThrow(/initdb exited 1:.*directory not empty/s);
-  });
-
-  it('rejects with the label when the binary is not on PATH', async () => {
-    // The shape of "the base image dropped postgresql17-contrib" and
-    // similar packaging regressions. Node emits `error`, not `close`,
-    // so this is a distinct code path from the case above.
-    await expect(
-      runSubprocess({ cmd: 'pm-no-such-binary-2f9c', args: [] }, 'initdb'),
-    ).rejects.toThrow(/initdb failed to spawn/);
-  });
-
-  it('delivers stdin to the child', async () => {
-    // `pg_restore` reads the entire dump from stdin. If the bytes never
-    // arrive it restores an empty database, the recomputed manifest is
-    // all-zero rows, and Tier 1 fails on the first table — reported as a
-    // mismatch, which sends the operator hunting a data problem that
-    // does not exist. `grep -q` exits 0 only if the pattern was in what
-    // it actually read.
-    // NUL as an escape, never as a literal byte: a single raw NUL in the
-    // source makes git classify this whole file as binary, so it renders
-    // as `Bin 0 -> N bytes` in every diff and never gets reviewed.
-    const marker = new TextEncoder().encode('PGDMP\u0000payload');
-    await expect(
-      runSubprocessWithStdin({ cmd: 'grep', args: ['-qa', 'PGDMP'] }, marker, 'pg_restore'),
-    ).resolves.toBeUndefined();
-    await expect(
-      runSubprocessWithStdin(
-        { cmd: 'grep', args: ['-qa', 'PGDMP'] },
-        new Uint8Array(16),
-        'pg_restore',
-      ),
-    ).rejects.toThrow(/pg_restore exited 1/);
-  });
-
-  it('reports a child that dies while the dump is still being written', async () => {
-    // The real corrupt-artifact path: `pg_restore` rejects the archive
-    // header after a few KB and exits, leaving megabytes queued in the
-    // pipe. Settling on `close` with the child's own stderr — rather
-    // than hanging on the outstanding write, or dying on an unhandled
-    // EPIPE — is what makes AC-165's failure branch reachable at all.
-    const payload = new Uint8Array(2 * 1024 * 1024);
-    await expect(
-      runSubprocessWithStdin(
-        {
-          cmd: 'sh',
-          args: [
-            '-c',
-            'head -c 16 >/dev/null; echo "pg_restore: error: did not find magic string" >&2; exit 1',
-          ],
-        },
-        payload,
-        'pg_restore',
-      ),
-    ).rejects.toThrow(/pg_restore exited 1:.*magic string/s);
-  });
+it('AC-165: the dump reaches the program that restores it', async () => {
+  // `pg_restore` reads the entire dump from stdin. If the bytes never
+  // arrive it restores an empty database, the recomputed manifest is
+  // all-zero rows, and Tier 1 fails on the first table — reported as a
+  // mismatch, which sends the operator hunting a data problem that
+  // does not exist. `grep -q` exits 0 only if the pattern was in what
+  // it actually read.
+  // NUL as an escape, never as a literal byte: a single raw NUL in the
+  // source makes git classify this whole file as binary, so it renders
+  // as `Bin 0 -> N bytes` in every diff and never gets reviewed.
+  const marker = new TextEncoder().encode('PGDMP\u0000payload');
+  await expect(
+    runSubprocessWithStdin({ cmd: 'grep', args: ['-qa', 'PGDMP'] }, marker, 'pg_restore'),
+  ).resolves.toBeUndefined();
+  await expect(
+    runSubprocessWithStdin(
+      { cmd: 'grep', args: ['-qa', 'PGDMP'] },
+      new Uint8Array(16),
+      'pg_restore',
+    ),
+  ).rejects.toThrow(/pg_restore exited 1/);
 });
 
 describe('ephemeral Postgres teardown (§15.22 AC-345)', () => {

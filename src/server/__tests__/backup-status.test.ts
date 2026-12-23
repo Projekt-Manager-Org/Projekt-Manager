@@ -1,25 +1,14 @@
 /**
- * API integration tests: Layer 2 status dual-write + manifest determinism.
+ * API integration tests: Layer 2 status record + manifest determinism.
  *
- * Covers the status-surface and determinism slice of verification.md §15.22:
- *   - AC-617 [crit]: Every run, whatever its outcome, upserts
- *     `meta_backup_status` AND writes the unencrypted status mirror object
- *     with the same field values (error fields cut to their stage).
- *   - AC-618 [crit]: If the mirror write throws, the failure goes to
- *     `mirrorError`; the run's outcome and error field stay as they were.
- *     The drill half of AC-617 and AC-618 lives in `backup-drill.test.ts`.
- *   - AC-622 [crit]: The next successful mirror write, from either cycle,
- *     clears `mirrorError`.
- *   - AC-370 [crit]: A backup run writes only the backup fields and a
- *     drill only the drill fields, plus `mirrorError`, so neither erases
- *     the other's cue.
- *   - AC-174 [crit]: The per-table manifest checksum is deterministic
- *     across runs on identical data. Non-deterministic checksums would
- *     invalidate Tier 1 and Tier 2 comparison.
+ *   - AC-174 [crit]: two manifests of one database state are equal,
+ *     whatever the session's time zone. Otherwise Tier 1 and Tier 2 fail
+ *     on sound backups.
+ *   - AC-345, AC-370, AC-617, AC-618, AC-619, AC-620, AC-622 [crit]: the
+ *     record each ending of a run and of a drill leaves.
  *
- * AC-165/166/167 (Tier 1 run contract) live in `backup.test.ts` — the
- * dual-write + determinism story is a separate failure mode from the
- * "run outcome" suite.
+ * What a run uploads (AC-165/166/167) lives in `backup.test.ts`, the
+ * skipped drill (AC-168) in `backup-drill.test.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -31,6 +20,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type pg from 'pg';
 
+import { validateEnvRuntime } from '../config/env.js';
 import { createDatabase } from '../db/connection.js';
 import { seed } from '../seed.js';
 import type { Database } from '../db/connection.js';
@@ -47,7 +37,6 @@ import {
 import {
   runBackup,
   computeManifest,
-  type BackupStatusMirror,
   type Manifest,
   type RunBackupOptions,
 } from '../services/backup.js';
@@ -56,7 +45,7 @@ import { runDrill, type DrillOptions } from '../services/backup-drill.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
 
-describe('Layer 2 backup — status dual-write + manifest determinism', () => {
+describe('Layer 2 backup — status record + manifest determinism', () => {
   let db: Database;
   let pool: pg.Pool;
 
@@ -91,8 +80,10 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
   // produce byte-equal values; a 1-row perturbation changes them.
   // --------------------------------------------------------------
   describe('AC-174: manifest determinism', () => {
-    it('produces byte-equal manifests across two reads of the same DB', async () => {
+    it('produces byte-equal manifests for the same rows, however they are stored', async () => {
       const a = await computeManifest(db);
+      // Same state in another physical order: a rewritten row moves.
+      await db.execute(sql`UPDATE projects SET title = title WHERE number = '2026-001'`);
       const b = await computeManifest(db);
       expect(b).toEqual(a);
     });
@@ -116,292 +107,256 @@ describe('Layer 2 backup — status dual-write + manifest determinism', () => {
       }
     });
 
-    // Regression: `md5(row(t.*)::text)` serializes `timestamptz`
-    // values through the session's TimeZone, so a drift between the
-    // source and ephemeral-verify sessions produces a false
-    // `tier-1-mismatch` on any populated `timestamptz` column. The
-    // production bug: live `db` container runs TimeZone=UTC, backup
-    // container runs TZ=Europe/Berlin, the ephemeral verify Postgres
-    // inherits the latter. `runBackup`'s source-manifest transaction
-    // pins `SET LOCAL TIME ZONE 'UTC'` to defuse the source side;
-    // `ephemeralPg.ts` starts the ephemeral cluster with
-    // `-c TimeZone=UTC`, pinning the verify side. This
-    // test exercises the source-side invariant directly: a source-path
-    // tx must produce the same manifest no matter what TimeZone the
-    // connection inherited before the tx started.
-    it('source-path pins UTC so the manifest is session-TZ-independent', async () => {
-      // Seed a non-midnight `timestamptz` whose text form differs
-      // across TimeZones (2026-04-20 is inside CEST and JST is +09).
-      await db.execute(sql`
-        INSERT INTO meta_backup_status (singleton, last_backup_ok, last_backup_at)
-        VALUES (TRUE, FALSE, '2026-04-20 15:30:45.123+00')
-        ON CONFLICT (singleton) DO UPDATE SET last_backup_at = EXCLUDED.last_backup_at
-      `);
-
-      // Mirrors services/backup.ts::runBackup. `setBefore` simulates a
-      // non-UTC session TimeZone that the tx inherits — the
-      // subsequent `SET LOCAL TIME ZONE 'UTC'` must override so the
-      // manifest is stable across all three calls.
-      const sourcePath = async (setBefore?: string): Promise<Manifest> =>
-        db.transaction(
-          async (tx) => {
-            if (setBefore) {
-              await tx.execute(sql.raw(`SET LOCAL TIME ZONE '${setBefore}'`));
-            }
-            await tx.execute(sql`SET LOCAL TIME ZONE 'UTC'`);
-            return computeManifest(tx);
-          },
-          { isolationLevel: 'repeatable read', accessMode: 'read only' },
-        );
-
-      const asDefault = await sourcePath();
-      const asBerlin = await sourcePath('Europe/Berlin');
-      const asTokyo = await sourcePath('Asia/Tokyo');
-
-      expect(asBerlin).toEqual(asDefault);
-      expect(asTokyo).toEqual(asDefault);
+    // The checksum reads `timestamptz` through the session's time zone; a
+    // source and a restored copy in different zones once failed every run.
+    it('a run whose database session is not in UTC still matches a UTC copy', async () => {
+      const inZone = (zone: string) => {
+        const url = new URL(validateEnvRuntime().DATABASE_URL);
+        url.searchParams.set('options', `-c TimeZone=${zone}`);
+        return createDatabase({ connectionString: url.toString() });
+      };
+      const source = inZone('Asia/Tokyo');
+      const copy = inZone('UTC');
+      try {
+        // A time to render: the row the run itself writes.
+        await db.execute(sql`
+          INSERT INTO meta_backup_status (singleton, last_backup_ok, last_backup_at)
+          VALUES (TRUE, FALSE, '2026-04-20 15:30:45.123+00')
+        `);
+        const result = await runBackup({
+          db: source.db,
+          ...standInDumpAndVerify(copy.db),
+          uploader: makeStubUploader().uploader,
+          encrypt: fakeEncrypt,
+        });
+        expect(result.ok, result.ok ? '' : result.error).toBe(true);
+      } finally {
+        await source.pool.end();
+        await copy.pool.end();
+      }
     });
   });
 
   // --------------------------------------------------------------
-  // AC-617: the mirror equals the DB row after every run, success or
-  // failure. AC-618, AC-622: a failed mirror write is recorded in
-  // `mirrorError` until the next one succeeds.
+  // Every way a run or a drill ends, against the record it leaves:
+  //   - AC-345, AC-619: the step that failed and why, or the success.
+  //   - AC-370: the other cycle's fields stay, `updatedAt` moves.
+  //   - AC-617: the mirror carries the row; error fields cut to the step,
+  //     because detail can quote data and the mirror is not encrypted.
+  //   - AC-618, AC-622: a failed mirror write goes to `mirrorError` alone,
+  //     until the next one succeeds.
+  //   - AC-620: no credential in either.
+  //   - AC-167, AC-344, AC-366: a failed run uploads nothing.
   // --------------------------------------------------------------
-  describe('AC-617, AC-618, AC-622: status dual-write', () => {
-    const rowAsMirror = (): Promise<BackupStatusMirror> => readStatusRowAsMirror(db);
-
+  describe('AC-345, AC-366, AC-370, AC-617, AC-618, AC-619, AC-620, AC-622: what a run and a drill record', () => {
+    const NOW = new Date('2026-05-01T09:00:00.000Z');
+    const PASSWORD = 'hunter2';
+    /** Shaped like a driver error: the statement outside, the reason in its cause. */
     const fail = async (): Promise<never> => {
-      throw new Error('stage failure (test simulation)');
+      throw new Error('Failed query', {
+        cause: new Error(`refused by postgresql://pm:${PASSWORD}@db/pm`),
+      });
     };
+    const REASON = 'Failed query: refused by postgresql://<redacted>@db/pm';
 
-    // One case per failure stage: each records the row on its own path,
-    // so each is a separate place the mirror write can be missed. The
-    // mirror's `lastBackupError` is the stage cue alone — detail stays in the
-    // DB row, out of the plaintext off-site object.
-    const stages: Array<[string, string, Partial<RunBackupOptions>]> = [
-      ['precondition', 'precondition', { readDataChecksums: async () => 'off' }],
-      ['source-capture', 'source-capture', { dumpSource: fail }],
-      ['verify', 'verify', { verifyManifest: fail }],
-      [
-        'tier-1-mismatch',
-        'tier-1-mismatch on users',
-        {
-          verifyManifest: async () => ({
-            ...(await computeManifest(db)),
-            users: { rowCount: -1, checksum: '' },
-          }),
-        },
-      ],
-      ['encrypt', 'encrypt', { encrypt: fail }],
-      ['upload', 'upload', {}],
+    const SIDECAR: Manifest = { users: { rowCount: 1, checksum: 'a' } };
+    const DUMP = new Uint8Array([1, 2, 3]);
+    const bytes = (text: string) => new TextEncoder().encode(text);
+
+    let identityPath: string;
+    beforeAll(async () => {
+      const keyDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-drill-key-'));
+      identityPath = path.join(keyDir, 'identity');
+      await fs.writeFile(identityPath, 'AGE-SECRET-KEY-1-not-a-real-key');
+    });
+    afterAll(() => fs.rm(path.dirname(identityPath), { recursive: true, force: true }));
+
+    const backup =
+      (overrides: () => Partial<RunBackupOptions> = () => ({})) =>
+      async (uploader: BackupUploader): Promise<boolean> =>
+        (
+          await runBackup({
+            db,
+            ...standInDumpAndVerify(db),
+            uploader,
+            encrypt: fakeEncrypt,
+            now: NOW,
+            ...overrides(),
+          })
+        ).ok;
+    const drill =
+      (overrides: Partial<DrillOptions> = {}) =>
+      async (uploader: BackupUploader): Promise<boolean> =>
+        (
+          await runDrill({
+            db,
+            uploader,
+            identityPath,
+            download: async () => ({ dump: DUMP, manifest: bytes(JSON.stringify(SIDECAR)) }),
+            decrypt: async (ciphertext) => ciphertext,
+            verifyManifest: async () => SIDECAR,
+            now: NOW,
+            ...overrides,
+          })
+        ).outcome === 'ok';
+
+    interface Ending {
+      cycle: 'backup' | 'drill';
+      ending: string;
+      run: (uploader: BackupUploader) => Promise<boolean>;
+      /** The step the error names, and the reason after it; none on success. */
+      step?: string;
+      reason?: string;
+      upload?: BackupUploader['upload'];
+    }
+    const ENDINGS: Ending[] = [
+      { cycle: 'backup', ending: 'success', run: backup() },
+      {
+        cycle: 'backup',
+        ending: 'no page checksums (AC-366)',
+        // A dump would fail the run at another step. The setting is fixed when a
+        // cluster is created, so its value is passed in.
+        run: backup(() => ({ readDataChecksums: async () => 'off', dumpSource: fail })),
+        step: 'precondition',
+        reason:
+          'data checksums are off on the source database — storage corruption would pass verification',
+      },
+      {
+        cycle: 'backup',
+        ending: 'no dump of the exported snapshot (AC-344)',
+        run: backup(() => ({ dumpSource: fail })),
+        step: 'source-capture',
+        reason: REASON,
+      },
+      {
+        cycle: 'backup',
+        ending: 'no restore',
+        run: backup(() => ({ verifyManifest: fail })),
+        step: 'verify',
+        reason: REASON,
+      },
+      {
+        cycle: 'backup',
+        ending: 'a restored copy that differs',
+        run: backup(() => ({
+          verifyManifest: async () => ({ ...(await computeManifest(db)), ...SIDECAR }),
+        })),
+        step: 'tier-1-mismatch on users',
+      },
+      {
+        cycle: 'backup',
+        ending: 'no encryption (AC-167)',
+        run: backup(() => ({ encrypt: fail })),
+        step: 'encrypt',
+        reason: REASON,
+      },
+      {
+        cycle: 'backup',
+        ending: 'no upload',
+        run: backup(),
+        upload: fail,
+        step: 'upload',
+        reason: REASON,
+      },
+      { cycle: 'drill', ending: 'success', run: drill() },
+      {
+        cycle: 'drill',
+        ending: 'no download',
+        run: drill({ download: fail }),
+        step: 'drill-download',
+        reason: REASON,
+      },
+      {
+        cycle: 'drill',
+        ending: 'a manifest that does not decrypt',
+        run: drill({
+          decrypt: async (ciphertext, identity) => {
+            if (ciphertext === DUMP) return ciphertext;
+            throw new Error(`no identity matched any of the recipients in ${identity}`);
+          },
+        }),
+        step: 'drill-decrypt',
+        // The path of the private identity does not reach the record.
+        reason: 'no identity matched any of the recipients in <identity>',
+      },
+      {
+        cycle: 'drill',
+        ending: 'an unreadable manifest',
+        run: drill({ download: async () => ({ dump: DUMP, manifest: bytes('not a manifest') }) }),
+        step: 'drill-manifest',
+        reason: 'unreadable',
+      },
+      {
+        cycle: 'drill',
+        ending: 'no restore',
+        run: drill({ verifyManifest: fail }),
+        step: 'drill-verify',
+        reason: REASON,
+      },
+      {
+        cycle: 'drill',
+        ending: 'a restored copy that differs',
+        run: drill({ verifyManifest: async () => ({ users: { rowCount: 1, checksum: 'b' } }) }),
+        step: 'drill-mismatch on users',
+      },
     ];
 
-    it('writes the mirror equal to the DB row on success', async () => {
-      const { uploader, mirrorCalls } = makeStubUploader();
-
-      const result = await runBackup({
-        db,
-        ...standInDumpAndVerify(db),
-        uploader,
-        encrypt: fakeEncrypt,
-      });
-
-      expect(result.ok).toBe(true);
-      expect(mirrorCalls).toEqual([await rowAsMirror()]);
-      expect((mirrorCalls[0] as BackupStatusMirror).lastBackupOk).toBe(true);
+    beforeEach(async () => {
+      // Both cycles failed before, so a field that is wrongly kept, cleared
+      // or taken from the other cycle shows.
+      await db.execute(sql`
+        INSERT INTO meta_backup_status
+          (last_backup_at, last_backup_ok, last_backup_error,
+           last_drill_at, last_drill_ok, last_drill_error, updated_at)
+        VALUES
+          ('2026-04-10T09:00:00Z', false, 'encrypt: earlier backup failure',
+           '2026-04-10T09:02:00Z', false, 'drill-verify: earlier drill failure',
+           '2026-04-10T09:02:00Z')
+      `);
     });
 
-    it.each(stages)(
-      'writes the mirror equal to the DB row on a %s failure, error cut to %s',
-      async (stage, cue, opts) => {
-        const { uploader, mirrorCalls } = makeStubUploader(
-          stage === 'upload' ? { upload: fail } : {},
-        );
+    it.each(ENDINGS)('$cycle: $ending', async ({ cycle, run, step, reason, upload }) => {
+      const ok = step === undefined;
+      const error = [step, reason].filter(Boolean).join(': ') || null;
+      const at = NOW.toISOString();
+      const before = await readStatusRowAsMirror(db);
+      const expected = {
+        ...before,
+        ...(cycle === 'backup'
+          ? { lastBackupAt: at, lastBackupOk: ok, lastBackupError: error }
+          : { lastDrillAt: at, lastDrillOk: ok, lastDrillError: error }),
+        updatedAt: expect.any(String) as string,
+      };
 
-        const result = await runBackup({
-          db,
-          ...standInDumpAndVerify(db),
-          uploader,
-          encrypt: fakeEncrypt,
-          ...opts,
-        });
+      // The mirror write works.
+      const { uploader, uploads, mirrorCalls } = makeStubUploader({ upload });
+      expect(await run(uploader)).toBe(ok);
 
-        expect(result.ok).toBe(false);
-        const row = await rowAsMirror();
-        expect(row.lastBackupOk).toBe(false);
-        expect(row.lastBackupError ?? '').toMatch(new RegExp(`^${cue}`));
-        expect(mirrorCalls).toEqual([{ ...row, lastBackupError: cue }]);
-      },
-    );
+      expect(uploads).toHaveLength(ok && cycle === 'backup' ? 2 : 0);
+      const row = await readStatusRowAsMirror(db);
+      expect(row).toEqual(expected);
+      expect(Date.parse(row.updatedAt)).toBeGreaterThan(Date.parse(before.updatedAt));
+      expect(await readMirrorError(db)).toBeNull();
+      expect(mirrorCalls).toEqual([
+        {
+          ...row,
+          lastBackupError: cycle === 'backup' ? (step ?? null) : 'encrypt',
+          lastDrillError: cycle === 'drill' ? (step ?? null) : 'drill-verify',
+        },
+      ]);
 
-    const failingMirror = () =>
-      vi.fn(async () => {
-        throw new Error('mirror write failed (test simulation)');
-      });
+      // The mirror write fails: the run's record is the same.
+      const putStatusMirror = vi.fn(fail);
+      expect(await run(makeStubUploader({ upload, putStatusMirror }).uploader)).toBe(ok);
 
-    it('records a mirror-write failure in mirrorError, not in the run fields', async () => {
-      const putStatusMirror = failingMirror();
-      const { uploader, uploads } = makeStubUploader({ putStatusMirror });
-
-      const result = await runBackup({
-        db,
-        ...standInDumpAndVerify(db),
-        uploader,
-        encrypt: fakeEncrypt,
-      });
-
-      // Artifacts are not rolled back (lock window), and the
-      // run itself still succeeded.
-      expect(result.ok).toBe(true);
-      expect(uploads).toHaveLength(2);
-      const row = await rowAsMirror();
-      expect(row.lastBackupOk).toBe(true);
-      expect(row.lastBackupError).toBeNull();
-      expect(await readMirrorError(db)).toMatch(/mirror write failed \(test simulation\)/);
-      // The follow-up write recording the failure is not mirrored.
+      expect(await readStatusRowAsMirror(db)).toEqual(expected);
+      expect(await readMirrorError(db)).toBe(REASON);
+      // The write that records the failure is not mirrored.
       expect(putStatusMirror).toHaveBeenCalledTimes(1);
-    });
 
-    it("keeps the run's own failure cue alone when the mirror write also fails", async () => {
-      const { uploader } = makeStubUploader({ putStatusMirror: failingMirror() });
-
-      await runBackup({ db, ...standInDumpAndVerify(db), uploader, encrypt: fail });
-
-      const row = await rowAsMirror();
-      expect(row.lastBackupOk).toBe(false);
-      expect(row.lastBackupError).toBe('encrypt: stage failure (test simulation)');
-      expect(await readMirrorError(db)).toMatch(/mirror write failed/);
-    });
-
-    it('clears mirrorError on the next successful mirror write', async () => {
-      await runBackup({
-        db,
-        ...standInDumpAndVerify(db),
-        uploader: makeStubUploader({ putStatusMirror: failingMirror() }).uploader,
-        encrypt: fakeEncrypt,
-      });
-      expect(await readMirrorError(db)).not.toBeNull();
-
-      await runBackup({
-        db,
-        ...standInDumpAndVerify(db),
-        uploader: makeStubUploader().uploader,
-        encrypt: fakeEncrypt,
-      });
-
+      // It works again.
+      await run(makeStubUploader({ upload }).uploader);
       expect(await readMirrorError(db)).toBeNull();
-    });
-  });
-
-  // --------------------------------------------------------------
-  // AC-370: each cycle owns its fields. The drill follows every
-  // backup, so neither may touch the other's outcome or error cue —
-  // and the mirror cuts the other cycle's cue too (AC-617).
-  // --------------------------------------------------------------
-  describe('AC-370: each cycle owns its fields', () => {
-    const SIDECAR: Manifest = { users: { rowCount: 1, checksum: 'a' } };
-    let keyDir: string;
-
-    beforeAll(async () => {
-      keyDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-ac370-key-'));
-      await fs.writeFile(path.join(keyDir, 'key'), 'AGE-SECRET-KEY-1-not-a-real-key');
-    });
-
-    afterAll(async () => {
-      await fs.rm(keyDir, { recursive: true, force: true });
-    });
-
-    const drill = (uploader: BackupUploader, overrides: Partial<DrillOptions> = {}) =>
-      runDrill({
-        db,
-        uploader,
-        identityPath: path.join(keyDir, 'key'),
-        download: async () => ({
-          dump: new Uint8Array([1, 2, 3]),
-          manifest: new TextEncoder().encode(JSON.stringify(SIDECAR)),
-        }),
-        decrypt: async (ciphertext) => ciphertext,
-        verifyManifest: async () => SIDECAR,
-        ...overrides,
-      });
-
-    const backupFields = ({ lastBackupAt, lastBackupOk, lastBackupError }: BackupStatusMirror) => ({
-      lastBackupAt,
-      lastBackupOk,
-      lastBackupError,
-    });
-    const drillFields = ({ lastDrillAt, lastDrillOk, lastDrillError }: BackupStatusMirror) => ({
-      lastDrillAt,
-      lastDrillOk,
-      lastDrillError,
-    });
-
-    it("a passing drill leaves a failed backup's fields in place", async () => {
-      await runBackup({
-        db,
-        ...standInDumpAndVerify(db),
-        uploader: makeStubUploader().uploader,
-        encrypt: async () => {
-          throw new Error('encryption surface unavailable (test simulation)');
-        },
-      });
-      const before = await readStatusRowAsMirror(db);
-      expect(before.lastBackupError ?? '').toMatch(/^encrypt: /);
-      const { uploader, mirrorCalls } = makeStubUploader();
-
-      expect((await drill(uploader)).outcome).toBe('ok');
-
-      const after = await readStatusRowAsMirror(db);
-      expect(after.lastDrillOk).toBe(true);
-      expect(backupFields(after)).toEqual(backupFields(before));
-      expect((mirrorCalls[0] as BackupStatusMirror).lastBackupError).toBe('encrypt');
-    });
-
-    it('a passing drill clears the mirror failure a backup recorded (AC-622)', async () => {
-      // The mirror is one object: once the drill rewrites it, the backup's
-      // failed write no longer describes it, whatever the backup fields say.
-      await runBackup({
-        db,
-        ...standInDumpAndVerify(db),
-        uploader: makeStubUploader({
-          putStatusMirror: async () => {
-            throw new Error('mirror write failed (test simulation)');
-          },
-        }).uploader,
-        encrypt: fakeEncrypt,
-      });
-      expect(await readMirrorError(db)).not.toBeNull();
-
-      expect((await drill(makeStubUploader().uploader)).outcome).toBe('ok');
-
-      expect(await readMirrorError(db)).toBeNull();
-    });
-
-    it("a passing backup leaves a failed drill's fields in place", async () => {
-      await db.execute(
-        sql`INSERT INTO meta_backup_status (singleton, last_backup_ok) VALUES (TRUE, FALSE)`,
-      );
-      const failedDrill = await drill(makeStubUploader().uploader, {
-        download: async () => {
-          throw new Error('no backup artifacts found under daily/ prefix');
-        },
-      });
-      expect(failedDrill.outcome).toBe('failed');
-      const before = await readStatusRowAsMirror(db);
-      expect(before.lastDrillError).toBe(
-        'drill-download: no backup artifacts found under daily/ prefix',
-      );
-      const { uploader, mirrorCalls } = makeStubUploader();
-
-      expect(
-        (await runBackup({ db, ...standInDumpAndVerify(db), uploader, encrypt: fakeEncrypt })).ok,
-      ).toBe(true);
-
-      const after = await readStatusRowAsMirror(db);
-      expect(after.lastBackupOk).toBe(true);
-      expect(drillFields(after)).toEqual(drillFields(before));
-      expect((mirrorCalls[0] as BackupStatusMirror).lastDrillError).toBe('drill-download');
     });
   });
 });

@@ -120,11 +120,12 @@ describe('Boot-time reconciliation of hidden attachment content', () => {
   }
 
   /** The un-hide primitive: a copy of an older version becomes current. */
-  async function copyVersion(key: string, versionId: string): Promise<void> {
+  async function copyVersion(key: string, versionId: string): Promise<string> {
     const source = `${storage.bucket}/${prefix}${key}?versionId=${encodeURIComponent(versionId)}`;
-    await s3.send(
+    const { VersionId } = await s3.send(
       new CopyObjectCommand({ Bucket: storage.bucket, Key: prefix + key, CopySource: source }),
     );
+    return VersionId!;
   }
 
   /** Delete-marker times of `key`, oldest first. */
@@ -190,6 +191,44 @@ describe('Boot-time reconciliation of hidden attachment content', () => {
     const state = await rowState(id);
     expect(state.status).toBe('hidden');
     expect(state.hiddenAt?.getTime()).toBe(firstHide);
+  });
+
+  it("AC-802: counts neither a hide from before its own version nor another key's", async () => {
+    // Hidden, restored and hidden again: the row's version is the restored one.
+    const { id, key } = newKey('attachments');
+    const firstVersion = await putObject(key);
+    await hideObject(key);
+    await sleep(TICK_MS);
+    const versionId = await copyVersion(key, firstVersion);
+    await sleep(TICK_MS);
+    // A key that starts with this one, hidden earlier.
+    await putObject(`${key}-copy`);
+    await hideObject(`${key}-copy`);
+    await sleep(TICK_MS);
+    await hideObject(key);
+    await seedRow(id, key, 'ready', versionId);
+
+    await reconcileHiddenContent({ db, storage, logger: SILENT_LOGGER });
+
+    const [firstHide, secondHide] = await markerTimes(key);
+    const [otherHide] = await markerTimes(`${key}-copy`);
+    expect(firstHide).toBeLessThan(otherHide);
+    expect(otherHide).toBeLessThan(secondHide);
+    expect((await rowState(id)).hiddenAt?.getTime()).toBe(secondHide);
+  });
+
+  it('AC-802: moves every one of several', async () => {
+    const hidden = [newKey('attachments'), newKey('attachments')];
+    for (const { id, key } of hidden) {
+      const versionId = await putObject(key);
+      await hideObject(key);
+      await seedRow(id, key, 'ready', versionId);
+    }
+
+    const { movedCount } = await reconcileHiddenContent({ db, storage, logger: SILENT_LOGGER });
+
+    expect(movedCount).toBe(2);
+    for (const { id } of hidden) expect((await rowState(id)).status).toBe('hidden');
   });
 
   it('AC-802: hidden since a newer version superseded its own, when that came before the hide', async () => {
