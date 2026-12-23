@@ -20,6 +20,7 @@ Who does what in operations — the operating company's duties, the operator rol
 | [sync-dev-to-vps.md](sync-dev-to-vps.md)                       | Destructive sync of dev DB + object storage to the VPS                                                 |
 | [sync-vps-to-dev.md](sync-vps-to-dev.md)                       | Destructive sync in reverse — VPS state back into dev                                                  |
 | [recover-from-schema-change.md](recover-from-schema-change.md) | Wipe + reseed + sync after a `0000_baseline.sql` edit                                                  |
+| [remove-protected-data.md](remove-protected-data.md)           | Remove invoices or audit entries that the database protects                                            |
 | [backup/](backup/overview.md)                                  | Layer 2 backup — setup, DR restore, drills, troubleshooting                                            |
 | [binary-key/](binary-key/overview.md)                          | Layer 3 binary `age` identity — setup, paste-after-reboot, drills, recovery, rotation, troubleshooting |
 | [local-dev.md](local-dev.md)                                   | Local development environment                                                                          |
