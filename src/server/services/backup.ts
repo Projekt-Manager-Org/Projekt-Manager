@@ -21,7 +21,7 @@
  *   4. Encrypts the dump + the manifest JSON via an injected `encrypt`
  *      function (production wires `age -r $BACKUP_AGE_RECIPIENT`; tests inject
  *      a fake). An encryption failure fails the run (AC-167).
- *   5. Uploads `daily/<iso>.dump.age` and `daily/<iso>.manifest.json.age`.
+ *   5. Uploads `daily/<iso>.manifest.json.age`, then `daily/<iso>.dump.age`.
  *   6. Records the outcome — success or a failure at any step — via
  *      `recordBackupStatus`: the `meta_backup_status` row, then the
  *      status mirror carrying the same values (AC-617).
@@ -389,9 +389,11 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
   const dumpKey = `daily/${iso}.dump.age`;
   const manifestKey = `daily/${iso}.manifest.json.age`;
 
+  // The dump last: the newest dump is "the latest backup" to the drill and
+  // `fetch latest`, so it must never be there without its manifest.
   try {
-    await opts.uploader.upload(dumpKey, dumpCipher, 'application/octet-stream');
     await opts.uploader.upload(manifestKey, manifestCipher, 'application/octet-stream');
+    await opts.uploader.upload(dumpKey, dumpCipher, 'application/octet-stream');
   } catch (err) {
     return fail(`upload: ${errorMessage(err)}`);
   }

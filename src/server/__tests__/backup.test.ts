@@ -162,6 +162,28 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
       expect(manifestKeys).toHaveLength(1);
     });
 
+    it('leaves no dump without its manifest when an upload fails (#1153)', async () => {
+      // The newest dump is what a drill and `fetch latest` take; without its
+      // manifest both fail until the next good backup.
+      const stored: string[] = [];
+      const { uploader } = makeStubUploader({
+        upload: async (key) => {
+          if (stored.length === 1) throw new Error('store unavailable (test simulation)');
+          stored.push(key);
+        },
+      });
+
+      const result = await runBackup({
+        db,
+        ...standInDumpAndVerify(db),
+        uploader,
+        encrypt: fakeEncrypt,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(stored.filter((key) => key.endsWith('.dump.age'))).toEqual([]);
+    });
+
     it('writes meta_backup_status with lastBackupOk=true and lastBackupAt=run timestamp', async () => {
       const { uploader } = makeStubUploader();
       const now = new Date('2026-04-17T11:00:00.000Z');
