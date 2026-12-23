@@ -29,6 +29,7 @@ import { getProjectRowById } from '../repositories/project.js';
 import { mutate } from './mutate.js';
 import { projectAuditLabel } from '../../domain/audit.js';
 import { emitAttachmentChanged, emitStorageUsageChanged } from '../sse/emitters.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 const MS_PER_MINUTE = 60 * 1000;
 
@@ -147,7 +148,7 @@ export async function runAttachmentHiddenReaper(
         {
           event: EVENT_ATTACHMENT_HIDDEN_REAPER,
           attachment_id: row.id,
-          error_hint: err instanceof Error ? err.message : String(err),
+          error_hint: formatErrorChain(err),
         },
         EVENT_ATTACHMENT_HIDDEN_REAPER,
       );

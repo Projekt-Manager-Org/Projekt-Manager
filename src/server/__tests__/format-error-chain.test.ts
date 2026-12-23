@@ -1,6 +1,7 @@
 /**
- * Unit tests for `formatErrorChain` — the boot-time error formatter that
- * walks `err.cause` so wrapped driver errors surface their root cause.
+ * Unit tests for `formatErrorChain` — the server's one way to turn an error
+ * into text. It walks `err.cause` so wrapped driver errors surface their
+ * root cause (#1421).
  *
  * The motivating case: drizzle-orm wraps pg's `ECONNREFUSED` inside a
  * `DrizzleQueryError` whose own message is the failing SQL text. Without
@@ -43,5 +44,27 @@ describe('formatErrorChain', () => {
     const err = new Error('cycle') as Error & { cause?: unknown };
     err.cause = err;
     expect(formatErrorChain(err)).toBe('cycle');
+  });
+
+  // Node reports a connection refused on every address of a host as an
+  // `AggregateError` with an empty message (#1421).
+  it('names a cause that has only a code', () => {
+    const cause = Object.assign(new Error(''), { code: 'ECONNREFUSED' });
+    expect(formatErrorChain(new Error('Failed query: SELECT 1', { cause }))).toBe(
+      'Failed query: SELECT 1\n  caused by: ECONNREFUSED',
+    );
+  });
+
+  it('does not repeat a cause the wrapper already quotes', () => {
+    const cause = new Error('connect timeout');
+    const wrapped = new Error(`upload failed: ${formatErrorChain(cause)}`, { cause });
+    expect(formatErrorChain(wrapped)).toBe('upload failed: connect timeout');
+  });
+
+  it('AC-620: removes credentials from every error in the chain', () => {
+    const cause = new Error('conninfo was postgresql://pm:hunter2@db:5432/x');
+    const text = formatErrorChain(new Error('failed with password=hunter2', { cause }));
+    expect(text).toContain('caused by: conninfo was');
+    expect(text).not.toContain('hunter2');
   });
 });

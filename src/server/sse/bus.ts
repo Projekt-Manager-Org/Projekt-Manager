@@ -19,6 +19,8 @@
  *     boundDispatcher pattern).
  */
 
+import { formatErrorChain } from '../format-error-chain.js';
+
 export interface SseConnection {
   /** Write a single SSE frame chunk to the connection. */
   write(chunk: string): void;
@@ -82,7 +84,7 @@ export function createSseBus(opts: CreateSseBusOpts = {}): SseBus {
           c.write(frame);
         } catch (err) {
           subscribers.delete(c);
-          const errorHint = err instanceof Error ? err.message : String(err);
+          const errorHint = formatErrorChain(err);
           // Guard the logger call: the bus contract says emission
           // failures cannot affect the originating mutation, which has
           // already committed by the time we reach this code. A

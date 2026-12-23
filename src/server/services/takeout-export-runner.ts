@@ -31,6 +31,7 @@ import { DataExchangeJobService, failedJobAudit } from './DataExchangeJobService
 import { describeJobFailure } from './data-exchange-failure.js';
 import { buildExportArchive } from './takeout-export-builder.js';
 import { stagedArtifactPath } from './takeout-staging.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export interface RunExportBuildDeps {
   db: Database;
@@ -118,7 +119,7 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
         {
           event: 'takeout-export-mark-failed-error',
           jobId,
-          error_hint: innerErr instanceof Error ? innerErr.message : String(innerErr),
+          error_hint: formatErrorChain(innerErr),
         },
         'takeout-export-mark-failed-error',
       );
@@ -136,7 +137,7 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
         {
           event: 'takeout-export-staged-cleanup-failed',
           jobId,
-          error_hint: rmErr instanceof Error ? rmErr.message : String(rmErr),
+          error_hint: formatErrorChain(rmErr),
         },
         'takeout-export-staged-cleanup-failed',
       );

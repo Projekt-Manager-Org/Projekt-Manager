@@ -97,6 +97,7 @@ export type KeyEnvelopeServiceInput = KeyEnvelopeServiceInputInline | KeyEnvelop
 import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { formatErrorChain } from '../format-error-chain.js';
 
 const AGE_BINARY = '/usr/bin/age';
 
@@ -186,7 +187,7 @@ export class KeyEnvelopeService {
     try {
       result = await runAge(['--decrypt', '-i', this.identityPath], envelope);
     } catch (err) {
-      throw new KeyEnvelopeUnwrapError(`failed to unwrap age envelope: ${errorMessage(err)}`, {
+      throw new KeyEnvelopeUnwrapError(`failed to unwrap age envelope: ${formatErrorChain(err)}`, {
         cause: err,
       });
     }
@@ -264,7 +265,8 @@ function runAge(args: string[], stdin: Uint8Array): Promise<Uint8Array> {
           const stderrText = Buffer.isBuffer(stderr)
             ? stderr.toString('utf-8').trim()
             : String(stderr ?? '').trim();
-          const wrapped = new Error(stderrText ? `${err.message}: ${stderrText}` : err.message);
+          const reason = formatErrorChain(err);
+          const wrapped = new Error(stderrText ? `${reason}: ${stderrText}` : reason);
           // `cause` field assignment mirrors KeyEnvelopeUnwrapError above —
           // ES2020 target predates the 2-arg Error constructor. Same
           // observable behaviour without raising the target.
@@ -280,8 +282,4 @@ function runAge(args: string[], stdin: Uint8Array): Promise<Uint8Array> {
       child.stdin.end(Buffer.from(stdin));
     }
   });
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : typeof err === 'string' ? err : 'unknown';
 }

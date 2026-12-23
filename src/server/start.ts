@@ -427,7 +427,7 @@ process.on('uncaughtException', (err) => {
   console.error(
     JSON.stringify({
       event: 'uncaught-exception',
-      message: err instanceof Error ? formatErrorChain(err) : String(err),
+      message: formatErrorChain(err),
     }),
   );
   process.exit(1);
@@ -436,7 +436,7 @@ process.on('unhandledRejection', (reason) => {
   console.error(
     JSON.stringify({
       event: 'unhandled-rejection',
-      message: reason instanceof Error ? formatErrorChain(reason) : String(reason),
+      message: formatErrorChain(reason),
     }),
   );
   process.exit(1);

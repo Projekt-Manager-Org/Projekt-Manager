@@ -29,6 +29,7 @@ import type { Database } from '../db/connection.js';
 import { updateDataExchangeJob } from '../repositories/dataExchangeJob.js';
 import { emitDataExchangeJobChanged } from '../sse/emitters.js';
 import type { ServiceLogger } from './Logger.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export const EVENT_TAKEOUT_SWEEP = 'takeout-staged-sweep';
 
@@ -69,7 +70,7 @@ export async function sweepStagedArtifact(
     logger.error(
       {
         event: EVENT_TAKEOUT_SWEEP,
-        error_hint: err instanceof Error ? err.message : String(err),
+        error_hint: formatErrorChain(err),
         path: job.archiveRef,
         job_id: job.id,
       },

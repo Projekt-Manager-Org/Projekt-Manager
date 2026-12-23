@@ -48,6 +48,7 @@ import {
   type CapabilityProbeResult,
   type LifecycleRuleSnapshot,
 } from './safety.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /** The longest version-2 header: length prefix plus the largest envelope. */
 const MAX_OBJECT_HEADER_BYTES = OBJECT_LENGTH_PREFIX_BYTES + MAX_OBJECT_ENVELOPE_BYTES;
@@ -513,7 +514,7 @@ export async function probeDeleteVersionCapability(
     // catastrophic case the probe was added to catch.
     return { kind: 'unexpected-success' };
   } catch (err) {
-    const e = err as { name?: string; message?: string; Code?: string };
+    const e = err as { name?: string; Code?: string };
     // The SDK exposes the modelled `AccessDenied` exception class by
     // `name === 'AccessDenied'`. B2's S3-compat surface returns the same
     // name with `not entitled` in the message; MinIO restricted users
@@ -525,7 +526,7 @@ export async function probeDeleteVersionCapability(
     return {
       kind: 'unexpected-error',
       errorName: e.name ?? 'UnknownError',
-      message: e.message ?? String(err),
+      message: formatErrorChain(err),
     };
   }
 }

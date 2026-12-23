@@ -24,6 +24,7 @@ import {
 import { probeDeleteVersionCapability } from '../storage/client.js';
 import { CAPABILITY_PROBE_KEY, capabilityProbeFailure } from '../storage/safety.js';
 import { buildClient, DAILY_PREFIX, type BackupStorageConfig } from './backupStorage.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export async function probeBackupStorage(config: BackupStorageConfig): Promise<void> {
   const client = buildClient(config);
@@ -71,8 +72,7 @@ async function lockFailure(client: S3Client, bucket: string): Promise<string | u
 
 /** Name, message and HTTP status — 403 vs 404 vs 5xx at a glance. Never a secret. */
 function describeS3Error(err: unknown): string {
-  const e = err as { name?: string; message?: string; $metadata?: { httpStatusCode?: number } };
-  const message = typeof e.message === 'string' ? e.message : String(err);
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
   const status = e.$metadata?.httpStatusCode ?? 'unknown';
-  return `${e.name ?? 'Error'}: ${message} (http=${String(status)})`;
+  return `${e.name ?? 'Error'}: ${formatErrorChain(err)} (http=${String(status)})`;
 }

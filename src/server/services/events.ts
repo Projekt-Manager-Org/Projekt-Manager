@@ -32,6 +32,7 @@
  */
 
 import type { ServiceLogger } from './Logger.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 // ---------------------------------------------------------------------------
 // Event payloads
@@ -120,7 +121,7 @@ export async function emit<E extends DomainEventName>(
     try {
       await (handler as Subscriber<E>)(payload);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatErrorChain(err);
       log?.error({ event, error: message }, 'event_subscriber_failed');
     }
   }

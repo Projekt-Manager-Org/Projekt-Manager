@@ -14,7 +14,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { sanitizeErrorMessage } from '../services/backup.js';
+import { sanitizeErrorMessage } from '../format-error-chain.js';
 
 describe('sanitizeErrorMessage (C1, AC-620)', () => {
   it('strips password from a pasted connection string', () => {

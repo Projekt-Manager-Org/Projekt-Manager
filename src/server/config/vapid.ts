@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Env } from './env.js';
 import { featureStatus, isConfigured } from './features.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export interface VapidKeyMaterial {
   privateKey: string;
@@ -135,7 +136,7 @@ export function resolveVapidKeyMaterial(opts: VapidResolverOptions): VapidKeyMat
   try {
     publicKey = derivePublicKey(privateKey);
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = formatErrorChain(err);
     throw new Error(
       `VAPID_PRIVATE_KEY is malformed (expected urlsafe-base64 32-byte P-256 scalar): ${reason}`,
       { cause: err },

@@ -8,6 +8,7 @@
  * the right failure / recovery lines around it.
  */
 
+import { DrizzleQueryError } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../db/connection.js';
 import {
@@ -122,6 +123,28 @@ describe('startAuditRetentionScheduler', () => {
     expect(unrefSpy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
     void scheduler.stop();
+  });
+
+  it('#1421: the failure lines carry the reason, not only the query', async () => {
+    const logger = makeLogger();
+    const scheduler = startAuditRetentionScheduler({
+      db: fakeDb(() => {
+        throw new DrizzleQueryError(
+          'delete from "audit_log"',
+          [],
+          new Error('canceling statement due to lock timeout'),
+        );
+      }),
+      intervalMinutes: 1,
+      windowDays: 90,
+      logger,
+    });
+    await vi.advanceTimersByTimeAsync(MINUTE_MS * 3);
+    for (const event of [EVENT_SWEEP_FAILED, EVENT_SUSTAINED_FAILURE]) {
+      const [ctx] = logger.error.mock.calls.find((c) => c[1] === event)!;
+      expect(ctx.error_message).toContain('lock timeout');
+    }
+    await scheduler.stop();
   });
 
   describe('sustained-failure backoff', () => {

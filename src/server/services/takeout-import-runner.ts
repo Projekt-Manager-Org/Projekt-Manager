@@ -102,6 +102,7 @@ import { RESTORE_CONFIRMATION_PHRASE } from '../../config/dataExchangeConfig.js'
 import { STRINGS } from '../../config/strings.js';
 import { describeJobFailure, JobFailure } from './data-exchange-failure.js';
 import type { Envelope, EnvelopeAttachment } from '../../domain/dataExchange.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export interface RunTakeoutImportDeps {
   db: Database;
@@ -297,12 +298,9 @@ async function validateArchive(deps: RunTakeoutImportDeps): Promise<ValidatedArc
       validateLabel(att.label);
       validateMime(att.mimeType);
     } catch (err) {
-      throw new Error(
-        `attachment ${att.id} has an invalid enum value: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-        { cause: err },
-      );
+      throw new Error(`attachment ${att.id} has an invalid enum value: ${formatErrorChain(err)}`, {
+        cause: err,
+      });
     }
     // Filename safety — parity with the upload path's service-boundary
     // guard. `fileName` lands in the row and later feeds the presigned-GET
@@ -480,7 +478,7 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
                 event: 'takeout-import-thumbnail-failed',
                 jobId,
                 attachment_id: att.id,
-                error_hint: err instanceof Error ? err.message : String(err),
+                error_hint: formatErrorChain(err),
               },
               'takeout-import-thumbnail-failed',
             );
@@ -558,7 +556,7 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
         {
           event: 'takeout-import-mark-failed-error',
           jobId,
-          error_hint: innerErr instanceof Error ? innerErr.message : String(innerErr),
+          error_hint: formatErrorChain(innerErr),
         },
         'takeout-import-mark-failed-error',
       );

@@ -7,6 +7,7 @@
 import { STRINGS } from '../../config/strings.js';
 import type { MissingUserRefsPayload } from '../../domain/dataExchange.js';
 import { AppError } from '../errors.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /** A failure whose user-facing reason is known; `cause` is the technical one. */
 export class JobFailure extends Error {
@@ -30,8 +31,6 @@ export interface DescribedFailure {
 
 const FAILURE_DETAIL_MAX_PATHS = 10;
 
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 /**
  * An `AppError` refuses the archive's content: its German message plus the
  * archive paths to fix (and, for a missing user, the id the archive names).
@@ -48,16 +47,21 @@ function appErrorReason(err: AppError): string {
       .filter((path): path is string => typeof path === 'string');
   }
   sites = sites.slice(0, FAILURE_DETAIL_MAX_PATHS);
+  // eslint-disable-next-line no-restricted-syntax -- an AppError's message is the user's text
   return sites.length > 0 ? `${err.message} (${sites.join(', ')})` : err.message;
 }
 
 export function describeJobFailure(err: unknown): DescribedFailure {
   if (err instanceof JobFailure) {
-    return { reason: err.reason, technical: messageOf(err.cause), cause: err.cause };
+    return { reason: err.reason, technical: formatErrorChain(err.cause), cause: err.cause };
   }
   if (err instanceof AppError) {
     const reason = appErrorReason(err);
     return { reason, technical: reason, cause: err };
   }
-  return { reason: STRINGS.dataExchange.failedInternal, technical: messageOf(err), cause: err };
+  return {
+    reason: STRINGS.dataExchange.failedInternal,
+    technical: formatErrorChain(err),
+    cause: err,
+  };
 }

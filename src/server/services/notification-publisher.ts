@@ -31,6 +31,7 @@ import {
   ruleMatches,
 } from './notificationRecipientResolver.js';
 import { composePushPayload } from './pushPayloadComposer.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /**
  * Structured logger used for operational events. Mirrors the pino-style
@@ -214,7 +215,7 @@ async function handleEvent(ctx: {
     try {
       await handler(observation);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatErrorChain(err);
       logger?.error(
         { event: 'notification-publisher-observer-error', error: message },
         'Observation handler threw — swallowed to protect dispatch',

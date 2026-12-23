@@ -38,6 +38,7 @@ import {
 import type { ServiceLogger } from './Logger.js';
 import { DataExchangeJobService } from './DataExchangeJobService.js';
 import { stagedArtifactPath } from './takeout-staging.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export const EVENT_DATA_EXCHANGE_BOOT_REAPER = 'data-exchange-boot-reaper';
 
@@ -105,7 +106,7 @@ export async function reapAbandonedDataExchangeJobs(
       deps.logger.error(
         {
           event: EVENT_DATA_EXCHANGE_BOOT_REAPER,
-          error_hint: err instanceof Error ? err.message : String(err),
+          error_hint: formatErrorChain(err),
           path: stagedPath,
         },
         EVENT_DATA_EXCHANGE_BOOT_REAPER,

@@ -14,13 +14,14 @@
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { errorMessage, type VerifyManifestFn } from './backup.js';
+import { type VerifyManifestFn } from './backup.js';
 import { checkArtifact } from './backupArtifactCheck.js';
 import {
   BACKUP_STEM_RE,
   type BackupDownloader,
   type BackupStorageConfig,
 } from './backupStorage.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 export interface OperatorDeps {
   /** The storage values, schema-parsed by the caller (`backupStorageEnvRuntime`). */
@@ -62,7 +63,7 @@ export async function runOperatorCommand(argv: string[], deps: OperatorDeps): Pr
     deps.stderr(`backup-runner: unknown operator subcommand '${subcommand ?? ''}'\n`);
     return EXIT_USAGE;
   } catch (err) {
-    deps.stderr(`backup-runner: ${subcommand} failed: ${errorMessage(err)}\n`);
+    deps.stderr(`backup-runner: ${subcommand} failed: ${formatErrorChain(err)}\n`);
     return EXIT_FAILED;
   }
 }

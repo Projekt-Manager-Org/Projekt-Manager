@@ -31,6 +31,7 @@ import path from 'node:path';
 import { checkBootstrapCredentialPair } from './bootstrap-credentials.js';
 import { BACKUP_REQUIRES, isConfigured } from './features.js';
 import { derivePublicKey } from './vapid.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /**
  * Splits and validates a `TRUSTED_PROXY_CIDRS` value.
@@ -785,7 +786,7 @@ function checkVapidKeyShape(source: GuardSource): GuardResult {
   try {
     derivePublicKey(key);
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = formatErrorChain(err);
     return {
       ok: false,
       message: `VAPID_PRIVATE_KEY is malformed (expected urlsafe-base64 32-byte P-256 scalar): ${reason}`,

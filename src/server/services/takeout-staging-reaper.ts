@@ -43,6 +43,7 @@ import type { AttachmentStorageClient } from '../storage/client.js';
 import type { ServiceLogger } from './Logger.js';
 import { DataExchangeJobService } from './DataExchangeJobService.js';
 import { stagedArtifactPath, sweepStagedArtifact } from './takeout-staging.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /** The technical cause logged for a stalled import (AC-810). */
 const STALLED_UPLOAD_CAUSE = 'upload stalled: no progress for the takeout staging TTL';
@@ -145,7 +146,7 @@ async function failStalledUploads(
       deps.logger.error(
         {
           event: EVENT_TAKEOUT_STAGING_REAPER,
-          error_hint: err instanceof Error ? err.message : String(err),
+          error_hint: formatErrorChain(err),
           path: stagedPath,
         },
         EVENT_TAKEOUT_STAGING_REAPER,

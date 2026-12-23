@@ -10,12 +10,8 @@
  */
 
 import { z } from 'zod';
-import {
-  errorMessage,
-  firstDivergingTable,
-  type Manifest,
-  type VerifyManifestFn,
-} from './backup.js';
+import { firstDivergingTable, type Manifest, type VerifyManifestFn } from './backup.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /** The decrypted sidecar is file input: checked before it is compared. */
 const manifestSchema = z.record(
@@ -45,7 +41,7 @@ export async function checkArtifact(
   try {
     restored = await verifyManifest(dump);
   } catch (err) {
-    return { ok: false, stage: 'verify', message: errorMessage(err) };
+    return { ok: false, stage: 'verify', message: formatErrorChain(err) };
   }
 
   const table = firstDivergingTable(expected, restored);
