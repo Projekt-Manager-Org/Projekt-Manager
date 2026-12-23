@@ -796,6 +796,40 @@ describe('AC-757: InvoiceSection — a dialog is locked while its request is in 
   });
 });
 
+describe('InvoiceSection — Storno reason', () => {
+  const first = makeDraft({ id: 'inv-1', status: 'issued', number: 'RE-2026-0001' });
+  const second = makeDraft({ id: 'inv-2', status: 'issued', number: 'RE-2026-0002' });
+  const reason = () => screen.getByTestId('invoice-cancel-reason-input');
+  const openStorno = async (id: string) =>
+    userEvent.click(
+      within(await screen.findByTestId(`invoice-row-${id}`)).getByTestId('invoice-cancel-button'),
+    );
+
+  it.each([
+    { how: 'Escape (AC-758)', close: () => userEvent.keyboard('{Escape}') },
+    {
+      how: 'a completed Storno (#1153)',
+      close: () => userEvent.click(screen.getByTestId('invoice-cancel-confirm')),
+    },
+  ])('starts empty for the next invoice after $how', async ({ close }) => {
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [first, second], total: 2 } });
+    vi.mocked(invoicesApi.cancel).mockReset();
+    vi.mocked(invoicesApi.cancel).mockResolvedValue({
+      ok: true,
+      data: { original: first, storno: first },
+    });
+    renderSection({ search: '' });
+
+    await openStorno('inv-1');
+    await userEvent.type(reason(), 'Falscher Betrag');
+    await close();
+    await waitFor(() => expect(screen.queryByTestId('invoice-cancel-dialog')).toBeNull());
+
+    await openStorno('inv-2');
+    expect(reason()).toHaveValue('');
+  });
+});
+
 describe('InvoiceSection — retrying a new draft', () => {
   const CONFLICT = 'Diese Anfrage-ID wurde bereits mit abweichenden Daten verwendet.';
 
