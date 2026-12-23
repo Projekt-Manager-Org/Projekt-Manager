@@ -49,7 +49,8 @@
  *     `brand/` is followed — the directory's write permissions are the
  *     real boundary.
  *   - PNG or JPEG. The same bytes feed the header and the invoice PDF,
- *     and the PDF engine embeds no other format.
+ *     and the PDF engine embeds no other format. Not CMYK: the invoice
+ *     omits such a logo, which PDF/A-3 does not allow.
  *   - Ship it 84px tall or more. The header paints it up to 28px tall,
  *     so 3x stays crisp on dense displays.
  *

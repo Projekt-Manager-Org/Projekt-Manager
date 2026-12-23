@@ -47,6 +47,9 @@ COPY --from=build /app/src/server/db/migrations ./dist/server/db/migrations
 # migrations COPY above).
 COPY --from=build /app/src/server/services/invoice/xsd ./dist/server/xsd
 
+# Invoice fonts, read at boot; the path is flattened like the XSD bundle's.
+COPY --from=build /app/src/server/services/invoice/fonts ./dist/server/fonts
+
 # `age` binary — required by KeyEnvelopeService at every download-url /
 # bulk-fetch unwrap (ADR-0024). The boot probe reads age-keygen at
 # startup; both must be on PATH before the process forks them.

@@ -16,16 +16,20 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import sharp from 'sharp';
 import { BRANDING } from '../../config/brandingConfig.js';
 import { DIST_ROOT } from '../staticRoot.js';
 import { InvoiceRenderer } from '../services/InvoiceRenderer.js';
 import { contentStreamText, countEmbeddedImages, drawnLogoSize } from '../../test/pdfInspect.js';
+import { pdfA3Violations } from '../../test/verapdf.js';
 import type { CompanyProfile, Invoice } from '../../domain/invoice.js';
 
 const BRAND_DIR = path.join(DIST_ROOT, 'brand');
 const LOGO_PATH = path.join(BRAND_DIR, 'ac362-logo.png');
 const WIDE_LOGO_PATH = path.join(BRAND_DIR, 'ac362-wide.png');
 const CORRUPT_LOGO_PATH = path.join(BRAND_DIR, 'ac362-corrupt.png');
+const CMYK_LOGO_PATH = path.join(BRAND_DIR, 'ac747-cmyk.jpg');
+const TRANSLUCENT_LOGO_PATH = path.join(BRAND_DIR, 'ac746-translucent.png');
 
 /**
  * A real 1x1 PNG — pdf-lib parses it, so the embed path runs for real.
@@ -125,11 +129,21 @@ const invoice: Invoice = {
   updatedBy: null,
 };
 
-beforeAll(() => {
+beforeAll(async () => {
   mkdirSync(BRAND_DIR, { recursive: true });
   writeFileSync(LOGO_PATH, ONE_PIXEL_PNG);
   writeFileSync(WIDE_LOGO_PATH, WIDE_PNG);
   writeFileSync(CORRUPT_LOGO_PATH, CORRUPT_PNG);
+  const translucent = sharp({
+    create: {
+      width: 20,
+      height: 10,
+      channels: 4,
+      background: { r: 200, g: 30, b: 30, alpha: 0.5 },
+    },
+  });
+  await translucent.clone().png().toFile(TRANSLUCENT_LOGO_PATH);
+  await translucent.removeAlpha().toColourspace('cmyk').jpeg().toFile(CMYK_LOGO_PATH);
 });
 
 afterEach(() => {
@@ -140,6 +154,8 @@ afterAll(() => {
   rmSync(LOGO_PATH, { force: true });
   rmSync(WIDE_LOGO_PATH, { force: true });
   rmSync(CORRUPT_LOGO_PATH, { force: true });
+  rmSync(CMYK_LOGO_PATH, { force: true });
+  rmSync(TRANSLUCENT_LOGO_PATH, { force: true });
 });
 
 describe('InvoiceRenderer branding', () => {
@@ -194,7 +210,7 @@ describe('InvoiceRenderer branding', () => {
   it('AC-747: still renders a valid invoice when the asset has a good signature but a corrupt body', async () => {
     // The resolution-side sniff proves the signature only; the body is
     // parsed by the PDF engine, which throws on a file it cannot decode
-    // (a CMYK JPEG, an APNG, a truncated copy). This runs inside the
+    // (an APNG, a truncated copy). This runs inside the
     // issuance transaction holding the gapless number-sequence lock, so
     // the throw must be contained here or a cosmetic file stops every
     // issuance in the installation.
@@ -205,6 +221,23 @@ describe('InvoiceRenderer branding', () => {
     expect(Buffer.from(pdfBytes).subarray(0, 5).toString()).toBe('%PDF-');
     expect(await countEmbeddedImages(pdfBytes)).toBe(0);
   });
+
+  it('AC-747: omits a CMYK logo, which PDF/A-3 forbids beside the RGB output intent', async () => {
+    configureLogo('/brand/ac747-cmyk.jpg');
+
+    const { pdfBytes } = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
+
+    expect(await countEmbeddedImages(pdfBytes)).toBe(0);
+  });
+
+  it('AC-693: an invoice with a translucent logo is a PDF/A-3', async () => {
+    configureLogo('/brand/ac746-translucent.png');
+
+    const { pdfBytes } = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
+
+    expect(await countEmbeddedImages(pdfBytes)).toBe(1);
+    expect(pdfA3Violations({ logo: pdfBytes })).toEqual({ logo: [] });
+  }, 120_000); // The first run pulls the image.
 
   it('paints the table rules in the profile accent', async () => {
     configureLogo(undefined);

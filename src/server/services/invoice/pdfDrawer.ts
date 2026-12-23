@@ -5,20 +5,10 @@
  * Layout, on as many A4 pages as it takes: header (issuer), recipient
  * block, line-item table, totals block, the statutory tax-mode
  * boilerplate and the company's footer text.
- * The fonts in use are @cantoo/pdf-lib's standard 14 (Helvetica + Helvetica-
- * Bold + Helvetica-Oblique) — no fontkit dependency, no embedded fonts.
- * They cover Windows-1252 only; @cantoo/pdf-lib prints `?` for any other
- * character (Ł, ř).
  *
- * PDF/A-3 conformance: this layout produces a structurally-correct
- * PDF/A-3 candidate — every page has a MediaBox, the document carries
- * Title / Author / Producer metadata, fonts are standard (WinAnsi-only),
- * and the embedded `factur-x.xml` rides on the catalog Names tree under
- * `/EmbeddedFiles` with the AFRelationship marker @cantoo/pdf-lib provides.
- * @cantoo/pdf-lib does not write the XMP packet that veraPDF demands, so this
- * is "structurally-correct PDF/A-3" rather than "certified PDF/A-3"
- * — an honest trade-off documented in the Phase C decision log (see
- * `InvoiceRenderer.ts` header).
+ * PDF/A-3: the fonts are embedded (`invoiceFonts.ts`); pdf-lib's
+ * `embedFacturX` adds the XMP metadata, the sRGB output intent, the file ID
+ * and `factur-x.xml`. veraPDF checks the result in tests.
  */
 
 import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB } from '@cantoo/pdf-lib';
@@ -29,6 +19,7 @@ import type { CompanyProfile, Invoice } from '../../../domain/invoice.js';
 import { formatDecimal } from '../../../domain/money.js';
 import { BRANDING } from '../../../config/brandingConfig.js';
 import { taxModeBoilerplate } from './boilerplate.js';
+import { embedInvoiceFonts, toPrintable } from './invoiceFonts.js';
 import { loadBrandLogo, type LogoAsset } from './logoAsset.js';
 import type { PrecedingInvoice } from './facturXmlBuilder.js';
 
@@ -38,10 +29,7 @@ interface DrawCursor {
   pageNumber: number;
 }
 
-type PdfDrawDeps = Pick<
-  typeof import('@cantoo/pdf-lib'),
-  'PDFDocument' | 'StandardFonts' | 'rgb' | 'AFRelationship'
->;
+type PdfDrawDeps = Pick<typeof import('@cantoo/pdf-lib'), 'PDFDocument' | 'rgb' | 'embedFacturX'>;
 
 const PAGE_WIDTH = 595.28; // A4 width in points
 const PAGE_HEIGHT = 841.89; // A4 height in points
@@ -57,13 +45,12 @@ const FONT_SIZE_HEADING = 14;
 const FONT_SIZE_TITLE = 18;
 const LINE_HEIGHT = 12;
 
-// Approximate glyph extents above/below the baseline for Helvetica /
-// Helvetica-Bold at FONT_SIZE_BODY. The table's horizontal rules are
+// Approximate glyph extents above/below the baseline for the invoice
+// fonts at FONT_SIZE_BODY. The table's horizontal rules are
 // positioned relative to these so the rule never cuts through the
 // adjacent row's text — @cantoo/pdf-lib's `drawText` anchors at the baseline,
 // not the visual bounding box, so the renderer has to do the offset
-// itself. Values are the standard-PDF-font metrics and are stable
-// across @cantoo/pdf-lib versions.
+// itself.
 const TEXT_CAP_HEIGHT_BODY = 7.15;
 const TEXT_DESCENDER_BODY = 2.1;
 const TABLE_RULE_PAD = 4;
@@ -282,12 +269,17 @@ function ensureSpace(
  *
  * The magic-byte sniff in `logoAsset.ts` proves the first 8 bytes only;
  * `embedPng` / `embedJpg` parse the rest and throw on a body they do not
- * support. Every such file is a deployment mistake, and none of them is
- * worth failing an invoice over — see the call site.
+ * support. They accept a CMYK JPEG, but PDF/A-3 does not, beside the sRGB
+ * output intent. Every such file is a deployment mistake, and none of them
+ * is worth failing an invoice over — see the call site.
  */
 async function embedLogo(doc: PDFDocument, logo: LogoAsset): Promise<PDFImage | null> {
   try {
-    return logo.format === 'png' ? await doc.embedPng(logo.bytes) : await doc.embedJpg(logo.bytes);
+    if (logo.format === 'png') return await doc.embedPng(logo.bytes);
+    const { JpegEmbedder } = await pdfLibImport;
+    const { colorSpace } = await JpegEmbedder.for(logo.bytes);
+    if (colorSpace.toString() === 'DeviceCMYK') throw new Error('CMYK, PDF/A-3 needs RGB or grey');
+    return await doc.embedJpg(logo.bytes);
   } catch (err) {
     console.warn(
       `[branding] the configured logo is not embeddable (${logo.format}: ${
@@ -304,27 +296,25 @@ async function embedLogo(doc: PDFDocument, logo: LogoAsset): Promise<PDFImage | 
  * stream.
  */
 export async function drawInvoicePdf(
-  invoice: Invoice,
+  issued: Invoice,
   facturXml: string,
   companyProfile: CompanyProfile,
   preceding?: PrecedingInvoice,
 ): Promise<Uint8Array> {
-  const { PDFDocument, StandardFonts, rgb, AFRelationship } = (await pdfLibImport) as PdfDrawDeps;
+  const { PDFDocument, rgb, embedFacturX } = (await pdfLibImport) as PdfDrawDeps;
 
   const doc = await PDFDocument.create();
 
-  // Metadata — Title / Author / Producer keep the document
-  // self-describing even before veraPDF certification. These map to
-  // /Info entries which PDF/A-3 still accepts alongside XMP.
-  doc.setTitle(`${invoice.number ?? 'Rechnung'} ${invoice.issuer.companyName}`);
-  doc.setAuthor(invoice.issuer.companyName);
+  // `embedFacturX` mirrors these into the XMP metadata.
+  doc.setTitle(`${issued.number ?? 'Rechnung'} ${issued.issuer.companyName}`);
+  doc.setAuthor(issued.issuer.companyName);
   doc.setProducer('Projekt-Manager (ZUGFeRD EN 16931 / Comfort)');
   doc.setCreator('Projekt-Manager');
   doc.setCreationDate(new Date());
 
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const fontOblique = await doc.embedFont(StandardFonts.HelveticaOblique);
+  const fonts = await embedInvoiceFonts(doc);
+  const { regular: font, bold: fontBold, italic: fontItalic } = fonts;
+  const invoice = toPrintable(issued, fonts);
 
   // Page tracking — the page-number footer is patched at the end so
   // the "X / N" totals are known.
@@ -346,7 +336,7 @@ export async function drawInvoicePdf(
   const logo = loadBrandLogo();
   // `loadBrandLogo` sniffs only the PNG signature / JPEG SOI marker; the
   // rest of the file is parsed here, inside pdf-lib, which throws on a
-  // body it cannot decode (a CMYK JPEG, an APNG, a truncated copy). This
+  // body it cannot decode (an APNG, a truncated copy). This
   // runs inside the issuance transaction holding the gapless
   // number-sequence lock, so an unembeddable asset must degrade to "no
   // logo" exactly as an unresolvable one does — otherwise a cosmetic
@@ -399,7 +389,7 @@ export async function drawInvoicePdf(
     x: COL_LEFT,
     y: cursor.y,
     size: FONT_SIZE_BODY,
-    font: fontOblique,
+    font: fontItalic,
   });
   cursor.y -= LINE_HEIGHT;
   const recipientLines: [string, PDFFont][] = [[invoice.recipient.name, fontBold]];
@@ -694,7 +684,7 @@ export async function drawInvoicePdf(
   if (invoice.issuer.footerText) {
     for (const line of wrapTextToWidth(
       invoice.issuer.footerText,
-      fontOblique,
+      fontItalic,
       FONT_SIZE_SMALL,
       CONTENT_WIDTH,
     )) {
@@ -703,7 +693,7 @@ export async function drawInvoicePdf(
         x: COL_LEFT,
         y: cursor.y,
         size: FONT_SIZE_SMALL,
-        font: fontOblique,
+        font: fontItalic,
       });
       cursor.y -= LINE_HEIGHT;
     }
@@ -735,11 +725,9 @@ export async function drawInvoicePdf(
   }
 
   // ----- Embed factur-x.xml -----
-  const xmlBytes = new TextEncoder().encode(facturXml);
-  await doc.attach(xmlBytes, 'factur-x.xml', {
-    mimeType: 'application/xml',
+  await embedFacturX(doc, new TextEncoder().encode(facturXml), {
+    conformanceLevel: 'EN 16931',
     description: 'Factur-X / ZUGFeRD EN 16931 Comfort invoice data',
-    afRelationship: AFRelationship.Alternative,
   });
 
   return await doc.save();
