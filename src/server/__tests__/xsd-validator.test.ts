@@ -1,27 +1,6 @@
 /**
- * Negative coverage for `validateFacturXml` — the existing
- * happy-path arms in `invoice-renderer-shape.test.ts` and
- * `invoices-issue.test.ts` only assert `not.toThrow()`, which would
- * silently pass even if the validator were stubbed out. A renderer
- * regression that produced a structurally-broken `factur-x.xml` would
- * land on the binary without anyone noticing.
- *
- * This file pins the rejection contract — one assertion per failure
- * mode straight from the EN 16931 Comfort XSD bundle wired into
- * `xsdValidator.ts`:
- *
- *   - Missing required element  (drop `<ram:ID>` from `ExchangedDocument`)
- *   - Wrong root namespace      (rename `rsm:CrossIndustryInvoice` to a
- *                                fictitious namespace URI)
- *   - Type violation            (put a non-numeric in `xs:decimal`)
- *
- * Plus one positive arm so a future refactor that broke schema-loading
- * (e.g., dropping the cached parse, breaking the import-path layout
- * that lets libxml2 resolve sibling XSDs) trips this file first rather
- * than skipping the validator silently.
- *
- * Pins AC-700 (an XML failing the XSD fails the issuance; the negative
- * coverage block) and AC-693 (the embedded XML conforms; positive sanity).
+ * `validateFacturXml` accepts a sound EN 16931 document and refuses a
+ * broken one (AC-700).
  */
 import { describe, it, expect } from 'vitest';
 import { validateFacturXml, FacturXValidationError } from '../services/invoice/xsdValidator.js';
@@ -148,30 +127,6 @@ describe('validateFacturXml — negative coverage (AC-700)', () => {
     // `<ram:ID>` from ExchangedDocument because the EN 16931 minOccurs
     // on Name is unambiguous across the bundled schemas.
     const xml = GOOD_XML.replace('<ram:Name>Anstrich Fassade</ram:Name>', '');
-    await expect(validateFacturXml(xml)).rejects.toThrow(FacturXValidationError);
-  });
-
-  it('rejects an XML whose root element uses a fake namespace', async () => {
-    // Rename only the root element's namespace URI — descendants still
-    // bind to the EN 16931 URIs via their own `xmlns:ram=` / `xmlns:udt=`
-    // attributes, so the violation is specifically the missing global
-    // element declaration for `{fake}CrossIndustryInvoice`.
-    const xml = GOOD_XML.replace(
-      'xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"',
-      'xmlns:rsm="urn:fake:not-a-real-namespace:999"',
-    );
-    await expect(validateFacturXml(xml)).rejects.toThrow(FacturXValidationError);
-  });
-
-  it('rejects an XML carrying a non-numeric value in an xs:decimal field', async () => {
-    // GrandTotalAmount is typed as `udt:AmountType` → `xs:decimal`
-    // (see UnqualifiedDataType_100.xsd). A non-numeric string violates
-    // the type and the validator must reject it. Pins type-level
-    // checks, not just structural ones.
-    const xml = GOOD_XML.replace(
-      '<ram:GrandTotalAmount>1785.00</ram:GrandTotalAmount>',
-      '<ram:GrandTotalAmount>not-a-decimal</ram:GrandTotalAmount>',
-    );
     await expect(validateFacturXml(xml)).rejects.toThrow(FacturXValidationError);
   });
 

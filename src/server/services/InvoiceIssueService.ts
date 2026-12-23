@@ -80,9 +80,8 @@ export class InvoiceIssueService {
     private binary: InvoiceBinaryService,
     renderer?: InvoiceRenderer,
   ) {
-    // Injectable so a test can pass a fault-injecting renderer
-    // (`FaultyInvoiceRenderer` in `invoices-issue.test.ts`); production
-    // uses the default.
+    // Injectable so a test can act during the render; production uses
+    // the default.
     this.renderer = renderer ?? new InvoiceRenderer();
   }
 
@@ -281,9 +280,8 @@ export class InvoiceIssueService {
     //    `taxMode`, `profile`, `number`, `issueDate` — so the rendered
     //    bytes match the eventually-persisted row exactly. A throw
     //    inside `render()` rolls back the entire transaction; the
-    //    sequence value returns to the pool (AC-695). The rollback tests
-    //    in `invoices-issue.test.ts` (AC-695) and
-    //    `invoices-xsd-abort.test.ts` (AC-700) exercise this path.
+    //    sequence value returns to the pool (AC-695). Tested in
+    //    `invoices-xsd-abort.test.ts`.
     const previewInvoice: Invoice = {
       id: invoiceId,
       number,

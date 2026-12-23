@@ -1,23 +1,35 @@
 /**
- * Bulk-export manifest — a recipient name must not run as a spreadsheet
- * formula (OWASP CSV injection), and Storno totals must stay numeric.
+ * What an export contains and how its manifest is written (AC-717), and
+ * the export cap (AC-718). Runs on made-up invoices, without a database.
  */
 
 import { describe, it, expect } from 'vitest';
 import type { Invoice } from '../../domain/invoice.js';
-import { buildManifestCsv } from '../services/InvoiceExportService.js';
+import type { AuthUser } from '../middleware/auth.js';
+import { buildManifestCsv, resolveExportInvoices } from '../services/InvoiceExportService.js';
+import type { InvoiceService, ListInvoicesOpts } from '../services/InvoiceService.js';
+
+function invoice(fields: Partial<Invoice>): Invoice {
+  return {
+    number: 'RE-2026-0001',
+    issueDate: '2026-01-02',
+    status: 'issued',
+    cancellationOf: null,
+    recipient: { name: 'Müller GmbH' },
+    totals: { netGrandTotal: 10, taxGrandTotal: 1.9, grossGrandTotal: 11.9 },
+    ...fields,
+  } as unknown as Invoice;
+}
 
 /** The manifest's single data row for a Storno addressed to `name`. */
 function stornoRow(name: string): string {
   const csv = buildManifestCsv([
-    {
+    invoice({
       number: 'ST-2026-0001',
-      issueDate: '2026-01-02',
-      status: 'issued',
       cancellationOf: 'original-id',
       recipient: { name },
-      totals: { netGrandTotal: -10, taxGrandTotal: -1.9, grossGrandTotal: -11.9 },
-    } as unknown as Invoice,
+      totals: { perRate: [], netGrandTotal: -10, taxGrandTotal: -1.9, grossGrandTotal: -11.9 },
+    }),
   ]);
   return csv.slice(csv.indexOf('\r\n') + 2);
 }
@@ -66,4 +78,83 @@ describe('AC-717: buildManifestCsv recipient name', () => {
       expect(stornoRow(name)).toBe(rowWithNameCell(name));
     },
   );
+});
+
+describe('AC-717: the manifest', () => {
+  it('lists each invoice in the German spreadsheet form, a cancelled one and a Storno named as such', () => {
+    const csv = buildManifestCsv([
+      invoice({
+        number: 'RE-2025-0009',
+        issueDate: '2025-12-31',
+        status: 'cancelled',
+        recipient: { name: 'Bau; Söhne "Nord"' },
+        totals: {
+          perRate: [],
+          netGrandTotal: 1234.5,
+          taxGrandTotal: 234.56,
+          grossGrandTotal: 1469.06,
+        },
+      }),
+      invoice({}),
+      invoice({ number: 'ST-2026-0001', cancellationOf: 'x' }),
+    ]);
+    expect(csv).toBe(
+      '\uFEFF' +
+        'Nr.;Datum;Empfänger;Netto;USt;Brutto;Status\r\n' +
+        'RE-2025-0009;31.12.2025;"Bau; Söhne ""Nord""";1234,50;234,56;1469,06;Storniert\r\n' +
+        'RE-2026-0001;02.01.2026;Müller GmbH;10,00;1,90;11,90;Ausgestellt\r\n' +
+        'ST-2026-0001;02.01.2026;Müller GmbH;10,00;1,90;11,90;Storno\r\n',
+    );
+  });
+});
+
+describe('the invoices of an export', () => {
+  const caller = {} as AuthUser;
+
+  /** Serves `rows` page by page, as the invoice list does. */
+  const listing = (rows: Invoice[], total = rows.length): InvoiceService =>
+    ({
+      list: async (_caller: AuthUser, { offset = 0, limit = rows.length }: ListInvoicesOpts) => ({
+        data: rows.slice(offset, offset + limit),
+        total,
+      }),
+    }) as unknown as InvoiceService;
+
+  it('AC-717: takes every match of a filter, however many pages the list needs', async () => {
+    const rows = Array.from({ length: 1200 }, (_, i) =>
+      invoice({ number: `RE-2026-${String(i + 1).padStart(4, '0')}` }),
+    );
+    const { invoices } = await resolveExportInvoices(listing(rows), caller, { filter: {} });
+    expect(invoices.map((i) => i.number)).toEqual(rows.map((i) => i.number));
+  });
+
+  it('AC-717: orders them by issue date, then number, oldest first', async () => {
+    const rows = [
+      invoice({ number: 'RE-2026-0002', issueDate: '2026-02-01' }),
+      invoice({ number: 'RE-2026-0003', issueDate: '2026-01-05' }),
+      invoice({ number: 'RE-2026-0001', issueDate: '2026-02-01' }),
+      invoice({ number: 'RE-2025-0009', issueDate: '2025-12-31' }),
+    ];
+    const { invoices } = await resolveExportInvoices(listing(rows), caller, { filter: {} });
+    expect(invoices.map((i) => i.number)).toEqual([
+      'RE-2025-0009',
+      'RE-2026-0003',
+      'RE-2026-0001',
+      'RE-2026-0002',
+    ]);
+  });
+
+  it('AC-718: takes a filter that matches 5000 invoices and refuses one more', async () => {
+    const rows = [invoice({})];
+    await expect(
+      resolveExportInvoices(listing(rows, 5000), caller, { filter: {} }),
+    ).resolves.toBeDefined();
+    await expect(
+      resolveExportInvoices(listing(rows, 5001), caller, { filter: {} }),
+    ).rejects.toMatchObject({
+      code: 'EXPORT_TOO_LARGE',
+      statusCode: 422,
+      details: { total: 5001, cap: 5000 },
+    });
+  });
 });

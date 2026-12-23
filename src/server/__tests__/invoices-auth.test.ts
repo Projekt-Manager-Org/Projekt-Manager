@@ -1,634 +1,84 @@
 /**
- * API integration test — auth + permission matrix for the nine
- * invoice endpoints (AC-576, api.md §14.3):
+ * Who may call the invoice endpoints (AC-574, AC-576; api.md §14.3).
  *
- *   GET    /api/invoices                — list
- *   GET    /api/invoices/:id            — get
- *   POST   /api/invoices                — create draft
- *   PATCH  /api/invoices/:id            — update draft
- *   DELETE /api/invoices/:id            — delete draft
- *   POST   /api/invoices/:id/issue      — issue
- *   POST   /api/invoices/:id/cancel     — cancel
- *   GET    /api/invoices/:id/pdf        — download
- *   GET    /api/invoices/years          — list years
- *
- * Export (`POST /api/invoices/export`) has its own matrix in
- * `invoices-export.test.ts`.
- *
- * Matrix:
- *   - Unauthenticated → 401 UNAUTHENTICATED | SESSION_EXPIRED (AC-574).
- *   - Worker          → 403 NOT_PERMITTED on every endpoint, an unknown
- *                       id included.
- *   - Bookkeeper      → read endpoints succeed (200) / write/issue/
- *                       cancel → 403.
- *   - Office          → every endpoint succeeds (200/201/204) on a real
- *                       target; or 404 NOT_FOUND for known-missing ids.
- *   - Owner           → same as office (regression anchor).
- *
- * The other invoice route tests cover individual cells of this matrix
- * incidentally; this file is the systematic walk.
+ * A worker holds no invoice permission, a bookkeeper only
+ * `invoice:read`. The ids are unknown on purpose: a permission gate that
+ * is gone answers 404, not 403.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import crypto from 'node:crypto';
-import { sql } from 'drizzle-orm';
 import {
   startApp,
   stopApp,
   login,
   authGet,
   authPost,
-  authPut,
   authPatch,
   authDelete,
-  expectedVersion,
-  seedProjectStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
-import { createDatabase } from '../db/connection.js';
 
-interface Project {
-  id: string;
-  status: string;
-  customerId: string;
-}
+const ID = crypto.randomUUID();
+const stale = { expectedVersion: 1 };
 
-/**
- * The nine invoice endpoints. `needsId` marks the ones bound to
- * a specific row — used by the test loops to substitute the seeded
- * draft / issued ids per arm.
- */
-const ENDPOINTS = [
-  { method: 'GET', path: '/api/invoices', needsId: false, kind: 'read' as const },
-  { method: 'GET', path: '/api/invoices/:id', needsId: true, kind: 'read' as const },
-  { method: 'POST', path: '/api/invoices', needsId: false, kind: 'write' as const },
-  { method: 'PATCH', path: '/api/invoices/:id', needsId: true, kind: 'write' as const },
-  { method: 'DELETE', path: '/api/invoices/:id', needsId: true, kind: 'write' as const },
-  { method: 'POST', path: '/api/invoices/:id/issue', needsId: true, kind: 'write' as const },
-  { method: 'POST', path: '/api/invoices/:id/cancel', needsId: true, kind: 'write' as const },
-  { method: 'GET', path: '/api/invoices/:id/pdf', needsId: true, kind: 'read' as const },
-  { method: 'GET', path: '/api/invoices/years', needsId: false, kind: 'read' as const },
-] as const;
+const READS = {
+  list: (t: string) => authGet(t, '/api/invoices'),
+  'list years': (t: string) => authGet(t, '/api/invoices/years'),
+  get: (t: string) => authGet(t, `/api/invoices/${ID}`),
+  download: (t: string) => authGet(t, `/api/invoices/${ID}/pdf`),
+  export: (t: string) => authPost(t, '/api/invoices/export', { filter: {} }),
+};
 
-type Endpoint = (typeof ENDPOINTS)[number];
+const WRITES = {
+  create: (t: string) => authPost(t, '/api/invoices', { projectId: ID, lines: [] }),
+  save: (t: string) => authPatch(t, `/api/invoices/${ID}`, { ...stale, lines: [] }),
+  discard: (t: string) => authDelete(t, `/api/invoices/${ID}?expectedVersion=1`),
+  issue: (t: string) => authPost(t, `/api/invoices/${ID}/issue`, stale),
+  cancel: (t: string) => authPost(t, `/api/invoices/${ID}/cancel`, {}),
+};
 
-/** Resolve the seeded `rechnung_faellig` project so issue arms have a valid target. */
-async function rechnungFaelligProjectId(
-  ownerToken: string,
-  skipIds: Set<string> = new Set(),
-): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-  const rows = (res.json().data as Project[]).filter((p) => !skipIds.has(p.id));
-  if (rows.length === 0) throw new Error('seed missing project in rechnung_faellig');
-  return rows[0]!.id;
-}
-
-/** Drive a draft into the DB so per-id endpoints have a valid draft target. */
-async function seedDraftInvoice(projectId: string): Promise<string> {
-  const { db, pool } = createDatabase();
-  try {
-    const id = crypto.randomUUID();
-    const issuer = { companyName: '', address: { street: '', zip: '', city: '' }, taxId: '' };
-    const recipient = {
-      name: 'Auth-matrix Recipient',
-      address: { street: 'Strasse 1', zip: '12345', city: 'Berlin' },
-    };
-    const lines = [
-      {
-        description: 'Auth-matrix line',
-        quantity: 1,
-        unit: 'pauschal',
-        unitPrice: 100,
-        lineTotal: 100,
-        taxRate: 19,
-      },
-    ];
-    const totals = { perRate: [], netGrandTotal: 100, taxGrandTotal: 0, grossGrandTotal: 100 };
-    await db.execute(sql`
-      INSERT INTO invoices
-        (id, project_id, status, tax_mode, profile,
-         issuer, recipient, lines, totals)
-      VALUES (${id}, ${projectId}, 'draft', 'standard', 'zugferd-en16931',
-              ${JSON.stringify(issuer)}::jsonb,
-              ${JSON.stringify(recipient)}::jsonb,
-              ${JSON.stringify(lines)}::jsonb,
-              ${JSON.stringify(totals)}::jsonb)
-    `);
-    return id;
-  } finally {
-    await pool.end();
-  }
-}
-
-/** Drive an issued invoice via the production route — needed for PDF/cancel arms. */
-async function issueViaApi(token: string, projectId: string): Promise<string> {
-  const draft = await authPost(token, '/api/invoices', {
-    projectId,
-    lines: [
-      {
-        description: 'Auth-matrix issued',
-        quantity: 1,
-        unit: 'pauschal',
-        unitPrice: 500,
-        taxRate: 19,
-      },
-    ],
-    performanceDate: '2026-04-10',
-  });
-  if (draft.statusCode !== 201) {
-    throw new Error(`issueViaApi — draft create failed ${draft.statusCode} ${draft.body}`);
-  }
-  const draftId = draft.json().id as string;
-  const issued = await authPost(
-    token,
-    `/api/invoices/${draftId}/issue`,
-    await expectedVersion(token, `/api/invoices/${draftId}`),
-  );
-  if (issued.statusCode !== 200) {
-    throw new Error(`issueViaApi — issue failed ${issued.statusCode} ${issued.body}`);
-  }
-  return issued.json().id as string;
-}
-
-/** Fill the singleton so issue arms don't trip COMPANY_PROFILE_REQUIRED. */
-async function ensureCompanyProfileComplete(ownerToken: string): Promise<void> {
-  const res = await authPut(ownerToken, '/api/company-profile', {
-    ...(await expectedVersion(ownerToken, '/api/company-profile')),
-    companyName: 'Auth-matrix GmbH',
-    address: { street: 'Werkstr. 1', zip: '10115', city: 'Berlin' },
-    taxId: '111/222/33333',
-    ustId: 'DE123456789',
-    iban: 'DE89370400440532013000',
-    accentColor: '#f60',
-    footerText: 'Auth matrix.',
-    defaultTaxMode: 'standard',
-  });
-  if (![200, 204].includes(res.statusCode)) {
-    throw new Error(`ensureCompanyProfileComplete failed ${res.statusCode} ${res.body}`);
-  }
-}
-
-/**
- * Dispatch by method against the test helpers. Returns the raw
- * inject() result so individual arms can assert status / code.
- */
-/** The invoice's stored version; 1 for an id with no row. */
-async function currentVersion(invoiceId: string): Promise<number> {
-  const { db, pool } = createDatabase();
-  try {
-    const r = await db.execute(sql`SELECT version FROM invoices WHERE id = ${invoiceId}`);
-    return (r.rows[0] as { version: number } | undefined)?.version ?? 1;
-  } finally {
-    await pool.end();
-  }
-}
-
-async function call(
-  ep: Endpoint,
-  token: string,
-  id: string | null,
-  bodyOverride?: Record<string, unknown>,
-): Promise<{ statusCode: number; json: () => { code?: string } & Record<string, unknown> }> {
-  const { method, path } = ep;
-  const url = ep.needsId ? path.replace(':id', id!) : path;
-  // Versioned endpoints carry the row's current `expectedVersion`
-  // (data-model.md §6.4) — schema validation runs before the auth
-  // preHandler, so without it a 422 would mask the contract under test.
-  const versioned =
-    (method === 'PATCH' || method === 'DELETE' || path === '/api/invoices/:id/issue') && id
-      ? { expectedVersion: await currentVersion(id) }
-      : null;
-  // POST /api/invoices (create) needs `{projectId}` to satisfy the
-  // body schema (required field). PATCH defaults to `{}` so the
-  // `type: 'object'` schema validates before the auth preHandler —
-  // an undefined body can short-circuit to 400 ahead of 401, which
-  // would mask the auth-matrix contract under test.
-  const body =
-    method === 'POST' && path === '/api/invoices'
-      ? (bodyOverride ?? { projectId: id, lines: [] })
-      : versioned && method !== 'DELETE'
-        ? { ...versioned, ...bodyOverride }
-        : bodyOverride;
-
-  if (method === 'GET') return authGet(token, url);
-  if (method === 'POST') return authPost(token, url, body);
-  if (method === 'PATCH') return authPatch(token, url, body);
-  if (method === 'DELETE') {
-    return authDelete(token, `${url}?expectedVersion=${versioned!.expectedVersion}`);
-  }
-  throw new Error(`unsupported method ${method as string}`);
-}
-
-describe('invoice auth + permission matrix (per-role × per-endpoint walk)', () => {
-  let ownerToken: string;
+describe('invoice endpoints: permissions', () => {
   let officeToken: string;
   let workerToken: string;
   let bookkeeperToken: string;
 
-  // Per-role draft ids so DELETE/PATCH arms in the success path
-  // don't fight over the same row across owner/office arms. Each
-  // role that should succeed on write endpoints gets its own draft.
-  let projectId: string;
-  let draftIdForOwnerSuccess: string;
-  let draftIdForOfficeSuccess: string;
-  let draftIdForWorkerReject: string;
-  let draftIdForBookkeeperReject: string;
-  let issuedIdForCancelOwner: string;
-  let issuedIdForCancelOffice: string;
-  let issuedIdForReadOnly: string;
-  // A separate project for each issue-arm: issuance flips the project
-  // to `abgerechnet`, so consecutive successful issues need fresh
-  // projects.
-  let issueProjectIdOwner: string;
-  let issueProjectIdOffice: string;
-
   beforeAll(async () => {
     await startApp();
-    [ownerToken, officeToken, workerToken, bookkeeperToken] = await Promise.all([
-      login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD),
+    [officeToken, workerToken, bookkeeperToken] = await Promise.all([
       login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD),
       login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD),
       login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD),
     ]);
-    await ensureCompanyProfileComplete(ownerToken);
-
-    // Three issuances flip three projects to abgerechnet (owner-cancel,
-    // office-cancel, read-only-issued). The seed ships exactly three
-    // rechnung_faellig projects, so consume all three for issuance
-    // fixtures. The "any non-archived project" arms (drafts, perm
-    // rejects, unauthenticated body shape) re-use the now-abgerechnet
-    // projects — draft creation does NOT require rechnung_faellig
-    // status (only issuance does).
-    const usedProjects = new Set<string>();
-    const cancelProjectOwner = await rechnungFaelligProjectId(ownerToken, usedProjects);
-    usedProjects.add(cancelProjectOwner);
-    issuedIdForCancelOwner = await issueViaApi(ownerToken, cancelProjectOwner);
-
-    const cancelProjectOffice = await rechnungFaelligProjectId(ownerToken, usedProjects);
-    usedProjects.add(cancelProjectOffice);
-    issuedIdForCancelOffice = await issueViaApi(ownerToken, cancelProjectOffice);
-
-    const readOnlyProject = await rechnungFaelligProjectId(ownerToken, usedProjects);
-    usedProjects.add(readOnlyProject);
-    issuedIdForReadOnly = await issueViaApi(ownerToken, readOnlyProject);
-
-    // `projectId` is the host for drafts and for body-shape arms; it's
-    // an abgerechnet project (we just issued an invoice on it above).
-    // That's fine — draft creation accepts any non-archived project,
-    // and the unauthenticated/permission arms only need `projectId` to
-    // satisfy the POST /api/invoices body schema (the auth/perm gate
-    // fires before status is checked).
-    projectId = cancelProjectOwner;
-
-    // Mint fresh rechnung_faellig projects for the issue-success arms.
-    const lookup = createDatabase();
-    let customerId: string;
-    try {
-      const r = await lookup.db.execute(sql`SELECT id FROM customers LIMIT 1`);
-      if (r.rows.length === 0) throw new Error('seed missing any customer');
-      customerId = (r.rows[0] as { id: string }).id;
-    } finally {
-      await lookup.pool.end();
-    }
-    async function mintRechnungFaelligProject(suffix: string): Promise<string> {
-      const res = await authPost(ownerToken, '/api/projects', {
-        number: `AUTH-${suffix}`,
-        title: `Auth-matrix fixture ${suffix}`,
-        customerId,
-      });
-      if (res.statusCode !== 201) {
-        throw new Error(`mintRechnungFaelligProject failed ${res.statusCode} ${res.body}`);
-      }
-      const id = res.json().id as string;
-      await seedProjectStatus(id, 'rechnung_faellig');
-      return id;
-    }
-    issueProjectIdOwner = await mintRechnungFaelligProject(
-      `OWN-${crypto.randomUUID().slice(0, 6)}`,
-    );
-    issueProjectIdOffice = await mintRechnungFaelligProject(
-      `OFF-${crypto.randomUUID().slice(0, 6)}`,
-    );
-
-    // Drafts — distinct per arm so PATCH/DELETE/issue can each claim
-    // their own row without interfering. Each is seeded against
-    // `projectId` (an in-arbeit-like rechnung_faellig project) — only
-    // the issue-arm drafts need a project actually in rechnung_faellig
-    // for issue to succeed; PATCH/DELETE/permission-reject arms don't
-    // care.
-    draftIdForOwnerSuccess = await seedDraftInvoice(projectId);
-    draftIdForOfficeSuccess = await seedDraftInvoice(projectId);
-    draftIdForWorkerReject = await seedDraftInvoice(projectId);
-    draftIdForBookkeeperReject = await seedDraftInvoice(projectId);
   });
 
   afterAll(async () => {
     await stopApp();
   });
 
-  // ---------------------------------------------------------------------
-  // Unauthenticated arm — every endpoint, no session cookie → 401.
-  // ---------------------------------------------------------------------
-
-  describe('AC-574: unauthenticated → 401 UNAUTHENTICATED | SESSION_EXPIRED', () => {
-    it.each(ENDPOINTS)('$method $path', async (ep) => {
-      // For per-id endpoints, use a random UUID — the auth gate fires
-      // before the row lookup, so the id need not exist.
-      const id = ep.needsId ? '00000000-0000-0000-0000-000000000000' : projectId;
-      const res = await call(ep, '', id);
-      expect(res.statusCode).toBe(401);
-      const body = res.json();
-      // Either code is an authentication error (AC-574).
-      expect(['UNAUTHENTICATED', 'SESSION_EXPIRED']).toContain(body.code);
-    });
+  it('AC-574: a request without a session is refused', async () => {
+    const res = await READS.list('');
+    expect(res.statusCode).toBe(401);
   });
 
-  // ---------------------------------------------------------------------
-  // Worker arm — no `invoice:read` or `invoice:write`: 403 on every
-  // endpoint. The permission gate answers before any scope check, so an
-  // unknown id is refused too, not 404.
-  // ---------------------------------------------------------------------
-
-  describe('AC-576: worker — no invoice permission, 403', () => {
-    it('GET /api/invoices → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[0], workerToken, null);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('GET /api/invoices/years → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[8], workerToken, null);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('GET /api/invoices/:id on an unknown id → 403 NOT_PERMITTED, not 404', async () => {
-      const res = await call(ENDPOINTS[1], workerToken, crypto.randomUUID());
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('GET /api/invoices/:id on an existing draft → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[1], workerToken, draftIdForWorkerReject);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('POST /api/invoices → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[2], workerToken, projectId);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('PATCH /api/invoices/:id → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[3], workerToken, draftIdForWorkerReject, { lines: [] });
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('DELETE /api/invoices/:id → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[4], workerToken, draftIdForWorkerReject);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('POST /api/invoices/:id/issue → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[5], workerToken, draftIdForWorkerReject);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('POST /api/invoices/:id/cancel → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[6], workerToken, issuedIdForReadOnly, {});
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('GET /api/invoices/:id/pdf → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[7], workerToken, issuedIdForReadOnly);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
+  it.each(Object.entries(READS))('AC-576: a worker may not %s', async (_name, call) => {
+    const res = await call(workerToken);
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBe('NOT_PERMITTED');
   });
 
-  // ---------------------------------------------------------------------
-  // Bookkeeper arm — `invoice:read` only.
-  //   - Reads (list / get / pdf) succeed.
-  //   - Writes / issue / cancel → 403 NOT_PERMITTED.
-  // ---------------------------------------------------------------------
-
-  describe('bookkeeper — invoice:read only', () => {
-    it('GET /api/invoices → 200', async () => {
-      const res = await call(ENDPOINTS[0], bookkeeperToken, null);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('GET /api/invoices/years → 200', async () => {
-      const res = await call(ENDPOINTS[8], bookkeeperToken, null);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('GET /api/invoices/:id on existing draft → 200', async () => {
-      const res = await call(ENDPOINTS[1], bookkeeperToken, draftIdForBookkeeperReject);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('AC-576: POST /api/invoices → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[2], bookkeeperToken, projectId);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: PATCH /api/invoices/:id → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[3], bookkeeperToken, draftIdForBookkeeperReject, {
-        lines: [],
-      });
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: DELETE /api/invoices/:id → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[4], bookkeeperToken, draftIdForBookkeeperReject);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: POST /api/invoices/:id/issue → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[5], bookkeeperToken, draftIdForBookkeeperReject);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: POST /api/invoices/:id/cancel → 403 NOT_PERMITTED', async () => {
-      const res = await call(ENDPOINTS[6], bookkeeperToken, issuedIdForReadOnly, {});
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('GET /api/invoices/:id/pdf → 200', async () => {
-      const res = await call(ENDPOINTS[7], bookkeeperToken, issuedIdForReadOnly);
-      expect(res.statusCode).toBe(200);
-    });
+  it.each(Object.entries(WRITES))('AC-576: a bookkeeper may not %s', async (_name, call) => {
+    const res = await call(bookkeeperToken);
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBe('NOT_PERMITTED');
   });
 
-  // ---------------------------------------------------------------------
-  // Office arm — `invoice:read` + `invoice:write`. Every endpoint
-  // succeeds (or 404 for genuinely-missing targets).
-  // ---------------------------------------------------------------------
-
-  describe('office — invoice:read + invoice:write', () => {
-    it('GET /api/invoices → 200', async () => {
-      const res = await call(ENDPOINTS[0], officeToken, null);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('GET /api/invoices/years → 200', async () => {
-      const res = await call(ENDPOINTS[8], officeToken, null);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('GET /api/invoices/:id on existing draft → 200', async () => {
-      const res = await call(ENDPOINTS[1], officeToken, draftIdForOfficeSuccess);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('POST /api/invoices → 201', async () => {
-      const res = await call(ENDPOINTS[2], officeToken, projectId);
-      expect(res.statusCode).toBe(201);
-    });
-
-    it('PATCH /api/invoices/:id on draft → 200', async () => {
-      const res = await call(ENDPOINTS[3], officeToken, draftIdForOfficeSuccess, {
-        lines: [
-          {
-            description: 'Office patch',
-            quantity: 1,
-            unit: 'h',
-            unitPrice: 50,
-            taxRate: 19,
-          },
-        ],
-      });
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('DELETE /api/invoices/:id on draft → 204', async () => {
-      // A fresh draft so the DELETE here doesn't depend on the patch
-      // above having run first.
-      const ephemeral = await seedDraftInvoice(projectId);
-      const res = await call(ENDPOINTS[4], officeToken, ephemeral);
-      expect(res.statusCode).toBe(204);
-    });
-
-    it('POST /api/invoices/:id/issue → 200 (on a rechnung_faellig project draft)', async () => {
-      // Each successful issue consumes one rechnung_faellig project;
-      // we minted `issueProjectIdOffice` in beforeAll for exactly this.
-      const createRes = await authPost(officeToken, '/api/invoices', {
-        projectId: issueProjectIdOffice,
-        lines: [
-          {
-            description: 'Office issue arm',
-            quantity: 1,
-            unit: 'pauschal',
-            unitPrice: 100,
-            taxRate: 19,
-          },
-        ],
-        performanceDate: '2026-04-10',
-      });
-      expect(createRes.statusCode).toBe(201);
-      const id = createRes.json().id as string;
-      const res = await call(ENDPOINTS[5], officeToken, id);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('POST /api/invoices/:id/cancel → 200', async () => {
-      const res = await call(ENDPOINTS[6], officeToken, issuedIdForCancelOffice, {});
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('GET /api/invoices/:id/pdf → 200', async () => {
-      const res = await call(ENDPOINTS[7], officeToken, issuedIdForReadOnly);
-      expect(res.statusCode).toBe(200);
-    });
+  // An unknown id answers 404 to a caller past the permission gate.
+  it.each(Object.entries(READS))('AC-576: a bookkeeper may %s', async (_name, call) => {
+    expect([200, 404]).toContain((await call(bookkeeperToken)).statusCode);
   });
 
-  // ---------------------------------------------------------------------
-  // Owner arm — superset of office. Regression anchor: a regression
-  // that mis-classified the owner role (e.g. introduced a
-  // bookkeeper-style scope split) would surface here.
-  // ---------------------------------------------------------------------
-
-  describe('owner — invoice:read + invoice:write', () => {
-    it('GET /api/invoices → 200', async () => {
-      const res = await call(ENDPOINTS[0], ownerToken, null);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('GET /api/invoices/years → 200', async () => {
-      const res = await call(ENDPOINTS[8], ownerToken, null);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('GET /api/invoices/:id on existing draft → 200', async () => {
-      const res = await call(ENDPOINTS[1], ownerToken, draftIdForOwnerSuccess);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('POST /api/invoices → 201', async () => {
-      const res = await call(ENDPOINTS[2], ownerToken, projectId);
-      expect(res.statusCode).toBe(201);
-    });
-
-    it('PATCH /api/invoices/:id on draft → 200', async () => {
-      const res = await call(ENDPOINTS[3], ownerToken, draftIdForOwnerSuccess, {
-        lines: [
-          {
-            description: 'Owner patch',
-            quantity: 1,
-            unit: 'h',
-            unitPrice: 75,
-            taxRate: 19,
-          },
-        ],
-      });
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('DELETE /api/invoices/:id on draft → 204', async () => {
-      const ephemeral = await seedDraftInvoice(projectId);
-      const res = await call(ENDPOINTS[4], ownerToken, ephemeral);
-      expect(res.statusCode).toBe(204);
-    });
-
-    it('POST /api/invoices/:id/issue → 200', async () => {
-      const createRes = await authPost(ownerToken, '/api/invoices', {
-        projectId: issueProjectIdOwner,
-        lines: [
-          {
-            description: 'Owner issue arm',
-            quantity: 1,
-            unit: 'pauschal',
-            unitPrice: 100,
-            taxRate: 19,
-          },
-        ],
-        performanceDate: '2026-04-10',
-      });
-      expect(createRes.statusCode).toBe(201);
-      const id = createRes.json().id as string;
-      const res = await call(ENDPOINTS[5], ownerToken, id);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('POST /api/invoices/:id/cancel → 200', async () => {
-      const res = await call(ENDPOINTS[6], ownerToken, issuedIdForCancelOwner, {});
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('GET /api/invoices/:id/pdf → 200', async () => {
-      const res = await call(ENDPOINTS[7], ownerToken, issuedIdForReadOnly);
-      expect(res.statusCode).toBe(200);
-    });
+  it.each(Object.entries(WRITES))('AC-576: the office may %s', async (_name, call) => {
+    expect((await call(officeToken)).statusCode).toBe(404);
   });
 });

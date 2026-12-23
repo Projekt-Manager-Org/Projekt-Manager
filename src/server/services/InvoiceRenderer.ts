@@ -17,7 +17,7 @@
  * veraPDF) is a future-work seam and not a §14a UStG requirement.
  *
  * The issue and cancel services take `InvoiceRenderer` by constructor
- * injection; `invoices-issue.test.ts` passes a fault-injecting subclass.
+ * injection; `invoices-issue.test.ts` passes a subclass.
  *
  * Split across four sibling files for readability:
  *   - `invoice/facturXmlBuilder.ts` — EN 16931 CII-100 XML builder.

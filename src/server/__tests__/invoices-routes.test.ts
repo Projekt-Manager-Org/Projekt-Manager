@@ -1,33 +1,13 @@
 /**
- * API integration tests — invoice route surface (issue #109, ADR-0026).
- *
- * Pins the HTTP contract for the per-project invoice CRUD endpoints:
- *
- *   POST   /api/invoices                       — create draft
- *   GET    /api/invoices/:id                   — get
- *   PATCH  /api/invoices/:id                   — update draft
- *   DELETE /api/invoices/:id                   — delete draft
- *   GET    /api/invoices/:id/pdf               — download rendered PDF
- *
- * AC coverage in this file:
- *   - AC-683: POST creates a draft with documented defaults;
- *                      permission matrix on POST; archived-project 404.
- *   - AC-684, AC-685: PATCH on draft updates and re-derives totals;
- *                      PATCH on issued/cancelled → INVOICE_FROZEN;
- *                      DELETE on draft removes; DELETE on non-draft frozen.
- *   - AC-574, AC-576: authentication and permission matrix, with
- *                      `invoices-auth.test.ts`; not duplicated in the
- *                      issue / cancel / cascade files.
- *   - AC-711: download PDF — issued / cancelled / draft / worker
- *                      arms.
- *
- * Pre-impl red state: routes do not exist. Fastify returns 404
- * ROUTE_NOT_FOUND for every call, so the status-code assertions all fail
- * — the intended TDD signal.
+ * API integration tests — invoice drafts and the document download
+ * (AC-683, AC-684, AC-686, AC-687, AC-709, AC-711). Amounts and line
+ * limits, issuance, cancellation, export and permissions have their own
+ * files.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import {
   startApp,
@@ -41,7 +21,11 @@ import {
   expectedVersion,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { parseObjectBody } from '../../domain/objectBody.js';
+import { getEnv } from '../config/env.js';
 import { createDatabase } from '../db/connection.js';
+import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
+import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 
 const year = new Date().getFullYear();
 
@@ -52,32 +36,15 @@ interface Project {
   customerId: string;
 }
 
-/**
- * Fetch a seeded project in `rechnung_faellig` — the only status that
- * permits a successful invoice issue per AC-696. The seed places three
- * such projects per `src/server/seed/business.ts`, so picking the first
- * non-`deleted` row is robust to ordering changes. `skipIds` lets the
- * AC-711 PDF arms claim three distinct projects in turn — each issuance
- * flips its project to `abgerechnet`, so consecutive calls need fresh
- * slots.
- */
-async function rechnungFaelligProjectId(
-  ownerToken: string,
-  skipIds: Set<string> = new Set(),
-): Promise<string> {
+/** A seeded project a draft can be issued for. Issuing uses it up (AC-692). */
+async function rechnungFaelligProjectId(ownerToken: string): Promise<string> {
   const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-  const rows = (res.json().data as Project[]).filter(
-    (p) => (!('deleted' in p) || !p['deleted']) && !skipIds.has(p.id),
-  );
+  const rows = res.json().data as Project[];
   if (rows.length === 0) throw new Error('seed missing project in rechnung_faellig');
   return rows[0]!.id;
 }
 
-/**
- * Fetch a seeded project NOT in `rechnung_faellig`. Used by the
- * AC-826 arm and by the cancel-on-wrong-state path: a draft
- * created here can be issued only after a status flip.
- */
+/** A seeded project no other test here needs, so it can be archived. */
 async function anyActiveProjectId(ownerToken: string): Promise<string> {
   const res = await authGet(ownerToken, '/api/projects?limit=200');
   const p = (res.json().data as Project[]).find((r) => r.status === 'in_arbeit');
@@ -137,12 +104,7 @@ async function seedDraftInvoice(
   }
 }
 
-/**
- * Direct-insert an issued invoice — the AC-709 / AC-711
- * frozen-row arms need this without going through the issuance
- * service (which doesn't exist at step-3). Sets `number` to a value
- * conforming to the DB CHECK regex.
- */
+/** Direct-insert an issued or cancelled invoice without a document. */
 async function seedIssuedInvoice(
   projectId: string,
   suffix: string,
@@ -196,48 +158,11 @@ async function seedIssuedInvoice(
   }
 }
 
-/**
- * Assert the wire shape of a successful PDF download response.
- * The spec leaves the transport implementation-defined (AC-711): either
- * inline PDF bytes (Content-Type: application/pdf, body starts with
- * `%PDF-`) OR a JSON wrapper carrying a presigned-GET URL +
- * DEK material. Branch on content-type and assert the matching shape;
- * fail loudly if neither matches.
- *
- * `res` shape mirrors what `app.inject()` returns from light-my-request
- * (Fastify's in-process HTTP simulator) — typed loosely to accept both
- * the `Response` type and the test-helper return values.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function assertPdfDownloadShape(res: any): void {
-  expect(res.statusCode).toBe(200);
-  const ctRaw = res.headers['content-type'];
-  const ct = String((Array.isArray(ctRaw) ? ctRaw[0] : ctRaw) ?? '');
-  if (ct.includes('application/pdf')) {
-    // Inline bytes — must start with %PDF- magic.
-    const buf = res.rawPayload as Buffer | undefined;
-    expect(buf).toBeDefined();
-    expect(buf!.subarray(0, 5).toString('utf-8')).toBe('%PDF-');
-  } else if (ct.includes('application/json')) {
-    // Presigned-GET wrapper — must carry `url` and `dekMaterial`
-    // (parity with the attachment download surface).
-    const body = res.json() as { url?: string; dekMaterial?: string };
-    expect(typeof body.url).toBe('string');
-    expect(body.url!.length).toBeGreaterThan(0);
-    expect(typeof body.dekMaterial).toBe('string');
-    expect(body.dekMaterial!.length).toBeGreaterThan(0);
-  } else {
-    throw new Error(`unexpected content-type on PDF download: ${ct}`);
-  }
-}
-
-/**
- * Fill the `company_profile` singleton with the fields required for a
- * successful issue (AC-698). The seeded row
- * ships empty per data-model.md §5.17 so the issue gate fires until an
- * owner PUTs values — mirrors the helper in `invoices-issue.test.ts`.
- */
-async function ensureCompanyProfileComplete(ownerToken: string): Promise<void> {
+/** The fields a successful issue needs (AC-698); the seed leaves them empty. */
+async function ensureCompanyProfileComplete(
+  ownerToken: string,
+  defaultTaxMode: 'standard' | 'reverse_charge' = 'standard',
+): Promise<void> {
   const res = await authPut(ownerToken, '/api/company-profile', {
     ...(await expectedVersion(ownerToken, '/api/company-profile')),
     companyName: 'Test Maler GmbH',
@@ -247,30 +172,18 @@ async function ensureCompanyProfileComplete(ownerToken: string): Promise<void> {
     iban: 'DE89370400440532013000',
     accentColor: '#f60',
     footerText: 'Vielen Dank für Ihren Auftrag.',
-    defaultTaxMode: 'standard',
+    defaultTaxMode,
   });
   if (![200, 204].includes(res.statusCode)) {
     throw new Error(`ensureCompanyProfileComplete failed ${res.statusCode} ${res.body}`);
   }
 }
 
-/**
- * Drive a real issuance through the production routes — POST a draft,
- * then POST `/issue`. Returns the issued invoice's id.
- *
- * WHY this exists: `seedIssuedInvoice` writes the row directly via SQL
- * and pre-dates the issuance service, so it leaves
- * `rendered_pdf_binary_descriptor_id` NULL — `InvoiceService.downloadPdf`
- * then correctly returns 404 for that row. The AC-711 PDF-download arms
- * need a row whose descriptor is wired, which only the full issue
- * pipeline produces.
- *
- * Caller must supply a project in `rechnung_faellig` — issuance flips it
- * to `abgerechnet`, so every call consumes one fresh project.
- */
+/** Issue a new draft through the API, so that its document exists. */
 async function issueViaApi(token: string, projectId: string): Promise<string> {
   const draft = await authPost(token, '/api/invoices', {
     projectId,
+    recipient: { name: 'Müller-Söhne GmbH' },
     lines: [
       {
         description: 'Anstrich Fassade',
@@ -297,24 +210,13 @@ async function issueViaApi(token: string, projectId: string): Promise<string> {
   return issued.json().id as string;
 }
 
-describe('Invoice routes — integration (issue #109)', () => {
+describe('Invoice drafts and documents', () => {
   let ownerToken: string;
-  let officeToken: string;
-  let workerToken: string;
-  let bookkeeperToken: string;
   let projectId: string;
 
   beforeAll(async () => {
     await startApp();
-    [ownerToken, officeToken, workerToken, bookkeeperToken] = await Promise.all([
-      login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD),
-    ]);
-    // The AC-711 PDF arms drive real issuances via the production route,
-    // which requires a complete company_profile (AC-698). The seed ships
-    // the singleton empty; fill it here so the issue gate passes.
+    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
     await ensureCompanyProfileComplete(ownerToken);
     projectId = await rechnungFaelligProjectId(ownerToken);
   });
@@ -323,13 +225,8 @@ describe('Invoice routes — integration (issue #109)', () => {
     await stopApp();
   });
 
-  // -------------------------------------------------------------------
-  // AC-683 — POST /api/invoices creates a draft with documented
-  // defaults. Permission matrix: owner / office succeed; worker /
-  // bookkeeper rejected with 403; draft on archived project → 404.
-  // -------------------------------------------------------------------
   describe('AC-683, AC-523: POST /api/invoices', () => {
-    it('owner creates a draft with documented defaults', async () => {
+    it('AC-683, AC-684: stores a draft without number or issue date, and what the user sent', async () => {
       const res = await authPost(ownerToken, '/api/invoices', {
         projectId,
         lines: [
@@ -348,28 +245,23 @@ describe('Invoice routes — integration (issue #109)', () => {
       const body = res.json();
       expect(body.id).toBeDefined();
       expect(body.status).toBe('draft');
-      // Draft defaults — number / issueDate / renderedPdfBinaryDescriptorId
-      // are null pre-issuance per data-model.md §5.15.
       expect(body.number).toBeNull();
       expect(body.issueDate).toBeNull();
       expect(body.renderedPdfBinaryDescriptorId ?? null).toBeNull();
       expect(body.projectId).toBe(projectId);
-      // taxMode defaults from company_profile.defaultTaxMode (the seeded
-      // singleton ships `'standard'` per spec §5.17 baseline).
-      expect(body.taxMode).toBe('standard');
-      // profile defaults to v1's only value per ADR-0026 §E-invoice format.
-      expect(body.profile).toBe('zugferd-en16931');
-      // recipient pre-filled from the project's customer (live row, not
-      // snapshot — the snapshot happens at issuance, AC-691).
-      expect(body.recipient).toBeDefined();
-      expect(typeof body.recipient.name).toBe('string');
-      expect(body.recipient.name.length).toBeGreaterThan(0);
+      expect(body.lines).toEqual([
+        {
+          description: 'Anstrich Fassade',
+          quantity: 1,
+          unit: 'pauschal',
+          unitPrice: 1500,
+          taxRate: 19,
+          lineTotal: 1500,
+        },
+      ]);
+      expect(body.performanceDate).toBe('2026-04-10');
 
-      // AC-623: one `audit_log` row via `mutate()` with
-      // `entityType = 'invoice'`, `action = 'create'`, ancestor
-      // `('project', projectId)`. Mirrors the DELETE audit
-      // pattern below — without this assertion an impl that skips
-      // audit on POST would pass green.
+      // AC-623
       const { db, pool } = createDatabase();
       try {
         const r = await db.execute(sql`
@@ -389,44 +281,22 @@ describe('Invoice routes — integration (issue #109)', () => {
       }
     });
 
-    it('office creates a draft (holds invoice:write)', async () => {
-      const res = await authPost(officeToken, '/api/invoices', {
-        projectId,
-        lines: [
-          {
-            description: 'Test office line',
-            quantity: 1,
-            unit: 'h',
-            unitPrice: 50,
-            taxRate: 19,
-          },
-        ],
-        performanceDate: '2026-04-10',
-      });
-      expect(res.statusCode).toBe(201);
-    });
-
-    it('AC-576: worker is rejected — lacks invoice:write', async () => {
-      const res = await authPost(workerToken, '/api/invoices', {
-        projectId,
-        lines: [],
-      });
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: bookkeeper is rejected — holds invoice:read only', async () => {
-      const res = await authPost(bookkeeperToken, '/api/invoices', {
-        projectId,
-        lines: [],
-      });
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
+    it("AC-683: stores the user's tax mode, or the profile's default without one", async () => {
+      await ensureCompanyProfileComplete(ownerToken, 'reverse_charge');
+      try {
+        const chosen = await authPost(ownerToken, '/api/invoices', {
+          projectId,
+          taxMode: 'standard',
+        });
+        expect(chosen.json().taxMode).toBe('standard');
+        const unset = await authPost(ownerToken, '/api/invoices', { projectId });
+        expect(unset.json().taxMode).toBe('reverse_charge');
+      } finally {
+        await ensureCompanyProfileComplete(ownerToken);
+      }
     });
 
     it('draft on an archived project returns 404 NOT_FOUND (AC-826)', async () => {
-      // Use an in_arbeit project we can safely archive — the seeded
-      // rechnung_faellig set is reserved for issue-path arms.
       const archivableId = await anyActiveProjectId(ownerToken);
       await archiveProject(ownerToken, archivableId);
 
@@ -451,14 +321,7 @@ describe('Invoice routes — integration (issue #109)', () => {
     });
 
     it('calendar-invalid performanceDate is rejected with 422 VALIDATION_ERROR (AC-686 — no silent normalization)', async () => {
-      // The route-layer regex (M9 hardening) only enforces structural
-      // YYYY-(01-12)-(01-31) shape; calendar-invalid dates like
-      // 2026-02-30 pass the regex. Without the service-layer round-trip
-      // check, `new Date('2026-02-30')` silently normalizes to
-      // 2026-03-02 — the shifted value would land in the immutable
-      // issued snapshot, factur-x.xml, and the rendered PDF. §147 AO /
-      // GoBD: dates on issued invoices must be exactly as the operator
-      // intended; silent normalization is a data-integrity defect.
+      // `new Date('2026-02-30')` would become 2026-03-02 without a word.
       for (const bad of ['2026-02-30', '2026-02-29', '2025-04-31', '2025-09-31']) {
         const res = await authPost(ownerToken, '/api/invoices', {
           projectId,
@@ -470,9 +333,7 @@ describe('Invoice routes — integration (issue #109)', () => {
       }
     });
 
-    it('calendar-valid leap-day (2024-02-29) is accepted — round-trip preserves the date', async () => {
-      // Sibling positive arm to the calendar-invalid test. 2024 is a
-      // leap year; Feb 29 round-trips through Date.UTC unchanged.
+    it('AC-684: stores a leap day unchanged', async () => {
       const res = await authPost(ownerToken, '/api/invoices', {
         projectId,
         lines: [],
@@ -483,10 +344,6 @@ describe('Invoice routes — integration (issue #109)', () => {
     });
 
     it('explicit recipient overrides the project-customer pre-fill field-by-field', async () => {
-      // AC-523: an explicit `recipient` in
-      // the body overrides field-by-field. Pinning the override path
-      // here so a regression that ignored the body (always pulled from
-      // customer) would surface.
       const res = await authPost(ownerToken, '/api/invoices', {
         projectId,
         lines: [],
@@ -496,7 +353,10 @@ describe('Invoice routes — integration (issue #109)', () => {
         },
       });
       expect(res.statusCode).toBe(201);
-      expect(res.json().recipient.name).toBe('Override Name GmbH');
+      expect(res.json().recipient).toMatchObject({
+        name: 'Override Name GmbH',
+        address: { street: 'Override 1', zip: '99999', city: 'Override-Stadt' },
+      });
     });
 
     it('fields absent from a partial recipient come from the current customer', async () => {
@@ -543,41 +403,62 @@ describe('Invoice routes — integration (issue #109)', () => {
     });
   });
 
-  // -------------------------------------------------------------------
-  // AC-684, AC-685, AC-687, AC-709 — PATCH + DELETE freeze rules.
-  // PATCH on draft re-derives totals; PATCH on issued → 422 INVOICE_FROZEN.
-  // DELETE on draft hard-deletes; DELETE on non-draft → 422 INVOICE_FROZEN.
-  // -------------------------------------------------------------------
-  describe('AC-684, AC-685, AC-687, AC-709: PATCH and DELETE', () => {
-    it('PATCH on a draft updates fields and re-derives totals from lines + taxMode', async () => {
+  describe('AC-684, AC-686, AC-687: saving and discarding a draft', () => {
+    it('AC-684: stores the recipient, lines, tax mode and performance date as entered', async () => {
       const draftId = await seedDraftInvoice(projectId);
-
-      const res = await authPatch(ownerToken, `/api/invoices/${draftId}`, {
-        ...(await expectedVersion(ownerToken, `/api/invoices/${draftId}`)),
-        lines: [
-          {
-            description: 'Updated line',
-            quantity: 2,
-            unit: 'Stück',
-            unitPrice: 200,
-            taxRate: 19,
-          },
-        ],
+      const url = `/api/invoices/${draftId}`;
+      const entered = {
+        recipient: {
+          name: 'Neu GmbH',
+          address: { street: 'Neuweg 2', zip: '20095', city: 'Hamburg' },
+          ustId: 'DE222222222',
+        },
+        taxMode: 'reverse_charge',
+        performanceDate: '2026-03-01',
+      };
+      const lines = [
+        { description: 'Spachteln', quantity: 2, unit: 'h', unitPrice: 45.5, taxRate: 0 },
+        { description: 'Streichen', quantity: 12.5, unit: 'm²', unitPrice: 8.1234, taxRate: 7 },
+      ];
+      const saved = await authPatch(ownerToken, url, {
+        ...(await expectedVersion(ownerToken, url)),
+        ...entered,
+        lines,
       });
-      expect(res.statusCode).toBe(200);
+      expect(saved.statusCode).toBe(200);
+      expect((await authGet(ownerToken, url)).json()).toMatchObject({
+        ...entered,
+        lines: lines.map((line) => expect.objectContaining(line)),
+      });
+    });
 
-      const body = res.json();
-      // Totals re-derived server-side per AC-685.
-      expect(body.totals.netGrandTotal).toBe(400);
-      // For standard mode the per-rate breakdown is populated.
-      expect(body.totals.perRate).toBeDefined();
-      expect(Array.isArray(body.totals.perRate)).toBe(true);
-      const r19 = (body.totals.perRate as Array<{ taxRate: number; taxAmount: number }>).find(
-        (p) => p.taxRate === 19,
-      );
-      expect(r19).toBeDefined();
-      expect(r19!.taxAmount).toBeCloseTo(76, 2);
-      expect(body.totals.grossGrandTotal).toBeCloseTo(476, 2);
+    it('AC-684: clears the performance date, and keeps every field not sent', async () => {
+      const recipient = {
+        name: 'Alt GmbH',
+        address: { street: 'Altweg 1', zip: '10115', city: 'Berlin' },
+        ustId: 'DE111111111',
+      };
+      const draftId = await seedDraftInvoice(projectId, recipient);
+      const url = `/api/invoices/${draftId}`;
+      const save = async (change: Record<string, unknown>): Promise<void> => {
+        const res = await authPatch(ownerToken, url, {
+          ...(await expectedVersion(ownerToken, url)),
+          ...change,
+        });
+        expect(res.statusCode).toBe(200);
+      };
+      await save({ performanceDate: '2026-03-01' });
+      const before = (await authGet(ownerToken, url)).json();
+
+      await save({ recipient: { name: 'Neu GmbH' } });
+      const renamed = (await authGet(ownerToken, url)).json();
+      expect(renamed.recipient).toEqual({ ...recipient, name: 'Neu GmbH' });
+      expect(renamed.performanceDate).toBe('2026-03-01');
+      expect(renamed.lines).toEqual(before.lines);
+      expect(renamed.taxMode).toBe(before.taxMode);
+
+      await save({ performanceDate: null });
+      expect((await authGet(ownerToken, url)).json().performanceDate).toBeNull();
     });
 
     it('AC-686: PATCH with a taxMode outside TaxMode (kleinunternehmer) → 422 VALIDATION_ERROR; draft unchanged', async () => {
@@ -596,42 +477,7 @@ describe('Invoice routes — integration (issue #109)', () => {
       expect(after.version).toBe(before.version);
     });
 
-    it('PATCH on an issued row returns 422 VALIDATION_ERROR with code INVOICE_FROZEN; no field changes', async () => {
-      const issuedId = await seedIssuedInvoice(projectId, '9001');
-
-      const res = await authPatch(ownerToken, `/api/invoices/${issuedId}`, {
-        ...(await expectedVersion(ownerToken, `/api/invoices/${issuedId}`)),
-        lines: [
-          {
-            description: 'Should not land',
-            quantity: 999,
-            unit: 'X',
-            unitPrice: 1,
-            taxRate: 0,
-          },
-        ],
-      });
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('INVOICE_FROZEN');
-
-      // Verify no field changed — the lines array is still the seed's.
-      const after = await authGet(ownerToken, `/api/invoices/${issuedId}`);
-      expect(after.statusCode).toBe(200);
-      const stored = after.json();
-      expect(
-        (stored.lines as Array<{ description: string }>).every(
-          (l) => l.description !== 'Should not land',
-        ),
-      ).toBe(true);
-    });
-
-    it('DELETE on a draft removes the row, writes one invoice:delete audit row; subsequent GET → 404', async () => {
-      // ADR-0026 §Audit and realtime pins draft mutations to the
-      // single-write `mutate()` path — so DELETE on a draft must
-      // produce one audit row with `action = 'invoice:delete'` and
-      // `entityType = 'invoice'`. The seed helper inserts via raw
-      // SQL so no audit row exists pre-call; the assertion below is
-      // the +1 invariant.
+    it('AC-687, AC-623: discarding a draft removes it and writes one audit row', async () => {
       const draftId = await seedDraftInvoice(projectId);
 
       const { db, pool } = createDatabase();
@@ -664,50 +510,42 @@ describe('Invoice routes — integration (issue #109)', () => {
         const row = r.rows[0] as Record<string, string>;
         expect(row.entity_type).toBe('invoice');
         expect(row.action).toBe('invoice:delete');
-        // Ancestor link to the parent project (ADR-0026 §Audit and realtime).
         expect(row.ancestor_entity_type).toBe('project');
         expect(row.ancestor_entity_id).toBe(projectId);
       } finally {
         await pool2.end();
       }
     });
+  });
 
-    it('DELETE on an issued row returns 422 INVOICE_FROZEN; row unchanged', async () => {
-      const issuedId = await seedIssuedInvoice(projectId, '9002');
+  describe('AC-709: an issued or cancelled invoice is frozen', () => {
+    const attempts = {
+      edit: (url: string, v: number) =>
+        authPatch(ownerToken, url, { expectedVersion: v, lines: [], performanceDate: null }),
+      discard: (url: string, v: number) => authDelete(ownerToken, `${url}?expectedVersion=${v}`),
+      issue: (url: string, v: number) =>
+        authPost(ownerToken, `${url}/issue`, { expectedVersion: v }),
+    };
 
-      const { expectedVersion: v } = await expectedVersion(ownerToken, `/api/invoices/${issuedId}`);
-      const del = await authDelete(ownerToken, `/api/invoices/${issuedId}?expectedVersion=${v}`);
-      expect(del.statusCode).toBe(422);
-      expect(del.json().code).toBe('INVOICE_FROZEN');
+    it.each([
+      ['issued', 'edit', '9001'],
+      ['issued', 'discard', '9002'],
+      ['issued', 'issue', '9003'],
+      ['cancelled', 'edit', '9004'],
+      ['cancelled', 'discard', '9005'],
+      ['cancelled', 'issue', '9006'],
+    ] as const)('refuses, on an %s invoice, to %s it', async (status, attempt, suffix) => {
+      const id = await seedIssuedInvoice(projectId, suffix, status);
+      const url = `/api/invoices/${id}`;
+      const before = (await authGet(ownerToken, url)).json();
 
-      const get = await authGet(ownerToken, `/api/invoices/${issuedId}`);
-      expect(get.statusCode).toBe(200);
-      expect(get.json().status).toBe('issued');
-    });
-
-    it('AC-576: PATCH / DELETE by worker / bookkeeper are rejected at the permission gate', async () => {
-      const draftId = await seedDraftInvoice(projectId);
-
-      // A well-formed body — the permission gate is under test, not the version.
-      const workerPatch = await authPatch(workerToken, `/api/invoices/${draftId}`, {
-        expectedVersion: 1,
-        lines: [],
-      });
-      expect(workerPatch.statusCode).toBe(403);
-      expect(workerPatch.json().code).toBe('NOT_PERMITTED');
-
-      const bkDelete = await authDelete(
-        bookkeeperToken,
-        `/api/invoices/${draftId}?expectedVersion=1`,
-      );
-      expect(bkDelete.statusCode).toBe(403);
-      expect(bkDelete.json().code).toBe('NOT_PERMITTED');
+      const res = await attempts[attempt](url, before.version);
+      expect(res.statusCode).toBe(422);
+      expect(res.json().code).toBe('INVOICE_FROZEN');
+      expect((await authGet(ownerToken, url)).json()).toEqual(before);
     });
   });
 
-  // -------------------------------------------------------------------
-  // AC-686 — recipient field limits (data-model.md §5.15).
-  // -------------------------------------------------------------------
   describe('AC-686: recipient field limits', () => {
     const address = { street: 'Hauptstr. 1', zip: '50667', city: 'Köln' };
     const overLimit: Array<[string, Record<string, unknown>]> = [
@@ -767,58 +605,52 @@ describe('Invoice routes — integration (issue #109)', () => {
     });
   });
 
-  // -------------------------------------------------------------------
-  // AC-576 — a worker holds no `invoice:read`.
-  // -------------------------------------------------------------------
-  describe('AC-576: worker read of an existing invoice', () => {
-    it('worker GET /api/invoices/:id on an existing row → 403 NOT_PERMITTED', async () => {
-      const draftId = await seedDraftInvoice(projectId);
-
-      const res = await authGet(workerToken, `/api/invoices/${draftId}`);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // AC-711 — GET /api/invoices/:id/pdf
-  // Status: issued | cancelled → bytes (or presigned-GET + DEK wrapper).
-  //        draft → 409 INVOICE_NOT_ISSUED.
-  //        worker → 403 NOT_PERMITTED (AC-576).
-  // -------------------------------------------------------------------
   describe('AC-711: GET /api/invoices/:id/pdf', () => {
-    // Each PDF-download arm that needs real rendered bytes drives a
-    // full issuance via `issueViaApi`, which flips its project to
-    // `abgerechnet`. The seed ships 3 `rechnung_faellig` projects
-    // (`src/server/seed/business.ts`); track consumed IDs so each call
-    // claims a fresh slot. The 409/draft and 403/worker arms keep
-    // using `seedIssuedInvoice` — they don't need a real PDF.
-    const consumedProjectIds = new Set<string>();
+    /** The stored document, decrypted here rather than by the service. */
+    async function storedDocument(descriptorId: string): Promise<Buffer> {
+      const { db, pool } = createDatabase();
+      const envelope = new KeyEnvelopeService({
+        recipient: process.env.BINARY_AGE_RECIPIENT!,
+        identity: readFileSync(process.env.BINARY_AGE_IDENTITY_PATH!, 'utf-8').trim(),
+      });
+      try {
+        const res = await db.execute(sql`
+          SELECT original_key, wrapped_dek FROM attachments WHERE id = ${descriptorId}
+        `);
+        const row = res.rows[0] as { original_key: string; wrapped_dek: string };
+        const object = await createStorageClientFromEnv(getEnv()).download(row.original_key);
+        const ct = Buffer.from(parseObjectBody(object.data).ciphertext);
+        const dek = Buffer.from(await envelope.unwrap(Buffer.from(row.wrapped_dek, 'base64')));
+        const decipher = crypto.createDecipheriv('aes-256-gcm', dek, ct.subarray(0, 12));
+        decipher.setAuthTag(ct.subarray(ct.length - 16));
+        return Buffer.concat([decipher.update(ct.subarray(12, ct.length - 16)), decipher.final()]);
+      } finally {
+        envelope.close();
+        await pool.end();
+      }
+    }
 
-    it('returns the rendered PDF for an issued row — Content-Type-branched assertion', async () => {
-      const pid = await rechnungFaelligProjectId(ownerToken, consumedProjectIds);
-      consumedProjectIds.add(pid);
-      const issuedId = await issueViaApi(ownerToken, pid);
-      const res = await authGet(ownerToken, `/api/invoices/${issuedId}/pdf`);
-      assertPdfDownloadShape(res);
-    });
+    it('delivers the stored document of an issued and a cancelled invoice and of a Storno, named after number and recipient', async () => {
+      const issuedId = await issueViaApi(ownerToken, await rechnungFaelligProjectId(ownerToken));
 
-    it('returns the rendered PDF for a cancelled row — same wire contract as issued', async () => {
-      // AC-711 names `status ∈ {'issued', 'cancelled'}` as the
-      // PDF-downloadable set. Cancelled rows are legally retained
-      // artifacts under §147 AO; the bytes must remain reachable.
-      //
-      // The original's `renderedPdfBinaryDescriptorId` is preserved on
-      // cancel (InvoiceService.cancel only flips status / updatedAt /
-      // updatedBy on the original — confirmed against the immutability
-      // trigger). Download the ORIGINAL's PDF, not the Storno's.
-      const pid = await rechnungFaelligProjectId(ownerToken, consumedProjectIds);
-      consumedProjectIds.add(pid);
-      const issuedId = await issueViaApi(ownerToken, pid);
+      const expectDocument = async (id: string): Promise<void> => {
+        const invoice = (await authGet(ownerToken, `/api/invoices/${id}`)).json();
+        const res = await authGet(ownerToken, `/api/invoices/${id}/pdf`);
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['content-type']).toBe('application/pdf');
+        // `filename*` is percent-encoded UTF-8 (RFC 5987).
+        expect(decodeURIComponent(String(res.headers['content-disposition']))).toContain(
+          `${invoice.number}_Müller-Söhne-GmbH.pdf`,
+        );
+        const stored = await storedDocument(invoice.renderedPdfBinaryDescriptorId);
+        expect(res.rawPayload.equals(stored)).toBe(true);
+      };
+
+      await expectDocument(issuedId);
       const cancel = await authPost(ownerToken, `/api/invoices/${issuedId}/cancel`, {});
       expect(cancel.statusCode).toBe(200);
-      const res = await authGet(ownerToken, `/api/invoices/${issuedId}/pdf`);
-      assertPdfDownloadShape(res);
+      await expectDocument(issuedId);
+      await expectDocument(cancel.json().storno.id as string);
     });
 
     it('returns 409 INVOICE_NOT_ISSUED on a draft', async () => {
@@ -827,62 +659,6 @@ describe('Invoice routes — integration (issue #109)', () => {
       const res = await authGet(ownerToken, `/api/invoices/${draftId}/pdf`);
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('INVOICE_NOT_ISSUED');
-    });
-
-    it('returns 403 NOT_PERMITTED to a worker on an issued row', async () => {
-      const issuedId = await seedIssuedInvoice(projectId, '9101');
-
-      const res = await authGet(workerToken, `/api/invoices/${issuedId}/pdf`);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('bookkeeper can download the PDF (holds invoice:read)', async () => {
-      const pid = await rechnungFaelligProjectId(ownerToken, consumedProjectIds);
-      consumedProjectIds.add(pid);
-      const issuedId = await issueViaApi(ownerToken, pid);
-
-      const res = await authGet(bookkeeperToken, `/api/invoices/${issuedId}/pdf`);
-      assertPdfDownloadShape(res);
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // Authenticated/unauthenticated arm of the
-  // permission matrix.
-  // -------------------------------------------------------------------
-  describe('authentication + permission matrix', () => {
-    it('AC-574: unauthenticated GET /api/invoices → 401', async () => {
-      const res = await authGet('', '/api/invoices');
-      expect(res.statusCode).toBe(401);
-      // Either code is spec-conformant (the session middleware emits
-      // both UNAUTHENTICATED and SESSION_EXPIRED — neither is wrong).
-      expect(['UNAUTHENTICATED', 'SESSION_EXPIRED']).toContain(res.json().code);
-    });
-
-    it('AC-574: unauthenticated POST /api/invoices → 401', async () => {
-      const res = await authPost('', '/api/invoices', { projectId, lines: [] });
-      expect(res.statusCode).toBe(401);
-    });
-
-    it('bookkeeper can list and get — holds invoice:read', async () => {
-      const draftId = await seedDraftInvoice(projectId);
-
-      const list = await authGet(bookkeeperToken, '/api/invoices');
-      expect(list.statusCode).toBe(200);
-
-      const get = await authGet(bookkeeperToken, `/api/invoices/${draftId}`);
-      expect(get.statusCode).toBe(200);
-    });
-
-    it('office can list and get — holds invoice:read', async () => {
-      const draftId = await seedDraftInvoice(projectId);
-
-      const list = await authGet(officeToken, '/api/invoices');
-      expect(list.statusCode).toBe(200);
-
-      const get = await authGet(officeToken, `/api/invoices/${draftId}`);
-      expect(get.statusCode).toBe(200);
     });
   });
 });

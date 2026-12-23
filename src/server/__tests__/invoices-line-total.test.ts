@@ -1,16 +1,7 @@
 /**
- * API integration tests — server-derived invoice `lineTotal` (issue #525).
- *
- * AC coverage in this file:
- *   - AC-685, AC-686, AC-697 (per arm): create and PATCH reject a client-supplied
- *     `lineTotal` (AC-516); issue rejects a stored line that breaks
- *     `lineTotal = round2(quantity × unitPrice)` before a number is
- *     allocated; create rejects a non-finite derived `lineTotal` and a
- *     `unitPrice` above 4 decimals and overflowing totals; `lineTotal`
- *     is the decimal product; issue also rejects a stored 5-dp `unitPrice`,
- *     stored lines whose totals overflow, and a stored non-numeric
- *     `quantity` or `taxRate`; create, PATCH and issue reject a
- *     `standard` line at `taxRate` 0, `reverse_charge` accepts it (#544).
+ * API integration tests — invoice amounts and line limits: derived line
+ * totals and totals (AC-685), refused draft saves (AC-686) and stored
+ * lines that must not be issued (AC-697).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -26,9 +17,11 @@ import {
   expectedVersion,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { calendarDateDE } from '../../domain/dateFormat.js';
 import { createDatabase } from '../db/connection.js';
 
-const year = new Date().getFullYear();
+// The year of the issue date (AC-690).
+const year = Number(calendarDateDE(new Date()).slice(0, 4));
 
 const LINE = {
   description: 'Anstrich Fassade',
@@ -89,7 +82,7 @@ async function rechnungFaelligProjectId(ownerToken: string): Promise<string> {
   return rows[0]!.id;
 }
 
-describe('AC-685: lineTotal is server-derived', () => {
+describe('Invoice amounts and line limits', () => {
   let ownerToken: string;
   let projectId: string;
 
@@ -101,6 +94,140 @@ describe('AC-685: lineTotal is server-derived', () => {
 
   afterAll(async () => {
     await stopApp();
+  });
+
+  /** Tax taken per line, or on the whole net, gives other totals than per rate. */
+  const MIXED_LINES = [
+    { ...LINE, quantity: 1, unitPrice: 0.13, taxRate: 19 },
+    { ...LINE, quantity: 1, unitPrice: 0.13, taxRate: 19 },
+    { ...LINE, quantity: 3, unitPrice: 33.35, taxRate: 7 },
+  ];
+
+  it('AC-685: sums the net per tax rate, takes the tax on each sum, and adds both to the gross', async () => {
+    const res = await authPost(ownerToken, '/api/invoices', {
+      projectId,
+      taxMode: 'standard',
+      lines: MIXED_LINES,
+    });
+    expect(res.statusCode).toBe(201);
+    // 0.26 × 19 % = 0.0494; per line it would be 2 × 0.02.
+    expect(res.json().totals).toEqual({
+      perRate: [
+        { taxRate: 7, netSubtotal: 100.05, taxAmount: 7 },
+        { taxRate: 19, netSubtotal: 0.26, taxAmount: 0.05 },
+      ],
+      netGrandTotal: 100.31,
+      taxGrandTotal: 7.05,
+      grossGrandTotal: 107.36,
+    });
+  });
+
+  it('AC-685: derives the totals again when only the lines or only the tax mode change', async () => {
+    const created = await authPost(ownerToken, '/api/invoices', {
+      projectId,
+      taxMode: 'standard',
+      lines: [LINE],
+    });
+    const url = `/api/invoices/${created.json().id as string}`;
+    const totalsAfter = async (change: Record<string, unknown>): Promise<unknown> => {
+      const res = await authPatch(ownerToken, url, {
+        ...(await expectedVersion(ownerToken, url)),
+        ...change,
+      });
+      expect(res.statusCode).toBe(200);
+      return res.json().totals;
+    };
+
+    expect(await totalsAfter({ lines: [{ ...LINE, quantity: 2 }] })).toEqual({
+      perRate: [{ taxRate: 19, netSubtotal: 200, taxAmount: 38 }],
+      netGrandTotal: 200,
+      taxGrandTotal: 38,
+      grossGrandTotal: 238,
+    });
+    expect(await totalsAfter({ taxMode: 'reverse_charge' })).toEqual({
+      perRate: [],
+      netGrandTotal: 200,
+      taxGrandTotal: 0,
+      grossGrandTotal: 200,
+    });
+  });
+
+  it.each([
+    ['an empty description', { description: '' }],
+    ['a description over 1000 characters', { description: 'd'.repeat(1001) }],
+    ['a unit over 100 characters', { unit: 'u'.repeat(101) }],
+    ['a quantity of 0', { quantity: 0 }],
+    ['a negative quantity', { quantity: -1 }],
+    ['a negative unit price', { unitPrice: -0.01 }],
+    ['a unit price with 5 decimals', { unitPrice: 1.00001 }],
+    ['a tax rate of 16 % under reverse charge', { taxRate: 16 }],
+  ])('AC-686: refuses %s on create and on update, and changes nothing', async (_label, broken) => {
+    const lines = [{ ...LINE, ...broken }];
+    const draft = await authPost(ownerToken, '/api/invoices', {
+      projectId,
+      taxMode: 'reverse_charge',
+      lines: [LINE],
+    });
+    expect(draft.statusCode).toBe(201);
+    const url = `/api/invoices/${draft.json().id as string}`;
+    const before = await countInvoices(projectId);
+
+    const create = await authPost(ownerToken, '/api/invoices', {
+      projectId,
+      taxMode: 'reverse_charge',
+      lines,
+    });
+    expect(create.statusCode).toBe(422);
+    expect(create.json().code).toBe('VALIDATION_ERROR');
+    expect(await countInvoices(projectId)).toBe(before);
+
+    const update = await authPatch(ownerToken, url, {
+      ...(await expectedVersion(ownerToken, url)),
+      lines,
+    });
+    expect(update.statusCode).toBe(422);
+    expect(update.json().code).toBe('VALIDATION_ERROR');
+    expect((await authGet(ownerToken, url)).json()).toEqual(draft.json());
+  });
+
+  it('AC-686: accepts a line at every limit, and each tax rate a mode allows', async () => {
+    const atLimit = {
+      ...LINE,
+      description: 'd'.repeat(1000),
+      unit: 'u'.repeat(100),
+      quantity: 0.001,
+      unitPrice: 1.0001,
+    };
+    const rates = { standard: [7, 19], reverse_charge: [0, 7, 19] };
+    for (const [taxMode, allowed] of Object.entries(rates)) {
+      const res = await authPost(ownerToken, '/api/invoices', {
+        projectId,
+        taxMode,
+        lines: [
+          atLimit,
+          ...allowed.map((taxRate) => ({ ...LINE, description: 'x', unitPrice: 0, taxRate })),
+        ],
+      });
+      expect(res.statusCode).toBe(201);
+    }
+  });
+
+  it('AC-686: takes 500 lines and refuses 501, on create and on update', async () => {
+    const lines = (n: number): unknown[] => Array.from({ length: n }, () => LINE);
+    const create = (n: number) =>
+      authPost(ownerToken, '/api/invoices', { projectId, lines: lines(n) });
+    expect((await create(501)).statusCode).toBe(422);
+    const created = await create(500);
+    expect(created.statusCode).toBe(201);
+
+    const url = `/api/invoices/${created.json().id as string}`;
+    const update = async (n: number) =>
+      authPatch(ownerToken, url, {
+        ...(await expectedVersion(ownerToken, url)),
+        lines: lines(n),
+      });
+    expect((await update(501)).statusCode).toBe(422);
+    expect((await update(500)).statusCode).toBe(200);
   });
 
   it('AC-686: POST rejects a client-supplied lineTotal and creates nothing', async () => {
@@ -126,22 +253,13 @@ describe('AC-685: lineTotal is server-derived', () => {
     expect(res.json().code).toBe('VALIDATION_ERROR');
   });
 
-  it('POST derives lineTotal from the decimal product', async () => {
+  it('AC-685: derives a line total from the decimal product', async () => {
     const res = await authPost(ownerToken, '/api/invoices', {
       projectId,
       lines: [{ ...LINE, quantity: 0.5, unitPrice: 2.01 }],
     });
     expect(res.statusCode).toBe(201);
     expect((await readStoredLines(res.json().id))[0]!.lineTotal).toBe(1.01);
-  });
-
-  it('AC-686: POST rejects a unitPrice with more than 4 decimals', async () => {
-    const res = await authPost(ownerToken, '/api/invoices', {
-      projectId,
-      lines: [{ ...LINE, unitPrice: 1.00001 }],
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
   });
 
   it('AC-686: POST rejects a line whose gross total overflows', async () => {
@@ -164,15 +282,6 @@ describe('AC-685: lineTotal is server-derived', () => {
     });
     expect(res.statusCode).toBe(422);
     expect(res.json().code).toBe('VALIDATION_ERROR');
-  });
-
-  it('AC-686: POST accepts a reverse_charge line at taxRate 0', async () => {
-    const res = await authPost(ownerToken, '/api/invoices', {
-      projectId,
-      taxMode: 'reverse_charge',
-      lines: [{ ...LINE, taxRate: 0 }],
-    });
-    expect(res.statusCode).toBe(201);
   });
 
   it('AC-686: PATCH switching a draft with a 0 % line to standard is rejected; the draft is unchanged', async () => {

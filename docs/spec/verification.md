@@ -271,7 +271,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 ### 15.17 Data Integrity
 
 - **AC-94** `[crit]`: If a user transitions a project whose state is no longer the one they loaded, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-375** `[crit]`: If a user saves a customer, saves or discards an invoice draft, or saves the company profile, and another change was saved to it after they loaded it, the system refuses it as a conflict and changes nothing ([data-model.md §6.4](data-model.md#64-concurrency)).
+- **AC-375** `[crit]`: If a user saves a customer, saves, discards or issues an invoice draft, or saves the company profile, and another change was saved to it after they loaded it, the system refuses it as a conflict and changes nothing ([data-model.md §6.4](data-model.md#64-concurrency)).
 - **AC-379** `[crit]`: If a user saves a customer, invoice draft or company profile form whose record changed after the form opened, the system shows a message saying so and the current values, and sends nothing more.
 - **AC-381** `[crit]`: If two saves, discards or issues of the same customer, invoice draft or company profile run at once from the same loaded state, the system applies exactly one and refuses the other, which changes nothing.
 - **AC-763** `[crit]`: If a stale change is also refused because its target is archived ([AC-826](#1512-projects)) or frozen ([AC-709](#1530-invoices)), the system reports that refusal, not the stale one.
@@ -571,9 +571,9 @@ Drafts:
 
 Customer corrections:
 
-- **AC-543** `[crit]`: When a customer edit changes `name`, `address` or `ustId`, each draft on the customer's projects, archived ones included, then holds the new value of each such field where it held the customer's previous value, and keeps every other value ([data-model.md §5.15](data-model.md#515-invoice-entity)). Issuing such a draft freezes the values it holds. Issued and cancelled invoices are unchanged.
+- **AC-543** `[crit]`: When a customer edit changes `name`, `address` or `ustId`, each draft on the customer's projects, archived ones included, then holds the new value of each such field where it held the customer's previous value, and keeps every other value ([data-model.md §5.15](data-model.md#515-invoice-entity)).
 - **AC-688** `[crit]`: If correcting a customer's drafts ([AC-543](#1530-invoices)) fails, the system refuses the customer edit and changes neither the customer nor its drafts.
-- **AC-546** `[crit]`: The correction of [AC-543](#1530-invoices) serializes with saving, discarding and issuing the same draft ([data-model.md §6.4](data-model.md#64-concurrency)): a value saved before it stays; a draft discarded or issued before it is untouched; saving, discarding or issuing the draft at its pre-correction version is refused as a conflict.
+- **AC-546** `[crit]`: The correction of [AC-543](#1530-invoices) serializes with saving, discarding and issuing the same draft ([data-model.md §6.4](data-model.md#64-concurrency)): a value saved before it that differs from the customer's previous one stays; a draft discarded or issued before it is untouched; saving, discarding or issuing the draft at its pre-correction version is refused as a conflict.
 
 Issuance:
 
@@ -587,7 +587,6 @@ Issuance:
 - **AC-696** `[crit]`: If a user issues a draft whose project is not in `Rechnung fällig`, the system refuses it as a conflict and changes nothing.
 - **AC-697** `[crit]`: If a user issues a draft that lacks a field [data-model.md §5.15](data-model.md#515-invoice-entity) requires for issuance, or whose lines break a §5.15 line constraint, the system refuses it as a validation error and changes nothing.
 - **AC-698** `[crit]`: If a user issues a draft while the company profile lacks a required field ([data-model.md §5.17](data-model.md#517-company-profile-entity)), the system refuses it as a validation error naming the missing fields and changes nothing.
-- **AC-699** `[crit]`: If a user issues a draft that changed after they last loaded it, the system refuses it as a conflict and changes nothing ([data-model.md §6.4](data-model.md#64-concurrency)).
 - **AC-728** `[vis]`: The `Ausstellen` and `Verwerfen` confirmations of a draft preview its recipient, lines, tax mode, performance date and totals.
 - **AC-729** `[crit]`: If a user confirms issuing or discarding a draft that changed after the confirmation opened, the system refuses it as a conflict and changes nothing; a live refresh does not change which version the confirmation acts on.
 - **AC-700** `[crit]`: If a document's XML fails the EN 16931 schema, the system fails its issuance or cancellation.
@@ -598,8 +597,7 @@ Cancellation:
 - **AC-702** `[crit]`: When a user cancels an issued invoice, the system marks it cancelled and issues a Storno for it, numbered from its issue year's Storno sequence ([data-model.md §5.16](data-model.md#516-invoice-sequence-entity)).
 - **AC-703** `[crit]`: The system issues a Storno with its original's issuer, recipient, tax mode and performance date, its lines with negated unit prices and line totals, the exact negation of its totals, and the reason the user gave.
 - **AC-704** `[crit]`: When a user cancels an invoice, the system leaves its project's state unchanged.
-- **AC-705** `[crit]`: If a user cancels a draft or a cancelled invoice, the system refuses it as a conflict and changes nothing.
-- **AC-706** `[crit]`: If a user cancels a Storno, the system refuses it as a conflict and changes nothing.
+- **AC-705** `[crit]`: If a user cancels a draft, a cancelled invoice or a Storno, the system refuses it as a conflict and changes nothing.
 - **AC-707** `[vis]`: If a user confirms a Storno without a reason, the system asks for one and cancels nothing.
 
 Issued invoices:

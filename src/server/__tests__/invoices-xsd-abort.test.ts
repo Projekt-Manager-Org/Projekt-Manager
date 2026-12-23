@@ -28,6 +28,7 @@ import {
   expectedVersion,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { calendarDateDE } from '../../domain/dateFormat.js';
 import { createDatabase } from '../db/connection.js';
 import { FacturXValidationError, validateFacturXml } from '../services/invoice/xsdValidator.js';
 
@@ -40,8 +41,7 @@ vi.mock('../services/invoice/facturXmlBuilder.js', async (importActual) => {
     buildFacturXml: (...args: Parameters<typeof actual.buildFacturXml>) => {
       const xml = actual.buildFacturXml(...args);
       if (!xsdFault.on) return xml;
-      // `GrandTotalAmount` is `udt:AmountType` → `xs:decimal`; the
-      // same facet xsd-validator.test.ts pins.
+      // `GrandTotalAmount` is `udt:AmountType` → `xs:decimal`.
       return xml.replace(
         /<ram:GrandTotalAmount>[^<]*<\/ram:GrandTotalAmount>/,
         '<ram:GrandTotalAmount>not-a-decimal</ram:GrandTotalAmount>',
@@ -56,8 +56,8 @@ vi.mock('../services/invoice/xsdValidator.js', async (importActual) => {
 });
 
 const validateSpy = vi.mocked(validateFacturXml);
-// UTC, like the services' allocation year.
-const year = new Date().getUTCFullYear();
+// The year of the issue date (AC-690).
+const year = Number(calendarDateDE(new Date()).slice(0, 4));
 
 // ---------------------------------------------------------------------
 // SSE bus surface — mirrors invoices-cancel.test.ts.
@@ -182,7 +182,7 @@ async function expectXsdRejection(): Promise<void> {
 // Tests.
 // ---------------------------------------------------------------------
 
-describe('Invoice per-render XSD failure aborts the transaction (AC-700)', () => {
+describe('Invoice per-render XSD failure aborts the transaction (AC-695, AC-700)', () => {
   let ownerToken: string;
   let issueProjectId: string;
   let cancelProjectId: string;

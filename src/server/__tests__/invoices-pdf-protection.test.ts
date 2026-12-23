@@ -50,6 +50,55 @@ interface DescriptorRow {
   original_key: string;
 }
 
+async function issuableProjectId(ownerToken: string): Promise<string> {
+  const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
+  const project = (res.json().data as { id: string }[])[0];
+  if (!project) throw new Error('seed missing a project in rechnung_faellig');
+  return project.id;
+}
+
+/** Issue an invoice and return what it asked the storage to write. */
+async function issueCapturingPuts(
+  ownerToken: string,
+  projectId: string,
+): Promise<{ invoiceId: string; descriptorId: string; putInputs: PutObjectCommandInput[] }> {
+  const draft = await authPost(ownerToken, '/api/invoices', {
+    projectId,
+    lines: [
+      {
+        description: 'Anstrich Fassade',
+        quantity: 1,
+        unit: 'pauschal',
+        unitPrice: 1500,
+        taxRate: 19,
+      },
+    ],
+    performanceDate: '2026-04-10',
+  });
+  expect(draft.statusCode).toBe(201);
+  const invoiceId = draft.json().id as string;
+
+  const send = vi.spyOn(S3Client.prototype, 'send');
+  try {
+    const issued = await authPost(
+      ownerToken,
+      `/api/invoices/${invoiceId}/issue`,
+      await expectedVersion(ownerToken, `/api/invoices/${invoiceId}`),
+    );
+    expect(issued.statusCode).toBe(200);
+    return {
+      invoiceId,
+      descriptorId: issued.json().renderedPdfBinaryDescriptorId as string,
+      putInputs: send.mock.calls
+        .map(([command]) => command)
+        .filter((command) => command instanceof PutObjectCommand)
+        .map((command) => (command as PutObjectCommand).input),
+    };
+  } finally {
+    send.mockRestore();
+  }
+}
+
 describe('Rendered invoice PDF protection (#417)', () => {
   let db: Database;
   let pool: pg.Pool;
@@ -110,44 +159,12 @@ describe('Rendered invoice PDF protection (#417)', () => {
     storage = createStorageClientFromEnv(env) as AttachmentStorageClient;
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
 
-    const projects = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-    const project = (projects.json().data as { id: string }[])[0];
-    if (!project) throw new Error('seed missing a project in rechnung_faellig');
-    projectId = project.id;
-
-    const draft = await authPost(ownerToken, '/api/invoices', {
-      projectId,
-      lines: [
-        {
-          description: 'Anstrich Fassade',
-          quantity: 1,
-          unit: 'pauschal',
-          unitPrice: 1500,
-          taxRate: 19,
-        },
-      ],
-      performanceDate: '2026-04-10',
-    });
-    expect(draft.statusCode).toBe(201);
-    invoiceId = draft.json().id as string;
-
-    // Capture every S3 command the issuance sends, then let it through.
-    const send = vi.spyOn(S3Client.prototype, 'send');
+    projectId = await issuableProjectId(ownerToken);
     issueStartedAt = Date.now();
-    const issued = await authPost(
-      ownerToken,
-      `/api/invoices/${invoiceId}/issue`,
-      await expectedVersion(ownerToken, `/api/invoices/${invoiceId}`),
-    );
-    putInputs = send.mock.calls
-      .map(([command]) => command)
-      .filter((command) => command instanceof PutObjectCommand)
-      .map((command) => (command as PutObjectCommand).input);
-    send.mockRestore();
-
-    expect(issued.statusCode).toBe(200);
-    descriptorId = issued.json().renderedPdfBinaryDescriptorId as string;
-    expect(descriptorId).toBeTruthy();
+    const issued = await issueCapturingPuts(ownerToken, projectId);
+    invoiceId = issued.invoiceId;
+    descriptorId = issued.descriptorId;
+    putInputs = issued.putInputs;
   });
 
   afterAll(async () => {
@@ -225,5 +242,31 @@ describe('Rendered invoice PDF protection (#417)', () => {
         );
       }
     });
+  });
+});
+
+describe('AC-710: a lock period of 0', () => {
+  let previousLockDays: string | undefined;
+
+  beforeAll(async () => {
+    previousLockDays = process.env.INVOICE_OBJECT_LOCK_DAYS;
+    process.env.INVOICE_OBJECT_LOCK_DAYS = '0';
+    await startApp();
+  });
+
+  afterAll(async () => {
+    await stopApp();
+    if (previousLockDays === undefined) delete process.env.INVOICE_OBJECT_LOCK_DAYS;
+    else process.env.INVOICE_OBJECT_LOCK_DAYS = previousLockDays;
+  });
+
+  it('writes the document without a lock', async () => {
+    const ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
+    const { putInputs } = await issueCapturingPuts(ownerToken, await issuableProjectId(ownerToken));
+    expect(putInputs.length).toBeGreaterThan(0);
+    for (const put of putInputs) {
+      expect(put.ObjectLockMode).toBeUndefined();
+      expect(put.ObjectLockRetainUntilDate).toBeUndefined();
+    }
   });
 });

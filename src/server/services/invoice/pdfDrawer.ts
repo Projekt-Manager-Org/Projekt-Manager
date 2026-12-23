@@ -20,11 +20,6 @@
  * is "structurally-correct PDF/A-3" rather than "certified PDF/A-3"
  * — an honest trade-off documented in the Phase C decision log (see
  * `InvoiceRenderer.ts` header).
- *
- * The two `extractFacturXml` and `extractPdfText` paths in
- * `invoices-issue.test.ts` operate on the bytes returned here without
- * touching veraPDF, so AC-693 / AC-700 are satisfied by the
- * structural shape; the certified-PDF/A-3 gate is future work.
  */
 
 import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB } from '@cantoo/pdf-lib';

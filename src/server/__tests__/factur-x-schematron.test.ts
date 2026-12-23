@@ -221,7 +221,7 @@ describe('AC-693: data-model.md §5.15 signed XML amounts — factur-x.xml', () 
   );
 });
 
-describe('#548: a Storno references its original by number', () => {
+describe('AC-693: a Storno references its original by number (#548)', () => {
   it('carries the original number in BT-25 and its issue date in BT-26, not its id', () => {
     const original = invoice('standard', false);
     const xml = buildFacturXml(storno(original), PRECEDING);

@@ -1,23 +1,8 @@
 /**
- * Isolated renderer contract test — exercises `InvoiceRenderer`
- * without the HTTP / DB / storage plumbing so AC-693 / AC-700
- * assertions (boilerplate text, embedded `factur-x.xml`, EN 16931 XSD
- * validation) are pinned independently of Phase D's routing layer.
- *
- * The full route-driven integration arms in `invoices-issue.test.ts`
- * cover the same shape via `POST /api/invoices/:id/issue` once the
- * route lands. This file is the route-free shape pin — the renderer
- * is pure-Node by construction and must produce the same bytes
- * regardless of where it is invoked from.
- *
- * Pins:
- *   - PDF magic = `%PDF-`.
- *   - PDF text content carries the per-mode boilerplate (AC-693).
- *   - The catalog Names tree has `factur-x.xml` as an embedded file
- *     (AC-693).
- *   - The embedded XML validates against the EN 16931 Comfort XSD
- *     (AC-693).
- *   - Line `quantity` / `unitPrice` render unrounded (AC-693).
+ * The rendered invoice document (AC-693, data-model.md §5.15), without
+ * database, routes or storage. The Storno's reference to its original:
+ * `invoices-cancel.test.ts`. Signed XML amounts:
+ * `factur-x-schematron.test.ts`.
  */
 import { describe, it, expect } from 'vitest';
 import { InvoiceRenderer } from '../services/InvoiceRenderer.js';
@@ -100,53 +85,170 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
   return text;
 }
 
-describe('InvoiceRenderer — boilerplate (AC-693 shape, route-free)', () => {
+/**
+ * What the PDF prints, page by page, with runs of whitespace collapsed.
+ * `lowest`: the lowest baseline apart from the page number.
+ */
+async function pdfPages(bytes: Uint8Array): Promise<{ text: string; lowest: number }[]> {
+  const { getDocumentProxy } = await import('unpdf');
+  const pdf = await getDocumentProxy(bytes);
+  const pages: { text: string; lowest: number }[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const { items } = await (await pdf.getPage(n)).getTextContent();
+    const drawn = items as { str: string; transform: number[] }[];
+    pages.push({
+      text: drawn
+        .map((item) => item.str)
+        .join(' ')
+        .replace(/\s+/g, ' '),
+      lowest: Math.min(
+        ...drawn
+          .filter(({ str }) => str.trim() && !str.startsWith('Seite '))
+          .map((item) => item.transform[5]!),
+      ),
+    });
+  }
+  return pages;
+}
+
+/** Every value differs from the others, so a missing one cannot hide. */
+function makeDetailedInvoice(): Invoice {
+  const base = makeInvoice('standard');
+  return {
+    ...base,
+    recipient: { ...base.recipient, name: 'Buyer & <Söhne> GmbH', ustId: 'DE987654321' },
+    lines: [
+      {
+        description:
+          'Wände & Decken <Altbau> zweimal streichen, inklusive Grundierung und Abdecken der Möbel',
+        quantity: 1.2345,
+        unit: 'm²',
+        unitPrice: 12.3456,
+        lineTotal: 15.24,
+        taxRate: 7,
+      },
+      {
+        description: 'Anfahrt',
+        quantity: 2,
+        unit: 'h',
+        unitPrice: 50,
+        lineTotal: 100,
+        taxRate: 19,
+      },
+    ],
+    totals: {
+      perRate: [
+        { taxRate: 7, netSubtotal: 15.24, taxAmount: 1.07 },
+        { taxRate: 19, netSubtotal: 100, taxAmount: 19 },
+      ],
+      netGrandTotal: 115.24,
+      taxGrandTotal: 20.07,
+      grossGrandTotal: 135.31,
+    },
+  };
+}
+
+describe('AC-693: what the rendered document says', () => {
   const renderer = new InvoiceRenderer();
 
-  it('standard mode: 19% + 285 visible, no §13b anchor', async () => {
-    const out = await renderer.render({
-      invoice: makeInvoice('standard'),
-      companyProfile: profile,
-    });
-    expect(Buffer.from(out.pdfBytes.slice(0, 5)).toString('utf-8')).toBe('%PDF-');
-    const text = await pdfText(out.pdfBytes);
-    expect(text).toContain('19%');
-    expect(text).toMatch(/285[.,]?\s*(00|–|-)?/);
-    expect(text).not.toContain('§ 13b UStG');
+  it('the PDF prints every value of a standard invoice', async () => {
+    const out = await renderer.render({ invoice: makeDetailedInvoice(), companyProfile: profile });
+    const [page] = await pdfPages(out.pdfBytes);
+    for (const printed of [
+      'Test Maler GmbH',
+      'Werkstr. 1',
+      '10115 Berlin',
+      'Steuer-Nr.: 111/222/33333',
+      'USt-IdNr.: DE123456789',
+      'IBAN: DE89370400440532013000',
+      'Buyer & <Söhne> GmbH',
+      'Recipient Str. 1',
+      '20097 Hamburg',
+      'USt-IdNr.: DE987654321',
+      'Rechnungsnummer: RE-2026-0001',
+      'Rechnungsdatum: 12.05.2026',
+      'Leistungsdatum: 10.04.2026',
+      'Wände & Decken <Altbau> zweimal streichen, inklusive Grundierung und Abdecken der Möbel 1,2345 m² 12,3456 € 7% 15,24 €',
+      'Anfahrt 2 h 50,00 € 19% 100,00 €',
+      'Nettobetrag 115,24 €',
+      'zzgl. 7% USt auf 15,24 € 1,07 €',
+      'zzgl. 19% USt auf 100,00 € 19,00 €',
+      'Gesamtsteuer 20,07 €',
+      'Bruttobetrag 135,31 €',
+      'Vielen Dank.',
+    ]) {
+      expect(page!.text).toContain(printed);
+    }
+    expect(page!.text).not.toContain('§ 13b UStG');
   });
 
-  it('reverse_charge mode: contains §13b UStG, omits VAT', async () => {
+  it('a reverse-charge PDF names the rule and shows no VAT', async () => {
     const out = await renderer.render({
       invoice: makeInvoice('reverse_charge'),
       companyProfile: profile,
     });
-    const text = await pdfText(out.pdfBytes);
-    expect(text).toContain('§ 13b UStG');
-    expect(text).not.toContain('19%');
+    const [page] = await pdfPages(out.pdfBytes);
+    expect(page!.text).toContain('Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG.');
+    expect(page!.text).not.toMatch(/%|USt auf|USt-Satz|Gesamtsteuer/);
   });
-});
 
-describe('InvoiceRenderer — line precision (AC-693)', () => {
-  it('renders quantity and a 4-dp unitPrice without rounding in the PDF and the XML', async () => {
+  it('a long invoice continues on further pages, wherever its lines end, and loses nothing', async () => {
+    // The page number sits at 30.
+    const PAGE_NUMBER_TOP = 40;
     const invoice = makeInvoice('standard');
-    invoice.lines = [{ ...invoice.lines[0]!, quantity: 1.5, unitPrice: 12.3456, lineTotal: 18.52 }];
-    invoice.totals = {
-      perRate: [{ taxRate: 19, netSubtotal: 18.52, taxAmount: 3.52 }],
-      netGrandTotal: 18.52,
-      taxGrandTotal: 3.52,
-      grossGrandTotal: 22.04,
-    };
-    const out = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
+    const [line] = invoice.lines;
+    let longest = 0;
+    for (let count = 25; count <= 50; count++) {
+      invoice.lines = Array.from({ length: count }, (_, i) => ({
+        ...line!,
+        description: `Posten-${i + 1}.`,
+      }));
+      const out = await renderer.render({ invoice, companyProfile: profile });
 
-    expect(out.facturXml).toContain('<ram:ChargeAmount>12.3456</ram:ChargeAmount>');
-    expect(out.facturXml).toMatch(/<ram:BilledQuantity [^>]*>1\.5<\/ram:BilledQuantity>/);
-    const text = await pdfText(out.pdfBytes);
-    expect(text).toContain('12,3456');
-    expect(text).toMatch(/(^|\s)1,5(\s|$)/);
+      const pages = await pdfPages(out.pdfBytes);
+      longest = Math.max(longest, pages.length);
+      for (const page of pages) {
+        expect(page.lowest, `${count} lines`).toBeGreaterThan(PAGE_NUMBER_TOP);
+      }
+      const text = pages.map((page) => page.text).join(' ');
+      for (const { description } of invoice.lines) expect(text).toContain(description);
+      expect(text).toContain('Bruttobetrag');
+      expect(text).toContain('Vielen Dank.');
+    }
+    expect(longest).toBeGreaterThan(1);
+  });
+
+  it('the XML carries the profile, parties, dates and lines', async () => {
+    const { facturXml } = await renderer.render({
+      invoice: makeDetailedInvoice(),
+      companyProfile: profile,
+    });
+    for (const element of [
+      '<ram:ID>urn:cen.eu:en16931:2017</ram:ID>',
+      '<ram:ID>RE-2026-0001</ram:ID>',
+      '<ram:Name>Test Maler GmbH</ram:Name>',
+      '<ram:LineOne>Werkstr. 1</ram:LineOne>',
+      '<ram:PostcodeCode>10115</ram:PostcodeCode>',
+      '<ram:CityName>Berlin</ram:CityName>',
+      '<ram:ID schemeID="FC">111/222/33333</ram:ID>',
+      '<ram:ID schemeID="VA">DE123456789</ram:ID>',
+      '<ram:Name>Buyer &amp; &lt;Söhne&gt; GmbH</ram:Name>',
+      '<ram:LineOne>Recipient Str. 1</ram:LineOne>',
+      '<ram:PostcodeCode>20097</ram:PostcodeCode>',
+      '<ram:CityName>Hamburg</ram:CityName>',
+      '<ram:ID schemeID="VA">DE987654321</ram:ID>',
+      '<udt:DateTimeString format="102">20260512</udt:DateTimeString>',
+      '<udt:DateTimeString format="102">20260410</udt:DateTimeString>',
+      '<ram:Name>Anfahrt</ram:Name>',
+      '>1.2345</ram:BilledQuantity>',
+      '<ram:ChargeAmount>12.3456</ram:ChargeAmount>',
+    ]) {
+      expect(facturXml).toContain(element);
+    }
   });
 });
 
-describe('InvoiceRenderer — typographic characters (AC-693)', () => {
+describe('AC-693: typographic characters in the PDF', () => {
   it('prints them in every free-text field as entered', async () => {
     // Every Windows-1252 character beyond Latin-1.
     const extra = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
@@ -209,62 +311,19 @@ describe('AC-693: unit codes in the XML', () => {
   });
 });
 
-describe('InvoiceRenderer — factur-x.xml + EN 16931 XSD (AC-693 shape, route-free)', () => {
-  const renderer = new InvoiceRenderer();
-
-  it('embeds factur-x.xml in the catalog Names tree and the XML validates against the EN 16931 XSD', async () => {
-    const out = await renderer.render({
+describe('AC-693: the PDF embeds factur-x.xml', () => {
+  it('under that name, as rendered and valid against the EN 16931 schema', async () => {
+    const out = await new InvoiceRenderer().render({
       invoice: makeInvoice('standard'),
       companyProfile: profile,
     });
 
-    // Walk the catalog Names tree to confirm the embedded file lands
-    // under the exact `factur-x.xml` name. This mirrors what the
-    // `extractFacturXml` helper does inside `invoices-issue.test.ts`.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const pdfLib = (await import('@cantoo/pdf-lib')) as any;
-    const doc = await pdfLib.PDFDocument.load(out.pdfBytes);
-    const namesDict = doc.catalog.lookup(pdfLib.PDFName.of('Names'), pdfLib.PDFDict);
-    const ef = namesDict.lookup(pdfLib.PDFName.of('EmbeddedFiles'), pdfLib.PDFDict);
-    const arr = ef.lookup(pdfLib.PDFName.of('Names'), pdfLib.PDFArray);
-    let found = false;
-    for (let i = 0; i < (arr.size() as number); i += 2) {
-      const entry = arr.get(i);
-      let nameStr = '';
-      if (entry instanceof pdfLib.PDFString) nameStr = entry.decodeText();
-      if (entry instanceof pdfLib.PDFHexString) nameStr = entry.decodeText();
-      if (nameStr === 'factur-x.xml') {
-        found = true;
-        break;
-      }
-    }
-    expect(found).toBe(true);
-
-    // Explicit AC-693 anchor: assert the embedded XML validates
-    // against the EN 16931 Comfort XSD. The renderer also validates
-    // internally and would throw before returning — this re-check
-    // pins the assertion even if the internal step is ever
-    // refactored away.
+    const { getDocumentProxy } = await import('unpdf');
+    const pdf = await getDocumentProxy(new Uint8Array(out.pdfBytes));
+    const attachments = [...((await pdf.getAttachments()) ?? new Map())];
+    const [id] = attachments.find(([, { filename }]) => filename === 'factur-x.xml')!;
+    const embedded = await pdf.getAttachmentContent(id);
+    expect(new TextDecoder().decode(embedded!)).toBe(out.facturXml);
     await expect(validateFacturXml(out.facturXml)).resolves.toBeUndefined();
-  });
-});
-
-describe('InvoiceRenderer — Storno reference (#548)', () => {
-  it("prints the original's number and issue date, not its id", async () => {
-    const original = makeInvoice('standard');
-    const out = await new InvoiceRenderer().render({
-      invoice: {
-        ...original,
-        id: '00000000-0000-0000-0000-000000000002',
-        number: 'ST-2026-0001',
-        cancellationOf: original.id,
-      },
-      companyProfile: profile,
-      precedingInvoice: { number: 'RE-2026-0001', issueDate: '2026-10-01' },
-    });
-    const text = await pdfText(out.pdfBytes);
-    // The fixture's own issueDate is 2026-05-12: the date must be the original's.
-    expect(text).toContain('Stornierung von: RE-2026-0001 vom 01.10.2026');
-    expect(text).not.toContain(original.id);
   });
 });

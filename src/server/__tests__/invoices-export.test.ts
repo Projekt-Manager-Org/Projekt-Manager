@@ -1,35 +1,16 @@
 /**
- * API integration tests — invoice bulk-export ZIP.
- *
- * Pins the wire contract for `POST /api/invoices/export`:
- *   - Body shape: exactly one of `ids` or `filter`.
- *   - Response: `application/zip` carrying one PDF per non-draft
- *     invoice plus a `manifest.csv` with German bookkeeping
- *     conventions (UTF-8 BOM, semicolon separator, comma decimal,
- *     CRLF line endings).
- *   - Permission: `invoice:read` (owner / office / bookkeeper).
- *     Workers reject at 403; the repository scope returns the empty
- *     set on the inner list path too, but the route gate fires first.
- *   - Draft rejection: ids-mode draft → 422 DRAFT_NOT_EXPORTABLE
- *     before any bytes leave the wire; filter-mode silently omits.
- *   - Unknown id → 404 NOT_FOUND.
- *   - A document that cannot be read → 500, no archive (AC-730).
- *
- * Bootstrap mirrors `invoices-routes.test.ts`: real Postgres + seeded
- * invoices spanning 2024/2025/2026. The seed delivers ~6 issued rows
- * (one of which is cancelled, plus its Storno sibling) so the
- * filter-by-year and search-narrowing arms have something to grip.
+ * API integration tests — the invoice export `POST /api/invoices/export`:
+ * its archive (AC-717), its cap (AC-718) and a document that cannot be
+ * read (AC-730). Runs on the seeded invoices; the manifest's form and the
+ * paging are tested in `invoices-export-manifest.test.ts`.
  */
 
+import crypto from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { unzipSync } from 'fflate';
-import { sql } from 'drizzle-orm';
 import { startApp, stopApp, login, authGet, authPost } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
-import { createDatabase } from '../db/connection.js';
-import { InvoiceService } from '../services/InvoiceService.js';
 import { InvoiceBinaryService } from '../services/InvoiceBinaryService.js';
-import { EXPORT_FILTER_SAFETY_CAP } from '../services/InvoiceExportService.js';
 
 interface InvoiceWire {
   id: string;
@@ -59,19 +40,6 @@ function parseZipResponse(body: Buffer): { entries: Map<string, Buffer>; manifes
   return { entries, manifest: manifestBuf.toString('utf-8') };
 }
 
-/** Direct-DB count of non-draft invoice rows — the export's target. */
-async function countNonDraftInvoices(): Promise<number> {
-  const { db, pool } = createDatabase();
-  try {
-    const res = await db.execute<{ c: string }>(
-      sql`SELECT COUNT(*)::text AS c FROM invoices WHERE status <> 'draft'`,
-    );
-    return Number(res.rows[0]!.c);
-  } finally {
-    await pool.end();
-  }
-}
-
 /** Fetch all non-draft invoices visible to the owner — the export reference set. */
 async function listNonDraftInvoices(token: string): Promise<InvoiceWire[]> {
   const res = await authGet(token, '/api/invoices?limit=500');
@@ -90,16 +58,10 @@ async function listDraftInvoices(token: string): Promise<InvoiceWire[]> {
 
 describe('AC-717: POST /api/invoices/export', () => {
   let ownerToken: string;
-  let workerToken: string;
-  let bookkeeperToken: string;
 
   beforeAll(async () => {
     await startApp();
-    [ownerToken, workerToken, bookkeeperToken] = await Promise.all([
-      login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD),
-    ]);
+    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
   });
 
   afterAll(async () => {
@@ -130,88 +92,92 @@ describe('AC-717: POST /api/invoices/export', () => {
     }
   });
 
-  // -------------------------------------------------------------------
-  // Happy path — filter mode (no filter) returns every non-draft row.
-  // -------------------------------------------------------------------
-  it('filter mode without arguments returns every non-draft invoice + a well-formed manifest', async () => {
-    const expectedCount = await countNonDraftInvoices();
-    expect(expectedCount).toBeGreaterThan(0);
-
-    const res = await authPost(ownerToken, '/api/invoices/export', { filter: {} });
+  /** The archive holds each invoice's own document and lists each one. */
+  async function expectArchiveOf(
+    body: Record<string, unknown>,
+    expected: InvoiceWire[],
+    scope: string,
+  ): Promise<void> {
+    const res = await authPost(ownerToken, '/api/invoices/export', body);
     expect(res.statusCode).toBe(200);
     expect(String(res.headers['content-type'])).toContain('application/zip');
-    const disposition = String(res.headers['content-disposition']);
-    expect(disposition).toContain('attachment');
-    expect(disposition).toMatch(/Rechnungen_alle_\d{4}-\d{2}-\d{2}\.zip/);
-
-    const body = res.rawPayload as Buffer;
-    const { entries, manifest } = parseZipResponse(body);
-
-    // One PDF per non-draft invoice + the manifest entry.
-    expect(entries.size).toBe(expectedCount + 1);
-
-    // PDFs start with the %PDF- magic bytes.
-    for (const [name, buf] of entries) {
-      if (name === 'manifest.csv') continue;
-      expect(name.endsWith('.pdf'), `entry ${name} should be a PDF`).toBe(true);
-      expect(buf.subarray(0, 5).toString('utf-8')).toBe('%PDF-');
+    expect(String(res.headers['content-disposition'])).toMatch(
+      new RegExp(`Rechnungen_${scope}_\\d{4}-\\d{2}-\\d{2}\\.zip`),
+    );
+    const { entries, manifest } = parseZipResponse(res.rawPayload as Buffer);
+    const numbers = expected.map((i) => i.number!).sort();
+    expect([...entries.keys()].sort()).toEqual(
+      ['manifest.csv', ...numbers.map((n) => `${n}.pdf`)].sort(),
+    );
+    const listed = manifest
+      .split('\r\n')
+      .slice(1, -1)
+      .map((line) => line.split(';')[0]);
+    expect(listed.sort()).toEqual(numbers);
+    for (const inv of expected) {
+      const document = await authGet(ownerToken, `/api/invoices/${inv.id}/pdf`);
+      expect(document.statusCode).toBe(200);
+      expect(entries.get(`${inv.number!}.pdf`)!.equals(document.rawPayload), inv.number!).toBe(
+        true,
+      );
     }
+  }
 
-    // BOM + header.
-    expect(manifest.charCodeAt(0)).toBe(0xfeff);
-    const stripped = manifest.replace(/^\uFEFF/, '');
-    const lines = stripped.split('\r\n').filter((l) => l.length > 0);
-    expect(lines[0]).toBe('Nr.;Datum;Empfänger;Netto;USt;Brutto;Status');
-    // One header row + one data row per invoice.
-    expect(lines.length).toBe(expectedCount + 1);
-
-    // Spot-check the first data row.
-    const firstData = lines[1]!;
-    const fields = firstData.split(';');
-    expect(fields.length).toBe(7);
-    // German date `DD.MM.YYYY`.
-    expect(fields[1]).toMatch(/^\d{2}\.\d{2}\.\d{4}$/);
-    // German decimals — comma separator, two fractional digits.
-    expect(fields[3]).toMatch(/^-?\d+(?:\.\d{3})*,\d{2}$|^-?\d+,\d{2}$/);
-    expect(fields[5]).toMatch(/^-?\d+(?:\.\d{3})*,\d{2}$|^-?\d+,\d{2}$/);
-    expect(['Ausgestellt', 'Storniert', 'Storno']).toContain(fields[6]);
+  it('delivers the document of every issued or cancelled invoice, and no draft, without a filter', async () => {
+    expect((await listDraftInvoices(ownerToken)).length).toBeGreaterThan(0);
+    await expectArchiveOf({ filter: {} }, await listNonDraftInvoices(ownerToken), 'alle');
   });
 
-  // -------------------------------------------------------------------
-  // Happy path — ids mode returns only the requested rows.
-  // -------------------------------------------------------------------
-  it('ids mode returns only the requested PDFs + manifest rows', async () => {
-    const all = await listNonDraftInvoices(ownerToken);
-    expect(all.length).toBeGreaterThanOrEqual(2);
-    const picked = all.slice(0, 2);
-    const ids = picked.map((i) => i.id);
-
-    const res = await authPost(ownerToken, '/api/invoices/export', { ids });
-    expect(res.statusCode).toBe(200);
-    const disposition = String(res.headers['content-disposition']);
-    expect(disposition).toMatch(/Rechnungen_auswahl_\d{4}-\d{2}-\d{2}\.zip/);
-
-    const body = res.rawPayload as Buffer;
-    const { entries, manifest } = parseZipResponse(body);
-
-    // Two PDFs + manifest.
-    expect(entries.size).toBe(3);
-    for (const inv of picked) {
-      expect(entries.has(`${inv.number!}.pdf`)).toBe(true);
-    }
-
-    const stripped = manifest.replace(/^\uFEFF/, '');
-    const lines = stripped.split('\r\n').filter((l) => l.length > 0);
-    expect(lines.length).toBe(3); // header + 2 data rows
-    const numbersInManifest = lines.slice(1).map((l) => l.split(';')[0]);
-    for (const inv of picked) {
-      expect(numbersInManifest).toContain(inv.number);
-    }
+  it('delivers only the selected invoices', async () => {
+    const picked = (await listNonDraftInvoices(ownerToken)).slice(0, 2);
+    await expectArchiveOf({ ids: picked.map((i) => i.id) }, picked, 'auswahl');
   });
 
-  // -------------------------------------------------------------------
-  // Bad request — both `ids` and `filter` present.
-  // -------------------------------------------------------------------
+  it.each(['year', 'status', 'project', 'customer', 'without cancelled', 'number', 'recipient'])(
+    'delivers only what the list filter matches: %s',
+    async (kind) => {
+      const all = await listNonDraftInvoices(ownerToken);
+      const projects = (await authGet(ownerToken, '/api/projects?limit=200')).json().data as {
+        id: string;
+        customerId: string;
+      }[];
+      const customerOf = new Map(projects.map((p) => [p.id, p.customerId]));
+      // Not the newest, so that a filter that is ignored shows.
+      const pick = all.at(-1)!;
+      const customerId = customerOf.get(pick.projectId)!;
+      const name = pickUniqueRecipientSubstring(all);
+      const filters: Record<string, [Record<string, unknown>, (i: InvoiceWire) => boolean]> = {
+        year: [{ year: 2024 }, (i) => i.issueDate!.startsWith('2024-')],
+        status: [{ status: 'cancelled' }, (i) => i.status === 'cancelled'],
+        project: [{ projectId: pick.projectId }, (i) => i.projectId === pick.projectId],
+        customer: [{ customerId }, (i) => customerOf.get(i.projectId) === customerId],
+        'without cancelled': [{ includeCancelled: false }, (i) => i.status !== 'cancelled'],
+        number: [{ search: pick.number!.toLowerCase() }, (i) => i.number === pick.number],
+        recipient: [{ search: name }, (i) => i.recipient.name.includes(name)],
+      };
+      const [filter, matches] = filters[kind]!;
+      const expected = all.filter(matches);
+      expect(expected.length).toBeGreaterThan(0);
+      expect(expected.length).toBeLessThan(all.length);
+      await expectArchiveOf({ filter }, expected, kind === 'year' ? '2024' : 'alle');
+    },
+  );
+
+  it('takes % and _ in a search as plain text', async () => {
+    await expectArchiveOf({ filter: { search: '%' } }, [], 'alle');
+    await expectArchiveOf({ filter: { search: 'RE_' } }, [], 'alle');
+  });
+
+  it('AC-718: takes a selection of 5000 invoices and refuses one more', async () => {
+    const ids = (n: number): string[] => Array.from({ length: n }, () => crypto.randomUUID());
+    // The first unknown invoice ends the accepted one with a 404.
+    const atCap = await authPost(ownerToken, '/api/invoices/export', { ids: ids(5000) });
+    expect(atCap.statusCode).toBe(404);
+    const over = await authPost(ownerToken, '/api/invoices/export', { ids: ids(5001) });
+    expect(over.statusCode).toBe(422);
+    expect(over.json().code).toBe('VALIDATION_ERROR');
+  });
+
   it('rejects 422 when both ids and filter are provided', async () => {
     const all = await listNonDraftInvoices(ownerToken);
     const res = await authPost(ownerToken, '/api/invoices/export', {
@@ -222,18 +188,12 @@ describe('AC-717: POST /api/invoices/export', () => {
     expect(res.json().code).toBe('VALIDATION_ERROR');
   });
 
-  // -------------------------------------------------------------------
-  // Bad request — neither `ids` nor `filter`.
-  // -------------------------------------------------------------------
   it('rejects 422 when neither ids nor filter is provided', async () => {
     const res = await authPost(ownerToken, '/api/invoices/export', {});
     expect(res.statusCode).toBe(422);
     expect(res.json().code).toBe('VALIDATION_ERROR');
   });
 
-  // -------------------------------------------------------------------
-  // Draft in ids → 422 DRAFT_NOT_EXPORTABLE.
-  // -------------------------------------------------------------------
   it('rejects 422 DRAFT_NOT_EXPORTABLE when ids includes a draft invoice', async () => {
     const drafts = await listDraftInvoices(ownerToken);
     expect(drafts.length).toBeGreaterThan(0);
@@ -254,9 +214,6 @@ describe('AC-717: POST /api/invoices/export', () => {
     expect(body.details.invoiceId).toBe(draftId);
   });
 
-  // -------------------------------------------------------------------
-  // Unknown id → 404 NOT_FOUND.
-  // -------------------------------------------------------------------
   it('rejects 404 when ids includes an unknown invoice id', async () => {
     const res = await authPost(ownerToken, '/api/invoices/export', {
       ids: ['00000000-0000-0000-0000-000000000000'],
@@ -265,57 +222,9 @@ describe('AC-717: POST /api/invoices/export', () => {
     expect(res.json().code).toBe('NOT_FOUND');
   });
 
-  // -------------------------------------------------------------------
-  // Worker → 403 NOT_PERMITTED (lacks invoice:read).
-  // -------------------------------------------------------------------
-  it('AC-576: rejects 403 when called as a worker', async () => {
-    const res = await authPost(workerToken, '/api/invoices/export', { filter: {} });
-    expect(res.statusCode).toBe(403);
-    expect(res.json().code).toBe('NOT_PERMITTED');
-  });
-
-  // -------------------------------------------------------------------
-  // Bookkeeper can export.
-  // -------------------------------------------------------------------
-  it('allows bookkeeper to export (holds invoice:read)', async () => {
-    const res = await authPost(bookkeeperToken, '/api/invoices/export', { filter: {} });
-    expect(res.statusCode).toBe(200);
-    expect(String(res.headers['content-type'])).toContain('application/zip');
-    const body = res.rawPayload as Buffer;
-    const { entries } = parseZipResponse(body);
-    expect(entries.has('manifest.csv')).toBe(true);
-  });
-
-  // -------------------------------------------------------------------
-  // Filter narrowing — year filter trims the result set.
-  // -------------------------------------------------------------------
-  it('year filter narrows the export to invoices issued in that year', async () => {
-    const all = await listNonDraftInvoices(ownerToken);
-    // The seed spans 2024..2026; pick a year that has issued invoices
-    // AND fewer rows than the total. 2024 carries the cancellation
-    // pair (RE-0001 storno + RE-0001 re-issue) plus RE-0004 — at
-    // least three rows but strictly fewer than the full set.
-    const yearCount = all.filter((i) => i.issueDate?.startsWith('2024-')).length;
-    expect(yearCount).toBeGreaterThan(0);
-    expect(yearCount).toBeLessThan(all.length);
-
-    const res = await authPost(ownerToken, '/api/invoices/export', {
-      filter: { year: 2024 },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(String(res.headers['content-disposition'])).toMatch(
-      /Rechnungen_2024_\d{4}-\d{2}-\d{2}\.zip/,
-    );
-    const { entries } = parseZipResponse(res.rawPayload as Buffer);
-    // yearCount PDFs + manifest.
-    expect(entries.size).toBe(yearCount + 1);
-  });
-
-  // -------------------------------------------------------------------
   // AC-730: a document that cannot be read mid-export fails the whole
   // export. The second of three reads fails, so a partial archive (the
   // first PDF plus the manifest) is what a regression would deliver.
-  // -------------------------------------------------------------------
   it('AC-730: delivers no archive and reports a server error when a document cannot be read', async () => {
     const picked = (await listNonDraftInvoices(ownerToken)).slice(0, 3);
     expect(picked.length).toBe(3);
@@ -341,55 +250,6 @@ describe('AC-717: POST /api/invoices/export', () => {
     } finally {
       spy.mockRestore();
     }
-  });
-
-  // -------------------------------------------------------------------
-  // Cap enforcement — a filter that matches more than
-  // EXPORT_FILTER_SAFETY_CAP rows must 422, NOT silently truncate.
-  // Seeding 5000+ invoices is impractical; we spy on the service's
-  // `list()` to report an inflated `total` on the first probe page.
-  // -------------------------------------------------------------------
-  it('AC-718: rejects 422 EXPORT_TOO_LARGE when the filter matches more than the cap', async () => {
-    const spy = vi
-      .spyOn(InvoiceService.prototype, 'list')
-      .mockResolvedValueOnce({ data: [], total: EXPORT_FILTER_SAFETY_CAP + 1 });
-    try {
-      const res = await authPost(ownerToken, '/api/invoices/export', { filter: {} });
-      expect(res.statusCode).toBe(422);
-      const body = res.json();
-      expect(body.code).toBe('EXPORT_TOO_LARGE');
-      expect(body.details).toBeDefined();
-      expect(body.details.total).toBe(EXPORT_FILTER_SAFETY_CAP + 1);
-      expect(body.details.cap).toBe(EXPORT_FILTER_SAFETY_CAP);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  // -------------------------------------------------------------------
-  // Filter narrowing — search filter trims the result set.
-  // -------------------------------------------------------------------
-  it('search filter narrows the export to invoices matching the term', async () => {
-    const all = await listNonDraftInvoices(ownerToken);
-    // The seed places one invoice on "Kanzlei Dr. Meier" (project 019);
-    // grep through the list to find a recipient name appearing on
-    // exactly one row so the assertion is unambiguous.
-    const term = pickUniqueRecipientSubstring(all);
-    expect(term).toBeDefined();
-
-    const res = await authPost(ownerToken, '/api/invoices/export', {
-      filter: { search: term! },
-    });
-    expect(res.statusCode).toBe(200);
-    const { entries, manifest } = parseZipResponse(res.rawPayload as Buffer);
-    // One PDF + manifest.
-    expect(entries.size).toBe(2);
-    const stripped = manifest.replace(/^\uFEFF/, '');
-    const dataLines = stripped
-      .split('\r\n')
-      .filter((l) => l.length > 0)
-      .slice(1);
-    expect(dataLines.length).toBe(1);
   });
 });
 
