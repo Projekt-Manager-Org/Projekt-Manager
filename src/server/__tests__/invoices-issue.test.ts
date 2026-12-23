@@ -619,6 +619,27 @@ describe('Invoice issuance — refused', () => {
     await expectRefused(ownerToken, draftId, 422, 'VALIDATION_ERROR');
   });
 
+  it('AC-697: names every field the draft lacks at once (#1153)', async () => {
+    const draftId = await createDraft(ownerToken, projectId, {
+      lines: [],
+      taxMode: 'reverse_charge',
+      performanceDate: null,
+      recipient: { name: '', address: null, ustId: null },
+    });
+    const body = await expectRefused(ownerToken, draftId, 422, 'VALIDATION_ERROR');
+    expect(body.details).toEqual({
+      missingFields: [
+        'lines',
+        'performanceDate',
+        'recipient.name',
+        'recipient.address.street',
+        'recipient.address.zip',
+        'recipient.address.city',
+        'recipient.ustId',
+      ],
+    });
+  });
+
   it('AC-698: when the company profile lacks required fields, naming them', async () => {
     const { db, pool } = createDatabase();
     try {

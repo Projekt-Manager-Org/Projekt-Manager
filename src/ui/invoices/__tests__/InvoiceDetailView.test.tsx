@@ -24,7 +24,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useTimezone } from '@/test/timezone';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult, InvoiceCancelResult } from '@/api/client';
@@ -174,6 +174,19 @@ describe('InvoiceDetailView — issued row', () => {
     expect(screen.getByTestId('invoice-detail-recipient-name')).toHaveTextContent('Kunde GmbH');
     expect(screen.getByTestId('invoice-detail-lines')).toHaveTextContent('Anstrich Fassade');
     expect(screen.getByTestId('invoice-detail-totals')).toHaveTextContent('1.785,00');
+  });
+
+  it('shows a quantity in German notation (#1153)', async () => {
+    setAuthUser(['owner']);
+    const [line] = makeInvoice().lines;
+    getByIdMock.mockResolvedValue({
+      ok: true,
+      data: makeInvoice({ lines: [{ ...line!, quantity: 1.125 }] }),
+    });
+    renderAt('/rechnungen/inv-1');
+
+    const lines = await screen.findByTestId('invoice-detail-lines');
+    expect(within(lines).getByRole('cell', { name: '1,125' })).toBeVisible();
   });
 
   it('labels the PDF action "ZUGFeRD herunterladen" for the zugferd profile', async () => {

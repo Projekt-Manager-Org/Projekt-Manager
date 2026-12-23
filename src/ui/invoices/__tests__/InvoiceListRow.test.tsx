@@ -4,18 +4,20 @@
  * Pins: a draft of an archived project offers no change (AC-514), while
  * the same draft of an active project offers `Bearbeiten` and `Verwerfen`.
  * The `Verwerfen` confirmation sends the version it opened on, whatever a
- * live refresh brings meanwhile (AC-729).
+ * live refresh brings meanwhile (AC-729). Enter and Space open the invoice
+ * from the row, not from its checkbox or buttons.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import type { Invoice } from '@/domain/invoice';
 import { invoicesApi } from '@/api/client';
 import { InvoiceListRow } from '@/ui/invoices/InvoiceListRow';
 import { ConfirmDialog } from '@/ui/common/ConfirmDialog';
 import { useAuthStore } from '@/state/authStore';
+import { useInvoiceListStore } from '@/state/invoiceListStore';
 
 function makeDraft(overrides: Partial<Invoice>): Invoice {
   return {
@@ -158,5 +160,50 @@ describe('InvoiceListRow — AC-729: the discard confirmation acts on the versio
 
     await userEvent.click(screen.getByTestId('confirm-ok'));
     expect(discard).toHaveBeenCalledExactlyOnceWith('inv-1', 1);
+  });
+});
+
+describe('InvoiceListRow — keyboard (#1153)', () => {
+  function Path() {
+    return <span data-testid="path">{useLocation().pathname}</span>;
+  }
+  const path = () => screen.getByTestId('path').textContent;
+
+  function renderRow(invoice: Invoice): void {
+    render(
+      <MemoryRouter initialEntries={['/rechnungen']}>
+        <InvoiceListRow invoice={invoice} originalNumber={null} />
+        <Path />
+        <ConfirmDialog />
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => {
+    signInOwner();
+    useInvoiceListStore.setState({ selectedIds: new Set() });
+  });
+
+  it('Enter on the row opens the invoice', async () => {
+    renderRow(makeDraft({ status: 'issued', number: 'RE-2026-0001' }));
+    screen.getByTestId('invoice-row-inv-1').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(path()).toBe('/rechnungen/inv-1');
+  });
+
+  it('Space on the checkbox selects the invoice', async () => {
+    renderRow(makeDraft({ status: 'issued', number: 'RE-2026-0001' }));
+    screen.getByTestId('invoice-select').focus();
+    await userEvent.keyboard(' ');
+    expect(useInvoiceListStore.getState().selectedIds).toEqual(new Set(['inv-1']));
+    expect(path()).toBe('/rechnungen');
+  });
+
+  it('Enter on Verwerfen asks for confirmation', async () => {
+    renderRow(makeDraft({}));
+    screen.getByTestId('invoice-draft-delete').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByTestId('confirm-dialog')).toBeVisible();
+    expect(path()).toBe('/rechnungen');
   });
 });
