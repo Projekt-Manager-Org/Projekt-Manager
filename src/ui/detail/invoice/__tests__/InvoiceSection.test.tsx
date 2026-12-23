@@ -19,6 +19,9 @@
  * That the server refuses and changes nothing is pinned in
  * `src/server/__tests__/stale-write.test.ts`.
  *
+ * AC-728: both confirmations preview the whole draft. A refused issue names
+ * the field the draft lacks.
+ *
  * AC-821, AC-822: quantity and unit price in German notation; a value that is
  * no number is marked and not saved. The notation itself is pinned in
  * `src/ui/utils/__tests__/decimalInput.test.ts`.
@@ -645,6 +648,113 @@ describe('InvoiceSection — AC-729: the issue / discard confirmation acts on th
     await userEvent.click(screen.getByTestId('confirm-ok'));
     expect(send).toHaveBeenCalledExactlyOnceWith('draft-1', 1);
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
+  });
+});
+
+describe('InvoiceSection — AC-728: the issue / discard confirmation previews the draft', () => {
+  const draft = makeDraft({
+    recipient: {
+      name: 'Kunde GmbH',
+      address: { street: 'Gartenweg 2', zip: '10117', city: 'Berlin' },
+      ustId: 'DE987654321',
+    },
+    lines: [
+      {
+        description: 'Anstrich',
+        quantity: 1.125,
+        unit: 'm²',
+        unitPrice: 800,
+        lineTotal: 900,
+        taxRate: 19,
+      },
+      {
+        description: 'Material',
+        quantity: 2,
+        unit: 'Eimer',
+        unitPrice: 50,
+        lineTotal: 100,
+        taxRate: 7,
+      },
+    ],
+    totals: {
+      perRate: [
+        { taxRate: 7, netSubtotal: 100, taxAmount: 7 },
+        { taxRate: 19, netSubtotal: 900, taxAmount: 171 },
+      ],
+      netGrandTotal: 1000,
+      taxGrandTotal: 178,
+      grossGrandTotal: 1178,
+    },
+  });
+
+  it.each([
+    { name: 'Ausstellen', button: 'invoice-issue-button' },
+    { name: 'Verwerfen', button: 'invoice-draft-delete' },
+  ])('$name', async ({ button }) => {
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [draft], total: 1 } });
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId(button));
+
+    const preview = within(screen.getByTestId('confirm-dialog')).getByTestId(
+      'invoice-draft-preview',
+    );
+    for (const text of [
+      'Kunde GmbH',
+      'Gartenweg 2, 10117 Berlin',
+      'DE987654321',
+      '10.04.2026',
+      STRINGS.companyProfile.taxModeStandard,
+      '1,125 m² Anstrich',
+      '900,00',
+      '2 Eimer Material',
+      '100,00',
+      '1.000,00',
+      '7,00',
+      '171,00',
+      '1.178,00',
+    ]) {
+      expect(preview).toHaveTextContent(text);
+    }
+  });
+
+  it('names Reverse-Charge', async () => {
+    listByProjectMock.mockResolvedValue({
+      ok: true,
+      data: { data: [{ ...draft, taxMode: 'reverse_charge' }], total: 1 },
+    });
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-issue-button'));
+    const preview = screen.getByTestId('invoice-draft-preview');
+    expect(preview).toHaveTextContent(STRINGS.companyProfile.taxModeReverseCharge);
+    expect(preview).not.toHaveTextContent(STRINGS.companyProfile.taxModeStandard);
+  });
+});
+
+describe('InvoiceSection — issuing an incomplete draft (#1153)', () => {
+  // The paths `InvoiceIssueService` names.
+  it.each([
+    ['lines', 'Positionen'],
+    ['performanceDate', 'Leistungsdatum'],
+    ['recipient.name', 'Name (Empfänger)'],
+    ['recipient.address.street', 'Straße (Empfänger)'],
+    ['recipient.address.zip', 'PLZ (Empfänger)'],
+    ['recipient.address.city', 'Ort (Empfänger)'],
+    ['recipient.ustId', 'USt-IdNr. (Empfänger)'],
+  ])('names the missing %s', async (path, label) => {
+    vi.mocked(invoicesApi.issue).mockReset();
+    vi.mocked(invoicesApi.issue).mockResolvedValue({
+      ok: false,
+      error: { code: 'VALIDATION_ERROR', message: STRINGS.errors.invalidInput },
+      category: 'validation',
+      sessionExpired: false,
+      details: { missingFields: [path] },
+    });
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-issue-button'));
+    await userEvent.click(screen.getByTestId('confirm-ok'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Im Entwurf fehlt: ${label}.`);
+    expect(screen.queryByTestId('invoice-company-profile-required-banner')).toBeNull();
   });
 });
 

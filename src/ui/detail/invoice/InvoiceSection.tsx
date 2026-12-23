@@ -79,6 +79,19 @@ function labelForCompanyProfileField(path: string): string {
   }
 }
 
+const recipientField = (label: string) => `${label} (${STRINGS.invoices.formRecipientHeading})`;
+
+/** A draft's own fields, by the path the server names when issuing (AC-697). */
+const DRAFT_FIELD_LABELS: Partial<Record<string, string>> = {
+  lines: STRINGS.invoices.formLinesHeading,
+  performanceDate: STRINGS.invoices.formPerformanceDate,
+  'recipient.name': recipientField(STRINGS.invoices.formRecipientName),
+  'recipient.address.street': recipientField(STRINGS.invoices.formRecipientStreet),
+  'recipient.address.zip': recipientField(STRINGS.invoices.formRecipientZip),
+  'recipient.address.city': recipientField(STRINGS.invoices.formRecipientCity),
+  'recipient.ustId': recipientField(STRINGS.invoices.formRecipientUstId),
+};
+
 interface Props {
   projectId: string;
   projectStatus: WorkflowState;
@@ -173,24 +186,17 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
     });
     if (!ok) return;
     const outcome = await issueInvoice(invoice.id, projectId, invoice.version);
-    if (
-      outcome.status === 'validation' &&
-      outcome.missingFields &&
-      outcome.missingFields.length > 0
-    ) {
-      // F3 — surface the dedicated COMPANY_PROFILE_REQUIRED banner with
-      // the named fields + a link to /rechnungen (AC-725). The row state stays intact
-      // so the user can fix the profile and retry. The server validates
-      // recipient fields the same way; recipient.* paths are typed-input
-      // problems the user fixes in the form itself, so we route only the
-      // company-profile paths to the banner.
-      const companyProfilePaths = outcome.missingFields.filter(
-        (path) => !path.startsWith('recipient.') && !['lines', 'performanceDate'].includes(path),
-      );
-      if (companyProfilePaths.length > 0) {
-        setMissingProfileFields(companyProfilePaths);
-        return;
-      }
+    const missing = outcome.status === 'validation' ? (outcome.missingFields ?? []) : [];
+    const missingInDraft = missing.flatMap((path) => DRAFT_FIELD_LABELS[path] ?? []);
+    if (missingInDraft.length > 0) {
+      setActionError(STRINGS.invoices.issueMissingDraftFields(missingInDraft.join(', ')));
+      return;
+    }
+    if (missing.length > 0) {
+      // Anything else is a company-profile field: the banner names it and
+      // links to /rechnungen (AC-725).
+      setMissingProfileFields(missing);
+      return;
     }
     if (outcome.status !== 'ok') {
       setActionError(outcome.errorMessage);

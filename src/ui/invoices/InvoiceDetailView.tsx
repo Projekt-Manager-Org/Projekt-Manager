@@ -43,6 +43,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useInvoiceDetailStore } from '@/state/invoiceDetailStore';
 import { useInvoiceStore } from '@/state/invoiceStore';
 import { useToastStore } from '@/state/toastStore';
+import { decimalInputValue } from '@/ui/utils/decimalInput';
 import { downloadAuthedFile } from '@/ui/utils/downloadFile';
 import { NotPermittedView } from '@/ui/common/NotPermittedView';
 import { InvoiceCancelDialog } from '@/ui/detail/invoice/InvoiceCancelDialog';
@@ -360,7 +361,7 @@ export function InvoiceDetailView() {
               {invoice.lines.map((line, idx) => (
                 <tr key={idx}>
                   <td>{line.description}</td>
-                  <td className={styles.numeric}>{line.quantity}</td>
+                  <td className={styles.numeric}>{decimalInputValue(line.quantity)}</td>
                   <td>{line.unit}</td>
                   <td className={styles.numeric}>
                     {formatCurrencyDE(line.unitPrice, UNIT_PRICE_MAX_DECIMALS)}
