@@ -192,10 +192,51 @@ describe('AC-693: what the rendered document says', () => {
     expect(page!.text).not.toMatch(/%|USt auf|USt-Satz|Gesamtsteuer/);
   });
 
+  it('long names and addresses do not run into each other', async () => {
+    const invoice = makeInvoice('standard');
+    const long = 'Wohnungseigentümergemeinschaft Musterstraße 12-14, vertreten durch';
+    invoice.recipient = {
+      ...invoice.recipient,
+      name: `${long} Hausverwaltung Meier GmbH`,
+      address: { street: `${long} Hinterhaus`, zip: '20097', city: `${long} Hamburg` },
+    };
+    invoice.issuer = {
+      ...invoice.issuer,
+      companyName: 'Malerbetrieb und Raumausstattung Mustermann & Söhne Nachfolger GmbH & Co. KG',
+      address: { street: `${long} Werkhof`, zip: '10115', city: 'Berlin' },
+    };
+    const out = await renderer.render({ invoice, companyProfile: profile });
+
+    const { getDocumentProxy } = await import('unpdf');
+    const pdf = await getDocumentProxy(new Uint8Array(out.pdfBytes));
+    const { items } = await (await pdf.getPage(1)).getTextContent();
+    const drawn = (items as { str: string; transform: number[]; width: number }[])
+      .filter(({ str }) => str.trim())
+      .map(({ str, transform, width }) => ({
+        str,
+        left: transform[4]!,
+        right: transform[4]! + width,
+        y: transform[5]!,
+      }));
+    const colliding = drawn.flatMap((a) =>
+      drawn
+        .filter((b) => b.y === a.y && b.left > a.left && b.left < a.right)
+        .map((b) => `${a.str} | ${b.str}`),
+    );
+    expect(colliding).toEqual([]);
+
+    const [page] = await pdfPages(out.pdfBytes);
+    for (const word of ['Meier GmbH', 'Hinterhaus', 'Hamburg', 'Co. KG', 'Werkhof']) {
+      expect(page!.text).toContain(word);
+    }
+  });
+
   it('a long invoice continues on further pages, wherever its lines end, and loses nothing', async () => {
     // The page number sits at 30.
     const PAGE_NUMBER_TOP = 40;
     const invoice = makeInvoice('standard');
+    const footerText = `${'Zahlbar innerhalb von 14 Tagen ohne Abzug. '.repeat(20)}Vielen Dank.`;
+    invoice.issuer.footerText = footerText;
     const [line] = invoice.lines;
     let longest = 0;
     for (let count = 25; count <= 50; count++) {
@@ -210,10 +251,13 @@ describe('AC-693: what the rendered document says', () => {
       for (const page of pages) {
         expect(page.lowest, `${count} lines`).toBeGreaterThan(PAGE_NUMBER_TOP);
       }
-      const text = pages.map((page) => page.text).join(' ');
+      const text = pages
+        .map((page) => page.text)
+        .join(' ')
+        .replace(/Seite \d+ \/ \d+ /g, '');
       for (const { description } of invoice.lines) expect(text).toContain(description);
       expect(text).toContain('Bruttobetrag');
-      expect(text).toContain('Vielen Dank.');
+      expect(text).toContain(footerText);
     }
     expect(longest).toBeGreaterThan(1);
   });
