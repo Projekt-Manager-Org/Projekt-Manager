@@ -298,6 +298,42 @@ describe('AC-693: what the rendered document says', () => {
       expect(facturXml).toContain(element);
     }
   });
+
+  it('the XML replaces characters that XML 1.0 forbids, in every text (#1420)', async () => {
+    // A vertical tab, a form feed, a control character, a noncharacter; the emoji is allowed.
+    const forbidden = (text: string) => `${text}\v1\f2\u00023\uFFFF4🏠`;
+    const replaced = (text: string) => `${text}\n1\n2\uFFFD3\uFFFD4🏠`;
+    const address = (of: string) => ({
+      street: forbidden(`${of}-Str.`),
+      zip: forbidden(`${of}-PLZ`),
+      city: forbidden(`${of}-Ort`),
+    });
+    const invoice = makeInvoice('standard');
+    invoice.issuer = {
+      ...invoice.issuer,
+      companyName: forbidden('Firma'),
+      address: address('Firma'),
+      taxId: forbidden('Steuernummer'),
+      ustId: forbidden('Firma-USt'),
+    };
+    invoice.recipient = {
+      name: forbidden('Kunde'),
+      address: address('Kunde'),
+      ustId: forbidden('Kunde-USt'),
+    };
+    invoice.lines = [{ ...invoice.lines[0]!, description: forbidden('Wand') }];
+
+    // Rejects if the XML fails the schema.
+    const { facturXml } = await renderer.render({ invoice, companyProfile: profile });
+
+    for (const text of [
+      ...['Firma', 'Firma-Str.', 'Firma-PLZ', 'Firma-Ort', 'Steuernummer', 'Firma-USt'],
+      ...['Kunde', 'Kunde-Str.', 'Kunde-PLZ', 'Kunde-Ort', 'Kunde-USt'],
+      'Wand',
+    ]) {
+      expect(facturXml).toContain(`>${replaced(text)}<`);
+    }
+  });
 });
 
 describe('AC-693: typographic characters in the PDF', () => {
@@ -365,18 +401,22 @@ describe('AC-693: typographic characters in the PDF', () => {
 });
 
 describe('AC-693: the document is a PDF/A-3 (#1407)', () => {
-  it('passes veraPDF: each tax mode, a Storno, a character the font lacks', async () => {
+  it('passes veraPDF: each tax mode, a Storno, a character the font lacks, one XML forbids', async () => {
     const renderer = new InvoiceRenderer();
     const pdf = async (invoice: Invoice, precedingInvoice?: PrecedingInvoice) =>
       (await renderer.render({ invoice, companyProfile: profile, precedingInvoice })).pdfBytes;
     const original = makeInvoice('standard');
     const storno: Invoice = { ...original, number: 'ST-2026-0001', cancellationOf: original.id };
+    // The metadata, which is XML, names the company (#1420).
+    const xmlForbidden = makeInvoice('standard');
+    xmlForbidden.issuer.companyName = 'Maler\uFFFFMeier';
 
     const violations = pdfA3Violations({
       standard: await pdf(original),
       'reverse-charge': await pdf(makeInvoice('reverse_charge')),
       storno: await pdf(storno, { number: 'RE-2026-0001', issueDate: '2026-05-12' }),
       'beyond-font': await pdf(makeInvoiceBeyondFont()),
+      'xml-forbidden': await pdf(xmlForbidden),
     });
 
     expect(violations).toEqual({
@@ -384,6 +424,7 @@ describe('AC-693: the document is a PDF/A-3 (#1407)', () => {
       'reverse-charge': [],
       storno: [],
       'beyond-font': [],
+      'xml-forbidden': [],
     });
   }, 120_000); // The first run pulls the image.
 

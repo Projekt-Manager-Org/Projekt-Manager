@@ -50,17 +50,21 @@ import {
 import { formatDecimal } from '../../../domain/money.js';
 import { taxModeCategoryCode, taxModeExemptionReason } from './boilerplate.js';
 
+/** The complement of XML 1.0's `Char` production (§2.2). */
+const XML_FORBIDDEN = /[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu;
+
 /**
- * Escape user-supplied text content for inclusion in an XML element
- * body. Replaces the five XML-reserved chars; the EN 16931 receivers
- * also expect canonical NFC (the spec strings are NFC), so we trust the
- * input encoding to already be NFC — every input on the row originates
- * from a `text` Postgres column persisted from a JS string, which is
- * UTF-16 internally but emits NFC under the JSON.stringify / driver
- * pipeline.
+ * Text for an XML element body. Escaping cannot save a forbidden character:
+ * its character reference is forbidden too. Word separates lines with a
+ * vertical tab, so that keeps its meaning as a line feed.
  */
 function escapeXmlText(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return value
+    .replace(/[\v\f]/g, '\n')
+    .replace(XML_FORBIDDEN, '\uFFFD')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 /** Escape an XML attribute value — additionally quotes and apostrophes. */
