@@ -232,6 +232,15 @@ const REASONS: Array<[string, Partial<Backend>, string]> = [
   [
     'requested without a connection',
     {
+      server: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    },
+    FAILED,
+  ],
+  [
+    'requested without a connection or Service Worker',
+    {
       page: async () => {
         throw new TypeError('Failed to fetch');
       },
