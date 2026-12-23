@@ -24,13 +24,18 @@ export interface InvoiceFonts {
   italic: PDFFont;
 }
 
-/** Embeds the fonts, reduced on save to the characters the document draws. */
+/**
+ * Reduced on save to the characters the document draws. Positioning is off:
+ * pdf-lib ignores the result, and computing it took nearly half the drawing time.
+ */
+const EMBED_OPTIONS = { subset: true, features: { kern: false, mark: false, mkmk: false } };
+
 export async function embedInvoiceFonts(doc: PDFDocument): Promise<InvoiceFonts> {
   doc.registerFontkit(fontkit);
   return {
-    regular: await doc.embedFont(REGULAR, { subset: true }),
-    bold: await doc.embedFont(BOLD, { subset: true }),
-    italic: await doc.embedFont(ITALIC, { subset: true }),
+    regular: await doc.embedFont(REGULAR, EMBED_OPTIONS),
+    bold: await doc.embedFont(BOLD, EMBED_OPTIONS),
+    italic: await doc.embedFont(ITALIC, EMBED_OPTIONS),
   };
 }
 
