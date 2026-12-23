@@ -29,7 +29,7 @@
  *      equality hold for a restore that produced nothing.
  *   2. A corrupted artifact is REJECTED, with `pg_restore`'s own reason.
  *      This is AC-165's failure branch reached through the real binary
- *      rather than through `manifestPerturb`. Without it arm 1 alone
+ *      rather than through a stand-in. Without it arm 1 alone
  *      cannot distinguish "verify works" from "verify always agrees".
  *
  * Exit 0 = both arms held. Non-zero = the failure, on stderr.

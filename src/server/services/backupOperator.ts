@@ -87,8 +87,6 @@ function describeFailure(check: Exclude<Awaited<ReturnType<typeof checkArtifact>
   switch (check.stage) {
     case 'manifest-unreadable':
       return 'manifest unreadable';
-    case 'verify-not-wired':
-      return 'verify hook missing';
     case 'verify':
       return `restore: ${check.message}`;
     case 'mismatch':

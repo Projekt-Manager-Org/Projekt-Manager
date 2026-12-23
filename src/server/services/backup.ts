@@ -18,14 +18,11 @@
  *   3. Restores the dump into an ephemeral Postgres (spawned in-process
  *      via `initdb` + `postgres -k /tmp`) and recomputes the manifest to
  *      verify Tier 1 — mismatch fails the run, no upload (AC-165).
- *   4. Applies an optional test hook `manifestPerturb` to the restore-side
- *      manifest so integration tests can force a mismatch without having
- *      to stub pg_dump / initdb.
- *   5. Encrypts the dump + the manifest JSON via an injected `encrypt`
+ *   4. Encrypts the dump + the manifest JSON via an injected `encrypt`
  *      function (production wires `age -r $BACKUP_AGE_RECIPIENT`; tests inject
  *      a fake). An encryption failure fails the run (AC-167).
- *   6. Uploads `daily/<iso>.dump.age` and `daily/<iso>.manifest.json.age`.
- *   7. Records the outcome — success or a failure at any step — via
+ *   5. Uploads `daily/<iso>.dump.age` and `daily/<iso>.manifest.json.age`.
+ *   6. Records the outcome — success or a failure at any step — via
  *      `recordBackupStatus`: the `meta_backup_status` row, then the
  *      status mirror carrying the same values (AC-617).
  *
@@ -102,10 +99,8 @@ export type StatusMirrorWriter = Pick<BackupUploader, 'putStatusMirror'>;
 export type Encryptor = (plaintext: Uint8Array) => Promise<Uint8Array>;
 
 /**
- * Dump source. Production spawns `pg_dump -Fc` on the DATABASE_URL;
- * tests omit this and fall back to the manifest-bytes stand-in described
- * in `defaultDumpSource`. Exposed as an injection point so tests or
- * alternative implementations can substitute without pulling a process.
+ * Dump source. Production spawns `pg_dump -Fc` on the DATABASE_URL
+ * (`pgDumpSource`); tests pass a stand-in.
  *
  * `snapshotId` comes from `pg_export_snapshot()` on the still-open
  * manifest transaction. An implementation reading the DB MUST import it
@@ -121,9 +116,8 @@ export type DumpSource = (snapshotId: string) => Promise<Uint8Array>;
 
 /**
  * Ephemeral-DB verify surface. Production: restore the dump into a
- * freshly-`initdb`'d Postgres and recompute the manifest there. Tests:
- * omit this; the default uses the source-side DB so tests don't have to
- * stub subprocess orchestration.
+ * freshly-`initdb`'d Postgres and recompute the manifest there
+ * (`ephemeralPgVerify`); tests pass a stand-in.
  */
 export type VerifyManifestFn = (dump: Uint8Array) => Promise<Manifest>;
 
@@ -134,33 +128,14 @@ export interface RunBackupOptions {
   /** Run timestamp. Defaults to `new Date()`. */
   now?: Date;
   /**
-   * Test hook. Applied to the restore-side manifest before comparing
-   * to source. Defaults to identity (no perturbation). The tests use
-   * this to force a mismatch without stubbing the ephemeral DB.
-   */
-  manifestPerturb?: (m: Manifest) => Manifest;
-  /**
    * Test hook. Overrides how long the manifest transaction waits for a
    * table lock (AC-345). Defaults to `MANIFEST_LOCK_TIMEOUT_MS`. Exists
    * so the lock-contention path can be asserted in milliseconds instead
    * of parking a test for the production bound.
    */
   manifestLockTimeoutMs?: number;
-  /**
-   * Injectable dump source, invoked with the manifest transaction's
-   * exported snapshot id. When omitted, the service re-serializes the
-   * manifest bytes as the "dump" — enough for integration tests that
-   * only assert the upload surface. Production wiring passes
-   * `pgDumpSource(databaseUrl)`.
-   */
-  dumpSource?: DumpSource;
-  /**
-   * Injectable verify. When omitted, the service re-reads the manifest
-   * from the same DB connection used for source computation — the
-   * integration-test default. Production wiring passes
-   * `ephemeralPgVerify()` which runs real initdb + pg_restore.
-   */
-  verifyManifest?: VerifyManifestFn;
+  dumpSource: DumpSource;
+  verifyManifest: VerifyManifestFn;
   /**
    * Test hook. Returns the source cluster's `data_checksums` setting
    * (AC-366). Defaults to reading it from `db`. The setting is fixed at
@@ -273,7 +248,6 @@ export const DB_QUERY_TIMEOUT_MS = MANIFEST_STATEMENT_TIMEOUT_MS + 60_000;
  */
 export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult> {
   const now = opts.now ?? new Date();
-  const perturb = opts.manifestPerturb ?? ((m: Manifest) => m);
   const fail = async (error: string, failedTable?: string): Promise<BackupRunResult> => {
     await recordBackupStatus(opts.db, opts.uploader, 'backup', {
       at: now.toISOString(),
@@ -362,7 +336,6 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
         }
 
         const manifest = await computeManifest(tx);
-        const dumpSource = opts.dumpSource ?? (async () => defaultDumpSource(manifest));
 
         // Awaited inside the transaction on purpose. Committing once the
         // dump is merely spawned would race its `SET TRANSACTION
@@ -373,7 +346,7 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
         // dump finishes. `pg_dump` pins it for its own duration either
         // way; the fix only extends that pin backwards across the
         // manifest scan.
-        return { manifest, dump: await dumpSource(snapshotId) };
+        return { manifest, dump: await opts.dumpSource(snapshotId) };
       },
       {
         isolationLevel: 'repeatable read',
@@ -385,20 +358,16 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
   }
 
   // ---------------------------------------------------------------
-  // Tier 1 verify. `verifyManifest` runs the dump through the ephemeral
-  // DB in production; the integration-test default reads the source DB
-  // a second time so the perturbation hook can simulate drift.
+  // Tier 1 verify.
   // ---------------------------------------------------------------
   let restoreManifest: Manifest;
   try {
-    const verify = opts.verifyManifest ?? (async () => computeManifest(opts.db));
-    restoreManifest = await verify(dump);
+    restoreManifest = await opts.verifyManifest(dump);
   } catch (err) {
     return fail(`verify: ${errorMessage(err)}`);
   }
 
-  const perturbed = perturb(restoreManifest);
-  const mismatch = firstDivergingTable(sourceManifest, perturbed);
+  const mismatch = firstDivergingTable(sourceManifest, restoreManifest);
   if (mismatch) {
     // AC-165: no artifact upload. The status row carries the cue.
     return fail(`tier-1-mismatch on ${mismatch}`, mismatch);
@@ -488,29 +457,13 @@ export async function recordBackupStatus(
 // ---------------------------------------------------------------
 
 /**
- * Integration-test default: serialize the manifest as the "dump". This
- * is sufficient for AC-165/166/167 — tests only inspect the upload
- * surface, not the dump's Postgres-binary structure. Production replaces
- * this via `opts.dumpSource = pgDumpSource(databaseUrl)`.
+ * First table, in name order, whose row count or checksum differs, or
+ * that only one side has. Name order makes the reported table
+ * deterministic across runs.
  */
-function defaultDumpSource(manifest: Manifest): Uint8Array {
-  // Prefix with a stable marker so future log-side inspection can tell
-  // this synthetic dump apart from a real pg_dump artifact.
-  const payload = `MANIFEST-DUMP\n${JSON.stringify(manifest)}`;
-  return new TextEncoder().encode(payload);
-}
-
-/**
- * Compare source vs restore manifest table-by-table. Returns the first
- * table name whose row count or checksum diverges — the cue piped into
- * `lastBackupError` so operators can triage without parsing the manifest.
- */
-function firstDivergingTable(source: Manifest, restore: Manifest): string | null {
+export function firstDivergingTable(source: Manifest, restore: Manifest): string | null {
   const allTables = new Set([...Object.keys(source), ...Object.keys(restore)]);
-  // Iterate in a stable order so the "first diverging" table is
-  // deterministic across runs.
-  const sorted = [...allTables].sort();
-  for (const table of sorted) {
+  for (const table of [...allTables].sort()) {
     const s = source[table];
     const r = restore[table];
     if (!s || !r) return table;

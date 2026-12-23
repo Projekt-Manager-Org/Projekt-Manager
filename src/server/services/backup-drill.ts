@@ -39,8 +39,8 @@ import { getBackupStatus } from '../repositories/backupStatus.js';
 import {
   errorMessage,
   recordBackupStatus,
-  type Manifest,
   type StatusMirrorWriter,
+  type VerifyManifestFn,
 } from './backup.js';
 import { checkArtifact } from './backupArtifactCheck.js';
 
@@ -83,10 +83,9 @@ export interface DrillOptions {
   now?: Date;
   /**
    * Verify hook — spawns an ephemeral Postgres, restores the plaintext
-   * dump, and recomputes the manifest. Missing on a non-skip path, the
-   * drill is recorded as failed (`drill-config`).
+   * dump, and recomputes the manifest.
    */
-  verifyManifest?: (dump: Uint8Array) => Promise<Manifest>;
+  verifyManifest: VerifyManifestFn;
 }
 
 /**
@@ -136,11 +135,6 @@ export async function runDrill(opts: DrillOptions): Promise<DrillResult> {
       case 'manifest-unreadable':
         await record(false, 'drill-manifest: unreadable');
         return { outcome: 'failed', reason: 'manifest-unreadable' };
-      case 'verify-not-wired':
-        // A configuration error, not a verify failure — but recorded as a
-        // failed drill all the same.
-        await record(false, 'drill-config: verify hook missing');
-        return { outcome: 'failed', reason: 'verify-not-wired' };
       case 'verify':
         await record(false, `drill-verify: ${check.message}`);
         return { outcome: 'failed', reason: `verify: ${check.message}` };

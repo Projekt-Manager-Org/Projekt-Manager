@@ -8,7 +8,11 @@
 
 import { sql } from 'drizzle-orm';
 import type { Database } from '../server/db/connection.js';
-import type { BackupStatusMirror } from '../server/services/backup.js';
+import {
+  computeManifest,
+  type BackupStatusMirror,
+  type RunBackupOptions,
+} from '../server/services/backup.js';
 
 /**
  * Minimal re-declaration of the upload contract. Keep in sync with
@@ -79,6 +83,20 @@ export async function fakeEncrypt(plaintext: Uint8Array): Promise<Uint8Array> {
     out[header.byteLength + i] = plaintext[i] ^ 0xff;
   }
   return out;
+}
+
+/**
+ * Stand-ins for `pg_dump` and the throwaway restore, which need the backup
+ * image: a dump that only looks like one, and a restored copy that is the
+ * source read a second time.
+ */
+export function standInDumpAndVerify(
+  db: Database,
+): Pick<RunBackupOptions, 'dumpSource' | 'verifyManifest'> {
+  return {
+    dumpSource: async () => new TextEncoder().encode(`${PG_DUMP_MAGIC} stand-in`),
+    verifyManifest: () => computeManifest(db),
+  };
 }
 
 /** True iff `data` starts with the ASCII bytes of `magic`. */

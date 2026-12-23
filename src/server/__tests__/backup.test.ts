@@ -37,11 +37,11 @@ import {
   makeStubUploader,
   fakeEncrypt,
   startsWith,
+  standInDumpAndVerify,
   PG_DUMP_MAGIC,
-  type Manifest,
 } from '../../test/backupTestHarness.js';
 
-import { runBackup } from '../services/backup.js';
+import { computeManifest, runBackup } from '../services/backup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
@@ -89,15 +89,16 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
 
       const result = await runBackup({
         db,
+        ...standInDumpAndVerify(db),
         uploader,
         encrypt: fakeEncrypt,
         // Simulate a Tier 1 drift: flip the rowCount of the 'projects'
         // table in the restore-side manifest. The implementation's
         // comparator must report a mismatch on this table.
-        manifestPerturb: (m: Manifest): Manifest => ({
-          ...m,
-          projects: { ...m.projects!, rowCount: (m.projects!.rowCount ?? 0) + 1 },
-        }),
+        verifyManifest: async () => {
+          const m = await computeManifest(db);
+          return { ...m, projects: { ...m.projects!, rowCount: m.projects!.rowCount + 1 } };
+        },
       });
 
       expect(result.ok).toBe(false);
@@ -116,12 +117,13 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
 
       await runBackup({
         db,
+        ...standInDumpAndVerify(db),
         uploader,
         encrypt: fakeEncrypt,
-        manifestPerturb: (m: Manifest): Manifest => ({
-          ...m,
-          customers: { ...m.customers!, rowCount: 9999 },
-        }),
+        verifyManifest: async () => {
+          const m = await computeManifest(db);
+          return { ...m, customers: { ...m.customers!, rowCount: 9999 } };
+        },
       });
 
       const rows = await db.execute(
@@ -141,7 +143,13 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
       const { uploader, uploads } = makeStubUploader();
       const now = new Date('2026-04-17T10:00:00.000Z');
 
-      const result = await runBackup({ db, uploader, encrypt: fakeEncrypt, now });
+      const result = await runBackup({
+        db,
+        ...standInDumpAndVerify(db),
+        uploader,
+        encrypt: fakeEncrypt,
+        now,
+      });
       expect(result.ok).toBe(true);
 
       // Expect one dump artifact and one manifest sidecar per
@@ -158,7 +166,7 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
       const { uploader } = makeStubUploader();
       const now = new Date('2026-04-17T11:00:00.000Z');
 
-      await runBackup({ db, uploader, encrypt: fakeEncrypt, now });
+      await runBackup({ db, ...standInDumpAndVerify(db), uploader, encrypt: fakeEncrypt, now });
 
       const rows = await db.execute(
         sql`SELECT last_backup_ok, last_backup_at FROM meta_backup_status`,
@@ -185,7 +193,7 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
   describe('AC-167: no plaintext artifacts at rest', () => {
     it('does not upload any artifact whose bytes are a valid pg_dump or JSON manifest', async () => {
       const { uploader, uploads } = makeStubUploader();
-      await runBackup({ db, uploader, encrypt: fakeEncrypt });
+      await runBackup({ db, ...standInDumpAndVerify(db), uploader, encrypt: fakeEncrypt });
 
       for (const u of uploads) {
         // Dump artifact: pg_dump -Fc files begin with the ASCII magic
@@ -218,6 +226,7 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
 
       const result = await runBackup({
         db,
+        ...standInDumpAndVerify(db),
         uploader,
         encrypt: failingEncrypt,
       });

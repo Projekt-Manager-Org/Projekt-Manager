@@ -20,7 +20,11 @@ import type pg from 'pg';
 
 import { createDatabase } from '../db/connection.js';
 import type { Database } from '../db/connection.js';
-import { makeStubUploader, fakeEncrypt } from '../../test/backupTestHarness.js';
+import {
+  makeStubUploader,
+  fakeEncrypt,
+  standInDumpAndVerify,
+} from '../../test/backupTestHarness.js';
 import { runBackup } from '../services/backup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -49,6 +53,7 @@ describe('Layer 2 backup — page-checksum precondition (§15.22 AC-366)', () =>
       db,
       uploader,
       encrypt: fakeEncrypt,
+      ...standInDumpAndVerify(db),
       dumpSource,
       readDataChecksums: async () => 'off',
     });

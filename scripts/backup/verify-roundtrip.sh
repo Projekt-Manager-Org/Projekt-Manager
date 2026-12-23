@@ -29,7 +29,7 @@
 #      reproduces the uploaded source manifest, table by table, with the
 #      fixture rows present (verify-tier1-artifact.mjs arm 1).
 #   6. A corrupted artifact is rejected by the real `pg_restore` — AC-165's
-#      failure branch, reached without `manifestPerturb` (arm 2).
+#      failure branch, reached without a stand-in (arm 2).
 #   7. The operator subcommands work in the shipped image without the app
 #      configuration: `list` and `fetch` return the uploaded pair, and
 #      `verify` passes it (#1241).
