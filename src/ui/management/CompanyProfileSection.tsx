@@ -189,9 +189,8 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
   const { inFlight, run } = useInFlight();
   // Show validation errors after a submit attempt — keeps the form
   // quiet on first paint while still surfacing field-level guidance
-  // the moment the owner tries to save with an incomplete row. AC-724
-  // says client-side validation is a UX affordance; the server is
-  // authoritative regardless.
+  // the moment the owner tries to save with an incomplete row. The server
+  // refuses such a save regardless (AC-723).
   const [showErrors, setShowErrors] = useState(false);
 
   const setField = (key: keyof FormValues) => {

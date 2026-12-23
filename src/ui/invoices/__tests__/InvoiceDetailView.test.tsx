@@ -10,8 +10,7 @@
  *   - Storno row renders the `Original anzeigen` link to its
  *     `cancellationOf`.
  *   - Issued-original viewer renders the Stornieren button for
- *     `invoice:write` holders unless the project is archived (AC-514);
- *     cancelled / storno rows do not.
+ *     `invoice:write` holders; cancelled / storno rows do not.
  *   - A draft id redirects to `/projects/:projectId`.
  *   - A live refresh keeps an open Storno confirmation with its reason (AC-720).
  *   - The Storno confirmation is locked while its cancel is in flight (AC-757).
@@ -207,15 +206,6 @@ describe('InvoiceDetailView — issued row', () => {
     expect(screen.getByTestId('invoice-detail-cancel-button')).toBeInTheDocument();
   });
 
-  it('AC-514: hides the Stornieren button while the project is archived', async () => {
-    setAuthUser(['owner']);
-    getByIdMock.mockResolvedValue({ ok: true, data: makeInvoice({ projectArchived: true }) });
-    renderAt('/rechnungen/inv-1');
-
-    await screen.findByTestId('invoice-detail-view');
-    expect(screen.queryByTestId('invoice-detail-cancel-button')).toBeNull();
-  });
-
   it('hides the Stornieren button for invoice:read-only callers (bookkeeper)', async () => {
     setAuthUser(['bookkeeper']);
     getByIdMock.mockResolvedValue({ ok: true, data: makeInvoice() });
@@ -399,9 +389,27 @@ describe('InvoiceDetailView — live refresh (AC-720)', () => {
   });
 });
 
+// The server accepts a Storno without a reason, so a lost one goes unnoticed.
+it('AC-703: InvoiceDetailView — the Storno sends the typed reason', async () => {
+  const issued = makeInvoice();
+  vi.mocked(invoicesApi.cancel).mockReset();
+  vi.mocked(invoicesApi.cancel).mockResolvedValue({
+    ok: true,
+    data: { original: issued, storno: issued },
+  });
+  setAuthUser(['owner']);
+  getByIdMock.mockResolvedValue({ ok: true, data: issued });
+  renderAt('/rechnungen/inv-1');
+  await userEvent.click(await screen.findByTestId('invoice-detail-cancel-button'));
+  await userEvent.type(screen.getByTestId('invoice-cancel-reason-input'), 'Falscher Betrag');
+  await userEvent.click(screen.getByTestId('invoice-cancel-confirm'));
+  expect(invoicesApi.cancel).toHaveBeenCalledExactlyOnceWith('inv-1', 'Falscher Betrag');
+});
+
 describe('AC-757: InvoiceDetailView — the Storno confirmation is locked while its cancel is in flight', () => {
   it('locks the cancel dialog', async () => {
     const cancel = deferred<ApiResult<InvoiceCancelResult>>();
+    vi.mocked(invoicesApi.cancel).mockReset();
     vi.mocked(invoicesApi.cancel).mockReturnValue(cancel.promise);
     setAuthUser(['owner']);
     const issued = makeInvoice();

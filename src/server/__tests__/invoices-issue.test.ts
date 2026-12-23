@@ -604,19 +604,34 @@ describe('Invoice issuance — refused', () => {
   });
 
   it.each([
-    ['the performance date', { performanceDate: null }],
-    ['a line', { lines: [] }],
-    ["the recipient's name", { recipient: { name: '', address } }],
-    ["the recipient's street", { recipient: { name: 'X', address: { ...address, street: '' } } }],
-    ["the recipient's zip", { recipient: { name: 'X', address: { ...address, zip: '' } } }],
-    ["the recipient's city", { recipient: { name: 'X', address: { ...address, city: '' } } }],
+    ['the performance date', 'performanceDate', { performanceDate: null }],
+    ['a line', 'lines', { lines: [] }],
+    ["the recipient's name", 'recipient.name', { recipient: { name: '', address } }],
+    [
+      "the recipient's street",
+      'recipient.address.street',
+      { recipient: { name: 'X', address: { ...address, street: '' } } },
+    ],
+    [
+      "the recipient's zip",
+      'recipient.address.zip',
+      { recipient: { name: 'X', address: { ...address, zip: '' } } },
+    ],
+    [
+      "the recipient's city",
+      'recipient.address.city',
+      { recipient: { name: 'X', address: { ...address, city: '' } } },
+    ],
     [
       "the recipient's USt-IdNr. under reverse charge",
+      'recipient.ustId',
       { taxMode: 'reverse_charge', recipient: { name: 'X', address, ustId: '' } },
     ],
-  ])('AC-697: when the draft lacks %s', async (_label, overrides) => {
+  ])('AC-697: when the draft lacks %s', async (_label, path, overrides) => {
     const draftId = await createDraft(ownerToken, projectId, overrides);
-    await expectRefused(ownerToken, draftId, 422, 'VALIDATION_ERROR');
+    const body = await expectRefused(ownerToken, draftId, 422, 'VALIDATION_ERROR');
+    // The form names the field by this path (AC-837).
+    expect(body.details).toEqual({ missingFields: [path] });
   });
 
   it('AC-697: names every field the draft lacks at once (#1153)', async () => {

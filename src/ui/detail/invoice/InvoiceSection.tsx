@@ -81,7 +81,7 @@ function labelForCompanyProfileField(path: string): string {
 
 const recipientField = (label: string) => `${label} (${STRINGS.invoices.formRecipientHeading})`;
 
-/** A draft's own fields, by the path the server names when issuing (AC-697). */
+/** A draft's own fields, by the path the server names when issuing (AC-837). */
 const DRAFT_FIELD_LABELS: Partial<Record<string, string>> = {
   lines: STRINGS.invoices.formLinesHeading,
   performanceDate: STRINGS.invoices.formPerformanceDate,
@@ -194,7 +194,7 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
     }
     if (missing.length > 0) {
       // Anything else is a company-profile field: the banner names it and
-      // links to /rechnungen (AC-725).
+      // links to /rechnungen (AC-837).
       setMissingProfileFields(missing);
       return;
     }

@@ -8,11 +8,6 @@
  *     A positive control with the current version succeeds, so a route
  *     that rejects everything cannot pass.
  *     A stale issue also takes no number and stores no document.
- *   - AC-729, server half: an issue or discard confirmed on a version the
- *     draft has since left is refused as a conflict and changes nothing —
- *     the `Delete draft` arm and the stale issue. The client half
- *     (the dialog keeps that version through a live refresh) is in
- *     `InvoiceSection.test.tsx` and `InvoiceListRow.test.tsx`.
  *   - AC-381: two writes carrying the same current version, queued
  *     in a fixed order behind a row lock held by a third connection, commit
  *     exactly once — the first in the queue.
@@ -291,7 +286,7 @@ describe('AC-375: a stale expectedVersion is rejected and writes nothing', () =>
     expect(fresh.statusCode, fresh.body).toBe(200);
   });
 
-  it('AC-729: Delete draft', async () => {
+  it('AC-375: Delete draft', async () => {
     const { invoiceId } = await mintDraft();
     const readUrl = `/api/invoices/${invoiceId}`;
     const stale = await versionOf(readUrl);
@@ -319,7 +314,7 @@ describe('AC-375: a stale expectedVersion is rejected and writes nothing', () =>
   });
 });
 
-describe('AC-375, AC-729: a stale issue allocates no number and writes nothing', () => {
+describe('AC-375: a stale issue allocates no number and writes nothing', () => {
   it('rejects, then the current version issues with the number the rejected call would have taken', async () => {
     const { invoiceId, projectId } = await mintDraft();
     const readUrl = `/api/invoices/${invoiceId}`;

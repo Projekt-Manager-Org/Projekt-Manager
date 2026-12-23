@@ -112,7 +112,7 @@ export interface ListInvoicesOpts {
  * `project_worker` path on the invoice row, so the worker branch
  * short-circuits before issuing the SELECT.
  *
- * Ordering: `issueDate DESC, createdAt DESC, id` (AC-712). Drafts
+ * Ordering: `issueDate DESC, createdAt DESC, id` (ui/invoices.md §8.16.1). Drafts
  * have null `issueDate` and sort by `createdAt DESC` via NULLS LAST.
  *
  * Search matches `number` and the snapshotted `recipient.name` (JSONB
