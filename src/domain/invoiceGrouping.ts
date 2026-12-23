@@ -9,21 +9,21 @@
  * createdAt) ABOVE the original; the spec wants the inverse, with the
  * Storno visually subordinated UNDER its `cancellationOf` original.
  *
- * Algorithm: emit each non-Storno (or orphan) row in input order, then
- * splice in every Storno sibling that references that row. Orphan
- * Stornos — `cancellationOf` resolves to nothing in the current snapshot,
- * which shouldn't happen in practice but keeps total-coverage on a stale
- * list — fall back to server order at the end.
+ * Algorithm: emit each row in input order, followed by the Stornos that
+ * reference it. A Storno whose original is not among the rows keeps its own
+ * place: the original may be filtered out (`Ausgestellt` hides cancelled
+ * ones) or sit on a page not loaded yet.
  */
 
 import type { Invoice } from './invoice';
 
 export function orderInvoicesWithStornoGrouping(invoices: readonly Invoice[]): Invoice[] {
+  const ids = new Set(invoices.map((inv) => inv.id));
   const seen = new Set<string>();
   const result: Invoice[] = [];
   for (const inv of invoices) {
     if (seen.has(inv.id)) continue;
-    if (inv.cancellationOf) continue;
+    if (inv.cancellationOf && ids.has(inv.cancellationOf)) continue;
     result.push(inv);
     seen.add(inv.id);
     for (const sibling of invoices) {
@@ -32,9 +32,6 @@ export function orderInvoicesWithStornoGrouping(invoices: readonly Invoice[]): I
         seen.add(sibling.id);
       }
     }
-  }
-  for (const inv of invoices) {
-    if (!seen.has(inv.id)) result.push(inv);
   }
   return result;
 }
