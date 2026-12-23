@@ -19,12 +19,7 @@ export function authRoutes(db: Database) {
   return async function (app: FastifyInstance): Promise<void> {
     const authenticate = createAuthMiddleware(db);
     const authService = new AuthService(db);
-    // Pass the app logger so the service can emit structured warnings on
-    // DB-unreachable vs programmer-error reads (AC-612 misleading-state
-    // guard — see BackupStatusService.read).
-    const backupStatusService = new BackupStatusService(db, {
-      warn: (obj, msg) => app.log.warn(obj, msg),
-    });
+    const backupStatusService = new BackupStatusService(db);
 
     // ---------------------------------------------------------------
     // POST /api/auth/login
@@ -68,17 +63,12 @@ export function authRoutes(db: Database) {
         // owner who logged out and back in saw the badge stuck on
         // "Status unbekannt" until the next /me refresh (full page
         // reload). Keeping the two establishment paths symmetric
-        // removes the cross-path staleness. The omission/presence
-        // contract (AC-614 owner-only; omitted when unreachable) is
-        // identical.
+        // removes the cross-path staleness.
         const response: { user: typeof result.user; backupStatus?: BackupStatus } = {
           user: result.user,
         };
         if (result.user.roles.includes('owner')) {
-          const status = await backupStatusService.read();
-          if (status !== null) {
-            response.backupStatus = status;
-          }
+          response.backupStatus = await backupStatusService.read();
         }
         return reply.code(200).send(response);
       },
@@ -121,15 +111,9 @@ export function authRoutes(db: Database) {
       };
 
       if (roles.includes('owner')) {
-        const status = await backupStatusService.read();
-        if (status !== null) {
-          response.backupStatus = status;
-        }
-        // Misleading-state guard (AC-612): if the status row is
-        // unreachable, the omitted `backupStatus` field drives the
-        // client-side `deriveBadgeState(undefined, ...)` branch which
-        // renders "Status unbekannt" — the unknown state surfaces
-        // explicitly rather than silently hiding the badge.
+        // A failed read fails the request; the client then shows
+        // "Status unbekannt" (AC-612).
+        response.backupStatus = await backupStatusService.read();
       }
 
       // Enveloped under `user` to match POST /api/auth/login — both

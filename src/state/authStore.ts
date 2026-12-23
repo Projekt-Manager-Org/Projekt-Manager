@@ -41,9 +41,9 @@ interface AuthState {
    * Backup-freshness status attached to the authenticated session. The
    * server only includes this for callers with role `owner`
    * (verification.md AC-614). `undefined` means either "not an owner"
-   * or "status unknown" (its source is unreachable, or the last session
-   * check failed); the badge component treats the latter as the "Status
-   * unbekannt" branch and non-owner UI never reads this field.
+   * or "status unknown" (the last session check failed); the badge
+   * component treats the latter as the "Status unbekannt" branch and
+   * non-owner UI never reads this field.
    */
   backupStatus: BackupStatus | undefined;
 

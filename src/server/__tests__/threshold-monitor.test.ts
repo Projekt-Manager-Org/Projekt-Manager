@@ -19,9 +19,7 @@ import {
   type PublishSystemEventFn,
 } from '../services/threshold-monitor.js';
 
-const readBackupStatus = vi.hoisted(() =>
-  vi.fn<() => Promise<BackupStatus | null>>().mockResolvedValue(null),
-);
+const readBackupStatus = vi.hoisted(() => vi.fn<() => Promise<BackupStatus>>());
 vi.mock('../services/BackupStatusService.js', () => ({
   BackupStatusService: class {
     read = readBackupStatus;
@@ -173,13 +171,11 @@ describe('AC-663: threshold monitor — backup condition', () => {
     },
   );
 
-  it('AC-664: stays silent when the status row is unreadable', async () => {
-    // DB unreachable → `unknown`. The publisher needs the same DB to
-    // resolve rules and recipients, so there is no path to a push.
-    readBackupStatus.mockResolvedValue(null);
+  it('AC-664: fires nothing and logs it when the status row is unreadable', async () => {
+    readBackupStatus.mockRejectedValue(new Error('Failed query: select …'));
     const publish = vi.fn().mockResolvedValue(undefined);
     const logger = makeLogger();
-    await run({ publish, logger });
+    await run({ publish, logger }).catch(() => {});
     expect(publish).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ event: 'threshold_monitor_backup_status_unreachable' }),

@@ -116,9 +116,9 @@ export function Header() {
   // hiding the surface entirely matches AC-613's "show no backup
   // badge" wording.
   //
-  // `backupStatus === undefined` for an owner means the server could
-  // not read the row (DB down) or the last session check failed. AC-612
-  // forbids silently hiding the badge in that case —
+  // `backupStatus === undefined` for an owner means the last session
+  // check failed, e.g. because the DB is down. AC-612 forbids silently
+  // hiding the badge in that case —
   // `deriveBadgeState(undefined, …)` returns the `unknown` branch, which
   // the component renders as "Status unbekannt".
   // Do NOT gate on `backupStatus !== undefined` here; that would

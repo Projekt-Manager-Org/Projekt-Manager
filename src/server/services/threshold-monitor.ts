@@ -42,7 +42,7 @@
 
 import { BACKUP_THRESHOLDS } from '../../config/backupThresholds.js';
 import { THRESHOLD_MONITOR } from '../../config/thresholdMonitor.js';
-import { deriveBadgeState } from '../../domain/backupBadge.js';
+import { deriveBadgeState, type BackupStatus } from '../../domain/backupBadge.js';
 import type { Database } from '../db/connection.js';
 import { BackupStatusService } from './BackupStatusService.js';
 import { StorageUsageService } from './StorageUsageService.js';
@@ -113,19 +113,16 @@ async function evaluateBackup(
   repeatMs: number,
   publish: PublishSystemEventFn,
 ): Promise<void> {
-  const status = await new BackupStatusService(opts.db).read();
-
-  // `null` means the DB is unreachable — the `unknown` badge state.
-  // Structurally un-notifiable: the publisher needs this same DB to
-  // resolve rules and recipients, so there is no path to a push here.
-  // Leave the slot untouched so the next reachable tick evaluates from
-  // whatever the true state turns out to be.
-  if (status === null) {
+  let status: BackupStatus;
+  try {
+    status = await new BackupStatusService(opts.db).read();
+  } catch (err) {
+    // AC-664. Rethrown, so the sweep counts as failed.
     opts.logger.error(
       { event: 'threshold_monitor_backup_status_unreachable' },
       'threshold-monitor: backup status unreadable — skipping backup check',
     );
-    return;
+    throw err;
   }
 
   const state = deriveBadgeState(status, now, BACKUP_THRESHOLDS);
@@ -134,8 +131,8 @@ async function evaluateBackup(
     slots.delete('backup');
     return;
   }
-  // Defensive: `deriveBadgeState` only returns `unknown` for an
-  // undefined status, which the null-check above already excluded.
+  // Narrows the type: `deriveBadgeState` returns `unknown` only for an
+  // undefined status, which `read()` never returns.
   if (state.kind === 'unknown') return;
 
   const conditionKey = `${state.kind}:${state.reason}`;
