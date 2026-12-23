@@ -11,14 +11,6 @@
  *   verified indirectly by the throw-assertions in AC-B3 and AC-B5 plus
  *   the top-level start().catch() in start.ts that exits non-zero.
  *
- * - AC-B6 unique-constraint fallback: the AC's parenthetical acknowledges
- *   that this is covered by AC-B2 "in practice". The remaining race-window
- *   case (two bootstrap runs interleaving between count and insert) is
- *   mitigated in the implementation by wrapping count+insert in a single
- *   transaction and catching Postgres error code 23505 as a clean error.
- *   This is verified by code review of bootstrap.ts, not by a test, because
- *   the race is not reliably reproducible from vitest.
- *
  * - AC-B10 (docs): documentation, not code.
  *
  * Database isolation: each test TRUNCATEs users, sessions, and projects
@@ -462,6 +454,36 @@ describe('AC-B6: credential edge cases', () => {
     const leftoverMsg = logger.warn.mock.calls[0]![0];
     expect(leftoverMsg).toContain('BOOTSTRAP_ADMIN_');
     expect(leftoverMsg).not.toContain('admin-b6c');
+  });
+});
+
+// The trigger stands in for a second process that inserts the same username
+// between the count and the INSERT.
+describe('AC-B6: another process bootstraps at the same moment', () => {
+  it('reports inserted:false instead of failing the start', async () => {
+    await pool.query(`
+      CREATE FUNCTION test_race_admin() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO users (username, display_name, password_hash, roles)
+        VALUES (NEW.username, 'Other process', NEW.password_hash, NEW.roles);
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER test_race_admin BEFORE INSERT ON users
+      FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION test_race_admin();
+    `);
+    try {
+      const result = await bootstrapAdminIfEmpty(
+        db,
+        { username: 'admin-race', password: 'SecurePass2026!', displayName: undefined },
+        makeLogger(),
+      );
+      expect(result.inserted).toBe(false);
+    } finally {
+      await pool.query(`
+        DROP TRIGGER test_race_admin ON users;
+        DROP FUNCTION test_race_admin();
+      `);
+    }
   });
 });
 

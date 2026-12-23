@@ -34,7 +34,7 @@ import { listKeysForProject } from '../repositories/attachment.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
 import { DB_CONSTRAINTS } from '../db/constraints.js';
 import { STRINGS } from '../../config/strings.js';
-import { notFound, notPermitted, conflict, versionConflict } from '../errors.js';
+import { notFound, notPermitted, conflict, extractSqlState, versionConflict } from '../errors.js';
 import { customerMatches, createIdempotent } from './idempotency.js';
 import type { ServiceLogger } from './Logger.js';
 import type { AuthUser } from '../middleware/auth.js';
@@ -379,11 +379,7 @@ export class CustomerService {
             // A project restored after the active-project probe takes
             // no customer lock, so this DELETE can still hit a 23503 FK
             // violation. Map it to the 409 "has projects" contract.
-            if (
-              typeof dbErr === 'object' &&
-              dbErr !== null &&
-              (dbErr as { code?: string }).code === '23503'
-            ) {
+            if (extractSqlState(dbErr) === '23503') {
               throw conflict(STRINGS.customers.hasProjects);
             }
             throw dbErr;

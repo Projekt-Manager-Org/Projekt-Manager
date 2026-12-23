@@ -19,6 +19,7 @@ import { countUsers, createUser as createUserRepo } from './repositories/user.js
 import { hashPassword } from './password.js';
 import { checkBootstrapCredentialPair } from './config/bootstrap-credentials.js';
 import { featureStatus } from './config/features.js';
+import { extractSqlState } from './errors.js';
 import { mutate } from './services/mutate.js';
 
 export interface BootstrapAdminConfig {
@@ -217,8 +218,7 @@ export async function bootstrapAdminIfEmpty(
     // the same username between the transactional re-check and the
     // INSERT. Equivalent to AC-B2 — "another process bootstrapped".
     // Never re-throw with the password or hash attached.
-    const pgCode = (err as { code?: string }).code;
-    if (pgCode === '23505') {
+    if (extractSqlState(err) === '23505') {
       return { inserted: false };
     }
     throw err;
