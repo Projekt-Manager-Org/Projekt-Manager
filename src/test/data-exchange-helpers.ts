@@ -92,8 +92,8 @@ export async function importEnvelope(
 /**
  * The seed issues invoices, and an override import whose envelope does not
  * carry them is rejected (AC-367). Tests of override mechanics that bring
- * their own unrelated envelope clear them first. TRUNCATE bypasses the
- * issued-row immutability trigger (BEFORE UPDATE only).
+ * their own unrelated envelope clear them first. TRUNCATE passes the row
+ * triggers that protect issued invoices.
  */
 export async function clearSeededInvoices(): Promise<void> {
   await getDb().execute(sql`TRUNCATE invoices`);

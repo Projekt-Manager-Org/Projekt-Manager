@@ -460,31 +460,25 @@ EXECUTE FUNCTION attachments_storage_usage_delta_fn();
 -- ---------------------------------------------------------------
 -- Invoices — issued-row immutability (data-model.md §6.14, AC-708).
 --
--- Persistence-layer backstop on direct SQL writes that bypass the
--- route layer (seed scripts, migrations, manual SQL). The route
--- layer rejects with INVOICE_FROZEN; this trigger is the
--- defense-in-depth layer ADR-0026 names as impl-defined.
+-- Backstop below the services, whose own checks answer the user
+-- (INVOICE_FROZEN, PROJECT_HAS_INVOICES, CUSTOMER_HAS_INVOICES).
+-- Drafts are unconstrained; the services manage their lifecycle.
 --
--- Permitted mutation on an issued row: the cancellation flip —
--- status 'issued' → 'cancelled', with updated_at / updated_by riding
--- along. Without the flip, both stay frozen too, so an FK
+-- UPDATE — permitted on an issued row: the cancellation flip, status
+-- 'issued' → 'cancelled', with updated_at / updated_by riding along.
+-- Without the flip, both stay frozen too, so an FK
 -- `ON DELETE SET NULL` on updated_by fails instead of rewriting.
+-- Every other column is rejected, except `version`:
+-- `invoices_version_bump_fn` (50-row-version.sql) resets it to its old
+-- value instead. A 'cancelled' row is fully frozen.
 --
--- `cancellation_reason` is NOT in the allow-list. Per
--- data-model.md §5.15 (`cancellationReason`: set on a Storno only;
--- an issued row never changes, AC-708) and
--- the AC-702 happy-path test in `invoices-cancel.test.ts` (it lists
--- `cancellation_reason` in the original's `immutableFields`), the
--- original invoice's `cancellation_reason` stays NULL forever. The
--- reason text is carried by the Storno sibling row, which is a fresh
--- INSERT — this trigger fires only on UPDATE, so the Storno's
--- `cancellation_reason` is set without touching the trigger.
+-- `cancellation_reason` is frozen as well: the Storno carries it
+-- (data-model.md §5.15), and that row is a fresh INSERT.
 --
--- Every other column UPDATE on an issued row is rejected, except
--- `version`: `invoices_version_bump_fn` (50-row-version.sql) resets it
--- to its old value instead. A 'cancelled' row is fully frozen — no
--- further UPDATEs at all.
--- Drafts are unconstrained; the route layer manages their lifecycle.
+-- DELETE — rejected on issued and cancelled rows, also when it arrives
+-- through the FK cascade from `projects`. TRUNCATE passes: the import's
+-- wipe uses it. Removing a single row on purpose:
+-- docs/ops/remove-protected-data.md.
 -- ---------------------------------------------------------------
 CREATE OR REPLACE FUNCTION invoices_enforce_immutability_fn()
 RETURNS TRIGGER
@@ -556,6 +550,23 @@ CREATE TRIGGER invoices_enforce_immutability
 BEFORE UPDATE ON invoices
 FOR EACH ROW
 EXECUTE FUNCTION invoices_enforce_immutability_fn();
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION invoices_block_delete_fn()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION USING
+    MESSAGE = format('invoices: %s rows cannot be deleted (data-model.md §6.14, AC-708)', OLD.status),
+    ERRCODE = 'P0001';
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER invoices_block_delete
+BEFORE DELETE ON invoices
+FOR EACH ROW
+WHEN (OLD.status <> 'draft')
+EXECUTE FUNCTION invoices_block_delete_fn();
 --> statement-breakpoint
 -- ---------------------------------------------------------------
 -- Company profile — singleton DELETE guard (AC-721).

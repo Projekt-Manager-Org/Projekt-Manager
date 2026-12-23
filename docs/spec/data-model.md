@@ -393,5 +393,5 @@ No record refers to a record that does not exist, except where a deleted record 
 
 ### 6.14 Immutability of Issued Invoices
 
-- An issued or cancelled invoice never changes, except an issued one becoming cancelled ([AC-708](verification.md#1530-invoices)). A correction is a Storno and a new invoice. Its document stays as rendered, under the invoice lock ([AC-710](verification.md#1530-invoices)).
+- An issued or cancelled invoice is never changed or deleted, except an issued one becoming cancelled ([AC-708](verification.md#1530-invoices)). A correction is a Storno and a new invoice. Its document stays as rendered, under the invoice lock ([AC-710](verification.md#1530-invoices)).
 - An import never removes one ([AC-367](verification.md#1514-data-exchange)). Drafts carry no number and are not protected.

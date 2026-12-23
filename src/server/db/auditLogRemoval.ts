@@ -1,5 +1,6 @@
 /**
- * The one way to remove `audit_log` rows (AC-642).
+ * The one way for code to remove `audit_log` rows (AC-642). An operator's
+ * way: docs/ops/remove-protected-data.md.
  *
  * The triggers in `baseline/tail/60-audit-log-append-only.sql` reject
  * DELETE and TRUNCATE unless the transaction set `pm.audit_log_removal`. This opens

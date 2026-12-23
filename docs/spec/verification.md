@@ -598,7 +598,7 @@ Cancellation:
 
 Issued invoices:
 
-- **AC-708** `[crit]`: The system never changes an issued or cancelled invoice, except marking an issued one cancelled — a database write bypassing the application included ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
+- **AC-708** `[crit]`: The system never changes or deletes an issued or cancelled invoice, except marking an issued one cancelled ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
 - **AC-709** `[crit]`: If a user edits, discards or issues an issued or cancelled invoice, the system refuses it as a validation error and changes nothing.
 - **AC-710** `[crit]`: The system stores every invoice document — at issuance, at cancellation, or restored by an import — under its own Compliance-mode Object Lock until its write time plus the invoice lock period **[C]**; a period of 0 writes no lock.
 - **AC-364** `[crit]`: The system keeps invoice documents off the attachment surface: no attachment list, Papierkorb, download, ZIP or attachment change reaches one.
