@@ -197,7 +197,7 @@ cleanup() {
     docker logs "$EMULATOR_CONTAINER" 2>&1 | grep -iE 'error|fatal' | tail -20 |
       sed 's/^/  emulator | /' || true
   fi
-  docker rm -f "$DB_CONTAINER" "$EMULATOR_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -f -v "$DB_CONTAINER" "$EMULATOR_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
   rm -rf "$WORKDIR"
   return "$code"
