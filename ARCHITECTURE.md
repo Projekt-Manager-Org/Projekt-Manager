@@ -135,7 +135,8 @@ Entries are cited by partial path (`routes/auth.ts`), so the citation check (`sc
 The EN 16931 core (ADR-0026).
 
 - `invoice/facturXmlBuilder.ts` — the embedded `factur-x.xml` (CII, Comfort profile)
-- `invoice/pdfDrawer.ts` — the human-readable A4 body (structurally PDF/A-3, not certified)
+- `invoice/pdfDrawer.ts` — the human-readable A4 body, written as a PDF/A-3 with the XML embedded
+- `invoice/invoiceFonts.ts` — the embedded fonts (`src/server/services/invoice/fonts/`), read at boot; `?` for a character they lack
 - `invoice/xsdValidator.ts` — validates every render against the bundled schemas in `src/server/services/invoice/xsd/`
 - `invoice/payloadCrypto.ts` — AES-256-GCM envelope for the rendered PDF, wire-identical to the browser's
 - `invoice/logoAsset.ts` — the brand logo for the PDF; never throws inside issuance
@@ -487,18 +488,19 @@ flowchart LR
 
 Issuing is one transaction; any failure, an XSD rejection included, rolls back the number too. Step order: the `src/server/services/InvoiceIssueService.ts` header; cancelling, the `InvoiceCancelService.ts` header. A rollback leaves the already-written PDF object behind as a bucket orphan for the orphan prune; its number was never issued. After commit, `invoice_changed` + `project_changed`.
 
-| Concern                                              | Where                                                                                                                                |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Route facade; issue; cancel                          | `src/server/services/InvoiceService.ts`, `src/server/services/InvoiceIssueService.ts`, `src/server/services/InvoiceCancelService.ts` |
-| Customer correction into open drafts                 | `src/server/services/draftRecipientCorrection.ts`                                                                                    |
-| Immutability backstop below the services             | `invoices_enforce_immutability` trigger in `src/server/db/baseline/tail/30-invoices-immutability.sql`                                |
-| Line and totals math — decimal (big.js)              | `src/domain/invoice.ts`, `src/domain/money.ts`                                                                                       |
-| Gapless number per `(year, kind)`                    | `invoice_sequence` in `src/server/db/schema.ts`                                                                                      |
-| PDF/A-3 + Factur-X (drawer, XML, XSD, tax-mode text) | `src/server/services/InvoiceRenderer.ts`, `src/server/services/invoice/`                                                             |
-| EN 16931 business rules — tests only                 | `src/test/en16931Schematron.ts`, `src/test/en16931/`                                                                                 |
-| PDF storage — off the attachment API, locked         | `src/server/services/InvoiceBinaryService.ts`, `INVOICE_PDF_KEY_PREFIX` in `src/server/repositories/attachment.ts`                   |
-| Bookkeeper bulk export                               | `src/server/services/InvoiceExportService.ts`                                                                                        |
-| Client stores                                        | `src/state/invoiceStore.ts` (per project), `src/state/invoiceListStore.ts` (`/rechnungen`)                                           |
+| Concern                                                     | Where                                                                                                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Route facade; issue; cancel                                 | `src/server/services/InvoiceService.ts`, `src/server/services/InvoiceIssueService.ts`, `src/server/services/InvoiceCancelService.ts` |
+| Customer correction into open drafts                        | `src/server/services/draftRecipientCorrection.ts`                                                                                    |
+| Immutability backstop below the services                    | `invoices_enforce_immutability` trigger in `src/server/db/baseline/tail/30-invoices-immutability.sql`                                |
+| Line and totals math — decimal (big.js)                     | `src/domain/invoice.ts`, `src/domain/money.ts`                                                                                       |
+| Gapless number per `(year, kind)`                           | `invoice_sequence` in `src/server/db/schema.ts`                                                                                      |
+| PDF/A-3 + Factur-X (drawer, fonts, XML, XSD, tax-mode text) | `src/server/services/InvoiceRenderer.ts`, `src/server/services/invoice/`                                                             |
+| PDF/A-3 conformance (veraPDF) — tests only                  | `src/test/verapdf.ts`, image pinned in `docker-compose.verapdf.yml`                                                                  |
+| EN 16931 business rules — tests only                        | `src/test/en16931Schematron.ts`, `src/test/en16931/`                                                                                 |
+| PDF storage — off the attachment API, locked                | `src/server/services/InvoiceBinaryService.ts`, `INVOICE_PDF_KEY_PREFIX` in `src/server/repositories/attachment.ts`                   |
+| Bookkeeper bulk export                                      | `src/server/services/InvoiceExportService.ts`                                                                                        |
+| Client stores                                               | `src/state/invoiceStore.ts` (per project), `src/state/invoiceListStore.ts` (`/rechnungen`)                                           |
 
 Workers hold no `invoice:*` permission, so every invoice route refuses them (403, AC-576). The repository scope predicate ([ADR-0019](docs/adr/0019-worker-data-scoping-repository-layer-predicate.md)) stays as a backstop: empty set, or `OUT_OF_SCOPE` on one row.
 

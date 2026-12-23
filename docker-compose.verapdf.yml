@@ -1,0 +1,5 @@
+# Pin only, never started with compose: src/test/verapdf.ts reads `image:`.
+# At the root because Renovate skips everything under a `test` folder.
+services:
+  verapdf:
+    image: docker.io/verapdf/cli:v1.30.4@sha256:c41b98f5d8617c5bc160862504899be4abbbc9956d9efd1cfe0148b86443c8e3

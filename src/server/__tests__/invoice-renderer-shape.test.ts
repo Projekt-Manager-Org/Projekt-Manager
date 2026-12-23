@@ -6,8 +6,10 @@
  */
 import { describe, it, expect } from 'vitest';
 import { InvoiceRenderer } from '../services/InvoiceRenderer.js';
+import type { PrecedingInvoice } from '../services/invoice/facturXmlBuilder.js';
 import { validateFacturXml } from '../services/invoice/xsdValidator.js';
 import type { CompanyProfile, Invoice, TaxMode } from '../../domain/invoice.js';
+import { pdfA3Violations } from '../../test/verapdf.js';
 
 const profile: CompanyProfile = {
   id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
@@ -76,6 +78,12 @@ function makeInvoice(mode: TaxMode): Invoice {
     createdBy: null,
     updatedBy: null,
   };
+}
+
+/** No text font carries the emoji. */
+function makeInvoiceBeyondFont(): Invoice {
+  const invoice = makeInvoice('standard');
+  return { ...invoice, recipient: { ...invoice.recipient, name: '🏠 Haus Bau' } };
 }
 
 async function pdfText(bytes: Uint8Array): Promise<string> {
@@ -328,13 +336,70 @@ describe('AC-693: typographic characters in the PDF', () => {
     }
   });
 
-  it('renders the invoice when the font lacks a character', async () => {
+  it('prints names beyond Windows-1252 (#1407)', async () => {
     const invoice = makeInvoice('standard');
-    invoice.recipient = { ...invoice.recipient, name: 'Łukasz Bau' };
+    invoice.recipient = { ...invoice.recipient, name: 'Łukasz Dvořák & Şahin GmbH' };
 
     const out = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
 
-    expect(await pdfText(out.pdfBytes)).toContain('ukasz Bau');
+    expect(await pdfText(out.pdfBytes)).toContain('Łukasz Dvořák & Şahin GmbH');
+  });
+
+  it('prints no gap for an invisible character, such as a pasted soft hyphen (#1407)', async () => {
+    const invoice = makeInvoice('standard');
+    invoice.lines = [{ ...invoice.lines[0]!, description: 'Fassaden\u00ADfarbe Tief\u200Bgrund' }];
+
+    const out = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
+
+    expect(await pdfText(out.pdfBytes)).toContain('Fassadenfarbe Tiefgrund');
+  });
+
+  it('renders the invoice when the font lacks a character', async () => {
+    const out = await new InvoiceRenderer().render({
+      invoice: makeInvoiceBeyondFont(),
+      companyProfile: profile,
+    });
+
+    expect(await pdfText(out.pdfBytes)).toContain('Haus Bau');
+  });
+});
+
+describe('AC-693: the document is a PDF/A-3 (#1407)', () => {
+  it('passes veraPDF: each tax mode, a Storno, a character the font lacks', async () => {
+    const renderer = new InvoiceRenderer();
+    const pdf = async (invoice: Invoice, precedingInvoice?: PrecedingInvoice) =>
+      (await renderer.render({ invoice, companyProfile: profile, precedingInvoice })).pdfBytes;
+    const original = makeInvoice('standard');
+    const storno: Invoice = { ...original, number: 'ST-2026-0001', cancellationOf: original.id };
+
+    const violations = pdfA3Violations({
+      standard: await pdf(original),
+      'reverse-charge': await pdf(makeInvoice('reverse_charge')),
+      storno: await pdf(storno, { number: 'RE-2026-0001', issueDate: '2026-05-12' }),
+      'beyond-font': await pdf(makeInvoiceBeyondFont()),
+    });
+
+    expect(violations).toEqual({
+      standard: [],
+      'reverse-charge': [],
+      storno: [],
+      'beyond-font': [],
+    });
+  }, 120_000); // The first run pulls the image.
+
+  it('its metadata announces the Factur-X invoice and its profile', async () => {
+    const { pdfBytes } = await new InvoiceRenderer().render({
+      invoice: makeInvoice('standard'),
+      companyProfile: profile,
+    });
+
+    const { getDocumentProxy } = await import('unpdf');
+    const { metadata } = await (await getDocumentProxy(new Uint8Array(pdfBytes))).getMetadata();
+    const field = (name: string) => metadata?.get(name) as unknown;
+    expect(field('fx:documenttype')).toBe('INVOICE');
+    expect(field('fx:documentfilename')).toBe('factur-x.xml');
+    expect(field('fx:version')).toBe('1.0');
+    expect(field('fx:conformancelevel')).toBe('EN 16931');
   });
 });
 
