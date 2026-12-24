@@ -166,7 +166,7 @@ The EN 16931 core (ADR-0026).
 - `server/backup-runner.ts` — backup CLI: `schedule` / `run` / `drill` (ADR-0020)
 - `server/errors.ts` — error factories returning `AppError`
 - `server/error-handler.ts` — global error and 404 handlers
-- `server/format-error-chain.ts` — the one way to turn an error into text: message, code and causes, credentials removed (AC-620). Reading `.message` off an error elsewhere fails lint (`ERROR_MESSAGE_READ` in `eslint.config.js`).
+- `server/format-error-chain.ts` — the one way to turn an error into text: message, code and causes, without credentials (AC-620) and query parameters (#1428). The request logger prints the error object, without its query parameters, through a hook in `server/app.ts`. Reading `.message` off an error elsewhere fails lint (`ERROR_MESSAGE_READ` in `eslint.config.js`).
 
 ### Directory Notes
 

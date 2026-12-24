@@ -63,14 +63,11 @@ describe('formatErrorChain', () => {
   });
 
   // A failed status write carries the first failure's text as a parameter.
-  it('#1421: keeps a cause whose text also appears among the query parameters', () => {
+  it('#1428: names the SQL and the reason of a failed database call, not its parameters', () => {
     const reason = 'connect ECONNREFUSED 127.0.0.1:5432';
-    const err = new DrizzleQueryError(
-      'update "meta_backup_status" set "last_backup_error" = $1 where "id" = $2',
-      [`upload: ${reason}`, 1],
-      new Error(reason),
-    );
-    expect(formatErrorChain(err)).toMatch(new RegExp(`caused by: ${reason}$`));
+    const sql = 'update "meta_backup_status" set "last_backup_error" = $1 where "id" = $2';
+    const err = new DrizzleQueryError(sql, [`upload: ${reason}`, 1], new Error(reason));
+    expect(formatErrorChain(err)).toBe(`Failed query: ${sql}\n  caused by: ${reason}`);
   });
 
   it('AC-620: removes credentials from every error in the chain', () => {

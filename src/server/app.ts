@@ -39,6 +39,7 @@ import { WebPushDispatcher } from './services/WebPushDispatcher.js';
 import { getEnv } from './config/env.js';
 import type { VapidKeyMaterial } from './config/vapid.js';
 import { installErrorHandler } from './error-handler.js';
+import { withoutQueryParams } from './format-error-chain.js';
 import { installUndefinedBodyGuard } from './undefined-body-guard.js';
 import { installNoStoreDefault } from './no-store-default.js';
 
@@ -68,8 +69,9 @@ export interface AppOptions {
   logger?: boolean;
   /**
    * Tests only: log into this sink instead of stdout, with the production
-   * redaction, at level `trace` — so a test sees every line, and checks a
-   * line's level itself where the operator's `info` threshold matters.
+   * redaction and hook, at level `trace` — so a test sees every line, and
+   * checks a line's level itself where the operator's `info` threshold
+   * matters.
    */
   logStream?: { write(line: string): void };
   db?: Database;
@@ -129,6 +131,24 @@ function extractOrigin(endpoint: string | undefined): string | null {
   }
 }
 
+type LogMethod = (this: unknown, ...args: unknown[]) => void;
+
+/**
+ * pino's `logMethod` hook: the values of a failed database call stay out of
+ * the line (#1428). Not an `err` serializer: without a message of its own a
+ * line repeats the error's as `msg`, which no serializer sees.
+ */
+function logWithoutQueryParams(this: unknown, args: unknown[], method: LogMethod): void {
+  const [first, ...rest] = args;
+  method.apply(this, [cleanLogArgument(first), ...rest]);
+}
+
+function cleanLogArgument(arg: unknown): unknown {
+  if (arg instanceof Error) return withoutQueryParams(arg);
+  if (typeof arg !== 'object' || arg === null || !('err' in arg)) return arg;
+  return { ...arg, err: withoutQueryParams(arg.err) };
+}
+
 export function buildApp(opts: AppOptions = {}): FastifyInstance {
   // Redact paths that would otherwise leak credentials into structured
   // logs: any `Authorization` header, the `session` cookie on every
@@ -143,10 +163,11 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
     'req.headers.cookie',
     'req.body.confirmation_phrase',
   ];
+  const loggerConfig = { redact: REDACT_PATHS, hooks: { logMethod: logWithoutQueryParams } };
   const logger = opts.logStream
-    ? { redact: REDACT_PATHS, level: 'trace', stream: opts.logStream }
+    ? { ...loggerConfig, level: 'trace', stream: opts.logStream }
     : opts.logger === true
-      ? { redact: REDACT_PATHS }
+      ? loggerConfig
       : (opts.logger ?? false);
   // Read once, before the Fastify factory — `trustProxy` below needs it.
   const env = getEnv();

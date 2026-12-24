@@ -20,11 +20,12 @@
  */
 
 import type { Database } from './db/connection.js';
+import { formatErrorChain } from './format-error-chain.js';
 import { deleteExpiredSessions } from './repositories/session.js';
 
 export interface ReaperLogger {
   info: (msg: string) => void;
-  error: (err: unknown, msg: string) => void;
+  error: (reason: string, msg: string) => void;
 }
 
 export interface StartReaperOptions {
@@ -85,9 +86,10 @@ async function sweep(opts: StartReaperOptions, state: SweepState): Promise<void>
     }
   } catch (err) {
     state.consecutiveFailures += 1;
-    opts.logger.error(err, 'session_reaper_sweep_failed');
+    const reason = formatErrorChain(err);
+    opts.logger.error(reason, 'session_reaper_sweep_failed');
     if (state.consecutiveFailures === SUSTAINED_FAILURE_CEILING) {
-      opts.logger.error(err, 'session_reaper_sustained_failure');
+      opts.logger.error(reason, 'session_reaper_sustained_failure');
     }
     if (state.consecutiveFailures >= SUSTAINED_FAILURE_CEILING) {
       const exponent = state.consecutiveFailures - SUSTAINED_FAILURE_CEILING + 1;
