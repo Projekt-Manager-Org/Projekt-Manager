@@ -33,12 +33,15 @@ export function pdfA3Violations(documents: Record<string, Uint8Array>): Record<s
   const dir = mkdtempSync(path.join(tmpdir(), 'verapdf-'));
   try {
     for (const name of names) writeFileSync(path.join(dir, `${name}.pdf`), documents[name]!);
-    // The default network stays: without one, the JVM waits 10 s for a name lookup.
+    // With a network, starting and stopping the container fails browser tests in other
+    // checkouts (#1439). Without the hostname, the JVM waits 10 s for a name lookup.
     const { stdout, stderr, error } = spawnSync(
       'docker',
       [
         'run',
         '--rm',
+        '--network=none',
+        '--hostname=localhost',
         // The image's own user cannot enter the 0700 directory.
         `--user=${process.getuid!()}:${process.getgid!()}`,
         `--volume=${dir}:/data:ro`,
