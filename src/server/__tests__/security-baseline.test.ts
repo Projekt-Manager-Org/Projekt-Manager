@@ -170,7 +170,7 @@ describe('AC-780: no submitted password reaches the operational log', () => {
 });
 
 describe('#1428: a failed database call is logged without its parameter values', () => {
-  const token = 'live-session-token-1428';
+  const boundValue = 'bound-value-1428';
   const sinkLines: string[] = [];
   let appWithoutDb: FastifyInstance;
 
@@ -193,24 +193,25 @@ describe('#1428: a failed database call is logged without its parameter values',
     sinkLines.length = 0;
   });
 
-  it('when the session lookup of a request fails', async () => {
+  // The sign-in lookup, because it binds a request value unchanged.
+  it('when a query of a request fails', async () => {
     const res = await appWithoutDb.inject({
-      method: 'GET',
-      url: '/api/customers',
-      headers: { cookie: `session=${token}` },
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { username: boundValue, password: 'Any-Pass-1428' },
     });
     expect(res.statusCode).toBe(500);
 
     const log = sinkLines.join('');
     expect(log).toContain('Failed query: select');
     expect(log).toContain('Cannot use a pool after calling end on the pool');
-    expect(log).not.toContain(token);
+    expect(log).not.toContain(boundValue);
   });
 
   it('when the logged error only wraps the failed call', () => {
     const failedCall = new DrizzleQueryError(
       'select "id" from "sessions" where "token" = $1',
-      [token],
+      [boundValue],
       new Error('connection terminated'),
     );
     appWithoutDb.log.error({ err: new Error('export failed', { cause: failedCall }) });
@@ -218,7 +219,7 @@ describe('#1428: a failed database call is logged without its parameter values',
     const log = sinkLines.join('');
     expect(log).toContain('export failed');
     expect(log).toContain('connection terminated');
-    expect(log).not.toContain(token);
+    expect(log).not.toContain(boundValue);
   });
 });
 
