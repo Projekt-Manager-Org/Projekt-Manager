@@ -2,7 +2,7 @@
  * Session repository — database operations for the sessions table.
  */
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, lt, ne } from 'drizzle-orm';
 import type { Database, TransactionalDatabase } from '../db/connection.js';
 import { sessions, users } from '../db/schema.js';
@@ -24,24 +24,23 @@ export interface SessionWithUser {
   };
 }
 
+/** What `sessions.token_hash` holds for a token (AC-838, ADR-0005 § Decision). */
+export function hashSessionToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
 /**
- * Create a new session for a user. Returns the session row including the token.
+ * Create a new session for a user. Returns the token: only its hash is
+ * stored, so it cannot be read back later.
  */
 export async function createSession(
   db: Database,
   userId: string,
   expiresAt: Date,
-): Promise<SessionRow> {
+): Promise<string> {
   const token = randomBytes(32).toString('hex');
-  const rows = await db
-    .insert(sessions)
-    .values({
-      userId,
-      token,
-      expiresAt,
-    })
-    .returning();
-  return rows[0]!;
+  await db.insert(sessions).values({ userId, tokenHash: hashSessionToken(token), expiresAt });
+  return token;
 }
 
 /**
@@ -64,7 +63,7 @@ export async function findSession(db: Database, token: string): Promise<SessionW
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
-    .where(eq(sessions.token, token))
+    .where(eq(sessions.tokenHash, hashSessionToken(token)))
     .limit(1);
 
   const row = rows[0];
@@ -85,7 +84,7 @@ export async function findSession(db: Database, token: string): Promise<SessionW
  * Delete a session by token (logout).
  */
 export async function deleteSession(db: Database, token: string): Promise<void> {
-  await db.delete(sessions).where(eq(sessions.token, token));
+  await db.delete(sessions).where(eq(sessions.tokenHash, hashSessionToken(token)));
 }
 
 /**
@@ -98,7 +97,7 @@ export async function deleteSessionsByUserId(
   excludeToken?: string,
 ): Promise<void> {
   const condition = excludeToken
-    ? and(eq(sessions.userId, userId), ne(sessions.token, excludeToken))
+    ? and(eq(sessions.userId, userId), ne(sessions.tokenHash, hashSessionToken(excludeToken)))
     : eq(sessions.userId, userId);
   await db.delete(sessions).where(condition);
 }
