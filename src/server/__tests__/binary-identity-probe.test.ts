@@ -517,7 +517,7 @@ describe('binary-identity boot probe — bounded wait for absent file', () => {
   });
 });
 
-// Source-string pin, the pattern of assert-staging-durable.test.ts: start.ts
+// Source-string pin, the pattern of env.test.ts: start.ts
 // self-invokes on import, so the boot wiring is checked as text. Without
 // the call the probe above never runs and the system starts anyway.
 describe('AC-438: start.ts runs the keyring probe before serving', () => {

@@ -3,7 +3,8 @@
  *
  * The manifest reads `featureStatus()`. These tests pin that each
  * feature's gate agrees with it for the same configuration: push (the
- * VAPID resolver, dev defaults included) and backup (the backup runner).
+ * VAPID resolver, dev defaults included, and the dispatcher the app
+ * installs) and backup (the backup runner).
  * The first-run administrator gate needs a database and is pinned in
  * bootstrap.test.ts; the email-extraction gate calls `featureStatus`
  * directly.
@@ -14,11 +15,21 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import webpush from 'web-push';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Env } from '../config/env.js';
 import { featureStatus } from '../config/features.js';
 import { resolveVapidKeyMaterial, withDevVapidDefaults } from '../config/vapid.js';
 import { backupConfigFromEnv } from '../backup-runner.js';
+import { buildApp } from '../app.js';
+import type { Database } from '../db/connection.js';
+import { registerNotificationPublisher } from '../services/notification-publisher.js';
+import { noopPushDispatcher } from '../services/PushDispatcher.js';
+import { WebPushDispatcher } from '../services/WebPushDispatcher.js';
+
+vi.mock('../services/notification-publisher.js', async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  registerNotificationPublisher: vi.fn(),
+}));
 
 const PUSH_KEY = webpush.generateVAPIDKeys().privateKey;
 const SUBJECT = 'mailto:ops@example.test';
@@ -60,6 +71,22 @@ describe('AC-230: push runs exactly when the manifest reports it enabled', () =>
   it('in development without VAPID values, the manifest reports push enabled', () => {
     const env = withDevVapidDefaults(makeEnv({ NODE_ENV: 'development' }), { dataDir });
     expect(featureStatus(env, 'push')).toEqual({ enabled: true });
+  });
+
+  it.each([
+    ['sends pushes when the keys resolve', { VAPID_PRIVATE_KEY: PUSH_KEY, VAPID_SUBJECT: SUBJECT }],
+    ['sends none when they do not', {}],
+  ])('the app %s', async (_label, overrides) => {
+    const vapid = resolveVapidKeyMaterial({ env: makeEnv(overrides) });
+    // Wiring only: the app is never made ready, so no route touches the database.
+    const app = buildApp({ db: {} as Database, vapid });
+    try {
+      const { dispatcher } = vi.mocked(registerNotificationPublisher).mock.lastCall![0];
+      if (vapid) expect(dispatcher).toBeInstanceOf(WebPushDispatcher);
+      else expect(dispatcher).toBe(noopPushDispatcher);
+    } finally {
+      await app.close();
+    }
   });
 
   it('start.ts writes the manifest from the env push resolves from', () => {

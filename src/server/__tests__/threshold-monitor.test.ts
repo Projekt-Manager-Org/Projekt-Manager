@@ -52,6 +52,8 @@ vi.mock('../services/notification-publisher.js', () => ({
 const FAKE_DB = {} as Database;
 const NOW = new Date('2026-09-02T12:00:00.000Z');
 const GB = 1024 * 1024 * 1024;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 function makeLogger() {
   return {
@@ -192,18 +194,41 @@ describe('threshold monitor — re-notify policy', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('AC-665: does not re-notify an unchanged condition within the repeat window', async () => {
+  it('AC-665: fires a standing condition again after 24 hours, not a second earlier', async () => {
     const publish = vi.fn().mockResolvedValue(undefined);
     await run({ publish });
-    // 15 minutes later — one sweep interval, far inside the 24h window.
-    await run({ publish, now: new Date(NOW.getTime() + 15 * 60 * 1000) });
+    // The sweeps in between must neither fire nor push the window out.
+    for (const later of [15 * MINUTE_MS, 12 * HOUR_MS, 24 * HOUR_MS - 1000]) {
+      await run({ publish, now: new Date(NOW.getTime() + later) });
+    }
+    expect(publish).toHaveBeenCalledTimes(1);
+    await run({ publish, now: new Date(NOW.getTime() + 24 * HOUR_MS) });
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC-665: a sweep that cannot read the status does not restart the window', async () => {
+    const publish = vi.fn().mockResolvedValue(undefined);
+    await run({ publish });
+    readBackupStatus.mockRejectedValueOnce(new Error('unreachable'));
+    await run({ publish, now: new Date(NOW.getTime() + 15 * MINUTE_MS) }).catch(() => {});
+    await run({ publish, now: new Date(NOW.getTime() + 30 * MINUTE_MS) });
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
-  it('AC-665: re-notifies once the repeat window has elapsed', async () => {
-    const publish = vi.fn().mockResolvedValue(undefined);
-    await run({ publish });
-    await run({ publish, now: new Date(NOW.getTime() + 24 * 60 * 60 * 1000) });
+  it('AC-663: fires again in the next sweep when firing failed', async () => {
+    const publish = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+    await expect(run({ publish })).rejects.toThrow('boom');
+    await run({ publish, now: new Date(NOW.getTime() + 15 * MINUTE_MS) });
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC-667: a storage warning that failed to fire goes out in the next sweep', async () => {
+    readBackupStatus.mockResolvedValue(greenStatus());
+    getGlobalUsage.mockResolvedValue(usage(85 * GB));
+    const publish = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+    await expect(run({ publish, quotaBytes: 100 * GB })).rejects.toThrow('boom');
+    const now = new Date(NOW.getTime() + 15 * MINUTE_MS);
+    await run({ publish, quotaBytes: 100 * GB, now });
     expect(publish).toHaveBeenCalledTimes(2);
   });
 
@@ -300,7 +325,7 @@ describe('threshold monitor — storage condition', () => {
   });
 
   it('AC-668: does not re-notify when usage dips inside the hysteresis band and returns', async () => {
-    // The flapping case. Warn 80, clear 78. A reap drops usage to 79 and
+    // The flapping case. Warn 80, clear 78. A reap drops usage to 78 and
     // the next upload puts it back over. Without hysteresis the dip
     // forgets the condition and the return reads as a fresh crossing,
     // bypassing the repeat window — one push per sweep for a bucket
@@ -309,7 +334,7 @@ describe('threshold monitor — storage condition', () => {
     const publish = vi.fn().mockResolvedValue(undefined);
     await run({ publish, quotaBytes: 100 * GB });
 
-    getGlobalUsage.mockResolvedValue(usage(79 * GB));
+    getGlobalUsage.mockResolvedValue(usage(78 * GB));
     await run({ publish, quotaBytes: 100 * GB, now: new Date(NOW.getTime() + 15 * 60 * 1000) });
 
     getGlobalUsage.mockResolvedValue(usage(81 * GB));
@@ -324,7 +349,7 @@ describe('threshold monitor — storage condition', () => {
     await run({ publish, quotaBytes: 100 * GB });
 
     // Below the clear line — the owner acted, or the cap was raised.
-    getGlobalUsage.mockResolvedValue(usage(70 * GB));
+    getGlobalUsage.mockResolvedValue(usage(77 * GB));
     await run({ publish, quotaBytes: 100 * GB, now: new Date(NOW.getTime() + 15 * 60 * 1000) });
 
     getGlobalUsage.mockResolvedValue(usage(85 * GB));
@@ -380,6 +405,17 @@ describe('AC-671: threshold monitor — failure isolation', () => {
     expect(publish).toHaveBeenCalledWith({
       eventClass: 'disk.threshold_reached',
       payload: expect.objectContaining({ percent: 90 }),
+    });
+  });
+
+  it('still evaluates the backup when the storage check throws, then rethrows', async () => {
+    readBackupStatus.mockResolvedValue({ ...greenStatus(), lastBackupOk: false });
+    getGlobalUsage.mockRejectedValue(new Error('boom'));
+    const publish = vi.fn().mockResolvedValue(undefined);
+    await expect(run({ publish, quotaBytes: 100 * GB })).rejects.toThrow('boom');
+    expect(publish).toHaveBeenCalledWith({
+      eventClass: 'backup.failed',
+      payload: expect.objectContaining({ reason: 'last-run-failed' }),
     });
   });
 });

@@ -3,7 +3,8 @@
  *
  * Pins:
  *
- *   - AC-789: an authenticated GET carries `Cache-Control: no-store`.
+ *   - AC-789, AC-776: an authenticated GET carries `Cache-Control: no-store`
+ *     and HSTS.
  *   - AC-574: an unauthenticated GET returns 401 UNAUTHENTICATED /
  *     SESSION_EXPIRED with no stream.
  *   - AC-275: a held stream ends within one heartbeat after its session
@@ -24,7 +25,7 @@
  * connection to close — which it never does.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Readable } from 'node:stream';
 
@@ -39,6 +40,7 @@ import {
   createTestUserSession,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { AuthService } from '../services/AuthService.js';
 
 /**
  * Inject a streaming response and return both the `light-my-request`
@@ -114,10 +116,7 @@ async function loadBus(): Promise<{ size: () => number }> {
 /**
  * Wait until a predicate becomes true, polled at 25 ms. Resolves on
  * the first truthy poll, or after `ms` if the predicate never holds.
- * Used by AC-275 to wait for the heartbeat-driven unsubscribe — the
- * inject() consumer stream does not observe `reply.raw.end()` as a
- * `end` / `close` event in light-my-request, so the test asserts the
- * server-side outcome (subscriber removed from the bus) instead.
+ * Used by AC-275 to wait for the heartbeat-driven teardown.
  */
 async function waitFor(predicate: () => boolean, ms: number): Promise<boolean> {
   const deadline = Date.now() + ms;
@@ -148,6 +147,16 @@ async function loadBroadcast(): Promise<(eventName: string) => void> {
     broadcast: (eventName: string) => void;
   };
   return mod.broadcast;
+}
+
+/** Whether the server has ended the response. `end` fires only on a stream that is being read. */
+function trackEnd(stream: Readable): () => boolean {
+  let ended = false;
+  stream.once('end', () => {
+    ended = true;
+  });
+  stream.resume();
+  return () => ended;
 }
 
 describe('GET /api/events — SSE route', () => {
@@ -194,7 +203,7 @@ describe('GET /api/events — SSE route', () => {
   // Content-type + cache directive on the authenticated branch.
   // -------------------------------------------------------------------
   describe('response-stream shape on the authenticated branch', () => {
-    it('returns 200 with Content-Type: text/event-stream and Cache-Control: no-store (AC-789)', async () => {
+    it('returns 200 with Content-Type: text/event-stream, Cache-Control: no-store (AC-789) and HSTS (AC-776)', async () => {
       const { statusCode, headers, stream } = await injectStream(
         app,
         '/api/events',
@@ -207,6 +216,7 @@ describe('GET /api/events — SSE route', () => {
         // The route writes its own headers (`reply.hijack()`), so the
         // global no-store default does not reach it.
         expect(headers['cache-control']).toBe('no-store');
+        expect(headers['strict-transport-security']).toMatch(/max-age=[1-9]/);
       } finally {
         closeStream(stream);
       }
@@ -219,12 +229,9 @@ describe('GET /api/events — SSE route', () => {
       // default for a sync handler) would fire `end` immediately.
       const { stream } = await injectStream(app, '/api/events', 'GET', `session=${ownerToken}`);
       try {
-        let ended = false;
-        stream.once('end', () => {
-          ended = true;
-        });
+        const ended = trackEnd(stream);
         await new Promise<void>((r) => setTimeout(r, 200));
-        expect(ended).toBe(false);
+        expect(ended()).toBe(false);
       } finally {
         closeStream(stream);
       }
@@ -309,13 +316,14 @@ describe('GET /api/events — SSE route', () => {
   // interfere with each other or with the arms above.
   // -------------------------------------------------------------------
   describe('AC-275: session re-validation on held streams', () => {
-    it('removes the subscriber within one heartbeat after the session row is deleted', async () => {
+    it('ends the stream and removes the subscriber within one heartbeat after the session row is deleted', async () => {
       // Models logout, the periodic session reaper, and
       // `UserService.deactivateUser`'s `deleteSessionsByUserId` cascade.
       const bus = await loadBus();
       const baseline = bus.size();
       const token = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
       const { stream } = await injectStream(app, '/api/events', 'GET', `session=${token}`);
+      const ended = trackEnd(stream);
       try {
         // Let the connection register before mutating; otherwise the
         // deletion races with `subscribe()` and the test asserts the
@@ -326,14 +334,14 @@ describe('GET /api/events — SSE route', () => {
         await revokeSession(token);
         // Heartbeat cadence is 1 s; budget the wait at 2.5 s for one
         // tick + the async findSession round-trip + scheduling slack.
-        const removed = await waitFor(() => bus.size() === baseline, 2500);
-        expect(removed).toBe(true);
+        expect(await waitFor(ended, 2500)).toBe(true);
+        expect(bus.size()).toBe(baseline);
       } finally {
         closeStream(stream);
       }
     });
 
-    it('removes the subscriber within one heartbeat after the session row expires', async () => {
+    it('ends the stream and removes the subscriber within one heartbeat after the session row expires', async () => {
       // Models natural expiry (`session.expiresAt < now`). The reaper
       // would eventually delete the row, but the auth gate triggers the
       // moment `isSessionExpired()` returns true, which is what the
@@ -342,18 +350,19 @@ describe('GET /api/events — SSE route', () => {
       const baseline = bus.size();
       const token = await login(SEED_USERS.worker2.username, SEED_DEFAULT_PASSWORD);
       const { stream } = await injectStream(app, '/api/events', 'GET', `session=${token}`);
+      const ended = trackEnd(stream);
       try {
         await new Promise<void>((r) => setTimeout(r, 100));
         expect(bus.size()).toBe(baseline + 1);
         await expireSession(token);
-        const removed = await waitFor(() => bus.size() === baseline, 2500);
-        expect(removed).toBe(true);
+        expect(await waitFor(ended, 2500)).toBe(true);
+        expect(bus.size()).toBe(baseline);
       } finally {
         closeStream(stream);
       }
     });
 
-    it('removes the subscriber within one heartbeat after the user is deactivated', async () => {
+    it('ends the stream and removes the subscriber within one heartbeat after the user is deactivated', async () => {
       // Models the admin-lockout path: `users.active = false` while
       // sessions still exist. The repo-level deactivate flips the flag
       // without touching the session table — the only signal the held
@@ -364,13 +373,43 @@ describe('GET /api/events — SSE route', () => {
       const baseline = bus.size();
       const { userId, token } = await createTestUserSession({ roles: ['worker'] });
       const { stream } = await injectStream(app, '/api/events', 'GET', `session=${token}`);
+      const ended = trackEnd(stream);
       try {
         await new Promise<void>((r) => setTimeout(r, 100));
         expect(bus.size()).toBe(baseline + 1);
         await deactivateUser(userId);
-        const removed = await waitFor(() => bus.size() === baseline, 2500);
-        expect(removed).toBe(true);
+        expect(await waitFor(ended, 2500)).toBe(true);
+        expect(bus.size()).toBe(baseline);
       } finally {
+        closeStream(stream);
+      }
+    });
+
+    it('a check that fails once neither ends the stream nor stops the later checks', async () => {
+      const token = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
+      const { stream } = await injectStream(app, '/api/events', 'GET', `session=${token}`);
+      const ended = trackEnd(stream);
+      // Only this stream's first check fails.
+      const isSessionValid = AuthService.prototype.isSessionValid;
+      let checks = 0;
+      const spy = vi.spyOn(AuthService.prototype, 'isSessionValid').mockImplementation(function (
+        this: AuthService,
+        checked: string,
+      ) {
+        if (checked === token && ++checks === 1) {
+          return Promise.reject(new Error('connection terminated'));
+        }
+        return isSessionValid.call(this, checked);
+      });
+      try {
+        expect(await waitFor(() => checks === 1, 2500)).toBe(true);
+        await new Promise<void>((r) => setTimeout(r, 100));
+        expect(ended()).toBe(false);
+
+        await revokeSession(token);
+        expect(await waitFor(ended, 2500)).toBe(true);
+      } finally {
+        spy.mockRestore();
         closeStream(stream);
       }
     });

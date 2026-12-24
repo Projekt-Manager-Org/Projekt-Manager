@@ -17,6 +17,7 @@
  * path too.
  */
 
+import { BYTES_PER_GB, THRESHOLD_MONITOR } from '../config/thresholdMonitor.js';
 import type { Database } from './db/connection.js';
 import { createPeriodicSweeper, type PeriodicSweeperHandle } from './periodicSweeper.js';
 import { runThresholdMonitor } from './services/threshold-monitor.js';
@@ -30,9 +31,8 @@ export const EVENT_STORAGE_CHECK_DISABLED = 'threshold-monitor-storage-check-dis
 
 export interface StartThresholdMonitorSchedulerOptions {
   db: Database;
-  intervalMinutes: number;
-  /** Declared capacity in bytes, or null when undeclared. */
-  quotaBytes: number | null;
+  /** Declared capacity (`STORAGE_QUOTA_GB`), undefined when undeclared. */
+  quotaGb: number | undefined;
   logger: ServiceLogger;
 }
 
@@ -41,11 +41,12 @@ export type ThresholdMonitorScheduler = PeriodicSweeperHandle;
 export function startThresholdMonitorScheduler(
   opts: StartThresholdMonitorSchedulerOptions,
 ): ThresholdMonitorScheduler {
-  if (opts.quotaBytes === null) {
+  const quotaBytes = opts.quotaGb === undefined ? null : opts.quotaGb * BYTES_PER_GB;
+  if (quotaBytes === null) {
     opts.logger.info({ reason: 'STORAGE_QUOTA_GB unset' }, EVENT_STORAGE_CHECK_DISABLED);
   }
   return createPeriodicSweeper({
-    intervalMs: opts.intervalMinutes * 60 * 1000,
+    intervalMs: THRESHOLD_MONITOR.intervalMinutes * 60 * 1000,
     logger: opts.logger,
     events: {
       sweepFailed: EVENT_SWEEP_FAILED,
@@ -56,7 +57,7 @@ export function startThresholdMonitorScheduler(
       runThresholdMonitor({
         db: opts.db,
         logger: opts.logger,
-        quotaBytes: opts.quotaBytes,
+        quotaBytes,
       }),
   });
 }

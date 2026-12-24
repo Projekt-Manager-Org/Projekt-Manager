@@ -32,7 +32,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-21  | retired | —                                                                                  |
 | AC-22  | retired | —                                                                                  |
 | AC-30  | infra   | deployment review — reverse-proxy TLS                                              |
-| AC-31  | infra   | deploy procedure — `scripts/deploy.sh`                                             |
+| AC-31  | infra   | `scripts/__tests__/deploy.test.sh`; deploy procedure over VPN                      |
 | AC-32  | retired | —                                                                                  |
 | AC-33  | retired | —                                                                                  |
 | AC-34  | retired | —                                                                                  |
@@ -46,11 +46,11 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-43  | retired | —                                                                                  |
 | AC-45  | retired | —                                                                                  |
 | AC-46  | retired | —                                                                                  |
-| AC-47  | infra   | deploy procedure — `scripts/deploy.sh <sha>`                                       |
-| AC-48  | infra   | deploy procedure — `scripts/smoke-app-health.sh`, `scripts/smoke-caddy-health.sh`  |
-| AC-49  | infra   | deployment review — VPN-only reachability                                          |
+| AC-47  | infra   | `scripts/__tests__/deploy.test.sh`                                                 |
+| AC-48  | infra   | `scripts/__tests__/deploy.test.sh`, `scripts/__tests__/smoke-caddy-health.test.sh` |
+| AC-49  | infra   | deployment review — firewall and listening addresses                               |
 | AC-50  | infra   | deployment review — persistent volumes                                             |
-| AC-51  | infra   | deploy procedure — `scripts/deploy.sh` takes a commit SHA                          |
+| AC-51  | infra   | `scripts/__tests__/deploy.test.sh`                                                 |
 | AC-52  | retired | —                                                                                  |
 | AC-53  | retired | —                                                                                  |
 | AC-54  | retired | —                                                                                  |
@@ -396,7 +396,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-756 | retired | —                                                                                  |
 | AC-765 | retired | —                                                                                  |
 | AC-766 | retired | —                                                                                  |
-| AC-771 | infra   | deploy procedure — `scripts/deploy.sh`                                             |
+| AC-771 | infra   | `scripts/__tests__/deploy.test.sh`                                                 |
 | AC-777 | retired | —                                                                                  |
 | AC-778 | retired | —                                                                                  |
 | AC-790 | retired | —                                                                                  |

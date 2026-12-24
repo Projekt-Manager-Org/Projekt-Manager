@@ -239,6 +239,28 @@ describe('AC-826: invoice changes on an archived project', () => {
     return (list.json().data as { id: string }[]).map((i) => i.id);
   }
 
+  it('AC-833: creating, editing and deleting a draft each emit one invoice_changed', async () => {
+    let draftId = '';
+    const create = async () => {
+      draftId = await createDraft(activeProjectId);
+    };
+    expect(await invoiceChangedDuring(create)).toBe(1);
+
+    const version = await expectedVersion(token, `/api/invoices/${draftId}`);
+    const edit = async () => {
+      const body = { ...version, performanceDate: '2026-05-01' };
+      expect((await authPatch(token, `/api/invoices/${draftId}`, body)).statusCode).toBe(200);
+    };
+    expect(await invoiceChangedDuring(edit)).toBe(1);
+
+    const { expectedVersion: v } = await expectedVersion(token, `/api/invoices/${draftId}`);
+    const remove = async () => {
+      const res = await authDelete(token, `/api/invoices/${draftId}?expectedVersion=${v}`);
+      expect(res.statusCode).toBe(204);
+    };
+    expect(await invoiceChangedDuring(remove)).toBe(1);
+  });
+
   it('archiving and restoring a project each emit one invoice_changed', async () => {
     expect(await invoiceChangedDuring(() => archive(activeProjectId))).toBe(1);
     expect(

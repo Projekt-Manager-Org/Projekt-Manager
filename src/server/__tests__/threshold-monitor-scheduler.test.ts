@@ -40,12 +40,11 @@ describe('startThresholdMonitorScheduler', () => {
     vi.restoreAllMocks();
   });
 
-  it('forwards db, quotaBytes, and logger to the monitor on each tick', async () => {
+  it('AC-667: hands the monitor the declared capacity, GB as powers of 1024', async () => {
     const logger = makeLogger();
     const scheduler = startThresholdMonitorScheduler({
       db: FAKE_DB,
-      intervalMinutes: 15,
-      quotaBytes: 1024,
+      quotaGb: 2,
       logger,
     });
 
@@ -54,17 +53,16 @@ describe('startThresholdMonitorScheduler', () => {
     expect(runMonitor).toHaveBeenCalledWith({
       db: FAKE_DB,
       logger,
-      quotaBytes: 1024,
+      quotaBytes: 2 * 1024 ** 3,
     });
 
     await scheduler.stop();
   });
 
-  it('ticks on the configured interval, not faster', async () => {
+  it('AC-663: sweeps every 15 minutes, not faster', async () => {
     const scheduler = startThresholdMonitorScheduler({
       db: FAKE_DB,
-      intervalMinutes: 15,
-      quotaBytes: null,
+      quotaGb: undefined,
       logger: makeLogger(),
     });
 
@@ -79,8 +77,7 @@ describe('startThresholdMonitorScheduler', () => {
   it('carries a null quota through — the monitor decides to skip', async () => {
     const scheduler = startThresholdMonitorScheduler({
       db: FAKE_DB,
-      intervalMinutes: 15,
-      quotaBytes: null,
+      quotaGb: undefined,
       logger: makeLogger(),
     });
 
@@ -93,8 +90,7 @@ describe('startThresholdMonitorScheduler', () => {
   it('stops ticking after stop()', async () => {
     const scheduler = startThresholdMonitorScheduler({
       db: FAKE_DB,
-      intervalMinutes: 15,
-      quotaBytes: null,
+      quotaGb: undefined,
       logger: makeLogger(),
     });
 
@@ -110,8 +106,7 @@ describe('startThresholdMonitorScheduler', () => {
     const logger = makeLogger();
     const scheduler = startThresholdMonitorScheduler({
       db: FAKE_DB,
-      intervalMinutes: 15,
-      quotaBytes: null,
+      quotaGb: undefined,
       logger,
     });
     const disabledLines = () =>
@@ -128,8 +123,7 @@ describe('startThresholdMonitorScheduler', () => {
     const logger = makeLogger();
     const scheduler = startThresholdMonitorScheduler({
       db: FAKE_DB,
-      intervalMinutes: 15,
-      quotaBytes: 1024,
+      quotaGb: 2,
       logger,
     });
 
