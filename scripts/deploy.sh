@@ -319,27 +319,10 @@ docker compose "${DEPLOY_COMPOSE_PROFILES[@]}" pull --policy missing app backup 
 # interpolation (CLOUDFLARE_API_TOKEN, …) resolves.
 docker compose build caddy
 
-# --- Pre-flight: schema-level env validation + feature manifest ------
-# Two checkpoints in one ephemeral container:
-#
-# 1. `validateEnvAggregated()` runs schema + every cross-field guard
-#    (AC-231). The two presence checks above (env_example_keys,
-#    secrets.manifest.txt) only assert that keys are *declared*; they
-#    do not catch shape errors (PORT=0, NODE_ENV=staging, SEED=maybe),
-#    nor the dev-default-credential check the schema folds in. A
-#    misconfiguration that gets past the presence check would
-#    otherwise crash-loop the freshly-recreated container — losing the
-#    previous-revision's known-good replicas before the new replicas
-#    are healthy. This step catches it without touching the running
-#    stack.
-#
-# 2. `formatFeatureManifest()` prints the same per-feature manifest
-#    the app emits at boot (`event = 'config-feature-manifest'`),
-#    formatted for the operator's terminal so the operator sees what
-#    will be enabled / disabled BEFORE `docker compose up` recreates
-#    containers (AC-230). The boot-time JSON emission still lands in
-#    the app's stdout for log aggregation; this is the deploy-time
-#    operator mirror.
+# --- Pre-flight: configuration and storage checks --------------------
+# Runs in an ephemeral container and changes nothing in the running stack,
+# so a fault aborts the deploy while the previous containers still serve.
+# The checks are listed in the header of src/server/deploy-preflight-cli.ts.
 #
 # Why `docker compose run --rm --no-deps app` (not `docker run`):
 #   - The compose `app.environment:` block hardcodes DATABASE_URL,
@@ -361,7 +344,7 @@ docker compose build caddy
 #     on any validation offence; deploy.sh's `set -euo pipefail`
 #     propagates the failure and aborts BEFORE `docker compose up`
 #     runs. On success, it prints the feature manifest before exiting 0.
-echo "Pre-flight: validating env and reporting feature manifest..."
+echo "Pre-flight: checking configuration and storage..."
 docker compose run --rm --no-deps -T app node /app/dist/server/deploy-preflight-cli.js
 
 # The backup service is behind a profile so local dev (no storage creds)

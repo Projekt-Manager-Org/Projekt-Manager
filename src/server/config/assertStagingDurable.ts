@@ -4,7 +4,7 @@ import fs from 'node:fs';
  * Linux filesystem magic numbers that indicate RAM-backed storage.
  * Source: /usr/include/linux/magic.h
  *
- * Used by the boot-time staging-durability probe to reject a tmpfs or
+ * Used by the deploy pre-flight and at boot to reject a tmpfs or
  * ramfs mount as `TAKEOUT_STAGING_DIR` in production. A multi-GB
  * takeout archive on a tmpfs mount can exhaust container RAM and
  * OOM-kill the VPS (self-inflicted DoS).

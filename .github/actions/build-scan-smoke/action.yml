@@ -295,8 +295,8 @@ runs:
         MINIO_ROOT_PASSWORD: smoke123
         # Object-storage env consumed by the app. The emulator overlay
         # overrides STORAGE_ENDPOINT / STORAGE_PUBLIC_ENDPOINT /
-        # STORAGE_REGION for the in-compose target; the base file's
-        # `:?` gates need values at parse time so we set them too.
+        # STORAGE_REGION for the in-compose target; the base file also
+        # builds the backup service's endpoint and region from them.
         # STORAGE_ACCESS_KEY / STORAGE_SECRET_KEY name the
         # capability-restricted user (#45 / ADR-0022) storage-init
         # provisions and the app runs as — never root.

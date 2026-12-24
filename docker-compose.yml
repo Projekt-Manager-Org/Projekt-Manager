@@ -45,23 +45,20 @@ services:
     mem_limit: 512m
     cpus: 1.0
     environment:
-      # `:?` gates the operator-supplied secrets at compose parse time —
-      # without them, compose refuses to start the stack rather than
-      # substituting an empty password into the connection string and
-      # letting the container crash-loop against "authentication
-      # failed". Gating at the first occurrence per var is enough:
-      # compose aborts the whole parse on any `:?` failure, so later
-      # references (db/storage/storage-init/backup services) can stay
-      # bare for readability. Pairs with `secrets.manifest.txt` and the
-      # deploy-time pre-flight in `scripts/deploy.sh`.
+      # `:?` makes compose refuse to start the stack without the value,
+      # rather than put an empty password into the connection string. It
+      # stops at the first such value, so only values nothing else checks
+      # use it. Once per value is enough: the later references (db and
+      # backup services) stay bare. The STORAGE_* values below default to
+      # empty, because the app's own check (src/server/config/env.ts) names
+      # all missing ones at once, in the deploy pre-flight and at start
+      # (AC-231).
       DATABASE_URL: postgresql://pm:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/projekt_manager
       # Object storage endpoint. Operator-supplied per deployment because
       # the value is provider-specific: B2's S3-compat surface in prod
       # (`https://s3.<region>.backblazeb2.com`), the in-compose storage emulator
-      # service in dev (`http://storage:9000`, set by the dev overlay).
-      # `:?`-gated so a missing value fails compose-parse rather than
-      # silently substituting empty and crash-looping the SDK.
-      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:?STORAGE_ENDPOINT must be set}
+      # service in dev (`http://storage:9000`, set by the emulator overlay).
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
       # Optional public endpoint the browser uses for presigned URLs.
       # When unset, the storage client signs against `STORAGE_ENDPOINT` —
       # correct for B2 prod (browser hits B2 directly) and for dev when
@@ -71,11 +68,10 @@ services:
       # `assertStoragePublicEndpointInProduction()` refuses to boot when
       # `STORAGE_ENDPOINT` looks internal and this value is missing.
       STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-}
-      # Bucket name. `:?`-gated because B2 buckets have operator-chosen
-      # globally-unique names (no sane default), and the dev emulator should
-      # state its bucket explicitly via `.env` rather than relying on a
-      # silent fallback that would diverge from the init script.
-      STORAGE_BUCKET: ${STORAGE_BUCKET:?STORAGE_BUCKET must be set}
+      # Bucket name. No default: B2 bucket names are operator-chosen and
+      # globally unique. An empty value fails the app's check; it does not
+      # fall back to the schema's default.
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-}
       # Optional per-process key prefix. Production leaves this unset so
       # callers store bare keys; the vitest integration suite sets
       # `test-<pid>/` via `process.env` (src/test/integration-setup.ts) for
@@ -87,17 +83,16 @@ services:
       # SigV4 signing region. MinIO accepts any value (us-east-1 in dev);
       # B2 verifies against the bucket-bound region (`us-west-002`,
       # `eu-central-003`, …) and rejects mismatches with
-      # SignatureDoesNotMatch. `:?`-gated so a missing value fails parse
-      # rather than silently signing with the SDK default and 403'ing.
-      STORAGE_REGION: ${STORAGE_REGION:?STORAGE_REGION must be set}
+      # SignatureDoesNotMatch.
+      STORAGE_REGION: ${STORAGE_REGION:-}
       # Capability-restricted credential — writeFiles/readFiles/listFiles
       # only on B2 (per b2 key create in docs/ops/object-storage-provisioning.md);
       # the equivalent restricted emulator user in dev (per docker/init-storage.sh).
       # The boot-time capability self-test in src/server/storage/safety.ts
       # asserts this credential CANNOT destroy versions and refuses to
       # serve otherwise — so the app MUST run as the restricted user.
-      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY must be set}
-      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY must be set}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-}
       NODE_ENV: production
       # The app defaults to loopback (#826); here it must listen on the
       # compose network, where Caddy reaches it.
@@ -156,8 +151,8 @@ services:
       # / OS-temp path). TAKEOUT_STAGING_DIR defaults to the named-volume
       # mountpoint so archives land on disk, not on the tmpfs /tmp above.
       # Override TAKEOUT_STAGING_DIR in .env only when using a different
-      # mount target; the boot probe refuses to start if the resolved path
-      # is tmpfs/ramfs in production (see src/server/config/assertStagingDurable.ts).
+      # mount target; the deploy pre-flight and the start refuse a path on
+      # tmpfs/ramfs in production (see src/server/config/assertStagingDurable.ts).
       TAKEOUT_STAGING_TTL_MINUTES: ${TAKEOUT_STAGING_TTL_MINUTES:-}
       TAKEOUT_STAGING_DIR: ${TAKEOUT_STAGING_DIR:-/var/lib/projekt-manager/takeout}
       # Invoice retention (ADR-0026, architecture.md §12.2). Per-object

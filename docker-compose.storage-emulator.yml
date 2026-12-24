@@ -19,9 +19,7 @@ services:
     environment:
       # Override the operator-supplied STORAGE_* values from the base
       # file with the in-compose emulator targets. Compose merges per-key,
-      # so these win over the base file's `${STORAGE_ENDPOINT:?…}`
-      # interpolation (which still has to resolve at base-parse time —
-      # `.env.example` and the CI smoke step provide a placeholder).
+      # so these win over the base file's `${STORAGE_ENDPOINT:-}`.
       STORAGE_ENDPOINT: http://storage:9000
       # The browser hits the host-published port below; the app signs
       # presigned URLs against this so they are reachable from outside
