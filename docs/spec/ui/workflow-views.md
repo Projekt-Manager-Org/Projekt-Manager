@@ -17,6 +17,8 @@ Action columns are tinted ([AC-11](../verification.md#151-workflow-board)). A co
 
 While the no-dates filter is active ([AC-465](../verification.md#151-workflow-board)), a banner above the board shows the number of projects shown and a `"Filter aufheben"` button.
 
+Load failure: [AC-839](../verification.md#151-workflow-board).
+
 ### 8.2.2 Project Card
 
 ```
@@ -45,6 +47,7 @@ While the no-dates filter is active ([AC-465](../verification.md#151-workflow-bo
 - Month view, opening on the current month, and a week view (`Monat` / `Woche`), each with previous / next navigation.
 - Project bars and one-day blocks ([AC-455](../verification.md#151-workflow-board), [AC-456](../verification.md#151-workflow-board)) in the state color ([AC-12](../verification.md#151-workflow-board)).
 - Below the calendar, the counter `"X Projekte ohne Termin"` ([AC-464](../verification.md#151-workflow-board), [AC-465](../verification.md#151-workflow-board)).
+- **Load failure** — [AC-839](../verification.md#151-workflow-board).
 
 ---
 

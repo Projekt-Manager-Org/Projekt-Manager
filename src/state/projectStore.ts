@@ -32,6 +32,11 @@ export type FetchProjectOutcome =
 
 interface ProjectState {
   projects: Project[];
+  /**
+   * Failure of the last list fetch (AC-839). Stays until a fetch succeeds,
+   * so a running retry never shows the empty view in between.
+   */
+  loadError: string | null;
   mutationError: string | null;
   mutationInFlight: Record<string, boolean>;
 
@@ -192,6 +197,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
   return {
     projects: [],
+    loadError: null,
     mutationError: null,
     mutationInFlight: {},
 
@@ -200,8 +206,15 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       const result = await projectApi.list();
       // Discard if a newer fetch was initiated while this one was in flight
       if (seq !== fetchSeq) return;
-      if (!result.ok) return;
-      set({ projects: result.data.data ?? result.data });
+      if (!result.ok) {
+        if (result.sessionExpired) {
+          handleSessionExpired();
+          return;
+        }
+        set({ loadError: result.error.message });
+        return;
+      }
+      set({ projects: result.data.data ?? result.data, loadError: null });
     },
 
     fetchProject: async (id: string): Promise<FetchProjectOutcome> => {
