@@ -1,5 +1,6 @@
 /**
- * Push dispatch across a recipient's devices — AC-645, AC-647 and AC-675 in §15.24.
+ * Push dispatch across a recipient's devices — AC-645, AC-647 and AC-675 in
+ * §15.24 — and the log line of a failed push (ARCHITECTURE.md, Errors).
  *
  * A recording transport replaces the no-op one for this file, so the test
  * sees each device the publisher pushes to. A `backup.failed` system event
@@ -17,7 +18,10 @@ import {
   publishSystemEvent,
   registerNotificationPublisher,
 } from '../services/notification-publisher.js';
-import type { PushDispatcher, PushDispatchStatus } from '../services/PushDispatcher.js';
+import { composePushPayload } from '../services/pushPayloadComposer.js';
+import type { PushDispatcher } from '../services/PushDispatcher.js';
+
+const PINO_ERROR = 50;
 
 const conn = createDatabase();
 let ownerToken: string;
@@ -28,19 +32,20 @@ let officeId: string;
 /** Endpoints the transport was asked to push to, in order. */
 const attempted: string[] = [];
 /** When set, decides the outcome for each push; otherwise every push succeeds. */
-let outcome: ((callIndex: number) => PushDispatchStatus | 'throw') | null = null;
+let outcome: ((callIndex: number) => 'ok' | 'error' | 'throw') | null = null;
+const logLines: string[] = [];
 
 const recordingDispatcher: PushDispatcher = {
   async send(target) {
     attempted.push(target.endpoint);
     const result = outcome?.(attempted.length - 1) ?? 'ok';
     if (result === 'throw') throw new Error('push service unreachable');
-    return result;
+    return result === 'error' ? { status: result, error: 'push refused' } : { status: result };
   },
 };
 
 beforeAll(async () => {
-  await startApp();
+  await startApp({ logStream: { write: (line) => void logLines.push(line) } });
   registerNotificationPublisher({ db: conn.db, dispatcher: recordingDispatcher });
   ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
   officeToken = await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD);
@@ -65,6 +70,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   attempted.length = 0;
   outcome = null;
+  logLines.length = 0;
   await conn.db.execute(sql`DELETE FROM push_subscriptions`);
 });
 
@@ -79,7 +85,7 @@ async function registerDevices(token: string, ...labels: string[]): Promise<stri
     const endpoint = `https://push.test.example/devices-${label}-${Date.now().toString(36)}`;
     const res = await authPost(token, '/api/push-subscriptions', {
       endpoint,
-      keys: { p256dh: 'p', auth: 'a' },
+      keys: { p256dh: 'device-p256dh-key', auth: 'device-auth-key' },
     });
     expect(res.statusCode).toBeLessThan(300);
     endpoints.push(endpoint);
@@ -116,6 +122,28 @@ describe('AC-647: a failing device does not stop pushes to the others', () => {
     await publishSystemEvent({ eventClass: 'backup.failed', payload: { reason: 'backup-stale' } });
 
     expect([...attempted].sort()).toEqual(devices);
+  });
+});
+
+describe('a failed push is logged (ARCHITECTURE.md, Errors)', () => {
+  it('names the event class and the reason, not the device address, its keys or the push text', async () => {
+    const [endpoint] = await registerDevices(ownerToken, 'unreachable');
+    outcome = () => 'error';
+    logLines.length = 0;
+
+    await publishSystemEvent({ eventClass: 'backup.failed', payload: { reason: 'backup-stale' } });
+
+    expect(logLines).toHaveLength(1);
+    expect(JSON.parse(logLines[0]!)).toMatchObject({
+      level: PINO_ERROR,
+      event: 'push-failed',
+      eventClass: 'backup.failed',
+      error: 'push refused',
+    });
+    const { title, body } = composePushPayload('backup.failed', null, { reason: 'backup-stale' });
+    for (const secret of [endpoint!, 'device-p256dh-key', 'device-auth-key', title, body]) {
+      expect(logLines[0]).not.toContain(secret);
+    }
   });
 });
 

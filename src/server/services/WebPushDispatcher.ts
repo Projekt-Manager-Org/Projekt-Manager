@@ -10,7 +10,8 @@
  * Response mapping (see `PushDispatcher.PushDispatchStatus`):
  *   - 200 / 201 / 202      → `'ok'`
  *   - 404 / 410            → `'gone'` (caller prunes the subscription)
- *   - everything else      → `'error'` (429, 5xx, network, timeout)
+ *   - everything else      → `'error'` with its reason (429, 5xx, network,
+ *                            timeout, a refused VAPID value)
  *
  * `send()` never throws: the publisher's per-recipient loop relies on
  * the dispatcher being infallible so one bad subscription cannot block
@@ -22,8 +23,10 @@ import type {
   PushDispatcher,
   PushDispatchStatus,
   PushPayload,
+  PushSendResult,
   PushSubscriptionTarget,
 } from './PushDispatcher.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /**
  * TTL in seconds the push service retains the message while the device
@@ -35,13 +38,14 @@ import type {
 const PUSH_TTL_SECONDS = 60;
 
 /**
- * Socket timeout for the outgoing POST to the push service. The
- * per-push budget (5 s) is the ceiling for the entire dispatch
- * pipeline (recipient resolution + transport). A 4 s transport cap
- * leaves room for the surrounding rule + recipient lookup without
- * punching through the budget.
+ * Limit for the POST to the push service: on a silent socket (passed to
+ * web-push) and on the whole call, because web-push never settles when the
+ * connection breaks inside the response. The per-push budget (5 s) is the
+ * ceiling for the entire dispatch pipeline (recipient resolution +
+ * transport). A 4 s transport cap leaves room for the surrounding rule +
+ * recipient lookup without punching through the budget.
  */
-const PUSH_SOCKET_TIMEOUT_MS = 4000;
+const PUSH_TIMEOUT_MS = 4000;
 
 export interface WebPushDispatcherOptions {
   publicKey: string;
@@ -65,7 +69,7 @@ export class WebPushDispatcher implements PushDispatcher {
     // creating a race if two dispatcher instances coexist (e.g. tests).
   }
 
-  async send(target: PushSubscriptionTarget, payload: PushPayload): Promise<PushDispatchStatus> {
+  async send(target: PushSubscriptionTarget, payload: PushPayload): Promise<PushSendResult> {
     const subscription: WebPushSubscription = {
       endpoint: target.endpoint,
       keys: {
@@ -75,10 +79,17 @@ export class WebPushDispatcher implements PushDispatcher {
     };
 
     let statusCode: number | null;
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`no complete answer within ${PUSH_TIMEOUT_MS} ms`)),
+        PUSH_TIMEOUT_MS,
+      );
+    });
     try {
-      const result = await webpush.sendNotification(subscription, JSON.stringify(payload), {
+      const answer = webpush.sendNotification(subscription, JSON.stringify(payload), {
         TTL: PUSH_TTL_SECONDS,
-        timeout: PUSH_SOCKET_TIMEOUT_MS,
+        timeout: PUSH_TIMEOUT_MS,
         // Re-assert vapidDetails per-call so concurrent dispatchers
         // (test harness) cannot race on the module-level state.
         vapidDetails: {
@@ -87,18 +98,23 @@ export class WebPushDispatcher implements PushDispatcher {
           privateKey: this.privateKey,
         },
       });
-      statusCode = result.statusCode;
+      statusCode = (await Promise.race([answer, timedOut])).statusCode;
     } catch (err) {
       if (err instanceof WebPushError) {
         statusCode = err.statusCode;
       } else {
-        // Network / timeout / unexpected — surface as generic error so
-        // the caller records it without pruning the subscription.
-        return 'error';
+        // Network, timeout, or web-push refusing its input.
+        return { status: 'error', error: formatErrorChain(err) };
       }
+    } finally {
+      clearTimeout(timer);
     }
 
-    return mapStatus(statusCode);
+    const status = mapStatus(statusCode);
+    // Not the answer's body: third-party text that may repeat the endpoint.
+    return status === 'error'
+      ? { status, error: `push service answered ${statusCode}` }
+      : { status };
   }
 }
 

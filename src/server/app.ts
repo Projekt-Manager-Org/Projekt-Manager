@@ -33,7 +33,10 @@ import { companyProfileRoutes } from './routes/company-profile.js';
 import { configureSseBus } from './sse/bus.js';
 import { emitAuditChanged } from './sse/emitters.js';
 import { onAuditCommitted } from './services/audit-publisher.js';
-import { registerNotificationPublisher } from './services/notification-publisher.js';
+import {
+  registerNotificationPublisher,
+  setNotificationPublisherLogger,
+} from './services/notification-publisher.js';
 import { noopPushDispatcher, type PushDispatcher } from './services/PushDispatcher.js';
 import { WebPushDispatcher } from './services/WebPushDispatcher.js';
 import { getEnv } from './config/env.js';
@@ -375,6 +378,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
     // happens AFTER the audit-publisher logger is set in start.ts, so
     // a throwing subscriber surfaces through that logger rather than
     // being swallowed (AC-183).
+    setNotificationPublisherLogger(app.log);
     registerNotificationPublisher({ db: opts.db, dispatcher: pickPushDispatcher(vapid) });
 
     // Fan every committed audit row to the SSE bus as `audit_changed`

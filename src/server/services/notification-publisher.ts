@@ -9,10 +9,9 @@
  * union (AC-192), drops muted users from the push attempt (AC-195),
  * and fans out a `DispatchObservation` per trigger.
  *
- * Per-subscriber failures are logged and swallowed, matching the
- * audit-publisher's AC-183 contract. Recipient-resolution helpers
- * live in `notificationRecipientResolver.ts`; this file is the
- * orchestrator (bus wiring + dispatch flow).
+ * A failed push is logged and does not stop the others (AC-647).
+ * Recipient-resolution helpers live in `notificationRecipientResolver.ts`;
+ * this file is the orchestrator (bus wiring + dispatch flow).
  */
 
 import type { Database } from '../db/connection.js';
@@ -35,8 +34,7 @@ import { formatErrorChain } from '../format-error-chain.js';
 
 /**
  * Structured logger used for operational events. Mirrors the pino-style
- * object-first signature Fastify's built-in logger exposes. Wire via
- * `setNotificationPublisherLogger()` at startup.
+ * object-first signature Fastify's built-in logger exposes.
  */
 export interface PublisherLogger {
   warn(payload: object, msg: string): void;
@@ -46,9 +44,8 @@ export interface PublisherLogger {
 let logger: PublisherLogger | null = null;
 
 /**
- * Wire the operational logger. Call once at startup, after
- * `registerNotificationPublisher`. Tests that do not need structured
- * log output can skip this — unlogged events are dropped silently.
+ * Wire the operational logger; `buildApp` does, before it registers the
+ * publisher.
  */
 export function setNotificationPublisherLogger(l: PublisherLogger): void {
   logger = l;
@@ -196,11 +193,24 @@ async function handleEvent(ctx: {
 
   // Push dispatch. We capture attempt ids BEFORE delegating so
   // observation handlers see the full set even if the transport throws.
-  await dispatchToSubscriptions(boundDb, boundDispatcher, pushCandidates, {
+  const results = await dispatchToSubscriptions(boundDb, boundDispatcher, pushCandidates, {
     ...rendered,
     eventClass,
     auditEntryId: auditRow?.id ?? null,
   });
+  // `gone` is routine: the device unsubscribed, and its row is pruned.
+  for (const result of results) {
+    if (result.status !== 'error') continue;
+    logger?.error(
+      {
+        event: 'push-failed',
+        eventClass,
+        subscriptionId: result.subscriptionId,
+        error: result.error,
+      },
+      'push-failed',
+    );
+  }
 
   const observation: DispatchObservation = {
     auditEntryId: auditRow?.id ?? `system:${eventClass}:${Date.now()}`,
