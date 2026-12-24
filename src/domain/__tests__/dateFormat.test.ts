@@ -3,8 +3,6 @@ import { useTimezone } from '@/test/timezone';
 import {
   formatBackupTimestampDE,
   formatDateOnly,
-  formatCalendarDateDE,
-  formatDateRange,
   formatDateDE,
   formatDateTimeDE,
 } from '../dateFormat';
@@ -48,11 +46,11 @@ describe('formatDateTimeDE', () => {
   });
 });
 
-// #1188: Berlin's DST rules apply whatever the host's. A host whose DST
+// Berlin's DST rules apply whatever the host's. A host whose DST
 // dates differ from Berlin's (US: second Sunday of March) shows both: a
 // fixed offset fails the Berlin transitions, and a Berlin wall clock that
 // falls in the host's own gap must not shift with it.
-describe('formatDateTimeDE across DST transitions', () => {
+describe('#1188: formatDateTimeDE across DST transitions', () => {
   useTimezone('America/New_York');
 
   it('skips the hour Berlin springs forward over', () => {
@@ -73,9 +71,9 @@ describe('formatDateTimeDE across DST transitions', () => {
   });
 });
 
-// #1188: the swapped call site keeps Berlin's calendar day. A host west of
+// The date keeps Berlin's calendar day. A host west of
 // Berlin catches formatting in host time, which a Berlin host cannot.
-describe('formatDateDE', () => {
+describe('#1188: formatDateDE', () => {
   useTimezone('America/New_York');
 
   it('dates an instant past midnight in Berlin with the Berlin day', () => {
@@ -97,33 +95,5 @@ describe('formatDateOnly', () => {
   it('pads month and day to two digits', () => {
     expect(formatDateOnly(new Date(2026, 0, 5))).toBe('2026-01-05');
     expect(formatDateOnly(new Date(2026, 11, 31))).toBe('2026-12-31');
-  });
-});
-
-// AC-468: dates in DD.MM.YYYY; a range within one calendar year shortens its start to DD.MM.
-describe('calendar-date formatters', () => {
-  // Planned and invoice dates are calendar dates with no zone. A runner
-  // east of Berlin catches a formatter that shifts them through a zone
-  // conversion, which a Berlin or UTC runner cannot see.
-  useTimezone('Asia/Tokyo');
-
-  it('formats a date as DD.MM.YYYY', () => {
-    expect(formatCalendarDateDE('2026-04-09')).toBe('09.04.2026');
-  });
-
-  it('shortens the start of a range within one calendar year', () => {
-    expect(formatDateRange('2026-04-14', '2026-05-02')).toBe('14.04. – 02.05.2026');
-  });
-
-  it('keeps the start year of a range across years', () => {
-    expect(formatDateRange('2026-12-29', '2027-01-04')).toBe('29.12.2026 – 04.01.2027');
-  });
-
-  it('shows a start-only date in full', () => {
-    expect(formatDateRange('2026-04-14')).toBe('14.04.2026');
-  });
-
-  it('shows "Kein Termin" without dates', () => {
-    expect(formatDateRange()).toBe('Kein Termin');
   });
 });

@@ -39,7 +39,7 @@ export function KanbanBoard() {
     : projects;
 
   // Aged-buffer counts keyed by state so the matching column header can
-  // surface the warning inline (AC-463).
+  // surface the warning inline (AC-844).
   const agedByState = new Map(summary.agedBufferCounts.map((b) => [b.state, b]));
 
   return (

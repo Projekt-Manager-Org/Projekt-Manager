@@ -1,7 +1,6 @@
 /**
- * Reads what a rendered PDF draws: the image XObjects it embeds, its
- * decompressed content streams, and the size the logo is drawn at.
- * Shared by the renderer's unit tests and the invoice e2e (AC-746).
+ * Reads what a rendered PDF draws: the image XObjects it embeds and its
+ * decompressed content streams.
  */
 
 /**
@@ -55,33 +54,4 @@ export async function contentStreamText(pdfBytes: Uint8Array): Promise<string> {
     }
   }
   return chunks.join('\n');
-}
-
-/**
- * The size, in points, the logo was actually drawn at.
- *
- * `drawImage` emits its own `q … Q` block whose `cm` matrices compose
- * into the placement — pdf-lib writes the scale as a matrix of its own,
- * alongside a translate and two identities. Multiplying the `a` and `d`
- * components across the block up to the `Do` yields the drawn size;
- * nothing here rotates, so the diagonal is the whole story.
- */
-export async function drawnLogoSize(
-  pdfBytes: Uint8Array,
-): Promise<{ width: number; height: number } | null> {
-  const stream = await contentStreamText(pdfBytes);
-  const doIndex = stream.indexOf('/Image-');
-  if (doIndex === -1) return null;
-  // The image's own block, not any earlier `q` in the document.
-  const block = stream.slice(0, doIndex).slice(stream.slice(0, doIndex).lastIndexOf('\nq\n'));
-
-  let width = 1;
-  let height = 1;
-  for (const m of block.matchAll(
-    /(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) cm/g,
-  )) {
-    width *= Number(m[1]);
-    height *= Number(m[4]);
-  }
-  return { width, height };
 }

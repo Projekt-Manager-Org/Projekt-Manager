@@ -40,7 +40,7 @@ export interface StateConfig {
   label: string;
   type: StateType;
   order: number;
-  /** Fill behind state labels: must meet WCAG AA with slate-900 text (AC-748). */
+  /** Fill behind state labels: must meet WCAG AA with slate-900 text (AC-851). */
   color: string;
   collapseTier: CollapseTier;
   agingThresholdDays?: number;

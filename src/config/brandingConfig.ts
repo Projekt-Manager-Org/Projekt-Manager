@@ -15,7 +15,7 @@
  *     `src/styles/applyBranding.ts`. No other module consumes these raw
  *     hex strings; stylesheets reference the semantic `--color-accent`
  *     token chain instead.
- *   - Each value MUST meet WCAG AA (AC-748) as text on the surfaces it
+ *   - Each value MUST meet WCAG AA (AC-851) as text on the surfaces it
  *     sits on (surface-base, -raised, -hover of its theme) and against
  *     `--color-text-on-accent` (labels on filled accent surfaces). Accent
  *     text stays off surface-muted and -sunken: the default fails there. The
@@ -35,7 +35,7 @@
  *
  * Supplying `mark.logo` (issue #189). Its behaviour — resolution,
  * what makes it usable — is specified in `docs/spec/architecture.md` §12.2
- * and AC-745, AC-746, AC-747; what an operator provides:
+ * and AC-747, AC-850; what an operator provides:
  *   - Drop the file in `public/brand/`, COMMIT IT, and set this key to
  *     its served path, leading slash included (`/brand/logo.png`). The
  *     asset ships the same way `public/favicon.svg` and `public/icons/`
@@ -99,7 +99,7 @@ export interface BrandingConfig {
   /**
    * App-shell chrome, consumed only by the generated PWA manifest and
    * the `theme-color` meta the same build step injects into
-   * `index.html` (AC-743). Deliberately NOT the brand accent: that one
+   * `index.html`. Deliberately NOT the brand accent: that one
    * is a light/dark pair under a contrast contract, these are single
    * values on surfaces the browser paints outside the document, where
    * no stylesheet and no theme attribute reaches.

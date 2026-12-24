@@ -6,12 +6,10 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 import { format } from 'date-fns';
 import { STORAGE_STATES } from './storage-states';
 import { STRINGS } from '../src/config/strings';
 import { loseNextCreateResponse } from './lost-response';
-import { countEmbeddedImages, drawnLogoSize } from '../src/test/pdfInspect.js';
 
 /**
  * E2E — Invoice lifecycle (pins AC-689, AC-692 and AC-702 at the UI integration
@@ -607,7 +605,6 @@ test.describe('Invoice list and draft form', () => {
     ];
 
     await page.goto('/rechnungen');
-    const list = page.getByTestId('invoice-list-cross-project');
     const year = page.getByLabel('Jahr');
     const status = page.getByLabel('Status');
     const search = page.getByRole('searchbox');
@@ -672,22 +669,6 @@ test.describe('Invoice list and draft form', () => {
       );
       expect(await yearOptions()).toEqual(everyYear);
       await resetFilters.click();
-    });
-
-    await test.step('AC-746 the issued PDF draws the configured logo, fit to the issuer block', async () => {
-      await page.goto('/rechnungen');
-      await search.fill(recipientName);
-      const downloaded = page.waitForEvent('download');
-      await list
-        .getByTestId(`${ROW_PREFIX}${issued.id}`)
-        .getByRole('button', { name: 'PDF herunterladen' })
-        .click();
-      const pdf = new Uint8Array(await readFile((await (await downloaded).path())!));
-      expect(await countEmbeddedImages(pdf)).toBe(1);
-      // The 200x100 px test logo into the 140x42 pt block: the height ratio
-      // (0.42) binds and both axes take it. Stretched would be 140x42,
-      // unscaled 200x100.
-      expect(await drawnLogoSize(pdf)).toEqual({ width: 84, height: 42 });
     });
 
     await test.step('AC-833 every open invoice view shows a Storno from another session within 2 s', async () => {

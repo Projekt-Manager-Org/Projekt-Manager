@@ -1,6 +1,5 @@
 /**
- * Vite plugin: feed the app shell from the branding configuration
- * (AC-743).
+ * Vite plugin: feed the app shell from the branding configuration.
  *
  * Two surfaces, one source. `index.html` carries placeholders this hook
  * substitutes, and `/manifest.webmanifest` is generated rather than

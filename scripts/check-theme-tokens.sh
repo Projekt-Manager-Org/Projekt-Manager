@@ -4,7 +4,7 @@
 # "Theming"). Components read semantic color tokens only, so a theme or a
 # branding change never touches a component: a hardcoded #ffffff in a
 # stylesheet ignores the dark theme, a hardcoded accent ignores the
-# configured brand accent (spec AC-114, AC-742).
+# configured brand accent (architecture.md §12.2).
 #
 # Three checks run in sequence:
 #

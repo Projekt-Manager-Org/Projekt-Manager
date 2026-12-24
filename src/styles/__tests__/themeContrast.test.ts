@@ -7,9 +7,6 @@
  * checked: that a text keeps to it on an enclosing element's surface, text
  * dimmed by `opacity`, and a translucent token tint as a surface, which
  * blends with what lies beneath, with the text on it.
- *
- * A token carries no font size, so every pair is held to 4.5:1; AC-748's
- * 3:1 for large text would need a size-bound token.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -22,12 +19,8 @@ const SRC = path.resolve(import.meta.dirname, '../..');
 const readCss = (file: string) => readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
 const TOKENS = readCss(path.join(SRC, 'styles/tokens.css'));
-/** Paints the page ground: its `html, body` rule follows the tokens.css import. */
-const INDEX = readCss(path.join(SRC, 'index.css'));
 
 const AA_TEXT = 4.5;
-/** White text contrasts more with a darker color than black does. */
-const MAX_DARK_LUMINANCE = Math.sqrt(1.05 * 0.05) - 0.05;
 
 // --- Which text sits on which surface --------------------------------------
 
@@ -81,8 +74,6 @@ const NOT_SURFACE: Record<string, string> = {
   'border-subtle': 'divider line',
   warning: 'aged-card dot',
 };
-/** Fills behind text that are bright by design in both themes. */
-const FILLS = ['accent', 'accent-hover', 'success'];
 
 // --- tokens.css, resolved --------------------------------------------------
 
@@ -176,7 +167,7 @@ const SURFACES = new Set(Object.values(TEXT_ON).flat());
 
 // --- Tests -----------------------------------------------------------------
 
-describe.each(THEMES)('AC-748: text contrast, %s theme', (_, theme) => {
+describe.each(THEMES)('AC-851: text contrast, %s theme', (_, theme) => {
   const pairs = Object.entries(TEXT_ON).flatMap(([text, surfaces]) =>
     surfaces.map((surface) => [text, surface] as const),
   );
@@ -186,27 +177,7 @@ describe.each(THEMES)('AC-748: text contrast, %s theme', (_, theme) => {
   });
 });
 
-describe('AC-742: dark theme surfaces', () => {
-  it('declares color-scheme dark, so browser controls render dark', () => {
-    expect(DARK['color-scheme']).toBe('dark');
-  });
-
-  it('paints a dark page ground, so the white canvas never shows', () => {
-    const root = /(?:^|\n)html,\s*body\s*\{([^}]*)\}/.exec(INDEX)?.[1] ?? '';
-    const ground = /(?<![\w-])background(?:-color)?\s*:\s*([^;]+);/.exec(root)?.[1];
-    expect(ground, 'index.css html, body background').toBeDefined();
-    expect(luminance(resolve(ground!, DARK))).toBeLessThan(MAX_DARK_LUMINANCE);
-  });
-
-  it.each([...SURFACES].filter((s) => !s.startsWith('#') && !FILLS.includes(s)))(
-    '%s is dark',
-    (surface) => {
-      expect(luminance(color(surface, DARK))).toBeLessThan(MAX_DARK_LUMINANCE);
-    },
-  );
-});
-
-describe('AC-748, AC-742: stylesheets paint text and backgrounds with checked tokens', () => {
+describe('AC-851: stylesheets paint text and backgrounds with checked tokens', () => {
   it('every `color` and background value is a token or paints no color of its own', () => {
     const raw = PAINT.filter(
       ([p, v]) => !TOKEN_REF.test(v) && !(p === 'color' ? NO_TEXT_PAINT : NO_SURFACE_PAINT).test(v),

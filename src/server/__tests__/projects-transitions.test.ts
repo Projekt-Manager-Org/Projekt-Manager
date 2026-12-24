@@ -316,6 +316,27 @@ describe('Project Operations — Transitions', () => {
   });
 
   // ---------------------------------------------------------------
+  // The entry date counts from the last transition, or a project that has
+  // just moved shows as aged.
+  // ---------------------------------------------------------------
+  describe('entry date', () => {
+    it.each(['forward', 'backward'])('AC-843: a move %s renews it', async (direction) => {
+      const { data } = (await authGet(token, '/api/projects')).json();
+      const project = data.find((p: Record<string, unknown>) => p.status === 'geplant');
+      expect(project).toBeDefined();
+
+      const before = Date.now();
+      const res = await authPost(token, `/api/projects/${project.id}/transition/${direction}`, {
+        expectedStatus: 'geplant',
+      });
+      expect(res.statusCode).toBe(200);
+
+      const stored = (await authGet(token, `/api/projects/${project.id}`)).json();
+      expect(Date.parse(stored.statusChangedAt)).toBeGreaterThanOrEqual(before);
+    });
+  });
+
+  // ---------------------------------------------------------------
   // NOT_FOUND path: preserves coverage of ProjectNotFoundError at the
   // HTTP boundary. Was previously covered in project-transitions.unit.test.ts
   // (deleted in the .unit consolidation); the HTTP layer only tested

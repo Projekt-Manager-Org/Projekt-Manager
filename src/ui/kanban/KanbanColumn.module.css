@@ -20,7 +20,7 @@
     max-width 0.2s;
 }
 
-/* A fill, not opacity: dimming would take the count below AA (AC-748). */
+/* A fill, not opacity: dimming would take the count below AA (AC-851). */
 .columnCollapsed:hover {
   background: var(--color-surface-base);
 }

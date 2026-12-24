@@ -1,9 +1,9 @@
 /**
- * ProjectDetailPanel — closing the panel.
+ * ProjectDetailPanel — what a date edit sends, and closing the panel.
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { Customer, Project } from '@/domain/types';
@@ -37,6 +37,8 @@ vi.mock('@/api/client', async (importActual) => {
 const { ProjectDetailPanel } = await import('@/ui/detail/ProjectDetailPanel');
 const { useAuthStore } = await import('@/state/authStore');
 const { useProjectStore } = await import('@/state/projectStore');
+const { projectApi } = await import('@/api/client');
+const updateDates = vi.mocked(projectApi.updateDates);
 
 const CUSTOMER: Customer = {
   id: 'c-1',
@@ -112,6 +114,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  updateDates.mockReset().mockResolvedValue({ ok: true, data: makeProject() });
   setAuthUser(['owner']);
   useProjectStore.setState({
     projects: [makeProject()],
@@ -130,6 +133,26 @@ function renderPanel(): ReturnType<typeof vi.fn> {
   );
   return onClose;
 }
+
+describe('ProjectDetailPanel — AC-7: a changed date is sent, the other one left alone', () => {
+  // `undefined` leaves the stored date as it is; `null` clears it.
+  it.each([
+    { edit: 'a new start', field: 'start', value: '2026-05-04', sent: ['2026-05-04', undefined] },
+    { edit: 'a new end', field: 'end', value: '2026-06-10', sent: [undefined, '2026-06-10'] },
+    { edit: 'a cleared end', field: 'end', value: '', sent: [undefined, null] },
+    // An end without a start is invalid (AC-482), so it goes too.
+    { edit: 'a cleared start', field: 'start', value: '', sent: [null, null] },
+  ])('$edit', ({ field, value, sent }) => {
+    renderPanel();
+    const input = screen.getByTestId(`detail-date-${field}`);
+
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+
+    const [plannedStart, plannedEnd] = sent;
+    expect(updateDates).toHaveBeenCalledExactlyOnceWith('p-42', { plannedStart, plannedEnd });
+  });
+});
 
 describe('ProjectDetailPanel — Escape closes the panel (AC-758)', () => {
   it('invokes onClose on Escape, consistent with every other dismissable surface', async () => {

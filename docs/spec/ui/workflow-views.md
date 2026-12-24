@@ -11,11 +11,11 @@ Sections 8.2–8.4 of the [product spec](../index.md) — the Kanban board, the 
 One column per workflow state ([index.md §3](../index.md#3-workflow-states)). Each column header shows:
 
 - the German state label and the card count;
-- in a buffer column, the aged signal ([AC-463](../verification.md#151-workflow-board)).
+- in a buffer column, the aged signal ([AC-844](../verification.md#151-workflow-board)): the number of aged projects and the threshold.
 
-Action columns are tinted ([AC-11](../verification.md#151-workflow-board)). A collapsed column ([AC-470](../verification.md#151-workflow-board)) shows its label, card count and aged marker, and hides its cards.
+Action columns are tinted. When the board is too narrow for all its columns, they collapse by tier ([index.md §3](../index.md#3-workflow-states)), highest first; a click on a header toggles one column. A collapsed column shows its label, card count and aged marker, and hides its cards ([AC-840](../verification.md#151-workflow-board)).
 
-While the no-dates filter is active ([AC-465](../verification.md#151-workflow-board)), a banner above the board shows the number of projects shown and a `"Filter aufheben"` button.
+While the no-dates filter is active ([AC-465](../verification.md#151-workflow-board)), a banner above the board shows the number of projects shown and a `×` button, `"Filter aufheben"` ([AC-466](../verification.md#151-workflow-board)). Switching views removes the filter too.
 
 Load failure: [AC-839](../verification.md#151-workflow-board).
 
@@ -32,20 +32,20 @@ Load failure: [AC-839](../verification.md#151-workflow-board).
 └─────────────────────────────┘
 ```
 
-- **[●]** dot in the state color ([AC-12](../verification.md#151-workflow-board)).
+- **[●]** dot in the state color.
 - **Project number** and **title**.
 - **Customer name**; `—` when none.
-- **Planned dates** ([AC-468](../verification.md#151-workflow-board)); `"Kein Termin"` when none.
-- **Entry date** — when the project entered its state ([AC-461](../verification.md#151-workflow-board)).
-- **`"seit X Tagen"`** on aged buffer cards ([AC-462](../verification.md#151-workflow-board)).
-- **[←] [→]** backward and forward transition buttons ([AC-457](../verification.md#151-workflow-board), [AC-460](../verification.md#151-workflow-board)), for users holding `project:transition` ([api.md §14.3](../api.md#143-authorization-rules)).
+- **Planned dates** ([AC-845](../verification.md#151-workflow-board)), a range within one year without the year of its start; `"Kein Termin"` when none.
+- **Entry date** — when the project entered its state; bold on an aged card ([AC-843](../verification.md#151-workflow-board)).
+- **`"seit X Tagen"`**, the days in the state, on aged buffer cards.
+- **[←] [→]** backward and forward transition buttons ([AC-457](../verification.md#151-workflow-board), [AC-842](../verification.md#151-workflow-board)), for users holding `project:transition` ([api.md §14.3](../api.md#143-authorization-rules)).
 
 ---
 
 ## 8.3 Calendar View
 
 - Month view, opening on the current month, and a week view (`Monat` / `Woche`), each with previous / next navigation.
-- Project bars and one-day blocks ([AC-455](../verification.md#151-workflow-board), [AC-456](../verification.md#151-workflow-board)) in the state color ([AC-12](../verification.md#151-workflow-board)).
+- Project bars and one-day blocks ([AC-455](../verification.md#151-workflow-board), [AC-456](../verification.md#151-workflow-board)) in the state color; weeks start on Monday.
 - Below the calendar, the counter `"X Projekte ohne Termin"` ([AC-464](../verification.md#151-workflow-board), [AC-465](../verification.md#151-workflow-board)).
 - **Load failure** — [AC-839](../verification.md#151-workflow-board).
 
@@ -53,16 +53,16 @@ Load failure: [AC-839](../verification.md#151-workflow-board).
 
 ## 8.4 Project Detail Panel
 
-On wide viewports ([AC-473](../verification.md#151-workflow-board)), a panel over the board or calendar; the view stays visible behind it.
+Above 768 px viewport width, a click on a project ([AC-847](../verification.md#151-workflow-board)) opens this panel over the board or calendar; the view stays visible behind it. Up to 768 px it opens the Project Detail Page.
 
 Contents:
 
 - Project number, title
-- **`Öffnen`** — opens the Project Detail Page ([AC-207](../verification.md#1512-projects), [AC-472](../verification.md#151-workflow-board))
+- **`Öffnen`** — opens the Project Detail Page ([AC-207](../verification.md#1512-projects))
 - Status badge in the state color, with the German label
 - Customer: name, phone (clickable), email (clickable)
 - `Baustelle` line, rendered as on the Project Detail Page ([project-detail.md §8.15.2](project-detail.md#8152-core-fields)), with a single map link
-- **Planned start / end** date pickers ([AC-7](../verification.md#151-workflow-board), [AC-471](../verification.md#151-workflow-board); valid combinations: [AC-482](../verification.md#1512-projects))
+- **Planned start / end** date pickers ([AC-7](../verification.md#151-workflow-board); valid combinations: [AC-482](../verification.md#1512-projects)); clearing the start clears the end too
 - Assigned workers (display names). Editing is on the Project Detail Page ([project-detail.md §8.15.3](project-detail.md#8153-assigned-worker-editor)).
 - Estimated value, formatted as `8.500,00 €`
 - Notes, read-only here; editable on the Project Detail Page ([project-detail.md §8.15.2](project-detail.md#8152-core-fields))
@@ -75,7 +75,7 @@ The detail panel lists the project's audit entries ([AC-631](../verification.md#
 - a German description of the change **[C]** ([architecture.md §12.2](../architecture.md#122-company-configurable-settings)), e.g. `Status geändert: Geplant → In Arbeit`;
 - the actor: the user's current display name, `Benutzer` once that user is deleted, or `System` with its reason;
 - the entity type;
-- the time: date as in [AC-468](../verification.md#151-workflow-board), then `HH:mm`;
+- the time: date as in [AC-845](../verification.md#151-workflow-board), then `HH:mm`;
 - `Details anzeigen` — the change's details ([AC-186](../verification.md#1523-audit-log)).
 
 Below the rows, while older entries exist: `Ältere anzeigen` ([AC-628](../verification.md#1523-audit-log)). Empty: `Keine Aktivität`.
