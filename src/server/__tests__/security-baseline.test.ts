@@ -1,10 +1,11 @@
 /**
  * Security baseline of sign-in and sessions (verification.md §15.4, §15.34):
  * no submitted password reaches the operational log (AC-780), session
- * tokens are long random strings carrying no user data (AC-781),
- * every sign-in outcome is logged with username and client address
- * (AC-784), and so are password changes and resets (AC-786). Responses
- * carrying protected data tell every cache not to store them (AC-789).
+ * tokens are long random strings carrying no user data (AC-781), stored
+ * only as a hash (AC-838), every sign-in outcome is logged with username
+ * and client address (AC-784), and so are password changes and resets
+ * (AC-786). Responses carrying protected data tell every cache not to
+ * store them (AC-789).
  * A failed database call is logged without its parameter values (#1428).
  *
  * Builds its own app, like `rate-limit.test.ts`, with the production
@@ -16,6 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { DrizzleQueryError } from 'drizzle-orm';
+import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -210,7 +212,7 @@ describe('#1428: a failed database call is logged without its parameter values',
 
   it('when the logged error only wraps the failed call', () => {
     const failedCall = new DrizzleQueryError(
-      'select "id" from "sessions" where "token" = $1',
+      'update "users" set "password_hash" = $1',
       [boundValue],
       new Error('connection terminated'),
     );
@@ -251,6 +253,27 @@ describe('AC-781: session tokens', () => {
         expect(token).not.toContain(data);
         expect(decoded).not.toContain(data);
       }
+    }
+  });
+});
+
+describe('AC-838: stored session tokens', () => {
+  it('are one-way hashes, and nothing stored works as a token', async () => {
+    const token = tokenOf(await signIn(SEED_DEFAULT_PASSWORD));
+    const me = (session: string) =>
+      app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: `session=${session}` } });
+    expect((await me(token)).statusCode).toBe(200);
+
+    const { rows } = await pool.query<Record<string, unknown>>('SELECT * FROM sessions');
+    const stored = rows
+      .flatMap((row) => Object.values(row))
+      .filter((value) => typeof value === 'string');
+
+    expect(stored.join('\n').includes(token)).toBe(false);
+    // SHA-256 per ADR-0005.
+    expect(stored).toContain(createHash('sha256').update(token).digest('hex'));
+    for (const value of stored) {
+      expect((await me(value)).statusCode).toBe(401);
     }
   });
 });

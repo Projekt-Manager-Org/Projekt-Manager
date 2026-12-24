@@ -13,7 +13,7 @@ import { createDatabase } from '../server/db/connection.js';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { seed } from '../server/seed.js';
 import { deactivateUser as deactivateUserRepo } from '../server/repositories/user.js';
-import { deleteSession } from '../server/repositories/session.js';
+import { createSession, deleteSession, hashSessionToken } from '../server/repositories/session.js';
 import { eq } from 'drizzle-orm';
 import { __resetForTests as resetAuditPublisher } from '../server/services/audit-publisher.js';
 import { __resetForTests as resetNotificationPublisher } from '../server/services/notification-publisher.js';
@@ -238,17 +238,7 @@ export async function authDelete(token: string, url: string) {
  * Test-only helper — intentionally NOT in production code.
  */
 export async function createExpiredSession(userId: string): Promise<string> {
-  const token = randomBytes(32).toString('hex');
-  const expiredAt = new Date(Date.now() - 60_000); // 1 minute in the past
-  const rows = await db
-    .insert(sessions)
-    .values({
-      userId,
-      token,
-      expiresAt: expiredAt,
-    })
-    .returning();
-  return rows[0]!.token;
+  return createSession(db, userId, new Date(Date.now() - 60_000)); // 1 minute in the past
 }
 
 /**
@@ -313,7 +303,10 @@ export async function revokeSession(token: string): Promise<void> {
  */
 export async function expireSession(token: string): Promise<void> {
   const past = new Date(Date.now() - 60_000);
-  await db.update(sessions).set({ expiresAt: past }).where(eq(sessions.token, token));
+  await db
+    .update(sessions)
+    .set({ expiresAt: past })
+    .where(eq(sessions.tokenHash, hashSessionToken(token)));
 }
 
 /**
@@ -339,7 +332,6 @@ export async function createTestUserSession(options: {
   roles: string[];
   displayName?: string;
 }): Promise<{ userId: string; token: string }> {
-  const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour ahead
   const username = `test_${randomBytes(6).toString('hex')}`;
   const userRows = await db
@@ -355,6 +347,6 @@ export async function createTestUserSession(options: {
     })
     .returning();
   const userId = userRows[0]!.id;
-  await db.insert(sessions).values({ userId, token, expiresAt });
+  const token = await createSession(db, userId, expiresAt);
   return { userId, token };
 }

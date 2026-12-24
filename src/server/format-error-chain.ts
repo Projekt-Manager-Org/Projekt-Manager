@@ -37,7 +37,7 @@ function describe(err: object): string {
 
 /**
  * The message of Drizzle's `DrizzleQueryError` without the bound parameters
- * it ends with: they can be a live session token (#1428). `undefined` for
+ * it ends with: they can be a password hash (#1428). `undefined` for
  * any other error. Told by its fields, as this module imports nothing.
  */
 function failedQueryText(err: object): string | undefined {

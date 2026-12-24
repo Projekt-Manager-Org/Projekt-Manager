@@ -64,7 +64,7 @@ export class AuthService {
 
     // Create session
     const expiresAt = new Date(Date.now() + AUTH_CONFIG.sessionDurationMs);
-    const session = await createSession(this.db, user.id, expiresAt);
+    const token = await createSession(this.db, user.id, expiresAt);
 
     // Update last login
     await this.db.transaction((tx) => updateLastLogin(exemptFromAudit(tx, 'last-login'), user.id));
@@ -72,7 +72,7 @@ export class AuthService {
     log.info({ username, ip }, 'login_success');
 
     return {
-      token: session.token,
+      token,
       user: {
         id: user.id,
         username: user.username,
