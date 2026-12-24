@@ -5,6 +5,7 @@
  * every sign-in outcome is logged with username and client address
  * (AC-784), and so are password changes and resets (AC-786). Responses
  * carrying protected data tell every cache not to store them (AC-789).
+ * A failed database call is logged without its parameter values (#1428).
  *
  * Builds its own app, like `rate-limit.test.ts`, with the production
  * logger config writing into an in-memory sink: the assertions read what
@@ -14,6 +15,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
+import { DrizzleQueryError } from 'drizzle-orm';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -164,6 +166,59 @@ describe('AC-780: no submitted password reaches the operational log', () => {
     const stored = row.rows[0]!.password_hash;
     expect(stored).not.toContain(resetPassword);
     expect(Number(stored.match(/^\$2[aby]\$(\d{2})\$/)?.[1])).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('#1428: a failed database call is logged without its parameter values', () => {
+  const token = 'live-session-token-1428';
+  const sinkLines: string[] = [];
+  let appWithoutDb: FastifyInstance;
+
+  beforeAll(async () => {
+    const conn = createDatabase();
+    appWithoutDb = buildApp({
+      db: conn.db,
+      rateLimit: false,
+      logStream: { write: (l) => void sinkLines.push(l) },
+    });
+    await appWithoutDb.ready();
+    await conn.pool.end();
+  });
+
+  afterAll(async () => {
+    if (appWithoutDb) await appWithoutDb.close();
+  });
+
+  beforeEach(() => {
+    sinkLines.length = 0;
+  });
+
+  it('when the session lookup of a request fails', async () => {
+    const res = await appWithoutDb.inject({
+      method: 'GET',
+      url: '/api/customers',
+      headers: { cookie: `session=${token}` },
+    });
+    expect(res.statusCode).toBe(500);
+
+    const log = sinkLines.join('');
+    expect(log).toContain('Failed query: select');
+    expect(log).toContain('Cannot use a pool after calling end on the pool');
+    expect(log).not.toContain(token);
+  });
+
+  it('when the logged error only wraps the failed call', () => {
+    const failedCall = new DrizzleQueryError(
+      'select "id" from "sessions" where "token" = $1',
+      [token],
+      new Error('connection terminated'),
+    );
+    appWithoutDb.log.error({ err: new Error('export failed', { cause: failedCall }) });
+
+    const log = sinkLines.join('');
+    expect(log).toContain('export failed');
+    expect(log).toContain('connection terminated');
+    expect(log).not.toContain(token);
   });
 });
 

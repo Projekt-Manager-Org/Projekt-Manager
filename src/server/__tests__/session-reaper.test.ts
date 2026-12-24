@@ -6,6 +6,7 @@
  * real wall-clock intervals without flakiness.
  */
 
+import { DrizzleQueryError } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../db/connection.js';
 import { startSessionReaper } from '../session-reaper.js';
@@ -13,7 +14,7 @@ import { startSessionReaper } from '../session-reaper.js';
 function makeLogger() {
   return {
     info: vi.fn<(msg: string) => void>(),
-    error: vi.fn<(err: unknown, msg: string) => void>(),
+    error: vi.fn<(reason: string, msg: string) => void>(),
   };
 }
 
@@ -100,6 +101,29 @@ describe('startSessionReaper', () => {
     await vi.advanceTimersByTimeAsync(60 * 1000);
     expect(logger.info).toHaveBeenCalledTimes(1);
 
+    await reaper.stop();
+  });
+
+  it('#1428: every failure line carries the reason, not the query parameters', async () => {
+    const logger = makeLogger();
+    const reaper = startSessionReaper({
+      db: fakeDb(() => {
+        throw new DrizzleQueryError(
+          'delete from "sessions" where "expires_at" < $1',
+          ['bound-value'],
+          new Error('canceling statement due to lock timeout'),
+        );
+      }),
+      intervalMinutes: 1,
+      logger,
+    });
+    await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+
+    for (const msg of ['session_reaper_sweep_failed', 'session_reaper_sustained_failure']) {
+      const [reason] = logger.error.mock.calls.find((c) => c[1] === msg)!;
+      expect(reason).toContain('lock timeout');
+      expect(reason).not.toContain('bound-value');
+    }
     await reaper.stop();
   });
 

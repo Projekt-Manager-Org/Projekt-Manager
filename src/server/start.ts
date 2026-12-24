@@ -202,7 +202,7 @@ async function start(): Promise<void> {
     intervalMinutes: env.SESSION_CLEANUP_INTERVAL_MINUTES,
     logger: {
       info: (msg) => console.log(msg),
-      error: (err, msg) => console.error(msg, err),
+      error: (reason, msg) => console.error(msg, reason),
     },
   });
 

@@ -12,9 +12,8 @@ const CAUSED_BY = '\n  caused by: ';
 
 /**
  * The message and code of an error and of each cause behind it, without
- * credentials (AC-620). A cause the text already ends with is not repeated;
- * a match elsewhere in it proves nothing, since Drizzle's message includes
- * the query parameters.
+ * credentials (AC-620) and without query parameters (#1428). A cause the
+ * text already ends with is not repeated.
  */
 export function formatErrorChain(err: unknown): string {
   return sanitizeErrorMessage(textOf(err, new Set()) ?? String(err));
@@ -31,9 +30,49 @@ function textOf(err: unknown, seen: Set<unknown>): string | undefined {
 
 function describe(err: object): string {
   const { message, code } = err as { message?: unknown; code?: unknown };
-  const text = typeof message === 'string' ? message : String(err);
+  const text = failedQueryText(err) ?? (typeof message === 'string' ? message : String(err));
   if (typeof code !== 'string') return text;
   return text ? `${text} (${code})` : code;
+}
+
+/**
+ * The message of Drizzle's `DrizzleQueryError` without the bound parameters
+ * it ends with: they can be a live session token (#1428). `undefined` for
+ * any other error. Told by its fields, as this module imports nothing.
+ */
+function failedQueryText(err: object): string | undefined {
+  const { query, params } = err as { query?: unknown; params?: unknown };
+  return typeof query === 'string' && Array.isArray(params) ? `Failed query: ${query}` : undefined;
+}
+
+/**
+ * For a logger that prints the error object itself: `err` as it is, or a
+ * copy if a failed query is in its chain, without the query parameters in
+ * message, stack and fields.
+ */
+export function withoutQueryParams(err: unknown): unknown {
+  return copyWithoutParams(err, new Set());
+}
+
+function copyWithoutParams(err: unknown, seen: Set<unknown>): unknown {
+  if (!(err instanceof Error) || seen.has(err)) return err;
+  seen.add(err);
+  const cause = copyWithoutParams(err.cause, seen);
+  const queryText = failedQueryText(err);
+  if (queryText === undefined && cause === err.cause) return err;
+
+  const { message: ownMessage, stack } = err;
+  const message = queryText ?? ownMessage;
+  const fields: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(err);
+  delete fields.params;
+  return Object.create(Object.getPrototypeOf(err) as object, {
+    ...fields,
+    cause: { value: cause },
+    message: { value: message },
+    // The stack starts with the message. A replacer function, because `$'`,
+    // which SQL may contain, is a pattern in a replacement string.
+    stack: { value: stack?.replace(ownMessage, () => message) },
+  });
 }
 
 /**
