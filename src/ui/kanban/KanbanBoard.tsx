@@ -4,12 +4,14 @@ import type { WorkflowState } from '@/config/stateConfig';
 import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { STRINGS } from '@/config/strings';
+import { ProjectsLoadError } from '@/ui/common/ProjectsLoadError';
 import { useCollapseTier } from './useCollapseTier';
 import { KanbanColumn } from './KanbanColumn';
 import styles from './KanbanBoard.module.css';
 
 export function KanbanBoard() {
   const projects = useActiveProjects();
+  const loadFailed = useProjectStore((s) => s.loadError !== null);
   const filterNoDates = useUIStore((s) => s.filterNoDates);
   const clearFilters = useUIStore((s) => s.clearFilters);
   // Select the function (stable ref); call below to compute the
@@ -30,6 +32,8 @@ export function KanbanBoard() {
     });
   }, []);
 
+  if (loadFailed && projects.length === 0) return <ProjectsLoadError />;
+
   const filteredProjects = filterNoDates
     ? projects.filter((p) => !p.plannedStart && !p.plannedEnd)
     : projects;
@@ -40,6 +44,7 @@ export function KanbanBoard() {
 
   return (
     <>
+      <ProjectsLoadError />
       {filterNoDates && (
         <div className={styles.filterBanner} data-testid="kanban-filter-banner">
           <span>{STRINGS.ui.projectsNoDates(filteredProjects.length)}</span>

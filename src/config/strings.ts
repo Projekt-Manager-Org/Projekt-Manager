@@ -117,6 +117,8 @@ export const STRINGS = {
 
   projects: {
     noDate: 'Kein Termin',
+    loadFailed: 'Projekte konnten nicht geladen werden.',
+    loadRetry: 'Erneut versuchen',
     numberTaken: (n: string) => `Projektnummer "${n}" ist bereits vergeben.`,
     numberAvailable: 'Verfügbar',
     archive: 'Archivieren',

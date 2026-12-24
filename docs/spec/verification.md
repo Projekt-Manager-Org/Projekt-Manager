@@ -53,6 +53,7 @@ States, their order and per-state values: [index.md §3](index.md#3-workflow-sta
 - **AC-454** `[vis]`: The board orders each column's cards by entry date, oldest first.
 - **AC-455** `[vis]`: The calendar shows a project with a planned start and end as a bar spanning those dates.
 - **AC-456** `[vis]`: The calendar shows a project with a planned start and no end as a one-day block on its start date.
+- **AC-839** `[crit]`: If loading the projects fails, the system shows on the board, in the calendar and in Meine Projekte a German error message and `Erneut versuchen`, which reloads them — not an empty view; projects already loaded stay visible.
 - **AC-457** `[crit]`: When a user clicks a card's forward or backward button, the system asks for confirmation, naming the current and the target state.
 - **AC-458** `[crit]`: When a user confirms a transition, the system stores the target state as the project's state.
 - **AC-459** `[crit]`: If a transition request breaks the transition rule of [index.md §3](index.md#3-workflow-states), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
