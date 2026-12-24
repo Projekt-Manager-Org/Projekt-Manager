@@ -10,6 +10,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { describe, it, expect } from 'vitest';
+import webpush from 'web-push';
 import {
   assertAppServerEnv,
   assertBackupInProduction,
@@ -546,11 +547,11 @@ describe('start.ts call-site pins for the startup guards', () => {
 //      via `getEnv()`. Missing values keep the build-time env-aware
 //      default in place.
 //
-//   2. POSTGRES_PASSWORD / MINIO_ROOT_USER / MINIO_ROOT_PASSWORD — the
-//      dev-defaults guard moved from `start.ts:rejectDevCredentials()`
-//      into `env.ts` (`assertNoDevCredentials`), folded into the
-//      aggregated `validateEnvAggregated()` error from AC-231 so every entry
-//      point (start.ts and backup-runner.ts) shares one guard.
+//   2. The database password — the dev-defaults guard moved from
+//      `start.ts:rejectDevCredentials()` into `env.ts`
+//      (`assertNoDevCredentials`), folded into the aggregated
+//      `validateEnvAggregated()` error from AC-231 so every entry point
+//      (start.ts and backup-runner.ts) shares one guard.
 // ---------------------------------------------------------------------
 
 describe('LOGIN_RATE_LIMIT_MAX in schema', () => {
@@ -632,28 +633,20 @@ describe('dev-default credentials guard in env.ts', () => {
     };
   }
 
-  it('throws in production when POSTGRES_PASSWORD is the dev default "postgres"', () => {
-    expect(() => validateEnvAggregated(prodInput({ POSTGRES_PASSWORD: 'postgres' }))).toThrow(
+  const withPassword = (password: string) => ({
+    DATABASE_URL: `postgresql://pm:${password}@db:5432/projekt_manager`,
+  });
+
+  it.each(['postgres', 'devpassword'])('refuses the password "%s" in production', (password) => {
+    expect(() => validateEnvAggregated(prodInput(withPassword(password)))).toThrow(
       /POSTGRES_PASSWORD/,
     );
   });
 
-  it('throws in production when POSTGRES_PASSWORD is the dev default "devpassword"', () => {
-    expect(() => validateEnvAggregated(prodInput({ POSTGRES_PASSWORD: 'devpassword' }))).toThrow(
-      /POSTGRES_PASSWORD/,
-    );
-  });
-
-  it('throws in production when MINIO_ROOT_USER is the dev default "minioadmin"', () => {
-    expect(() => validateEnvAggregated(prodInput({ MINIO_ROOT_USER: 'minioadmin' }))).toThrow(
-      /MINIO_ROOT_USER/,
-    );
-  });
-
-  it('throws in production when MINIO_ROOT_PASSWORD is the dev default "minioadmin"', () => {
-    expect(() => validateEnvAggregated(prodInput({ MINIO_ROOT_PASSWORD: 'minioadmin' }))).toThrow(
-      /MINIO_ROOT_PASSWORD/,
-    );
+  it('refuses it on the boot path too, which the backup service shares', () => {
+    withProcessEnv({ NODE_ENV: 'production', ...withPassword('changeme') }, () => {
+      expect(() => validateEnvRuntime()).toThrow(/POSTGRES_PASSWORD/);
+    });
   });
 
   it('aggregates the dev-credentials offence with other validation issues', () => {
@@ -663,7 +656,7 @@ describe('dev-default credentials guard in env.ts', () => {
     // requires both names in the same error.
 
     const input = prodInput({
-      POSTGRES_PASSWORD: 'postgres',
+      ...withPassword('postgres'),
       TRUSTED_PROXY_CIDRS: '',
     });
 
@@ -683,15 +676,9 @@ describe('dev-default credentials guard in env.ts', () => {
     expect(message).toContain('TRUSTED_PROXY_CIDRS');
   });
 
-  it('does NOT throw outside production when POSTGRES_PASSWORD is the dev default', () => {
-    const input = prodInput({ POSTGRES_PASSWORD: 'postgres' });
+  it('does NOT throw outside production', () => {
+    const input = prodInput(withPassword('postgres'));
     input.NODE_ENV = 'development';
-    expect(() => validateEnvAggregated(input)).not.toThrow();
-  });
-
-  it('does NOT throw outside production when MINIO_ROOT_USER is the dev default', () => {
-    const input = prodInput({ MINIO_ROOT_USER: 'minioadmin' });
-    input.NODE_ENV = 'test';
     expect(() => validateEnvAggregated(input)).not.toThrow();
   });
 });
@@ -1007,6 +994,33 @@ describe('checkVapidKeyShape guard (deploy preflight, #245)', () => {
     withProcessEnv({ DATABASE_URL: 'postgres://unused', VAPID_PRIVATE_KEY: 'AQEB' }, () => {
       expect(() => validateEnvRuntime()).not.toThrow();
     });
+  });
+});
+
+describe('AC-231: the deploy check refuses a VAPID_SUBJECT that web-push refuses', () => {
+  const { publicKey, privateKey } = webpush.generateVAPIDKeys();
+  const webPushTakes = (subject: string): boolean => {
+    try {
+      webpush.getVapidHeaders('https://push.example', subject, publicKey, privateKey, 'aes128gcm');
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it.each([
+    ['mailto:admin@example.com', true],
+    ['https://example.com/contact', true],
+    ['admin@example.com', false],
+    ['http://example.com', false],
+  ])('%s: taken = %s', (subject, taken) => {
+    expect(webPushTakes(subject)).toBe(taken);
+    const check = () =>
+      validateEnvAggregated(
+        baseAggregatedInput({ VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: subject }),
+      );
+    if (taken) expect(check).not.toThrow();
+    else expect(check).toThrow(/VAPID_SUBJECT/);
   });
 });
 

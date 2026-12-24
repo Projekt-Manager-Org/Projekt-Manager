@@ -6,7 +6,7 @@
  * `deploy.sh` does not need any project node_modules — it only needs
  * Docker.
  *
- * Six checkpoints, one container start:
+ * Seven checkpoints, one container start:
  *   1. `validateEnvAggregated()` — schema + every cross-field guard in
  *      one pass. Aborts the deploy on first failure (issue #139,
  *      AC-231).
@@ -17,7 +17,10 @@
  *      containers (AC-230 — the boot-time emission still lands in the
  *      app's stdout for log aggregation; this is the deploy-time
  *      mirror).
- *   3. Storage reachability probe — calls `client.ping()` against the
+ *   3. `probeStagingDurability()` — the takeout staging directory is not
+ *      in memory (AC-773). `docker compose run` gives this container the
+ *      app's own volumes and tmpfs mounts, so it sees what the app would.
+ *   4. Storage reachability probe — calls `client.ping()` against the
  *      configured bucket. Catches stale `STORAGE_ACCESS_KEY` /
  *      `STORAGE_SECRET_KEY` mismatches, wrong region, missing
  *      capabilities — every operator-side credential class failure
@@ -25,18 +28,18 @@
  *      failures only surface at app boot AFTER `docker compose up`
  *      has recreated the app container — at which point the previous
  *      good replica is gone and rolling back means another deploy.
- *   4. Upload-verb probe — signs a presigned PUT to a sentinel key,
+ *   5. Upload-verb probe — signs a presigned PUT to a sentinel key,
  *      executes it with a version-2-shaped body + matching Content-MD5,
  *      asserts 2xx, the version metadata, and a ranged, version-pinned
  *      read of the body header. Catches the class of provider gaps the listing probe in
- *      step 3 cannot see — most concretely, the B2 cutover uncovered
+ *      step 4 cannot see — most concretely, the B2 cutover uncovered
  *      that `POST /<bucket>` returns `501 NotImplemented` (the
  *      previous flow used presigned POST; ADR-0022 § Upload protocol).
  *      Verifying the upload verb at deploy time means a future provider
  *      cutover that drops PUT, breaks SigV4 signed-header binding, or
  *      changes the Content-MD5 contract surfaces here, not at first
  *      user upload.
- *   5. CopyObject-verb probe — server-side-copies the upload sentinel to
+ *   6. CopyObject-verb probe — server-side-copies the upload sentinel to
  *      a second sentinel key with a tight per-call timeout, asserts
  *      success. This is the canary for the **restore** flow
  *      (`copyFromVersion` in `src/server/storage/client.ts`). The
@@ -49,7 +52,7 @@
  *      cap rationale. Verifying at deploy time means the same
  *      misconfiguration surfaces here, not at first user-clicked
  *      Wiederherstellen.
- *   6. Bucket-safety probe — `assertStorageBucketSafe()`, the same
+ *   7. Bucket-safety probe — `assertStorageBucketSafe()`, the same
  *      data-integrity gate `start.ts` runs at boot (ADR-0022): versioning
  *      on, Object Lock = Compliance, lifecycle present, and the running
  *      credential provably CANNOT destroy versions. It runs only at boot
@@ -76,6 +79,7 @@
 import crypto from 'node:crypto';
 import { S3Client, CopyObjectCommand } from '@aws-sdk/client-s3';
 import { assertAppServerEnv, validateEnvAggregated } from './config/env.js';
+import { probeStagingDurability } from './config/assertStagingDurable.js';
 import { formatFeatureManifest } from './config/features.js';
 import { type AttachmentStorageClient } from './storage/client.js';
 import { createStorageClientFromEnv } from './storage/fromEnv.js';
@@ -102,6 +106,9 @@ async function main(): Promise<void> {
   console.error('');
   console.error(formatFeatureManifest(env));
   console.error('');
+
+  probeStagingDurability(env.TAKEOUT_STAGING_DIR, env.NODE_ENV);
+  console.error(`probe-staging: OK dir=${env.TAKEOUT_STAGING_DIR}`);
 
   // Storage reachability probe. The aggregated guard already proved
   // STORAGE_* are present and shape-valid (`checkAppServerEnv` is in

@@ -83,7 +83,7 @@ npm run dev
 
 Open `http://localhost:5173` (`VITE_DEV_PORT`). Vite proxies `/api/*` to `http://localhost:3000` (`PORT`). Both listen on `127.0.0.1` only, never on the LAN (#826). So does every port compose publishes; CI enforces it (#838).
 
-`COMPOSE_FILE` in `.env.example` declares the dev overlay triple (`docker-compose.yml:docker-compose.storage-emulator.yml:docker-compose.dev.yml`), so bare `docker compose` commands pick up the right file set without `-f` flags. The dev overlay's `app` service is profile-gated (`containerised-app`) — bare `up` starts only `db`, `storage`, `storage-init` because the app runs on the host via `npm run dev`. To exercise the prod-shaped Dockerfile build locally, opt in with `docker compose --profile containerised-app up -d`.
+`COMPOSE_FILE` in `.env.example` declares the dev overlay triple (`docker-compose.yml:docker-compose.storage-emulator.yml:docker-compose.dev.yml`), so bare `docker compose` commands pick up the right file set without `-f` flags. The dev overlay's `app` service is profile-gated (`containerised-app`) — bare `up` starts only `db`, `storage`, `storage-init` because the app runs on the host via `npm run dev`. To exercise the prod-shaped Dockerfile build locally, opt in with `docker compose --profile containerised-app up -d`. It runs in production mode, so it refuses to start until `.env` has the backup values and a `POSTGRES_PASSWORD` other than `changeme`; Postgres takes a new one only when it creates its volume.
 
 ### Seed users
 

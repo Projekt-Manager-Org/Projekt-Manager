@@ -146,9 +146,9 @@ PG_IMAGE="$(image_pin docker/db/Dockerfile 'postgres:[0-9]+(\.[0-9]+)*-alpine@sh
 # containers live for the duration of this script, and the volumes are
 # anonymous. They are values, not credentials.
 #
-# Deliberately NOT the dev defaults `minioadmin` / `postgres`: the env
-# schema's `assertNoDevCredentials` guard rejects those under
-# NODE_ENV=production, which is what the backup container runs as below.
+# PG_PASSWORD is deliberately not a development default: the env schema's
+# `assertNoDevCredentials` guard rejects those under NODE_ENV=production,
+# which is what the backup container runs as below.
 PG_USER="pm"
 PG_DB="projekt_manager"
 PG_PASSWORD="roundtrip-pg"
