@@ -107,7 +107,15 @@ export const envSchema = z.object({
   // because vitest sets it by default; nothing treats it as 'production'.
   // See iteration 5 consolidation review C-2.
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  // docker-compose.yml puts POSTGRES_PASSWORD into the URL as it is, so a
+  // `/`, `#` or `?` in it breaks the URL.
+  DATABASE_URL: z
+    .string()
+    .min(1, { error: 'DATABASE_URL is required', abort: true })
+    .refine(
+      URL.canParse,
+      'DATABASE_URL is not a valid URL. POSTGRES_PASSWORD must not contain / # ?',
+    ),
   // STORAGE_* is the app server's object storage (attachments). The backup
   // service (ADR-0020) doesn't touch it — it uses BACKUP_STORAGE_* instead. Optional
   // here so the shared validateEnvRuntime() call in backup-runner.ts doesn't

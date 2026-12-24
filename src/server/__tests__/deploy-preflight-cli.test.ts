@@ -77,6 +77,13 @@ describe.concurrent('deploy check', { timeout: 30_000 }, () => {
     expect(output).not.toContain('changeme');
   });
 
+  it('AC-231: refuses a database password that breaks the URL, without printing it', async () => {
+    const { exitCode, output } = await deployCheck({ POSTGRES_PASSWORD: 'kR3v/9xQ' });
+    expect(exitCode).toBe(1);
+    expect(output).toContain('POSTGRES_PASSWORD');
+    expect(output).not.toContain('9xQ');
+  });
+
   it('AC-773: refuses a takeout staging directory in memory', async ({ onTestFinished }) => {
     const dir = mkdtempSync('/dev/shm/pm-deploy-check-');
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));

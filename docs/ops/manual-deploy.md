@@ -150,7 +150,7 @@ Shell `KEY='value'` format; the keys are listed in [secrets.manifest.txt](../../
 
 Layer 1 (required):
 
-- `POSTGRES_PASSWORD`
+- `POSTGRES_PASSWORD` — without `/`, `#`, `?` or `%`, which break the database URL; random base64 often contains `/`
 - `STORAGE_SECRET_KEY` — the `applicationKey` half of the B2 app key (created via `b2 key create … readFiles,writeFiles,listFiles`; see [object-storage-provisioning.md § App key](object-storage-provisioning.md)). The matching `keyId` is `STORAGE_ACCESS_KEY` in plain `.env`.
 - `CLOUDFLARE_API_TOKEN`
 
