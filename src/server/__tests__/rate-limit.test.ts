@@ -223,28 +223,19 @@ describe('AC-772: sign-in and password-change rate limits (end-to-end)', () => {
 //
 // Issue #139 moved `LOGIN_RATE_LIMIT_MAX` and
 // `NODE_ENV` reads from raw `process.env` into the validated schema.
-// The dev-default credentials guard (POSTGRES_PASSWORD / MINIO_ROOT_*)
-// now fires inside `validateEnvRuntime()` whenever `NODE_ENV=production` is in
-// scope — including these unit tests, which run with the .env-loaded
-// `MINIO_ROOT_USER=minioadmin` already in `process.env`. Clear the
-// dev-cred vars in the production-flavoured cases so the guard does
-// not trip on the test harness's compose-style setup. The
+// The dev-default credentials guard fires inside `validateEnvRuntime()`
+// whenever `NODE_ENV=production` is in scope, and the test database has a
+// development password, so the production-flavoured cases use another. The
 // 'invalid override' case asserts the new schema-rejection contract
 // rather than the old silent-fallback behaviour: an unparseable
 // override is now an operator-facing fault, not a runtime fallback.
 describe('getRateLimit() login default selection', () => {
   const originalNodeEnv = process.env.NODE_ENV;
   const originalOverride = process.env.LOGIN_RATE_LIMIT_MAX;
-  const originalPgPwd = process.env.POSTGRES_PASSWORD;
-  const originalRootUser = process.env.MINIO_ROOT_USER;
-  const originalRootPwd = process.env.MINIO_ROOT_PASSWORD;
+  const originalDatabaseUrl = process.env.DATABASE_URL;
 
-  /** Clear the dev-default compose vars so production-flavoured cases
-   * do not trip the aggregated dev-credentials guard. */
-  function stripDevCreds(): void {
-    delete process.env.POSTGRES_PASSWORD;
-    delete process.env.MINIO_ROOT_USER;
-    delete process.env.MINIO_ROOT_PASSWORD;
+  function useProductionPassword(): void {
+    process.env.DATABASE_URL = 'postgresql://pm:9f2c51@localhost:5432/unused';
   }
 
   afterEach(() => {
@@ -252,23 +243,19 @@ describe('getRateLimit() login default selection', () => {
     else process.env.NODE_ENV = originalNodeEnv;
     if (originalOverride === undefined) delete process.env.LOGIN_RATE_LIMIT_MAX;
     else process.env.LOGIN_RATE_LIMIT_MAX = originalOverride;
-    if (originalPgPwd === undefined) delete process.env.POSTGRES_PASSWORD;
-    else process.env.POSTGRES_PASSWORD = originalPgPwd;
-    if (originalRootUser === undefined) delete process.env.MINIO_ROOT_USER;
-    else process.env.MINIO_ROOT_USER = originalRootUser;
-    if (originalRootPwd === undefined) delete process.env.MINIO_ROOT_PASSWORD;
-    else process.env.MINIO_ROOT_PASSWORD = originalRootPwd;
+    if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = originalDatabaseUrl;
   });
 
   it('production with no override → 5/min', () => {
-    stripDevCreds();
+    useProductionPassword();
     process.env.NODE_ENV = 'production';
     delete process.env.LOGIN_RATE_LIMIT_MAX;
     expect(getRateLimit().login.max).toBe(5);
   });
 
   it('missing NODE_ENV is treated as production → 5/min (fail-closed)', () => {
-    stripDevCreds();
+    useProductionPassword();
     delete process.env.NODE_ENV;
     delete process.env.LOGIN_RATE_LIMIT_MAX;
     expect(getRateLimit().login.max).toBe(5);
@@ -287,7 +274,7 @@ describe('getRateLimit() login default selection', () => {
   });
 
   it('override wins over NODE_ENV default', () => {
-    stripDevCreds();
+    useProductionPassword();
     process.env.NODE_ENV = 'production';
     process.env.LOGIN_RATE_LIMIT_MAX = '100';
     expect(getRateLimit().login.max).toBe(100);

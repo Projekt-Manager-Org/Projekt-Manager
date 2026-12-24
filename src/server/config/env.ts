@@ -29,7 +29,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { checkBootstrapCredentialPair } from './bootstrap-credentials.js';
-import { BACKUP_REQUIRES, isConfigured } from './features.js';
+import { BACKUP_REQUIRES, featureStatus, isConfigured } from './features.js';
 import { derivePublicKey } from './vapid.js';
 import { formatErrorChain } from '../format-error-chain.js';
 
@@ -332,7 +332,7 @@ export const envSchema = z.object({
   // a startup warn. In development `withDevVapidDefaults` generates a key
   // into `data/.vapid/private-key` on first boot so push works zero-config.
   // `VAPID_SUBJECT` must be either a `mailto:` URL or an `https:` URL
-  // per RFC 8292 §2.1 — format validated at WebPushDispatcher boot.
+  // per RFC 8292 §2.1 — checked by the deploy pre-flight.
   // ---------------------------------------------------------------
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().optional(),
@@ -437,43 +437,26 @@ export const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
-/**
- * Known dev-default credentials forwarded to the app container by
- * docker-compose. Each entry pairs an env-var name with the values that
- * ship in the dev compose file — if any of these reach a production
- * container, the operator forgot to override them.
- *
- * Forwarded explicitly so the names appear in `process.env` (compose's
- * `environment:` block forwards POSTGRES_PASSWORD / MINIO_ROOT_USER /
- * MINIO_ROOT_PASSWORD into the app service alongside DATABASE_URL etc.).
- */
-const DEV_DEFAULT_CREDENTIALS: ReadonlyArray<{ envVar: string; values: readonly string[] }> = [
-  { envVar: 'POSTGRES_PASSWORD', values: ['postgres', 'devpassword'] },
-  { envVar: 'MINIO_ROOT_USER', values: ['minioadmin'] },
-  { envVar: 'MINIO_ROOT_PASSWORD', values: ['minioadmin'] },
-];
+/** Development passwords for the database: `.env.example`, CI, older setups. */
+const DEV_DATABASE_PASSWORDS: readonly string[] = ['changeme', 'postgres', 'devpassword'];
 
 /**
- * Aggregates dev-default credential offences into the supplied issue list.
- * Only fires in production; out-of-prod environments need their dev
- * defaults to keep working.
- *
- * Pure-function shape — no throws, no I/O — so the aggregating validator
- * can call it alongside the schema's safeParse output and the cross-field
- * guards in a single pass.
+ * Adds an issue when a production database still has a development password.
+ * Read from `DATABASE_URL`, the only place docker-compose.yml passes it to
+ * the app and the backup service. The storage emulator's root credentials
+ * reach neither. The issue does not repeat the password.
  */
 export function assertNoDevCredentials(
   source: Record<string, string | undefined>,
   issues: string[],
 ): void {
   if (source.NODE_ENV !== 'production') return;
-  for (const { envVar, values } of DEV_DEFAULT_CREDENTIALS) {
-    const current = source[envVar];
-    if (current !== undefined && values.includes(current)) {
-      issues.push(
-        `${envVar} is set to the dev default "${current}". Set a secure value for production.`,
-      );
-    }
+  const password = URL.parse(source.DATABASE_URL ?? '')?.password;
+  if (password !== undefined && DEV_DATABASE_PASSWORDS.includes(password)) {
+    issues.push(
+      'DATABASE_URL has a well-known development password. ' +
+        'Set POSTGRES_PASSWORD to a secure value for production.',
+    );
   }
 }
 
@@ -538,9 +521,8 @@ export function getEnv(): Env {
  * calls those guards itself with the typed `Env` afterwards (this
  * avoids double-running them and preserves the historical wiring).
  *
- * `assertNoDevCredentials` runs in BOTH paths because rejecting dev
- * defaults is the only guard that depends on the raw input map (the
- * compose-forwarded vars are not part of the typed `Env`).
+ * `assertNoDevCredentials` runs in BOTH paths because the app and the
+ * backup service both connect to the database.
  *
  * Cross-field guards in the aggregated path operate on `source`
  * directly (not the parsed Env) so a schema failure on one field does
@@ -597,10 +579,10 @@ function parseAndAggregate(
 // need updating in two places; the path that wasn't updated kept the old
 // behaviour. Now there is exactly one body to soften.
 //
-// Two guards are aggregated-path-ONLY and have no `assert*` counterpart:
-// `checkBootstrapCredentials` and `checkVapidKeyShape` (#245). That
-// asymmetry is intentional — see each function's doc comment — and must
-// not be "fixed" by adding a boot-path wrapper.
+// Three guards are aggregated-path-ONLY and have no `assert*` counterpart:
+// `checkBootstrapCredentials`, `checkVapidKeyShape` (#245) and
+// `checkVapidSubject`. That asymmetry is intentional — see each function's
+// doc comment — and must not be "fixed" by adding a boot-path wrapper.
 // ---------------------------------------------------------------------
 
 type GuardResult = { ok: true } | { ok: false; message: string };
@@ -623,6 +605,7 @@ type GuardSource = {
   BOOTSTRAP_ADMIN_USERNAME?: string | undefined;
   BOOTSTRAP_ADMIN_PASSWORD?: string | undefined;
   VAPID_PRIVATE_KEY?: string | undefined;
+  VAPID_SUBJECT?: string | undefined;
   BACKUP_STORAGE_ACCESS_KEY?: string | undefined;
   BACKUP_STORAGE_SECRET_KEY?: string | undefined;
   BACKUP_STORAGE_ENDPOINT?: string | undefined;
@@ -664,7 +647,7 @@ function storagePublicEndpointMsg(endpoint: string): string {
  * doesn't use STORAGE_*) can share `validateEnvRuntime()`; this guard
  * restores the fail-fast semantic for the app server. Reports every
  * missing var in one message so an operator sees the full set, not
- * one-per-restart.
+ * one-per-restart. STORAGE_BUCKET is not here: the schema refuses it empty.
  */
 function checkAppServerEnv(source: GuardSource): GuardResult {
   const missing: string[] = [];
@@ -795,6 +778,22 @@ function checkVapidKeyShape(source: GuardSource): GuardResult {
   return { ok: true };
 }
 
+/**
+ * VAPID subject predicate, by the rule web-push applies to every push: an
+ * `https:` or `mailto:` URL. Any other subject would leave push enabled in
+ * the manifest and fail each push. Boot does not check it: a wrong subject
+ * costs the pushes, a refused restart the whole app.
+ */
+function checkVapidSubject(source: GuardSource): GuardResult {
+  if (!featureStatus(source, 'push').enabled) return { ok: true };
+  const protocol = URL.parse((source.VAPID_SUBJECT ?? '').trim())?.protocol;
+  if (protocol === 'mailto:' || protocol === 'https:') return { ok: true };
+  return {
+    ok: false,
+    message: 'VAPID_SUBJECT must be a mailto: or https: URL, e.g. mailto:admin@example.com.',
+  };
+}
+
 /** Iteration order for `parseAndAggregate`. Stable so the aggregated
  * error message lists offences in a deterministic order. */
 const CROSS_FIELD_GUARDS: ReadonlyArray<(source: GuardSource) => GuardResult> = [
@@ -804,6 +803,7 @@ const CROSS_FIELD_GUARDS: ReadonlyArray<(source: GuardSource) => GuardResult> = 
   checkBackupInProduction,
   checkBootstrapCredentials,
   checkVapidKeyShape,
+  checkVapidSubject,
 ];
 
 /**

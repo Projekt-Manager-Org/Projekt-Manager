@@ -19,7 +19,7 @@
  *   - Multiple missing required fields → one error, every key named.
  *   - Production-safety guards trip in the same aggregation pass:
  *       * TRUSTED_PROXY_CIDRS unset with NODE_ENV=production
- *       * POSTGRES_PASSWORD / MINIO_ROOT_* set to dev defaults
+ *       * a development password in DATABASE_URL
  *       * STORAGE_ENDPOINT is a container-only host without
  *         STORAGE_PUBLIC_ENDPOINT
  *   - All three categories triggered together → still one error,
@@ -97,15 +97,14 @@ describe('AC-231: validateEnv folds in the production-safety guards in the same 
       // Schema: PORT zero violates positive().
       PORT: '0',
       NODE_ENV: 'production',
-      DATABASE_URL: 'postgres://prod',
+      // Safety guard: a development database password.
+      DATABASE_URL: 'postgresql://pm:changeme@db:5432/projekt_manager',
       STORAGE_ENDPOINT: 'https://storage.example.com',
       STORAGE_PUBLIC_ENDPOINT: 'https://storage.example.com',
       STORAGE_ACCESS_KEY: 'ak',
       STORAGE_SECRET_KEY: 'sk',
       STORAGE_BUCKET: 'pm',
       // Safety guard: TRUSTED_PROXY_CIDRS left unset in prod.
-      // Safety guard: dev-default minio root password.
-      MINIO_ROOT_PASSWORD: 'minioadmin',
     };
 
     let captured: unknown = null;
@@ -118,7 +117,7 @@ describe('AC-231: validateEnv folds in the production-safety guards in the same 
     const message = captured instanceof Error ? captured.message : String(captured ?? '');
     expect(message).toContain('PORT');
     expect(message).toContain('TRUSTED_PROXY_CIDRS');
-    expect(message).toContain('MINIO_ROOT_PASSWORD');
+    expect(message).toContain('POSTGRES_PASSWORD');
   });
 });
 

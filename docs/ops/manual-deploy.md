@@ -41,7 +41,7 @@ Have the backup identity's password-manager entry at hand before invoking the de
 
 ## Deploy
 
-`deploy.sh` is the **only** supported deploy path. It runs a non-destructive preflight (`deploy-preflight-cli.ts`) in a throwaway `docker run --rm` container — env validation, storage reachability/verb/bucket-safety probes — **before** `docker compose up` recreates anything. A bare `docker compose up` skips that gate: an invalid `.env` (weak bootstrap password, malformed VAPID or storage credentials, drifted bucket config) then crash-loops the recreated container _after_ the previous good replica is already gone.
+`deploy.sh` is the **only** supported deploy path. It runs a non-destructive preflight (`deploy-preflight-cli.ts`) in a throwaway `docker run --rm` container — env validation, takeout staging directory not in memory, storage reachability/verb/bucket-safety probes — **before** `docker compose up` recreates anything. A bare `docker compose up` skips that gate: an invalid `.env` (development database password, weak bootstrap password, malformed VAPID or storage credentials, drifted bucket config) then crash-loops the recreated container _after_ the previous good replica is already gone.
 
 ```bash
 # Deploy origin/main (default)

@@ -411,13 +411,8 @@ jobs:
           # default, leave it out so the check can still catch a
           # future removal of that default.
           POSTGRES_PASSWORD: placeholder
-          # Object-storage env, all `:?`-gated in the base file because
-          # values are operator-supplied per provider (B2 in prod, the
-          # in-compose storage emulator in dev). Real deploys source them
-          # from `.env` (operator config) and `secrets.env.age` (the
-          # secret half).
-          STORAGE_ENDPOINT: http://placeholder:9000
-          STORAGE_REGION: us-east-1
+          # Object-storage env, `:?`-gated in the emulator overlay, which
+          # provisions the bucket and the app user from them.
           STORAGE_BUCKET: placeholder
           STORAGE_ACCESS_KEY: placeholder
           STORAGE_SECRET_KEY: placeholder
