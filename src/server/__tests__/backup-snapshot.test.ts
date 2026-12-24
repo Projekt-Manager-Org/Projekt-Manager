@@ -87,7 +87,7 @@ describe('Layer 2 backup — source/dump snapshot equality (§15.22 AC-344)', ()
   afterEach(async () => {
     // Drop the rows the concurrent writer added so a later file does not
     // inherit them.
-    await db.execute(sql`DELETE FROM sessions WHERE token LIKE 'ac344-%'`);
+    await db.execute(sql`DELETE FROM sessions WHERE token_hash LIKE 'ac344-%'`);
   });
 
   /**
@@ -96,7 +96,7 @@ describe('Layer 2 backup — source/dump snapshot equality (§15.22 AC-344)', ()
    */
   const commitConcurrentWrite = async (): Promise<void> => {
     const inserted = await db.execute(sql`
-      INSERT INTO sessions (user_id, token, expires_at)
+      INSERT INTO sessions (user_id, token_hash, expires_at)
       SELECT id, ${`ac344-${randomUUID()}`}, now() + interval '1 hour'
       FROM users
       LIMIT 1

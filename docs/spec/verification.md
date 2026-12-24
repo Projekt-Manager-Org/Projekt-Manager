@@ -100,6 +100,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-551** `[crit]`: When a user signs out, the system ends that session only.
 - **AC-772** `[crit]`: If a client address makes more sign-in attempts, or more password-change attempts, in one minute-long window than the rate limit **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) allows, the system refuses that address's excess as rate limited ([api.md §14.4.1](api.md#1441-error-categories)).
 - **AC-781** `[crit]`: The system issues each session a token of at least 128 bits from a cryptographically secure random source that carries no user data.
+- **AC-838** `[crit]`: The system stores a session token only as a one-way hash, which it does not accept as a token ([ADR-0005](../adr/0005-session-management-httponly-cookies.md)).
 - **AC-784** `[crit]`: When the system accepts or rejects a sign-in's credentials, it writes a line to the operational log naming the username and the client address.
 - **AC-786** `[crit]`: When a user's password is changed or reset, the system writes a line to the operational log naming the user and, for a reset, who reset it.
 - **AC-552** `[crit]`: The system delivers the session token only in a cookie that page scripts cannot read and the browser withholds from cross-site requests ([ADR-0005](../adr/0005-session-management-httponly-cookies.md)).
@@ -652,7 +653,7 @@ The periodic check that fires the two system events ([data-model.md §5.11](data
 
 ### 15.34 Security Baseline
 
-Cross-cutting security properties. Elsewhere: authentication ([AC-574](#154-authentication)), authorization ([AC-576](#1521-role-scoping)), undefined fields ([AC-516](#1517-data-integrity)), rate limits ([AC-772](#154-authentication)), HTTPS ([AC-775](#156-deployment), [AC-776](#156-deployment)), sessions and sign-in ([AC-552](#154-authentication), [AC-781](#154-authentication), [AC-784](#154-authentication)), password changes ([AC-786](#154-authentication)), caller-owned records ([AC-654](#1524-notifications)).
+Cross-cutting security properties. Elsewhere: authentication ([AC-574](#154-authentication)), authorization ([AC-576](#1521-role-scoping)), undefined fields ([AC-516](#1517-data-integrity)), rate limits ([AC-772](#154-authentication)), HTTPS ([AC-775](#156-deployment), [AC-776](#156-deployment)), sessions and sign-in ([AC-552](#154-authentication), [AC-781](#154-authentication), [AC-784](#154-authentication), [AC-838](#154-authentication)), password changes ([AC-786](#154-authentication)), caller-owned records ([AC-654](#1524-notifications)).
 
 - **AC-779** `[crit]`: The system stores a password only as a salted, deliberately slow hash ([ADR-0006](../adr/0006-password-policy-nist-blocklist.md)).
 - **AC-780** `[crit]`: The system writes no submitted password to the operational log.
