@@ -15,7 +15,7 @@
  * push service is out of scope.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock web-push BEFORE importing the dispatcher so the dispatcher's
 // module-level `import webpush from 'web-push'` picks up the mock.
@@ -61,6 +61,9 @@ const payload = {
 describe('WebPushDispatcher', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('does NOT call setVapidDetails on construction (per-call vapidDetails used instead)', () => {
@@ -150,6 +153,26 @@ describe('WebPushDispatcher', () => {
     await expect(dispatcher.send(target, payload)).resolves.toEqual({
       status: 'error',
       error: 'connect ECONNREFUSED',
+    });
+  });
+
+  it('gives up on a push that web-push never settles', async () => {
+    // AC-647: it would block the other devices. web-push does this when the
+    // connection breaks inside the response.
+    vi.useFakeTimers();
+    mockSendNotification.mockReturnValue(new Promise(() => {}));
+
+    const dispatcher = new WebPushDispatcher({
+      publicKey: 'pub',
+      privateKey: 'priv',
+      subject: 'mailto:admin@example.test',
+    });
+
+    const sent = dispatcher.send(target, payload);
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(sent).resolves.toEqual({
+      status: 'error',
+      error: 'no complete answer within 4000 ms',
     });
   });
 

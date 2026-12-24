@@ -38,13 +38,14 @@ import { formatErrorChain } from '../format-error-chain.js';
 const PUSH_TTL_SECONDS = 60;
 
 /**
- * Socket timeout for the outgoing POST to the push service. The
- * per-push budget (5 s) is the ceiling for the entire dispatch
- * pipeline (recipient resolution + transport). A 4 s transport cap
- * leaves room for the surrounding rule + recipient lookup without
- * punching through the budget.
+ * Limit for the POST to the push service: on a silent socket (passed to
+ * web-push) and on the whole call, because web-push never settles when the
+ * connection breaks inside the response. The per-push budget (5 s) is the
+ * ceiling for the entire dispatch pipeline (recipient resolution +
+ * transport). A 4 s transport cap leaves room for the surrounding rule +
+ * recipient lookup without punching through the budget.
  */
-const PUSH_SOCKET_TIMEOUT_MS = 4000;
+const PUSH_TIMEOUT_MS = 4000;
 
 export interface WebPushDispatcherOptions {
   publicKey: string;
@@ -78,10 +79,17 @@ export class WebPushDispatcher implements PushDispatcher {
     };
 
     let statusCode: number | null;
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`no complete answer within ${PUSH_TIMEOUT_MS} ms`)),
+        PUSH_TIMEOUT_MS,
+      );
+    });
     try {
-      const result = await webpush.sendNotification(subscription, JSON.stringify(payload), {
+      const answer = webpush.sendNotification(subscription, JSON.stringify(payload), {
         TTL: PUSH_TTL_SECONDS,
-        timeout: PUSH_SOCKET_TIMEOUT_MS,
+        timeout: PUSH_TIMEOUT_MS,
         // Re-assert vapidDetails per-call so concurrent dispatchers
         // (test harness) cannot race on the module-level state.
         vapidDetails: {
@@ -90,7 +98,7 @@ export class WebPushDispatcher implements PushDispatcher {
           privateKey: this.privateKey,
         },
       });
-      statusCode = result.statusCode;
+      statusCode = (await Promise.race([answer, timedOut])).statusCode;
     } catch (err) {
       if (err instanceof WebPushError) {
         statusCode = err.statusCode;
@@ -98,6 +106,8 @@ export class WebPushDispatcher implements PushDispatcher {
         // Network, timeout, or web-push refusing its input.
         return { status: 'error', error: formatErrorChain(err) };
       }
+    } finally {
+      clearTimeout(timer);
     }
 
     const status = mapStatus(statusCode);
