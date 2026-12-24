@@ -49,7 +49,7 @@ Out of scope: [kickoff § Not Doing](../project/kickoff.md#not-doing).
 
 A project moves one state forward or back at a time. No transition leaves Erledigt; Anfrage has no previous state.
 
-Aging threshold: [AC-461](verification.md#151-workflow-board), [AC-462](verification.md#151-workflow-board). Collapse tier: [AC-470](verification.md#151-workflow-board).
+A project is aged once it has been in its state for the aging threshold, counted in calendar days ([AC-843](verification.md#151-workflow-board), [AC-844](verification.md#151-workflow-board)). Collapse tier: [ui/workflow-views.md §8.2.1](ui/workflow-views.md#821-columns).
 
 ---
 

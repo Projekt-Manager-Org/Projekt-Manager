@@ -44,35 +44,26 @@ What an AC carries and where the rest goes: [index.md § Placement](index.md#pla
 
 States, their order and per-state values: [index.md §3](index.md#3-workflow-states). What the screens show: [ui/workflow-views.md](ui/workflow-views.md).
 
-- **AC-7** `[crit]`: When a user changes a planned date in the detail panel, the system stores it.
-- **AC-11** `[vis]`: Action-state columns are visually distinct from buffer-state columns.
-- **AC-12** `[vis]`: Each state has one color, the same on card dots, calendar bars and the detail panel badge.
-- **AC-44** `[vis]`: When a user clicks a collapsed column, it expands; clicking its header again collapses it.
-- **AC-452** `[vis]`: The board shows one column per workflow state, in [index.md §3](index.md#3-workflow-states) order.
-- **AC-453** `[vis]`: Each project on the board sits in the column of its state.
-- **AC-454** `[vis]`: The board orders each column's cards by entry date, oldest first.
-- **AC-455** `[vis]`: The calendar shows a project with a planned start and end as a bar spanning those dates.
-- **AC-456** `[vis]`: The calendar shows a project with a planned start and no end as a one-day block on its start date.
+- **AC-841** `[crit]`: The board shows every project that is not archived in the column of its state.
 - **AC-839** `[crit]`: If loading the projects fails, the system shows on the board, in the calendar and in Meine Projekte a German error message and `Erneut versuchen`, which reloads them — not an empty view; projects already loaded stay visible.
+- **AC-454** `[crit]`: The board orders each column's cards by entry date, oldest first.
+- **AC-840** `[crit]`: When a user clicks a collapsed column, the system shows its cards.
+- **AC-788** `[crit]`: While the board's columns do not fit its width, the system lets the user scroll horizontally to every column.
+- **AC-847** `[crit]`: When a user clicks a project on the board or in the calendar, the system opens that project.
+- **AC-842** `[crit]`: A card offers a user who may transition projects every transition [index.md §3](index.md#3-workflow-states) allows from its project's state.
 - **AC-457** `[crit]`: When a user clicks a card's forward or backward button, the system asks for confirmation, naming the current and the target state.
 - **AC-458** `[crit]`: When a user confirms a transition, the system stores the target state as the project's state.
 - **AC-459** `[crit]`: If a transition request breaks the transition rule of [index.md §3](index.md#3-workflow-states), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-460** `[vis]`: A card offers the forward and backward buttons only where [index.md §3](index.md#3-workflow-states) allows the transition.
-- **AC-461** `[vis]`: While a project has been in an action or buffer state for at least that state's aging threshold, counted in calendar days, its card shows the entry date in bold.
-- **AC-462** `[vis]`: While a project has been in a buffer state for at least its aging threshold, its card shows "seit X Tagen", X being the days in that state.
-- **AC-463** `[vis]`: While a buffer column holds projects at or past its aging threshold, its header signals them: with their count and the threshold when expanded, with a marker when collapsed.
-- **AC-464** `[vis]`: While projects without planned dates exist, the calendar shows their count.
-- **AC-465** `[vis]`: When a user clicks the calendar's no-dates counter, the system shows the board with only the projects that have no planned dates.
-- **AC-466** `[vis]`: When a user clicks "Filter aufheben", the system removes the no-dates filter.
-- **AC-467** `[vis]`: When a user switches views, the system removes the no-dates filter.
-- **AC-468** `[vis]`: The system shows dates in the configured display format ([`[C]`](architecture.md#122-company-configurable-settings), default DD.MM.YYYY); a range within one calendar year shortens its start to DD.MM.
-- **AC-469** `[vis]`: Calendar weeks start on Monday.
-- **AC-470** `[vis]`: When the board is too narrow for all its columns expanded, the system collapses columns by tier ([index.md §3](index.md#3-workflow-states)), highest tier first.
-- **AC-788** `[vis]`: While the board's columns do not fit its width, the system lets the user scroll horizontally to every column.
-- **AC-471** `[vis]`: When a user clears the planned start in the detail panel while a planned end is set, the system clears both.
-- **AC-472** `[vis]`: When a user opens the Project Detail Page from the detail panel and then navigates back, the system shows the view the panel was opened from.
-- **AC-473** `[vis]`: While the viewport is wider than 768 px, when a user clicks a project on the board or in the calendar, the system opens its detail panel ([ui/workflow-views.md §8.4](ui/workflow-views.md#84-project-detail-panel)).
-- **AC-474** `[vis]`: While the viewport is at most 768 px wide, when a user clicks a project on the board or in the calendar, the system opens its Project Detail Page ([ui/project-detail.md §8.15](ui/project-detail.md#815-project-detail-page)).
+- **AC-843** `[crit]`: While a project has been in an action or buffer state for at least that state's aging threshold, its card shows that it is aged.
+- **AC-844** `[crit]`: While a buffer column holds aged projects, its header shows that it does, whether the column is expanded or collapsed.
+- **AC-455** `[crit]`: The calendar shows a project with a planned start and end as a bar spanning those dates.
+- **AC-456** `[crit]`: The calendar shows a project with a planned start and no end as a one-day block on its start date.
+- **AC-846** `[crit]`: The calendar shows each day under its weekday.
+- **AC-464** `[crit]`: While projects without planned dates exist, the calendar shows their count.
+- **AC-465** `[crit]`: When a user clicks the calendar's no-dates counter, the system shows the board with only the projects that have no planned dates.
+- **AC-466** `[crit]`: When a user clicks "Filter aufheben", the system removes the no-dates filter.
+- **AC-7** `[crit]`: When a user changes a planned date in the detail panel, the system stores it.
+- **AC-845** `[crit]`: The system shows dates in the configured display format ([`[C]`](architecture.md#122-company-configurable-settings), default DD.MM.YYYY).
 
 ### 15.4 Authentication
 
@@ -307,24 +298,16 @@ The preference values: [data-model.md §5.3](data-model.md#53-user-entity). The 
 
 - **AC-116** `[crit]`: When a user changes their own theme preference, the system stores it.
 - **AC-118** `[crit]`: If a submitted theme preference is not one of its values, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-740** `[vis]`: When a user selects a theme in the user menu, the system renders it without a reload.
-- **AC-749** `[vis]`: While the applied theme preference is `light` or `dark`, the system renders that theme regardless of the operating-system color scheme.
-- **AC-112** `[vis]`: While the applied theme preference is `system`, the system follows the operating-system color scheme, including its changes, without a reload.
-- **AC-120** `[vis]`: When a user signs in or the app loads with a valid session, the system applies the user's stored theme preference, whatever this device applied before.
-- **AC-750** `[vis]`: When the app loads, its first frame shows the theme preference this device last applied, or `system` if there is none.
-- **AC-741** `[vis]`: While no user is signed in, the system applies the theme preference this device last applied, or `system` if there is none.
-- **AC-742** `[vis]`: While the dark theme applies, the system renders every screen with dark surfaces.
-- **AC-748** `[vis]`: The system renders text with WCAG AA contrast against its surface — 4.5:1, large text 3:1 — in both themes.
-- **AC-114** `[vis]`: When the brand accent **[C]** changes, the system shows the new value on every accent-using surface — primary actions, links, focus rings, selection highlights, form input indicators — in both themes.
+- **AC-848** `[crit]`: When a user selects a theme in the user menu, the system shows that theme.
+- **AC-120** `[crit]`: When a user signs in or the app loads with a valid session, the system applies the user's stored theme preference, whatever this device applied before.
+- **AC-851** `[crit]`: Every text color meets WCAG AA contrast, 4.5:1, against every surface color it may be placed on, in both themes.
 
 ### 15.20 Branding
 
 The values and the surfaces each one reaches: [architecture.md §12.2](architecture.md#122-company-configurable-settings).
 
-- **AC-743** `[vis]`: The system shows each branding value **[C]** on every surface its catalogue entry names.
-- **AC-744** `[vis]`: The system can be installed as an app, and every icon it declares for the installed app exists.
-- **AC-745** `[vis]`: If the configured logo fails to load in the browser, the header shows what it shows with no logo configured.
-- **AC-746** `[vis]`: When an invoice is rendered while a usable logo is configured, the system draws the logo in the issuer block, fit to the block with its aspect ratio kept and never enlarged.
+- **AC-849** `[crit]`: The system can be installed as an app.
+- **AC-850** `[crit]`: When an invoice is rendered while a usable logo is configured, the system draws the logo on it.
 - **AC-747** `[crit]`: If the configured logo is unusable or cannot be decoded, the system renders the invoice without a logo.
 
 ### 15.21 Role Scoping

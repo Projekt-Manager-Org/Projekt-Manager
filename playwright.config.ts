@@ -179,14 +179,14 @@ const STORAGE_STATE = path.resolve(__dirname, 'e2e/.auth/owner.json');
  * aggregate counts that break if another test inserts rows mid-run.
  *
  * Read-only tests (failure-paths, app-shell, startup,
- * permission-visibility, theming) run in parallel in a separate project
+ * permission-visibility) run in parallel in a separate project
  * that completes before this one starts.
  */
 const MUTATING_TESTS =
   // `activity-dock\.spec` is anchored to the file extension so it matches
   // only the mutating activity-dock spec (AC-833) — NOT `activity-dock-visibility`
   // (AC-638), which is read-only and must stay in the `chromium` project.
-  /kanban-flows|management-flows|import-export-flows|theme-preference|data-exchange|archive-flows|activity-feed|notification-rules|activity-recipient-scope|activity-dock\.spec|push-permission|attachment-upload|papierkorb|daten-jobs|project-lifecycle-multi-user|attachment-lifecycle-multi-user|attachment-zip|realtime-after-fresh-login|session-end-idle|invoices|company-profile|stale-write/;
+  /kanban-flows|management-flows|import-export-flows|data-exchange|archive-flows|activity-feed|notification-rules|activity-recipient-scope|activity-dock\.spec|push-permission|attachment-upload|papierkorb|daten-jobs|project-lifecycle-multi-user|attachment-lifecycle-multi-user|attachment-zip|realtime-after-fresh-login|session-end-idle|invoices|company-profile|stale-write/;
 const ZIP_DOWNLOAD_TESTS = /attachment-zip\.spec\.ts/;
 const DEMO_TESTS = /demo-.*\.spec\.ts/;
 const DEMO_MOBILE_TESTS = /demo-.*\.mobile\.spec\.ts$/;
@@ -402,11 +402,6 @@ export default defineConfig({
       BINARY_AGE_IDENTITY_PATH: E2E_BINARY_IDENTITY_PATH,
       BINARY_AGE_RETIRED_RECIPIENTS: '',
       TAKEOUT_STAGING_DIR: E2E_TAKEOUT_STAGING_DIR,
-      // A configured test logo; demo recordings show the install as
-      // shipped. `TEST_BRANDING_ENV` in `e2e/branding/testBranding.ts`,
-      // spelled out: the root tsconfig checks this file, and the image
-      // build's context has no `e2e/`.
-      PM_E2E_TEST_BRANDING: process.env.PLAYWRIGHT_RUN_DEMO ? '0' : '1',
     },
   },
 });

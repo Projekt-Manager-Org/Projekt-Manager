@@ -1,5 +1,5 @@
 /**
- * Renderer tests — brand logo (AC-746, AC-747) and invoice accent.
+ * Renderer tests — brand logo (AC-850, AC-747) and invoice accent.
  *
  * Route-free, like `invoice-renderer-shape.test.ts`: the renderer is
  * pure-Node, so the branding surface can be pinned without HTTP, DB or
@@ -20,34 +20,19 @@ import sharp from 'sharp';
 import { BRANDING } from '../../config/brandingConfig.js';
 import { DIST_ROOT } from '../staticRoot.js';
 import { InvoiceRenderer } from '../services/InvoiceRenderer.js';
-import { contentStreamText, countEmbeddedImages, drawnLogoSize } from '../../test/pdfInspect.js';
+import { contentStreamText, countEmbeddedImages } from '../../test/pdfInspect.js';
 import { pdfA3Violations } from '../../test/verapdf.js';
 import type { CompanyProfile, Invoice } from '../../domain/invoice.js';
 
 const BRAND_DIR = path.join(DIST_ROOT, 'brand');
 const LOGO_PATH = path.join(BRAND_DIR, 'ac362-logo.png');
-const WIDE_LOGO_PATH = path.join(BRAND_DIR, 'ac362-wide.png');
 const CORRUPT_LOGO_PATH = path.join(BRAND_DIR, 'ac362-corrupt.png');
 const CMYK_LOGO_PATH = path.join(BRAND_DIR, 'ac747-cmyk.jpg');
-const TRANSLUCENT_LOGO_PATH = path.join(BRAND_DIR, 'ac746-translucent.png');
+const TRANSLUCENT_LOGO_PATH = path.join(BRAND_DIR, 'ac693-translucent.png');
 
-/**
- * A real 1x1 PNG — pdf-lib parses it, so the embed path runs for real.
- * Smaller than the logo box on both axes, which is what makes it the
- * never-enlarge fixture.
- */
+/** A real 1x1 PNG — pdf-lib parses it, so the embed path runs for real. */
 const ONE_PIXEL_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64',
-);
-
-/**
- * A real 200x100 PNG — larger than the 140x42pt box on both axes, and
- * non-square, so fit-inside has to pick the tighter ratio (42/100) and
- * a stretch-to-fill would show up as a different width.
- */
-const WIDE_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAIAAABM5OhcAAABG0lEQVR4nO3SQQkAIADAQHvZztC+LeEQ5OAC7LEx14brxvMCvmQsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYiYSwSxiJhLBLGImEsEsYicQCdbsgdbWH2cwAAAABJRU5ErkJggg==',
   'base64',
 );
 
@@ -132,7 +117,6 @@ const invoice: Invoice = {
 beforeAll(async () => {
   mkdirSync(BRAND_DIR, { recursive: true });
   writeFileSync(LOGO_PATH, ONE_PIXEL_PNG);
-  writeFileSync(WIDE_LOGO_PATH, WIDE_PNG);
   writeFileSync(CORRUPT_LOGO_PATH, CORRUPT_PNG);
   const translucent = sharp({
     create: {
@@ -152,40 +136,19 @@ afterEach(() => {
 
 afterAll(() => {
   rmSync(LOGO_PATH, { force: true });
-  rmSync(WIDE_LOGO_PATH, { force: true });
   rmSync(CORRUPT_LOGO_PATH, { force: true });
   rmSync(CMYK_LOGO_PATH, { force: true });
   rmSync(TRANSLUCENT_LOGO_PATH, { force: true });
 });
 
 describe('InvoiceRenderer branding', () => {
-  it('AC-746: embeds the configured logo as an image XObject', async () => {
+  it('AC-850: draws the configured logo', async () => {
     configureLogo('/brand/ac362-logo.png');
 
     const { pdfBytes } = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
 
     expect(await countEmbeddedImages(pdfBytes)).toBe(1);
-  });
-
-  it('AC-746: scales the logo to fit its box, preserving aspect ratio', async () => {
-    configureLogo('/brand/ac362-wide.png');
-
-    const { pdfBytes } = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
-
-    // 200x100 into the 140x42pt box: the height ratio (0.42) is tighter
-    // than the width ratio (0.7), so both axes take 0.42 and the 2:1
-    // aspect survives. A stretch-to-fill would be 140x42.
-    expect(await drawnLogoSize(pdfBytes)).toEqual({ width: 84, height: 42 });
-  });
-
-  it('AC-746: never enlarges a logo past its natural size', async () => {
-    configureLogo('/brand/ac362-logo.png');
-
-    const { pdfBytes } = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
-
-    // 1x1 fits the box many times over; without the upper bound of 1 on
-    // the scale factor it would be blown up to a blurry 42x42 banner.
-    expect(await drawnLogoSize(pdfBytes)).toEqual({ width: 1, height: 1 });
+    expect(await contentStreamText(pdfBytes)).toMatch(/\/Image-\S+ Do/);
   });
 
   it('draws no image when no logo is configured (the default install)', async () => {
@@ -204,7 +167,6 @@ describe('InvoiceRenderer branding', () => {
     // Degraded, not failed: a PDF came back, it just has no logo on it.
     expect(Buffer.from(pdfBytes).subarray(0, 5).toString()).toBe('%PDF-');
     expect(await countEmbeddedImages(pdfBytes)).toBe(0);
-    expect(await drawnLogoSize(pdfBytes)).toBeNull();
   });
 
   it('AC-747: still renders a valid invoice when the asset has a good signature but a corrupt body', async () => {
@@ -231,7 +193,7 @@ describe('InvoiceRenderer branding', () => {
   });
 
   it('AC-693: an invoice with a translucent logo is a PDF/A-3', async () => {
-    configureLogo('/brand/ac746-translucent.png');
+    configureLogo('/brand/ac693-translucent.png');
 
     const { pdfBytes } = await new InvoiceRenderer().render({ invoice, companyProfile: profile });
 

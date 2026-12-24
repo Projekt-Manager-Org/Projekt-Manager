@@ -252,7 +252,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
    *
    * Applied optimistically, reconciled with the server response,
    * reverted on failure. The UI must flip before the round-trip completes
-   * (AC-740). The optimistic leg updates:
+   * (AC-848). The optimistic leg updates:
    *   1. The in-memory `authUser.themePreference`,
    *   2. The localStorage cache (so a reload without a new session
    *      hydration still paints the chosen scheme via the pre-paint

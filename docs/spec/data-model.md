@@ -38,7 +38,7 @@ A person who can sign in. A user changes their own `themePreference` and `pushMu
 | `roles`                  | One or more of the role set **[C]** ([api.md §14.3](api.md#143-authorization-rules))                                                                         |
 | `email`                  | Optional free text, at most 255 characters                                                                                                                   |
 | `active`                 | Default `true`; `false` means deactivated ([AC-555](verification.md#1513-user-management))                                                                   |
-| `themePreference`        | `light`, `dark` or `system`; default `system` ([verification.md §15.19](verification.md#1519-theming))                                                       |
+| `themePreference`        | `light`, `dark` or `system` (follows the operating system); default `system` ([verification.md §15.19](verification.md#1519-theming))                        |
 | `pushMuted`              | Default `false`; mutes push delivery only ([§5.12](#512-push-subscription))                                                                                  |
 | `createdAt`, `updatedAt` | Server time                                                                                                                                                  |
 | `lastLoginAt`            | Time of the last successful login; empty before the first                                                                                                    |
@@ -323,7 +323,7 @@ A bill for a project's work, issued as an e-invoice. A project may have several 
 **Rendered document** — one per issued invoice and Storno:
 
 - A PDF/A-3 with an embedded `factur-x.xml` in the ZUGFeRD EN 16931 (Comfort) profile, CII syntax.
-- Shows the issuer with the brand logo ([AC-746](verification.md#1520-branding)), the recipient, number, issue and performance date, the lines with `quantity` and `unitPrice` unrounded, and the totals. The IBAN when `issuer.iban` is set; `issuer.footerText` at the foot; rules in the profile's accent color ([§5.17](#517-company-profile-entity)).
+- Shows the issuer with the brand logo ([AC-850](verification.md#1520-branding)), the recipient, number, issue and performance date, the lines with `quantity` and `unitPrice` unrounded, and the totals. The IBAN when `issuer.iban` is set; `issuer.footerText` at the foot; rules in the profile's accent color ([§5.17](#517-company-profile-entity)).
 - `standard`: VAT per line and the per-rate breakdown. `reverse_charge`: no VAT, and `Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG.`
 - A Storno names its original's number and issue date — in the text and as the preceding-invoice reference (EN 16931 BT-25, BT-26).
 - XML amounts are signed: as stored for an invoice (type code `380`), negated for a Storno (`381`), lines, per-rate bands and totals alike. A negative unit price renders as a negative quantity at the positive price (EN 16931 BR-27).

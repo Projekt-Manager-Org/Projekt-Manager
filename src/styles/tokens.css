@@ -77,7 +77,7 @@
   --color-surface-muted: var(--color-slate-100);
   --color-surface-sunken: var(--color-slate-200);
   /* Hover fill behind content that keeps its own text colors: unlike
-     sunken, muted, accent and status text stay at AA on it (AC-748). */
+     sunken, muted, accent and status text stay at AA on it (AC-851). */
   --color-surface-hover: var(--color-slate-100);
   --color-surface-inverse: var(--color-slate-800);
   --color-surface-inverse-raised: var(--color-slate-700);
@@ -86,7 +86,7 @@
   /* Text */
   --color-text: var(--color-slate-800);
   --color-text-secondary: var(--color-slate-600);
-  /* Muted and subtle meet WCAG AA (AC-748) on surface-base, -raised and
+  /* Muted and subtle meet WCAG AA (AC-851) on surface-base, -raised and
      -muted — so they share one tone. Text on surface-sunken uses
      text-secondary. */
   --color-text-muted: var(--color-slate-550);
@@ -168,7 +168,7 @@
  * header/footer remain a grounded dark frame distinct from the body.
  */
 [data-theme='dark'] {
-  /* The browser's own controls and scrollbars follow `color-scheme` (AC-742). */
+  /* The browser's own controls and scrollbars follow `color-scheme`. */
   color-scheme: dark;
 
   /* Surface */

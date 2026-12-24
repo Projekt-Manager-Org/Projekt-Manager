@@ -45,7 +45,7 @@ export function applyBranding(): void {
   // composes normally — later <style> tags injected by tests, themes,
   // or build-time substitution can override the brand without fighting
   // inline-style specificity. Property names --brand-accent-light /
-  // --brand-accent-dark are specified by AC-114.
+  // --brand-accent-dark are specified in architecture.md §12.2.
   const css = `:root {
   --brand-accent-light: ${BRANDING.accent.light};
   --brand-accent-dark: ${BRANDING.accent.dark};
