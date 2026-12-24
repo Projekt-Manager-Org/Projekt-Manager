@@ -33,7 +33,8 @@
  *     and the resulting log line is exactly one `info` call with
  *     `event = 'config-feature-manifest'`, a `features` map keyed by
  *     each feature, and per-feature `{ state, reason? }` where every
- *     non-`enabled` state carries a non-empty `reason`.
+ *     non-`enabled` state carries a non-empty `reason`. That the start
+ *     writes it: `production-boot.test.ts`.
  *   - The manifest's reported `state` for a given feature matches what
  *     `featureStatus(env, feature)` returns for the same env — so a
  *     manifest cannot diverge from the wiring it is supposed to mirror.
@@ -442,52 +443,6 @@ describe('formatFeatureManifest produces aligned operator-readable output', () =
         expect(line).toContain(status.reason);
       }
     }
-  });
-});
-
-// ---------------------------------------------------------------------
-// Source-string pin — start.ts must call `emitFeatureManifest(env, ...)`.
-//
-// Same pattern as env.test.ts's call-site pin. start.ts self-invokes on
-// import (it migrates, seeds, listens), so a runtime-import test would
-// boot the whole server. Reading the file as text is the
-// minimum-invasive way to lock the wiring; a regression that drops the
-// emission would still pass the unit tests above (the function itself
-// is unchanged) but would fail this pin.
-// ---------------------------------------------------------------------
-
-describe('AC-230: start.ts wires emitFeatureManifest into the boot path', () => {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const startTs = readFileSync(path.resolve(here, '../start.ts'), 'utf8');
-  // Strip block + line comments before matching so a comment mentioning
-  // emitFeatureManifest does not satisfy the pin.
-  const stripped = startTs.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-
-  it('imports emitFeatureManifest from ./config/features.js', () => {
-    const importPattern =
-      /import\s*\{[^}]*\bemitFeatureManifest\b[^}]*\}\s*from\s*['"]\.\/config\/features\.js['"]/s;
-    expect(stripped).toMatch(importPattern);
-  });
-
-  it('calls emitFeatureManifest with at least one argument', () => {
-    const callPattern = /\bemitFeatureManifest\s*\(\s*\S[^)]*\)/;
-    expect(stripped).toMatch(callPattern);
-  });
-
-  it('calls emitFeatureManifest AFTER env validation (so the env is verified before being reported on)', () => {
-    // A regression where the manifest emission lands before env
-    // validation would log a manifest derived from an unverified env —
-    // misleading state on the same event the manifest is meant to
-    // surface. Pin the order at the source level. Tolerates either
-    // validator entry point — the boot path uses `validateEnvRuntime()`,
-    // but a future refactor that points start.ts at a different
-    // validator should still satisfy the order pin as long as some
-    // `validateEnv*(` call precedes the emit.
-    const validateMatch = stripped.search(/\bvalidateEnv\w*\s*\(/);
-    const emitMatch = stripped.search(/\bemitFeatureManifest\s*\(/);
-    expect(validateMatch, 'validateEnv*() call not found in start.ts').toBeGreaterThanOrEqual(0);
-    expect(emitMatch, 'emitFeatureManifest() call not found in start.ts').toBeGreaterThanOrEqual(0);
-    expect(emitMatch).toBeGreaterThan(validateMatch);
   });
 });
 

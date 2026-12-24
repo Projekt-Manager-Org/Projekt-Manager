@@ -44,7 +44,6 @@ import { setOperationalLogger as setAuditPublisherLogger } from './services/audi
 import { AUDIT_RETENTION } from '../config/auditRetention.js';
 import { ATTACHMENT_CONFIG } from '../config/attachmentConfig.js';
 import { STORAGE_CONFIG } from './config/index.js';
-import { BYTES_PER_GB, THRESHOLD_MONITOR } from '../config/thresholdMonitor.js';
 import { assertBinaryIdentityLoaded } from './storage/binaryIdentity.js';
 import { createStorageClientFromEnv, storageConfigFromEnv } from './storage/fromEnv.js';
 import { assertStorageBucketSafe } from './storage/safety.js';
@@ -99,8 +98,8 @@ async function start(): Promise<void> {
   // Emit the boot-time feature manifest (AC-230) immediately after env
   // validation — operators see a single structured line listing every
   // optional feature's enabled/disabled state with reason. Order is
-  // significant: the test pins emission AFTER validateEnvRuntime() so
-  // the manifest never reports on an unverified env.
+  // significant: after validateEnvRuntime(), so the manifest never
+  // reports on an unverified env.
   // The manifest reports on the env with the dev VAPID defaults applied:
   // push resolves from the same env below, so the two agree.
   const vapidLogger = { info: (m: string) => console.log(m), warn: (m: string) => console.warn(m) };
@@ -341,12 +340,9 @@ async function start(): Promise<void> {
   //
   // An undeclared STORAGE_QUOTA_GB disables the storage half only; the
   // backup half runs regardless, since it needs no capacity figure.
-  const storageQuotaBytes =
-    env.STORAGE_QUOTA_GB === undefined ? null : env.STORAGE_QUOTA_GB * BYTES_PER_GB;
   const thresholdMonitor = startThresholdMonitorScheduler({
     db,
-    intervalMinutes: THRESHOLD_MONITOR.intervalMinutes,
-    quotaBytes: storageQuotaBytes,
+    quotaGb: env.STORAGE_QUOTA_GB,
     logger: {
       info: (ctx, event) => console.log(event, ctx),
       error: (ctx, event) => console.error(event, ctx),

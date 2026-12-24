@@ -5,8 +5,8 @@
  * honor the HTTP statusCode native to a 4xx-class failure rather than
  * collapsing it to 500 SERVER_ERROR. Existing branches (schema-validation
  * 422, 5xx fallback) are exercised here as regression guards. The
- * rate-limit 429 branch is already covered end-to-end in
- * `rate-limit.test.ts` and is not duplicated here (T-SSOT).
+ * 429 answer itself is covered end-to-end in `rate-limit.test.ts`; only
+ * its log level is pinned here.
  *
  * The test builds a routeless app via `buildApp({ db: undefined })` so the
  * global error / not-found handlers are installed without the production
@@ -30,7 +30,7 @@ import {
   installNotFoundHandler,
   installSpaAwareNotFoundHandler,
 } from '../error-handler.js';
-import { notFound, serverError } from '../errors.js';
+import { AppError, notFound, serverError } from '../errors.js';
 import { registerStaticAssets } from '../staticCache.js';
 
 const TINY_BODY_LIMIT = 100;
@@ -176,6 +176,7 @@ describe('AC-769: global error handler 4xx pass-through', () => {
   // ---------------- Existing branches: regression guards ----------------
 
   it('schema-validation rejection still → 422 VALIDATION_ERROR with details', async () => {
+    errorSpy.mockClear();
     const res = await app.inject({
       method: 'POST',
       url: '/test/schema',
@@ -186,6 +187,7 @@ describe('AC-769: global error handler 4xx pass-through', () => {
     expect(body.code).toBe('VALIDATION_ERROR');
     expect(Array.isArray(body.details)).toBe(true);
     expect(body.details.length).toBeGreaterThan(0);
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   // ---------------- 5xx fallback: regression guards ----------------
@@ -226,9 +228,11 @@ describe('AC-769: global error handler 4xx pass-through', () => {
   });
 
   it('any other SQLSTATE still → 500 SERVER_ERROR', async () => {
+    errorSpy.mockClear();
     const res = await app.inject({ method: 'POST', url: '/test/throw-sqlstate/22P02' });
     expect(res.statusCode).toBe(500);
     expect(res.json().code).toBe('SERVER_ERROR');
+    expect(errorSpy).toHaveBeenCalled();
   });
 });
 
@@ -267,6 +271,22 @@ describe('AC-769: an AppError carrying a 5xx logs at the operational error level
     // difference between an operator seeing this failure and not.
     expect(errorLines).toHaveLength(1);
     expect(JSON.parse(errorLines[0]!).code).toBe('SERVER_ERROR');
+  });
+
+  it('any other 5xx AppError is logged too', async () => {
+    const { res, errorLines } = await inject('/down', async () => {
+      throw new AppError('SERVER_ERROR', 'storage down', 503);
+    });
+    expect(res.statusCode).toBe(503);
+    expect(errorLines).toHaveLength(1);
+  });
+
+  it('a rate-limit refusal stays below error level', async () => {
+    const { res, errorLines } = await inject('/slow-down', async () => {
+      throw Object.assign(new Error('limit'), { statusCode: 429 });
+    });
+    expect(res.statusCode).toBe(429);
+    expect(errorLines).toEqual([]);
   });
 
   it('4xx AppError stays below error level — 5xx alerting keeps its meaning', async () => {

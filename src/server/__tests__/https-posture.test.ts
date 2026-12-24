@@ -1,9 +1,9 @@
 /**
  * HTTPS posture headers — HSTS on every application response (AC-776).
  *
- * Boots `buildApp` without a DB, like `csp.test.ts`, and reads the
- * headers of any served path. The cookie half of the posture is in
- * `cookie-secure.test.ts`.
+ * Boots `buildApp` without a DB, like `csp.test.ts`. The event stream
+ * writes its headers itself: `attachments-events-route.test.ts`. The
+ * cookie half of the posture is in `cookie-secure.test.ts`.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,12 +18,24 @@ afterEach(async () => {
 });
 
 describe('AC-776: HSTS', () => {
-  it('tells the browser to use HTTPS only, subdomains included, for 180 days', async () => {
-    app = buildApp({ logger: false });
-    await app.ready();
-    const res = await app.inject({ method: 'GET', url: '/does-not-exist' });
-    const hsts = String(res.headers['strict-transport-security']);
-    expect(hsts).toMatch(/max-age=15552000\b/);
-    expect(hsts).toMatch(/includeSubDomains/);
-  });
+  it.each([
+    ['a success', '/ok', 200],
+    ['a server error', '/boom', 500],
+    ['an unknown URL', '/does-not-exist', 404],
+  ])(
+    'tells the browser on %s to use HTTPS only, subdomains included, for 180 days',
+    async (_what, url, status) => {
+      app = buildApp({ logger: false });
+      app.get('/ok', async () => ({ ok: true }));
+      app.get('/boom', async () => {
+        throw new Error('boom');
+      });
+      await app.ready();
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode).toBe(status);
+      const hsts = String(res.headers['strict-transport-security']);
+      expect(hsts).toMatch(/max-age=15552000\b/);
+      expect(hsts).toMatch(/includeSubDomains/);
+    },
+  );
 });

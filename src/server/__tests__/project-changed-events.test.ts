@@ -385,7 +385,11 @@ describe('every project mutation emits project_changed once, post-commit', () =>
   // project list / detail consumer.
   // -------------------------------------------------------------------
   describe('ProjectCrudService.createProject emits exactly one event', () => {
-    it('a subscribed connection observes one project_changed event after a successful create', async () => {
+    // The browser sends the id, which takes a path of its own.
+    it.each([
+      ['with an id from the client', () => ({ id: crypto.randomUUID() })],
+      ['without an id', () => ({})],
+    ])('AC-833: one project_changed event after a create %s', async (_label, clientId) => {
       const bus = await loadBus();
       const customerId = await seededCustomerIdAny(ownerToken);
 
@@ -396,6 +400,7 @@ describe('every project mutation emits project_changed once, post-commit', () =>
           number: `EVT-${suffix}`,
           title: `Create-event fixture ${suffix}`,
           customerId,
+          ...clientId(),
         });
         expect(res.statusCode).toBe(201);
 

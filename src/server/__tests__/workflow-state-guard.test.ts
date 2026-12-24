@@ -85,7 +85,7 @@ describe('AC-96: start refuses projects in a state the configuration does not kn
   });
 });
 
-// Source-string pin, the pattern of assert-staging-durable.test.ts: start.ts
+// Source-string pin, the pattern of env.test.ts: start.ts
 // self-invokes on import, so the boot wiring is checked as text.
 describe('AC-96: start.ts runs the workflow-state guard before serving', () => {
   const stripped = readFileSync(path.resolve(here, '../start.ts'), 'utf8')

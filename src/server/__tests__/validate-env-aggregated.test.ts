@@ -25,22 +25,12 @@
  *   - All three categories triggered together → still one error,
  *     every offence named.
  *
- *   - Structural pin on `scripts/deploy.sh`: validates env BEFORE
- *     `docker compose up`. The pin rejects two anti-patterns:
- *       * `||`-swallow on the validation step (would silently skip on
- *         failure).
- *       * `&` background-run on the validation step (would race with
- *         the `up` and not gate it).
+ * That the deploy runs this check before it replaces a container:
+ * `scripts/__tests__/deploy.test.sh`, `production-boot.test.ts`.
  */
 
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { validateEnvAggregated } from '../config/env.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, '../../..');
 
 describe('AC-231: validateEnv aggregates ALL invalid schema fields into one error', () => {
   it('names every invalid key in a single thrown error', () => {
@@ -118,82 +108,5 @@ describe('AC-231: validateEnv folds in the production-safety guards in the same 
     expect(message).toContain('PORT');
     expect(message).toContain('TRUSTED_PROXY_CIDRS');
     expect(message).toContain('POSTGRES_PASSWORD');
-  });
-});
-
-// ---------------------------------------------------------------------
-// AC-231 structural half — `scripts/deploy.sh` invokes validateEnv
-// BEFORE bringing the stack up. A check that runs after `docker compose
-// up` cannot prevent the bad config from going live; the assertion
-// orders the validation step before the up.
-// ---------------------------------------------------------------------
-
-describe('AC-231: scripts/deploy.sh runs env validation before docker compose up', () => {
-  const deployScript = readFileSync(path.join(repoRoot, 'scripts/deploy.sh'), 'utf8');
-  // Strip shell comments so a comment line that mentions `docker
-  // compose up` (or similar) does not satisfy a code-only contract
-  // pin. Code-only view is what gets executed at deploy time.
-  const codeLines = deployScript.split('\n').filter((l) => !/^\s*#/.test(l));
-  const code = codeLines.join('\n');
-  // The deploy pre-flight is invoked by name through the bundled CLI
-  // artifact. Pinning on the dist path (not on a function name that
-  // could appear in a comment) makes the test fail loud if the actual
-  // invocation line is removed or renamed without updating both sides.
-  const PREFLIGHT_INVOCATION = /\/dist\/server\/deploy-preflight-cli\.js\b/;
-
-  it('contains a deploy-preflight-cli invocation', () => {
-    expect(code).toMatch(PREFLIGHT_INVOCATION);
-  });
-
-  it('the preflight invocation precedes the `docker compose up` step', () => {
-    const preflightIdx = code.search(PREFLIGHT_INVOCATION);
-    // Profiles come inline (`--profile x`) or from scripts/lib/deploy-compose.sh.
-    const composeUpIdx = code.search(
-      /docker\s+compose\s+(?:(?:--profile\s+\S+|"\$\{DEPLOY_COMPOSE_PROFILES\[@\]\}")\s+)?up\b/,
-    );
-    expect(preflightIdx, 'preflight invocation not found in deploy.sh').toBeGreaterThanOrEqual(0);
-    expect(composeUpIdx, '`docker compose up` not found in deploy.sh').toBeGreaterThanOrEqual(0);
-    expect(
-      preflightIdx,
-      'preflight must run before `docker compose up` so a bad config aborts the deploy before containers are recreated',
-    ).toBeLessThan(composeUpIdx);
-  });
-
-  it('the preflight step is not swallowed by a swallow-pattern `||`', () => {
-    // A `preflight ... || true` (or `|| :` or `|| echo ...`) turns a
-    // non-zero exit into a success, defeating the pre-flight. Patterns
-    // that re-throw the failure (`|| exit 1`, `|| { echo ...; exit 1; }`)
-    // are legitimate — they preserve abort semantics under both `set -e`
-    // and a missing `set -e`. Only the swallow patterns are rejected.
-    const swallow = /\|\|\s*(true|:|echo\b)/;
-    const offendingLines = codeLines.filter((l) => PREFLIGHT_INVOCATION.test(l) && swallow.test(l));
-    expect(
-      offendingLines,
-      `preflight step must not be ||-swallowed:\n${offendingLines.join('\n')}`,
-    ).toEqual([]);
-  });
-
-  it('the preflight step is not run in the background (`&`)', () => {
-    // A trailing `&` would race the validation against `docker compose
-    // up`; the deploy could proceed before validation reports failure.
-    // Tolerate `&&` (logical-AND) but reject a bare `&` at end-of-line.
-    const offendingLines = codeLines.filter(
-      (l) => PREFLIGHT_INVOCATION.test(l) && /(?<!&)&\s*$/.test(l),
-    );
-    expect(
-      offendingLines,
-      `preflight step must not be backgrounded:\n${offendingLines.join('\n')}`,
-    ).toEqual([]);
-  });
-
-  it('the deploy script aborts on first failure (`set -e` or equivalent)', () => {
-    // Without `set -e` (or `set -euo pipefail`), a non-zero exit from
-    // the preflight followed by `docker compose up` on the next line
-    // would proceed past the failure, defeating the pre-flight. Pin
-    // that the script declares fail-fast at the top.
-    const head = deployScript.split('\n').slice(0, 30).join('\n');
-    expect(head, 'deploy.sh must declare `set -e` (or `set -euo pipefail`) near the top').toMatch(
-      /^\s*set\s+-(e|eu|euo|euo\s+pipefail)\b/m,
-    );
   });
 });

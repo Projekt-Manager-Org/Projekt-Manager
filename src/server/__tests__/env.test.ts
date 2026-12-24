@@ -530,6 +530,12 @@ describe('start.ts call-site pins for the startup guards', () => {
     expect(stripped).toMatch(/intervalMinutes\s*:\s*env\.SESSION_CLEANUP_INTERVAL_MINUTES\b/);
   });
 
+  it('AC-663, AC-667: starts the threshold monitor with the declared capacity', () => {
+    expect(stripped).toMatch(
+      /=\s*startThresholdMonitorScheduler\(\{[^}]*\bquotaGb:\s*env\.STORAGE_QUOTA_GB,/,
+    );
+  });
+
   it('start.ts wires startAuditRetentionScheduler to the retention env vars', () => {
     expect(stripped).toMatch(/\bstartAuditRetentionScheduler\s*\(/);
     expect(stripped).toMatch(/\benv\.AUDIT_RETENTION_INTERVAL_MINUTES\b/);
