@@ -150,7 +150,7 @@ Shell `KEY='value'` format; the keys are listed in [secrets.manifest.txt](../../
 
 Layer 1 (required):
 
-- `POSTGRES_PASSWORD` — without `/`, `#`, `?` or `%`, which break the database URL; random base64 often contains `/`
+- `POSTGRES_PASSWORD` — generate with `openssl rand -hex 24`. Never use `/`, `#`, `?` or `%`: they break the database URL.
 - `STORAGE_SECRET_KEY` — the `applicationKey` half of the B2 app key (created via `b2 key create … readFiles,writeFiles,listFiles`; see [object-storage-provisioning.md § App key](object-storage-provisioning.md)). The matching `keyId` is `STORAGE_ACCESS_KEY` in plain `.env`.
 - `CLOUDFLARE_API_TOKEN`
 
@@ -192,6 +192,13 @@ Rollback, then redeploy:
 mv /opt/projekt-manager/secrets.env.age.prev /opt/projekt-manager/secrets.env.age
 ```
 
+`POSTGRES_PASSWORD` needs one more step, also on rollback: Postgres reads it only when it creates its volume. Set the same password in the database, then redeploy right away; until then the running app cannot open new connections:
+
+```bash
+# VPS — asks for the password
+docker exec -it projekt-manager-db-1 psql -U pm -d projekt_manager -c '\password pm'
+```
+
 ### Create secrets.env.age
 
 For the first upload, or after a lost passphrase — `edit-secrets.sh` needs the current file and its passphrase. Write every key of [secrets.manifest.txt](../../secrets.manifest.txt) (sources: [§ Contents](#contents-of-secretsenvage)) into a [working file](index.md#working-file), with `vim --clean -n`, then:
@@ -209,7 +216,7 @@ rm /tmp/secrets.env.age
 ### Passphrase loss recovery
 
 1. Regenerate or re-read each secret from its source:
-   - `POSTGRES_PASSWORD` -- `ALTER USER` from superuser, or re-provision
+   - `POSTGRES_PASSWORD` -- a new one, also set in the database ([§ Rotate a secret](#rotate-a-secret))
    - `STORAGE_SECRET_KEY` -- B2 console: re-issue the app key (`b2 key delete <oldKeyId>` then `b2 key create … readFiles,writeFiles,listFiles`) and capture the new `applicationKey`. See [object-storage-provisioning.md § App key](object-storage-provisioning.md).
    - `CLOUDFLARE_API_TOKEN` -- Cloudflare dashboard, scope **DNS Write + Zone Read** on the managed zone (legacy names: `Zone:DNS:Edit` + `Zone:Zone:Read`). See [dns-setup.md § Cloudflare API token scope](dns-setup.md#cloudflare-api-token-scope).
    - `BACKUP_STORAGE_SECRET_KEY` -- the password-manager entry, or a new key per [backup/rotation.md](backup/rotation.md).
