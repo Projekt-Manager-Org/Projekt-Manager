@@ -86,7 +86,7 @@ describe('WebPushDispatcher', () => {
       subject: 'mailto:admin@example.test',
     });
 
-    await expect(dispatcher.send(target, payload)).resolves.toBe('ok');
+    await expect(dispatcher.send(target, payload)).resolves.toEqual({ status: 'ok' });
   });
 
   it('maps 410 Gone to "gone"', async () => {
@@ -102,7 +102,7 @@ describe('WebPushDispatcher', () => {
       subject: 'mailto:admin@example.test',
     });
 
-    await expect(dispatcher.send(target, payload)).resolves.toBe('gone');
+    await expect(dispatcher.send(target, payload)).resolves.toEqual({ status: 'gone' });
   });
 
   it('maps 404 Not Found to "gone"', async () => {
@@ -116,14 +116,14 @@ describe('WebPushDispatcher', () => {
       subject: 'mailto:admin@example.test',
     });
 
-    await expect(dispatcher.send(target, payload)).resolves.toBe('gone');
+    await expect(dispatcher.send(target, payload)).resolves.toEqual({ status: 'gone' });
   });
 
   it('maps 429 Too Many Requests to "error" (not "gone")', async () => {
     // 429 is transient — the subscription is still valid; callers
     // should not prune it.
     mockSendNotification.mockRejectedValue(
-      new WebPushError('rate limited', 429, {}, 'Too Many Requests', target.endpoint),
+      new WebPushError('rate limited', 429, {}, `slow down: ${target.endpoint}`, target.endpoint),
     );
 
     const dispatcher = new WebPushDispatcher({
@@ -132,7 +132,10 @@ describe('WebPushDispatcher', () => {
       subject: 'mailto:admin@example.test',
     });
 
-    await expect(dispatcher.send(target, payload)).resolves.toBe('error');
+    await expect(dispatcher.send(target, payload)).resolves.toEqual({
+      status: 'error',
+      error: 'push service answered 429',
+    });
   });
 
   it('maps a network failure to "error" without throwing', async () => {
@@ -144,7 +147,10 @@ describe('WebPushDispatcher', () => {
       subject: 'mailto:admin@example.test',
     });
 
-    await expect(dispatcher.send(target, payload)).resolves.toBe('error');
+    await expect(dispatcher.send(target, payload)).resolves.toEqual({
+      status: 'error',
+      error: 'connect ECONNREFUSED',
+    });
   });
 
   it('JSON-serializes the payload and forwards TTL + timeout options', async () => {

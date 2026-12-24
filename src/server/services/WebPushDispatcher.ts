@@ -10,7 +10,8 @@
  * Response mapping (see `PushDispatcher.PushDispatchStatus`):
  *   - 200 / 201 / 202      → `'ok'`
  *   - 404 / 410            → `'gone'` (caller prunes the subscription)
- *   - everything else      → `'error'` (429, 5xx, network, timeout)
+ *   - everything else      → `'error'` with its reason (429, 5xx, network,
+ *                            timeout, a refused VAPID value)
  *
  * `send()` never throws: the publisher's per-recipient loop relies on
  * the dispatcher being infallible so one bad subscription cannot block
@@ -22,8 +23,10 @@ import type {
   PushDispatcher,
   PushDispatchStatus,
   PushPayload,
+  PushSendResult,
   PushSubscriptionTarget,
 } from './PushDispatcher.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 /**
  * TTL in seconds the push service retains the message while the device
@@ -65,7 +68,7 @@ export class WebPushDispatcher implements PushDispatcher {
     // creating a race if two dispatcher instances coexist (e.g. tests).
   }
 
-  async send(target: PushSubscriptionTarget, payload: PushPayload): Promise<PushDispatchStatus> {
+  async send(target: PushSubscriptionTarget, payload: PushPayload): Promise<PushSendResult> {
     const subscription: WebPushSubscription = {
       endpoint: target.endpoint,
       keys: {
@@ -92,13 +95,16 @@ export class WebPushDispatcher implements PushDispatcher {
       if (err instanceof WebPushError) {
         statusCode = err.statusCode;
       } else {
-        // Network / timeout / unexpected — surface as generic error so
-        // the caller records it without pruning the subscription.
-        return 'error';
+        // Network, timeout, or web-push refusing its input.
+        return { status: 'error', error: formatErrorChain(err) };
       }
     }
 
-    return mapStatus(statusCode);
+    const status = mapStatus(statusCode);
+    // Not the answer's body: third-party text that may repeat the endpoint.
+    return status === 'error'
+      ? { status, error: `push service answered ${statusCode}` }
+      : { status };
   }
 }
 

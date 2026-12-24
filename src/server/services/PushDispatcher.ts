@@ -36,11 +36,10 @@ export interface PushSubscriptionTarget {
 
 export type PushDispatchStatus = 'ok' | 'gone' | 'error';
 
-export interface PushDispatchResult {
-  subscriptionId: string;
-  status: PushDispatchStatus;
-  error?: string;
-}
+/** `error` is the reason, for the log: never the endpoint, its keys or the payload. */
+export type PushSendResult = { status: 'ok' | 'gone' } | { status: 'error'; error: string };
+
+export type PushDispatchResult = { subscriptionId: string } & PushSendResult;
 
 /**
  * Transport abstraction. A production implementation calls
@@ -49,7 +48,7 @@ export interface PushDispatchResult {
  * a real browser-side endpoint.
  */
 export interface PushDispatcher {
-  send(target: PushSubscriptionTarget, payload: PushPayload): Promise<PushDispatchStatus>;
+  send(target: PushSubscriptionTarget, payload: PushPayload): Promise<PushSendResult>;
 }
 
 /**
@@ -74,7 +73,7 @@ export interface PushPayload {
 /** No-op dispatcher used in tests and when VAPID keys are absent. */
 export const noopPushDispatcher: PushDispatcher = {
   async send(_target, _payload) {
-    return 'ok';
+    return { status: 'ok' };
   },
 };
 
@@ -83,8 +82,7 @@ export const noopPushDispatcher: PushDispatcher = {
  * the dispatcher to deliver the payload. Dead subscriptions (410/404)
  * are pruned in place.
  *
- * Returns the per-subscription results so the caller (publisher) can
- * log, or a future adapter can resurrect a rate-limited endpoint.
+ * Returns the per-subscription results; the publisher logs the failed ones.
  */
 export async function dispatchToSubscriptions(
   db: Database,
@@ -101,9 +99,9 @@ export async function dispatchToSubscriptions(
 
   for (const row of rows) {
     try {
-      const status = await dispatcher.send(row, payload);
-      results.push({ subscriptionId: row.id, status });
-      if (status === 'gone') deadIds.push(row.id);
+      const result = await dispatcher.send(row, payload);
+      results.push({ subscriptionId: row.id, ...result });
+      if (result.status === 'gone') deadIds.push(row.id);
     } catch (err) {
       const message = formatErrorChain(err);
       results.push({ subscriptionId: row.id, status: 'error', error: message });

@@ -86,6 +86,14 @@ npx web-push generate-vapid-keys --json
 
 Add `VAPID_PRIVATE_KEY=<privateKey>` to `secrets.env.age` (see [manual-deploy.md § Rotate a secret](manual-deploy.md#rotate-a-secret)). Add `VAPID_SUBJECT=mailto:admin@<your-domain>` to the plain `.env` next to `DOMAIN` — it is non-secret. Redeploy. The same probe should then return a real base64url-encoded key, and the subscribe flow lights up.
 
+## Push is enabled, but no message arrives
+
+**First check:** failed pushes; each is logged with its reason:
+
+```bash
+docker compose logs app --no-log-prefix | grep push-failed
+```
+
 ## `source <(age -d …)` hangs or reports `incorrect passphrase` with no prompt
 
 **Symptom:** `source <(age -d secrets.env.age)` either prints the prompt, accepts the passphrase, then hangs indefinitely, OR errors with `age: error: incorrect passphrase` having never shown a prompt at all (observed 2026-05-03 in `scripts/deploy.sh`).
