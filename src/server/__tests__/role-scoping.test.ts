@@ -64,10 +64,12 @@ describe('Worker Read Scoping', () => {
   let bookkeeperToken: string;
   let worker1Token: string;
   let unassignedWorkerToken: string;
-  // Holds `owner` and `worker`, with no assignments: a scoped caller would
-  // see nothing (AC-577).
+  // Holds `worker` and `owner`, with no assignments: a scoped caller would
+  // see nothing (AC-577). `worker` comes first, as for a promoted worker.
   let ownerWorkerToken: string;
   let ownerWorkerId: string;
+  /** Archived, with no one assigned. The seed has no archived project. */
+  let archivedProjectId: string;
 
   // Every unscoped caller shares the same reads (AC-577). One list, so
   // adding or reclassifying a role is a one-line change.
@@ -75,7 +77,7 @@ describe('Worker Read Scoping', () => {
     ['owner', () => ownerToken],
     ['office', () => officeToken],
     ['bookkeeper', () => bookkeeperToken],
-    ['owner + worker', () => ownerWorkerToken],
+    ['worker + owner', () => ownerWorkerToken],
   ] as const;
 
   // Seeded identifiers collected in beforeAll.
@@ -100,7 +102,7 @@ describe('Worker Read Scoping', () => {
     });
     unassignedWorkerToken = unassigned.token;
     const ownerWorker = await createTestUserSession({
-      roles: ['owner', 'worker'],
+      roles: ['worker', 'owner'],
       displayName: 'Owner Worker',
     });
     ownerWorkerToken = ownerWorker.token;
@@ -121,6 +123,24 @@ describe('Worker Read Scoping', () => {
       .customers as { name: string }[];
     allProjectNumbers = ownerProjects.map((p) => p.number).sort();
     allCustomerNames = ownerCustomers.map((c) => c.name).sort();
+
+    const customerId = await customerIdByName(ownerToken, 'Familie Müller');
+    const { db, pool } = createDatabase();
+    try {
+      const [archived] = await db
+        .insert(projects)
+        .values({
+          number: `${year}-ARCHIV`,
+          title: 'Archived, unassigned',
+          status: 'anfrage',
+          customerId,
+          deleted: true,
+        })
+        .returning({ id: projects.id });
+      archivedProjectId = archived!.id;
+    } finally {
+      await pool.end();
+    }
   });
 
   afterAll(async () => {
@@ -141,7 +161,8 @@ describe('Worker Read Scoping', () => {
       expect(body.total).toBe(worker1AssignedNumbers.length);
     });
 
-    // Each filter and the sort by customer build the query differently.
+    // Filters and orders the screens send. The filter by worker:
+    // `projects-filters.test.ts`.
     it.each([
       '',
       `search=${year}-0`,
@@ -250,6 +271,12 @@ describe('Worker Read Scoping', () => {
       // 2024-001 is an "anfrage" project with no worker assignments.
       const id = await projectIdByNumber(ownerToken, `${year}-001`);
       const res = await authGet(worker1Token, `/api/projects/${id}`);
+      expect(res.statusCode).toBe(403);
+      expect(res.json().code).toBe('NOT_PERMITTED');
+    });
+
+    it('AC-767: and for an archived one', async () => {
+      const res = await authGet(worker1Token, `/api/projects/${archivedProjectId}`);
       expect(res.statusCode).toBe(403);
       expect(res.json().code).toBe('NOT_PERMITTED');
     });

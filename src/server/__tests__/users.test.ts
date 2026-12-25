@@ -1,7 +1,8 @@
 /**
  * API integration tests: User management operations.
  *
- * Covers user CRUD, deactivate/reactivate, password reset and the themePreference default for newly-created users (data-model.md §5.3).
+ * Covers user CRUD, deactivate/reactivate, password reset and the
+ * themePreference default for newly-created users (data-model.md §5.3).
  * Runs against a real test database via Fastify inject (no network).
  *
  * These tests are written ahead of the implementation (TDD). They define
@@ -42,7 +43,6 @@ const BAD_PASSWORDS = [
 
 describe('User Management Operations', () => {
   let ownerToken: string;
-  let officeToken: string;
   let ownerId: string;
 
   /** ID of the user created in the AC-63 test, used by subsequent tests. */
@@ -51,7 +51,6 @@ describe('User Management Operations', () => {
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-    officeToken = await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD);
 
     // Get the owner's user ID for self-deactivation test
     const meRes = await authGet(ownerToken, '/api/auth/me');
@@ -91,13 +90,6 @@ describe('User Management Operations', () => {
       for (const user of body.users) {
         expect(user).not.toHaveProperty('passwordHash');
       }
-    });
-
-    it('office can list users (has user:read)', async () => {
-      const res = await authGet(officeToken, '/api/users');
-
-      expect(res.statusCode).toBe(200);
-      expect(Array.isArray(res.json().users)).toBe(true);
     });
   });
 

@@ -122,10 +122,14 @@ describe('Export job', { timeout: 30_000 }, () => {
     return (res.rows as { action: string }[]).map((r) => r.action);
   }
 
-  it('AC-789: no cache stores the downloaded archive', async () => {
-    const res = await download(await readyExport());
-    expect(res.statusCode).toBe(200);
-    expect(res.headers['cache-control']).toBe('no-store');
+  it('AC-789: no cache stores the downloaded archive, whole or in part', async () => {
+    const jobId = await readyExport();
+    const whole = await download(jobId);
+    expect(whole.statusCode).toBe(200);
+    expect(whole.headers['cache-control']).toBe('no-store');
+    const part = await download(jobId, { range: 'bytes=4-' });
+    expect(part.statusCode).toBe(206);
+    expect(part.headers['cache-control']).toBe('no-store');
   });
 
   // A browser resumes an interrupted download only against a strong

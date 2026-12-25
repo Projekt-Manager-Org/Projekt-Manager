@@ -126,7 +126,7 @@ const CALLERS: Record<string, string[]> = {
   // caller misses those gates.
   'no role': [],
   // The second role counts as much as the first.
-  'worker + office': ['worker', 'office'],
+  'worker + owner': ['worker', 'owner'],
 };
 
 /** One stub for all: a GET and its automatic HEAD share a handler. */
