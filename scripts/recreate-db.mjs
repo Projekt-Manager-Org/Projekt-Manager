@@ -1,12 +1,13 @@
 /**
- * Gives each Playwright run a new e2e database (#1441): checkouts with
- * different schemas share it, and nothing of an earlier run is left in it.
+ * Gives each Playwright run and each start of a worktree's dev server a new
+ * database (#1441): checkouts with different schemas share it, and nothing of
+ * an earlier run is left in it.
  *
- * Runs before the servers in `npm run dev:e2e`, not in Playwright's
+ * Runs before the servers start. For e2e that rules out Playwright's
  * `globalSetup`: that runs after they are up, and Fastify migrates the
  * database when it starts.
  *
- * Servers that outlive a killed run still use the database, so a taken port
+ * Servers that outlive a killed start still use the database, so a taken port
  * stops this script before it touches anything. Playwright's own check only
  * notices when Vite and Fastify have both survived.
  */
@@ -15,10 +16,10 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import pg from 'pg';
 
-const E2E_DATABASE_NAME = /^\w+_e2e$/;
+const DISPOSABLE_DATABASE_NAME = /^\w+_(e2e|worktree)$/;
 
 function refuse(reason) {
-  console.error(`Refusing to recreate the e2e database: ${reason}`);
+  console.error(`Refusing to recreate the database: ${reason}`);
   process.exit(1);
 }
 
@@ -38,13 +39,15 @@ const { DATABASE_URL } = process.env;
 if (!URL.canParse(DATABASE_URL)) refuse('DATABASE_URL is not a valid URL');
 const url = new URL(DATABASE_URL);
 const database = url.pathname.slice(1);
-if (!E2E_DATABASE_NAME.test(database)) refuse(`the name "${database}" does not end in _e2e`);
+if (!DISPOSABLE_DATABASE_NAME.test(database)) {
+  refuse(`the name "${database}" ends in neither _e2e nor _worktree`);
+}
 
 for (const variable of ['PORT', 'VITE_DEV_PORT']) {
   const port = Number(process.env[variable]);
   if (!port) refuse(`${variable} is not set`);
   if (!(await isFree(port))) {
-    refuse(`port ${port} is in use, probably by a server of a killed run. Stop it and rerun`);
+    refuse(`port ${port} is taken by a server of a killed start or of another checkout`);
   }
 }
 

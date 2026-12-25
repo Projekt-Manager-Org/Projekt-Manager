@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Sourced, not run. Sandbox checkouts for tests of the checkout scripts
-# (#1377, #1418).
+# (#1377, #1418, #1441).
 #
 # sandbox_env <tmp-root>
 #   Unsets what would override a sandbox's .env, moves $HOME (the dev age key
@@ -8,11 +8,9 @@
 # make_checkout <dir>
 #   A git repository on branch main holding this checkout's working files.
 
-PORT_VARS=(PORT VITE_DEV_PORT DB_HOST_PORT STORAGE_HOST_PORT STORAGE_CONSOLE_HOST_PORT E2E_API_PORT E2E_VITE_PORT)
-
 sandbox_env() {
-  unset "${PORT_VARS[@]}" COMPOSE_FILE COMPOSE_PROJECT_NAME APP_IMAGE_TAG DATABASE_URL STORAGE_ENDPOINT
-  unset VITE_API_PROXY_TARGET BINARY_AGE_IDENTITY_PATH ENV_FILE CHECKOUT_GIT_DIR
+  unset PORT VITE_DEV_PORT COMPOSE_FILE COMPOSE_PROJECT_NAME APP_IMAGE_TAG DATABASE_URL STORAGE_ENDPOINT
+  unset STORAGE_BUCKET STORAGE_KEY_PREFIX VITE_API_PROXY_TARGET BINARY_AGE_IDENTITY_PATH ENV_FILE
   export HOME="$1/home"
   mkdir -p "$HOME" "$1/bin"
   cat >"$1/bin/age-keygen" <<'STUB'

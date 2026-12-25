@@ -1,6 +1,7 @@
 /**
- * `e2e/recreate-db.mjs`, run as `npm run dev:e2e` runs it: every Playwright
- * run gets a new database, and nothing else is ever dropped (#1441).
+ * `scripts/recreate-db.mjs`, run as `npm run dev:e2e` and a worktree's
+ * `npm run dev` run it: each start gets a new database, and no other is ever
+ * dropped (#1441).
  */
 
 import { execFile } from 'node:child_process';
@@ -12,6 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
 // Named so that integration-globalsetup.ts removes them after a killed run.
 const E2E_DB = `projekt_manager_test_${process.pid}_e2e`;
+const WORKTREE_DB = `projekt_manager_test_${process.pid}_worktree`;
 const OTHER_DB = `projekt_manager_test_${process.pid}_dev`;
 
 function urlOf(database: string): string {
@@ -44,14 +46,14 @@ function recreate(env: Record<string, string>): Promise<{ exitCode: number; outp
   return new Promise((resolve) => {
     const child = execFile(
       process.execPath,
-      ['e2e/recreate-db.mjs'],
+      ['scripts/recreate-db.mjs'],
       { cwd: repoRoot, env: { PATH: process.env.PATH ?? '', ...env } },
       (_err, out, err) => resolve({ exitCode: child.exitCode ?? -1, output: `${out}\n${err}` }),
     );
   });
 }
 
-describe('#1441: the database of a Playwright run', { timeout: 30_000 }, () => {
+describe('#1441: the e2e or worktree database', { timeout: 30_000 }, () => {
   let ports: { PORT: string; VITE_DEV_PORT: string };
 
   beforeAll(async () => {
@@ -61,7 +63,7 @@ describe('#1441: the database of a Playwright run', { timeout: 30_000 }, () => {
   });
 
   beforeEach(async () => {
-    for (const database of [E2E_DB, OTHER_DB]) {
+    for (const database of [E2E_DB, WORKTREE_DB, OTHER_DB]) {
       await query('postgres', `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
       await query('postgres', `CREATE DATABASE "${database}"`);
       await query(database, 'CREATE TABLE left_by_another_branch ()');
@@ -69,7 +71,7 @@ describe('#1441: the database of a Playwright run', { timeout: 30_000 }, () => {
   });
 
   afterAll(async () => {
-    for (const database of [E2E_DB, OTHER_DB]) {
+    for (const database of [E2E_DB, WORKTREE_DB, OTHER_DB]) {
       await query('postgres', `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
     }
   });
@@ -85,6 +87,12 @@ describe('#1441: the database of a Playwright run', { timeout: 30_000 }, () => {
     } finally {
       await client.end().catch(() => {});
     }
+  });
+
+  it('is new for the dev server of a worktree', async () => {
+    const { exitCode, output } = await recreate({ ...ports, DATABASE_URL: urlOf(WORKTREE_DB) });
+    expect(exitCode, output).toBe(0);
+    expect(await tablesIn(WORKTREE_DB)).toEqual([]);
   });
 
   it('is created where none exists, as in CI', async () => {
@@ -113,7 +121,7 @@ describe('#1441: the database of a Playwright run', { timeout: 30_000 }, () => {
     },
   );
 
-  it('is never one that is not named as an e2e database', async () => {
+  it('is never one with another name', async () => {
     const { exitCode, output } = await recreate({ ...ports, DATABASE_URL: urlOf(OTHER_DB) });
     expect(exitCode).toBe(1);
     expect(output).toContain(OTHER_DB);

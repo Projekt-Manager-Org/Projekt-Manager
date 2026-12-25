@@ -73,31 +73,10 @@ services:
   db:
     # Built locally, like `app` above: the base `image:` names GHCR.
     build: ./docker/db
-    # Read by scripts/lib/orphan-stacks.sh. One label per stack is enough.
-    labels:
-      projekt-manager.git-dir: ${CHECKOUT_GIT_DIR:-}
     # Loopback only (#838): the seed superuser's password is public, and
     # Docker's published ports bypass ufw. CI fails a dev port off loopback.
-    # DB_HOST_PORT lets a second checkout bind another host port (#1356).
     ports:
-      - '127.0.0.1:${DB_HOST_PORT:-5432}:5432'
-    volumes:
-      # Long-form bind with `create_host_path: false`. The default
-      # daemon behaviour is to silently materialise a missing bind-mount
-      # source as a root-owned directory (dockerd runs as root, the
-      # session as the dev user) — which is exactly how the worktree2
-      # Claude session left an unremovable `init-test-db.sql/` directory
-      # behind: the worktree files were rm'd while the compose stack was
-      # still alive, dockerd re-created the missing source path on its
-      # next mount touch, and the user couldn't clean it up without
-      # sudo. `create_host_path: false` converts that silent footgun
-      # into a loud "source does not exist" error at compose up time.
-      - type: bind
-        source: ./docker/init-test-db.sql
-        target: /docker-entrypoint-initdb.d/create-test-db.sql
-        read_only: true
-        bind:
-          create_host_path: false
+      - '127.0.0.1:5432:5432'
 
   storage:
     # Emulator console (the S3 API port lives in docker-compose.storage-emulator.yml,
@@ -108,9 +87,7 @@ services:
     # on `storage.ports` in docker-compose.storage-emulator.yml. This one is the admin
     # UI, so exposing it off-box is strictly worse than exposing the S3 API.
     ports:
-      # STORAGE_CONSOLE_HOST_PORT lets a second checkout bind another host
-      # port (#1356).
-      - '127.0.0.1:${STORAGE_CONSOLE_HOST_PORT:-9001}:9001'
+      - '127.0.0.1:9001:9001'
 
   caddy:
     # Caddy requires CLOUDFLARE_API_TOKEN for DNS-01 TLS — not available
@@ -120,8 +97,8 @@ services:
     profiles:
       - production
 
-# Drop the base file's pinned subnet in dev so a second checkout's compose
-# network gets its own free subnet (#1356). Production keeps the pin because
+# Drop the base file's pinned subnet in dev, where it could collide with
+# another project's network. Production keeps the pin because
 # TRUSTED_PROXY_CIDRS depends on it; dev has no reverse proxy.
 networks:
   default:
