@@ -11,7 +11,7 @@ For lists of category-specific conventions (spec, docs, code, tests, ARCHITECTUR
 - `age` ≥ 1.4.0, in `/usr/bin`. If apt has an older one, install the release tarball as [install-age.sh](.github/actions/install-age/install-age.sh) does. Required from the first `npm run dev`, by integration/Playwright tests, and by every operator workflow.
 - `python3-boto3` — `sudo apt install python3-boto3`. Required by the integration suite and `scripts/sync-vps-to-dev.sh`.
 - `shellcheck` — `sudo apt install shellcheck`. Required by CI's `lint` job; `.husky/pre-push` warns if missing.
-- `flock` — part of `util-linux`, preinstalled on Linux. Required by full `npm run test` runs and by Playwright.
+- `flock` — part of `util-linux`, preinstalled on Linux. Required by full `npm run test` runs, by Playwright, and by `npm run dev` in a worktree.
 
 ## Tech Stack
 
