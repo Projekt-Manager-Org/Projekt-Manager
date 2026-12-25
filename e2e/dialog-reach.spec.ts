@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
 import { SEED_USERS } from '../src/test/seedAssumptions';
+import { RESTORE_CONFIRMATION_PHRASE } from '../src/config/dataExchangeConfig';
 
 /**
  * AC-857: every dialog can be read and left on a phone, in both orientations.
@@ -12,7 +13,8 @@ import { SEED_USERS } from '../src/test/seedAssumptions';
  * Runs under `chromium-mutating`: it stores a draft invoice, and deletes it.
  */
 
-test.use({ storageState: STORAGE_STATES.owner });
+// The service worker would send requests past `page.route`.
+test.use({ storageState: STORAGE_STATES.owner, serviceWorkers: 'block' });
 
 const LINES = Array.from({ length: 20 }, (_, i) => ({
   description: `Fassade grundieren und streichen, Abschnitt ${i + 1}`,
@@ -24,6 +26,7 @@ const LINES = Array.from({ length: 20 }, (_, i) => ({
 
 let projectId: string;
 let draftId: string;
+let issuedId: string;
 
 test.beforeAll(async ({ request }) => {
   const { data } = await (await request.get('/api/projects?limit=200')).json();
@@ -33,6 +36,8 @@ test.beforeAll(async ({ request }) => {
   });
   expect(res.ok(), await res.text()).toBe(true);
   draftId = (await res.json()).id;
+  const issued = await (await request.get('/api/invoices?status=issued&limit=1')).json();
+  issuedId = issued.data[0].id;
 });
 
 test.afterAll(async ({ request }) => {
@@ -90,14 +95,32 @@ const DIALOGS: {
     last: 'user-delete-button',
   },
   {
-    dialog: 'the import',
+    dialog: 'the Storno with an error',
+    path: () => `/rechnungen/${issuedId}`,
+    open: async (page) => {
+      await press('invoice-detail-cancel-button')(page);
+      await press('invoice-cancel-confirm')(page);
+      await expect(page.getByRole('alert')).toBeVisible();
+    },
+    last: 'invoice-cancel-confirm',
+  },
+  {
+    dialog: 'the import with an error',
     path: () => '/daten',
-    open: (page) =>
-      page.getByTestId('data-import-file-input').setInputFiles({
+    open: async (page) => {
+      // Refused here: a started import would reach the data of the other tests.
+      await page.route('**/api/import-jobs', (route) =>
+        route.request().method() === 'POST' ? route.fulfill({ status: 500 }) : route.continue(),
+      );
+      await page.getByTestId('data-import-file-input').setInputFiles({
         name: 'export.zip',
         mimeType: 'application/zip',
         buffer: Buffer.from('zip'),
-      }),
+      });
+      await page.getByTestId('import-job-phrase-input').fill(RESTORE_CONFIRMATION_PHRASE);
+      await press('import-job-start')(page);
+      await expect(page.getByTestId('import-job-start-error')).toBeVisible();
+    },
     last: 'import-job-start',
   },
 ];
