@@ -134,23 +134,24 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   // Deep-link intent: `?editDraft=:invoiceId` on this route asks the
   // section to open its modal form on that draft. Used by the standalone
   // /rechnungen list to deliver the user straight into the editor for a
-  // draft row (the form lives here, not there). Derived — not pulled
-  // into local state via an effect — so the URL stays the source of
-  // truth: refresh re-opens, browser-back leaves the page cleanly. The
-  // param is stripped on `onClose` so the form doesn't reappear after
-  // the user dismisses it.
+  // draft row (the form lives here, not there). The URL decides whether
+  // the form is open: refresh re-opens, browser-back leaves the page
+  // cleanly. The param is stripped on `onClose` so the form doesn't
+  // reappear after the user dismisses it.
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   const urlEditDraftId = searchParams.get('editDraft');
-  const urlEditDraft = useMemo(() => {
-    if (!urlEditDraftId || !invoices) return null;
-    return (
-      invoices.find(
+  // The draft as the form opened on it: when it is issued or discarded
+  // elsewhere, the form stays open with its input (AC-720).
+  const [urlEditDraft, setUrlEditDraft] = useState<Invoice | null>(null);
+  if ((urlEditDraft?.id ?? null) !== urlEditDraftId) {
+    const draft =
+      invoices?.find(
         (inv) => inv.id === urlEditDraftId && inv.status === 'draft' && !inv.cancellationOf,
-      ) ?? null
-    );
-  }, [urlEditDraftId, invoices]);
+      ) ?? null;
+    if (draft !== urlEditDraft) setUrlEditDraft(draft);
+  }
 
   // The Storno row's display number lookup. Map id -> Invoice so the
   // row can render `Storno zu RE-YYYY-NNNN` even when the original sits
