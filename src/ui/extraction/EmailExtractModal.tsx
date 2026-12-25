@@ -126,6 +126,8 @@ export function EmailExtractModal({ onClose }: Props) {
     () => (matchSearch.trim() ? matchResults : []),
     [matchSearch, matchResults],
   );
+  const matchListOpen = matchDropdownOpen && !inFlight && effectiveMatchResults.length > 0;
+  useEscapeKey(() => setMatchDropdownOpen(false), matchListOpen);
 
   const handleExtract = async () => {
     if (!emailText.trim()) return;
@@ -346,7 +348,7 @@ export function EmailExtractModal({ onClose }: Props) {
                     placeholder={STRINGS.ui.search}
                     data-testid="extract-customer-search"
                   />
-                  {matchDropdownOpen && !inFlight && effectiveMatchResults.length > 0 && (
+                  {matchListOpen && (
                     <>
                       <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
                       <div className={styles.selectDropdown}>

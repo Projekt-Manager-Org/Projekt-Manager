@@ -230,6 +230,23 @@ describe('CustomerManagement — name autocomplete', () => {
   });
 });
 
+describe('CustomerManagement — open name matches', () => {
+  it('Escape closes the list and keeps the form with its input (#1457)', async () => {
+    customerListMock.mockResolvedValue(
+      ok({ customers: [{ id: 'c-1', name: 'Ada Lovelace' } as Customer], total: 1 }),
+    );
+    render(<CustomerManagement />);
+    await userEvent.click(screen.getByTestId('customer-create-button'));
+    await userEvent.type(screen.getByTestId('customer-name-input'), 'Ada');
+    await screen.findByTestId('customer-match-dropdown');
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByTestId('customer-match-dropdown')).not.toBeInTheDocument();
+    expect(screen.getByTestId('customer-name-input')).toHaveValue('Ada');
+  });
+});
+
 describe('AC-757: CustomerManagement — a dialog is locked while its save is in flight', () => {
   it('locks the create form, its name matches included', async () => {
     const create = deferred<CustomerCreateResult>();

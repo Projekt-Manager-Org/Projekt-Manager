@@ -82,6 +82,9 @@ export function ProjectCreateForm({ onClose }: Props) {
 
   useEscapeKey(close);
 
+  const customerListOpen = customerDropdownOpen && !inFlight;
+  useEscapeKey(() => setCustomerDropdownOpen(false), customerListOpen);
+
   return (
     <div className={styles.formOverlay}>
       <form
@@ -142,7 +145,7 @@ export function ProjectCreateForm({ onClose }: Props) {
                 onClick={() => setCustomerDropdownOpen(!customerDropdownOpen)}
                 placeholder={STRINGS.ui.search}
               />
-              {customerDropdownOpen && !inFlight && (
+              {customerListOpen && (
                 <>
                   <MenuBackdrop onClose={() => setCustomerDropdownOpen(false)} />
                   <div className={styles.selectDropdown} data-testid="project-customer-options">

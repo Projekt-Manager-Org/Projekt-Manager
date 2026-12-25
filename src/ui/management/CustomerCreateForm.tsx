@@ -125,6 +125,7 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
 
   const close = whenIdle(onClose);
   useEscapeKey(close);
+  useEscapeKey(() => setMatchDropdownOpen(false), effectiveDropdownOpen);
 
   return (
     <div className={styles.formOverlay}>
