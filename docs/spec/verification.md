@@ -245,7 +245,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-755** `[crit]`: If a user's sign-in or change fails, the system shows a German error message.
 - **AC-821** `[crit]`: The system shows and reads a decimal number in an input field in German notation: a comma is the decimal separator; dots that group the whole part in threes are thousands separators (`12.500`); otherwise a single dot is the decimal separator (`12.50`, `0.125`). A trailing `€` is ignored. Any other text is not a number and is not stored.
 - **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
-- **AC-856** `[crit]`: Unless [AC-757](#1515-navigation-and-interaction) keeps it open, when the user presses Escape, or the close or cancel button of a dialog or side panel, the system closes only the topmost one and stores no form input that was not submitted.
+- **AC-856** `[crit]`: Unless [AC-757](#1515-navigation-and-interaction) keeps it open, when the user presses Escape, the system closes only the topmost open suggestion list, dialog or side panel; when the user presses a close or cancel button, it closes only that button's dialog or side panel. It stores no input that was not submitted, except in a field that saves when the user leaves it: pressing the button leaves it.
 - **AC-857** `[crit]`: While a dialog is open, the user can reach all its content and every button, also on a phone screen in either orientation.
 - **AC-858** `[crit]`: If the user clicks outside a dialog that takes input, the system keeps it open with its input.
 

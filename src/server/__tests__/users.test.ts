@@ -118,30 +118,40 @@ describe('User Management Operations', () => {
   });
 
   it('AC-394: no answer about a user holds the password hash, the activity feed included', async () => {
-    const url = `/api/users/${createdUserId}`;
+    const created = await authPost(ownerToken, '/api/users', {
+      username: 'ac394_user',
+      displayName: 'Hash Test',
+      password: 'SecurePass123!',
+      roles: ['worker'],
+    });
+    const url = `/api/users/${created.json().id}`;
     const stored = await getDb().execute(
-      sql`SELECT password_hash FROM users WHERE id = ${createdUserId}`,
+      sql`SELECT password_hash FROM users WHERE username = 'ac394_user'`,
     );
     const hash = (stored.rows[0] as { password_hash: string }).password_hash;
     const answers = [
-      await authPost(ownerToken, '/api/users', {
-        username: 'ac394_user',
-        displayName: 'Hash Test',
-        password: 'SecurePass123!',
-        roles: ['worker'],
-      }),
+      created,
       await authGet(ownerToken, '/api/users?limit=200'),
       await authGet(ownerToken, url),
-      await authPatch(ownerToken, url, { displayName: 'Test Benutzer' }),
-      await authGet(ownerToken, '/api/audit?limit=100'),
+      await authPatch(ownerToken, url, { displayName: 'Hash Test 2' }),
+      await authPost(ownerToken, `${url}/deactivate`),
+      await authPost(ownerToken, `${url}/reactivate`),
+      await authPost(ownerToken, `${url}/reset-password`, { newPassword: 'SecurePass456!' }),
+      await authDelete(ownerToken, url),
     ];
+    const feed = await authGet(ownerToken, '/api/audit?limit=100');
 
-    expect(answers.map((res) => res.statusCode)).toEqual([201, 200, 200, 200, 200]);
-    // The feed must hold the entries this test is about.
-    expect(answers[4]!.body).toContain('ac394_user');
-    for (const { body } of answers) {
-      // `$argon2…`: the start of every stored hash, whichever user it belongs to.
-      expect(body).not.toContain(hash.slice(0, 8));
+    expect(answers.map((res) => res.statusCode)).toEqual([201, 200, 200, 200, 200, 200, 200, 204]);
+    // One entry per change above.
+    const entries = (feed.json().data as { entityId: string }[]).filter(
+      (e) => e.entityId === created.json().id,
+    );
+    expect(entries).toHaveLength(6);
+    // `$2b$10$`: how every stored hash starts, whichever password it is of.
+    const start = hash.slice(0, hash.lastIndexOf('$') + 1);
+    expect(start.length).toBeGreaterThan(1);
+    for (const { body } of [...answers, feed]) {
+      expect(body).not.toContain(start);
       expect(body).not.toContain('passwordHash');
     }
   });

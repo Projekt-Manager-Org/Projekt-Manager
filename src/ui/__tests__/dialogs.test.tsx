@@ -1,5 +1,5 @@
 /**
- * What every dialog and the project side panel share: closing (AC-856), a click
+ * What the dialogs and the project side panel share: closing (AC-856), a click
  * outside (AC-858), and the message of a failed save (AC-755).
  *
  * <App /> with the real stores and API client; only `fetch` is stubbed. A new
@@ -13,6 +13,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Role } from '@/config/permissions';
+import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import { STRINGS } from '@/config/strings';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useUIStore } from '@/state/uiStore';
@@ -32,6 +33,10 @@ interface Dialog {
   /** The test ID of an element inside: the text field to type into, if it has one. */
   inside: string;
   takesText?: boolean;
+  /** Changes a value of a dialog without a text field. */
+  change?: () => Promise<void>;
+  /** The test ID of an element of the dialog beneath, which stays open. */
+  beneath?: string;
   /** Fills in what a save needs and saves. */
   save?: () => Promise<void>;
 }
@@ -74,6 +79,7 @@ const DIALOGS: Dialog[] = [
     },
     inside: 'user-reset-pw-input',
     takesText: true,
+    beneath: 'user-delete-button',
   },
   {
     dialog: 'confirmation',
@@ -84,6 +90,7 @@ const DIALOGS: Dialog[] = [
       await click('user-deactivate-button');
     },
     inside: 'confirm-cancel',
+    beneath: 'user-delete-button',
   },
   {
     dialog: 'project create form',
@@ -132,14 +139,19 @@ const DIALOGS: Dialog[] = [
     path: '/benachrichtigungen',
     open: () => click('notification-rule-edit-button'),
     inside: 'notification-rule-event-select',
+    change: () => click('notification-rule-enabled-toggle'),
     save: () => click('notification-rule-submit'),
   },
   {
     dialog: 'site address form',
     role: 'office',
     path: '/projects/geplant',
-    open: () => click('project-detail-site-address-edit'),
-    inside: 'project-site-save',
+    open: async () => {
+      await click('project-detail-site-address-edit');
+      await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
+    },
+    inside: 'project-site-street-input',
+    takesText: true,
   },
   {
     dialog: 'password change',
@@ -209,6 +221,22 @@ const DIALOGS: Dialog[] = [
     save: () => click('export-job-start'),
   },
   {
+    dialog: 'import',
+    role: 'owner',
+    path: '/daten',
+    open: async () =>
+      userEvent.upload(
+        await screen.findByTestId('data-import-file-input'),
+        new File(['zip'], 'export.zip', { type: 'application/zip' }),
+      ),
+    inside: 'import-job-phrase-input',
+    takesText: true,
+    save: async () => {
+      await type('import-job-phrase-input', RESTORE_CONFIRMATION_PHRASE);
+      await click('import-job-start');
+    },
+  },
+  {
     dialog: 'project side panel',
     role: 'office',
     path: '/kanban',
@@ -229,6 +257,11 @@ async function show({ role, path, open, inside }: Dialog): Promise<HTMLElement> 
   return screen.findByTestId(inside);
 }
 
+async function enter({ takesText, change }: Dialog, inside: HTMLElement): Promise<void> {
+  if (takesText) await userEvent.type(inside, 'x');
+  await change?.();
+}
+
 /** The dialog's own box: the ancestor that holds the close or cancel button. */
 function closeButton(element: HTMLElement): HTMLElement {
   for (let box = element.parentElement; box; box = box.parentElement) {
@@ -247,22 +280,48 @@ describe.each([
   it.each(DIALOGS)('$dialog', async (row) => {
     const changes = stubServer();
     const inside = await show(row);
-    if (row.takesText) await userEvent.type(inside, 'x');
+    await enter(row, inside);
 
     await close(inside);
 
     await waitFor(() => expect(inside).not.toBeInTheDocument());
+    if (row.beneath) expect(screen.getByTestId(row.beneath)).toBeInTheDocument();
+    expect(changes).toEqual([]);
+  });
+});
+
+// The close button saves such a field, because the user leaves it.
+describe('AC-856: Escape stores nothing typed into a field that saves when left', () => {
+  it.each([
+    { dialog: 'user panel', field: 'user-panel-displayname-input', value: 'Tippfehler' },
+    { dialog: 'project side panel', field: 'detail-date-start', value: '2026-05-05' },
+  ])('$dialog', async ({ dialog, field, value }) => {
+    const changes = stubServer();
+    await show(DIALOGS.find((row) => row.dialog === dialog)!);
+    const input = screen.getByTestId(field);
+    input.focus();
+    fireEvent.change(input, { target: { value } });
+
+    await userEvent.keyboard('{Escape}');
+
+    await waitFor(() => expect(input).not.toBeInTheDocument());
     expect(changes).toEqual([]);
   });
 });
 
 describe('AC-858: a click outside a dialog that takes input keeps it open with its input', () => {
-  it.each(DIALOGS.filter((d) => d.takesText))('$dialog', async (row) => {
+  it.each(DIALOGS.filter((d) => d.takesText || d.change))('$dialog', async (row) => {
     stubServer();
     const inside = await show(row);
-    await userEvent.type(inside, 'x');
-    const { value } = inside as HTMLInputElement;
     const form = inside.closest('form, [role="dialog"]')!;
+    const values = () =>
+      [...form.querySelectorAll<HTMLInputElement>('input, select, textarea')].map((field) =>
+        field.type === 'checkbox' ? field.checked : field.value,
+      );
+    const untouched = values();
+    await enter(row, inside);
+    const entered = values();
+    expect(entered).not.toEqual(untouched);
 
     // Some forms have a panel between them and the overlay: click each.
     for (let el = form.parentElement; el && el !== document.body; el = el.parentElement) {
@@ -272,7 +331,7 @@ describe('AC-858: a click outside a dialog that takes input keeps it open with i
     }
 
     expect(inside).toBeInTheDocument();
-    expect(inside).toHaveValue(value);
+    expect(values()).toEqual(entered);
   });
 });
 

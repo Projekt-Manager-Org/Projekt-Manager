@@ -548,23 +548,37 @@ describe('CustomerManagement — stale write', () => {
       category: 'server_error',
       sessionExpired: false,
     });
-    customerGetMock.mockResolvedValue(
-      ok({ ...stored, ustId: 'DE222222222', notes: 'Neu', version: 2 }),
-    );
+    const fresh = {
+      ...stored,
+      name: 'Ada Neu',
+      phone: '0222-3333',
+      email: 'neu@example.de',
+      address: { street: 'Neue Str. 2', zip: '50667', city: 'Köln' },
+      ustId: 'DE222222222',
+      notes: 'Neu',
+      version: 2,
+    };
+    customerGetMock.mockResolvedValue(ok(fresh));
 
     render(<CustomerManagement />);
     await userEvent.click(await screen.findByText('Ada'));
     // A live refresh behind the open form brings the other user's change.
-    customerListMock.mockResolvedValue(
-      ok({ customers: [{ ...stored, notes: 'Neu', version: 2 }], total: 1 }),
-    );
+    customerListMock.mockResolvedValue(ok({ customers: [fresh], total: 1 }));
     await act(async () => useCustomerStore.getState().fetchCustomers());
     await userEvent.click(screen.getByTestId('customer-save'));
 
     await waitFor(() =>
       expect(screen.getByTestId('customer-ustid-input')).toHaveValue('DE222222222'),
     );
-    expect(screen.getByTestId('customer-notes-input')).toHaveValue('Neu');
+    const fields = screen.getByTestId('customer-save').closest('form')!;
+    const values = [...fields.querySelectorAll<HTMLInputElement>('input, textarea')].map(
+      (field) => field.value,
+    );
+    expect(values.sort()).toEqual(
+      [fresh.name, fresh.phone, fresh.email, ...Object.values(fresh.address)]
+        .concat(fresh.ustId, fresh.notes)
+        .sort(),
+    );
     expect(screen.getByText('Veraltet')).toBeInTheDocument();
     const sentVersions = () =>
       vi.mocked(customerApi.update).mock.calls.map(([, version]) => version);

@@ -3,9 +3,9 @@ import { STORAGE_STATES } from './storage-states';
 
 /**
  * AC-857: every dialog can be read and left on a phone, in both orientations.
- * The dialogs with the most content, at least one per stylesheet that lays a
- * dialog out. Reachable = its top and its last button can be scrolled fully
- * into view.
+ * The dialogs with the most content. Reachable = the wheel brings its top and
+ * its last button fully into view; `scrollIntoView` would also move content no
+ * finger can.
  *
  * Runs under `chromium-mutating`: it stores a draft invoice, and deletes it.
  */
@@ -102,9 +102,14 @@ for (const viewport of [
           .getByRole('heading')
           .first();
 
-        for (const part of [button, top]) {
-          await part.scrollIntoViewIfNeeded();
-          await expect(part).toBeInViewport({ ratio: 1 });
+        await expect(top).toBeVisible();
+        await page.mouse.move(viewport.width / 2, viewport.height / 2);
+        for (const [part, distance] of [[button, 5000] as const, [top, -5000] as const]) {
+          // A list inside the dialog scrolls first, so more than one turn.
+          await expect(async () => {
+            await page.mouse.wheel(0, distance);
+            await expect(part).toBeInViewport({ ratio: 1, timeout: 300 });
+          }).toPass({ timeout: 5000 });
         }
       });
     }

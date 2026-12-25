@@ -1,6 +1,6 @@
 /**
- * The user list: who is deactivated (AC-854), and what its panel's `Löschen`
- * does and shows (AC-559, AC-560). <App /> with only `fetch` stubbed.
+ * The user list: who is deactivated (AC-854), and what its panel sends: an edit
+ * (AC-553), a password reset (AC-556), `Löschen` (AC-559, AC-560). <App /> with only `fetch` stubbed.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -13,12 +13,41 @@ afterEach(() => vi.unstubAllGlobals());
 const row = async (name: string) =>
   (await screen.findByRole('cell', { name })).closest<HTMLElement>('tr')!;
 
+/** The body of the last request. */
+const lastBody = () => JSON.parse(vi.mocked(fetch).mock.lastCall![1]!.body as string) as unknown;
+
 it('AC-854: marks each deactivated user as deactivated, and no active one', async () => {
   stubServer();
   openAs('owner', '/users');
 
   expect(await row('Name inaktiv')).toHaveTextContent('Deaktiviert');
   expect(await row('Name aktiv')).not.toHaveTextContent('Deaktiviert');
+});
+
+it('AC-553: an edited display name is sent', async () => {
+  const changes = stubServer();
+  openAs('owner', '/users');
+  await userEvent.click(await row('Name aktiv'));
+
+  await userEvent.type(screen.getByTestId('user-panel-displayname-input'), ' neu');
+  await userEvent.tab();
+
+  expect(changes).toEqual(['PATCH /api/users/aktiv']);
+  expect(lastBody()).toEqual({ displayName: 'Name aktiv neu' });
+});
+
+it('AC-556: a password reset sends the typed password', async () => {
+  const changes = stubServer();
+  openAs('owner', '/users');
+  await userEvent.click(await row('Name aktiv'));
+  await userEvent.click(screen.getByTestId('user-reset-pw-button'));
+
+  await userEvent.type(screen.getByTestId('user-reset-pw-input'), ' Lange Passphrase ');
+  await userEvent.type(screen.getByTestId('user-reset-pw-confirm'), ' Lange Passphrase ');
+  await userEvent.click(screen.getByTestId('user-reset-pw-submit'));
+
+  expect(changes).toEqual(['POST /api/users/aktiv/reset-password']);
+  expect(lastBody()).toEqual({ newPassword: ' Lange Passphrase ' });
 });
 
 describe('deleting a user', () => {

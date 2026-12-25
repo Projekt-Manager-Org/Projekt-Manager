@@ -33,13 +33,17 @@ async function tapView(page: Page, view: string): Promise<void> {
   await ((await tab.count()) ? tab.click() : clickView(page, view as NavViewKey));
 }
 
-test('AC-853: the header opens every view', async ({ page }) => {
-  await page.goto('/kanban');
-  for (const [view, content] of OWNER_VIEWS) {
-    await clickView(page, view);
-    await expect(page.getByTestId(content)).toBeVisible();
-  }
-});
+// 769 px: the first width without the tab bar.
+for (const width of [769, 1920]) {
+  test(`AC-853: at ${width} px the header opens every view`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1024 });
+    await page.goto('/kanban');
+    for (const [view, content] of OWNER_VIEWS) {
+      await clickView(page, view);
+      await expect(page.getByTestId(content)).toBeVisible();
+    }
+  });
+}
 
 test.describe('at most 768 px wide', () => {
   test.use({ viewport: { width: 768, height: 1024 } });

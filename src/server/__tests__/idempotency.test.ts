@@ -226,8 +226,12 @@ describe('Idempotent create with client-supplied id', () => {
     it.each([
       ['name', { name: 'Different Name' }],
       ['phone', { phone: '0333-4444' }],
+      ['phone (none)', { phone: null }],
       ['email', { email: 'anders@example.de' }],
       ['notes', { notes: 'Andere Notiz' }],
+      ['notes (none)', { notes: null }],
+      ['email (none)', { email: null }],
+      ['ZIP', { address: { street: 'A', zip: '54321', city: 'X' } }],
       ['street', { address: { street: 'B', zip: '12345', city: 'X' } }],
       ['city', { address: { street: 'A', zip: '12345', city: 'Y' } }],
       ['address (none)', { address: null }],
@@ -297,9 +301,18 @@ describe('Idempotent create with client-supplied id', () => {
       ['title', () => ({ title: 'Different Title' })],
       ['customer', () => ({ customerId: otherCustomerId })],
       [
-        'site address',
+        'site street',
         () => ({ siteAddress: { street: 'Baustellenweg 4', zip: '50667', city: 'Köln' } }),
       ],
+      [
+        'site ZIP',
+        () => ({ siteAddress: { street: 'Baustellenweg 3', zip: '50668', city: 'Köln' } }),
+      ],
+      [
+        'site city',
+        () => ({ siteAddress: { street: 'Baustellenweg 3', zip: '50667', city: 'Bonn' } }),
+      ],
+      ['site address (none)', () => ({ siteAddress: null })],
       ['plannedStart', () => ({ plannedStart: '2026-07-02' })],
       ['plannedEnd', () => ({ plannedEnd: '2026-07-15' })],
       ['worker', () => ({ assignedWorkerIds: [w2] })],
@@ -307,6 +320,7 @@ describe('Idempotent create with client-supplied id', () => {
       ['worker list (omitted)', () => ({ assignedWorkerIds: undefined })],
       ['estimatedValue', () => ({ estimatedValue: 1234.51 })],
       ['notes', () => ({ notes: 'Andere Notiz' })],
+      ['notes (none)', () => ({ notes: null })],
     ])(
       'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the project',
       async (_field, change) => {

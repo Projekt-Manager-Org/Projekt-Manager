@@ -421,9 +421,9 @@ describe('AC-567: references to a deleted user', () => {
 });
 
 // ---------------------------------------------------------------
-// AC-99: a create that fails part-way
+// AC-99: a project create or edit that fails part-way
 // ---------------------------------------------------------------
-describe('AC-99: a create that fails part-way', () => {
+describe('AC-99: a project create or edit that fails part-way', () => {
   let token: string;
 
   beforeAll(async () => {
@@ -462,6 +462,27 @@ describe('AC-99: a create that fails part-way', () => {
       .json()
       .data.find((p: Record<string, unknown>) => p.number === 'ATOMIC-FAIL-01');
     expect(orphan).toBeUndefined();
+  });
+
+  it('AC-99: a project edit whose worker assignment fails changes nothing', async () => {
+    const list = (await authGet(token, '/api/projects')).json().data as { id: string }[];
+    const url = `/api/projects/${list[0]!.id}`;
+    const before = (await authGet(token, url)).json();
+    const { userId: workerId } = await createTestUserSession({ roles: ['worker'] });
+    const restore = await failProjectWorkerInsertsFor(workerId);
+
+    let res;
+    try {
+      res = await authPatch(token, url, {
+        title: 'should not persist',
+        assignedWorkerIds: [workerId],
+      });
+    } finally {
+      await restore();
+    }
+
+    expect(res.statusCode).toBe(500);
+    expect((await authGet(token, url)).json()).toEqual(before);
   });
 });
 

@@ -74,7 +74,7 @@ Fields: username, display name, password with confirmation, roles (multi-select 
 
 ### 8.10.3 User Panel
 
-Shows the username, the status and, for editing, the display name, roles and email ([AC-553](../verification.md#1513-user-management)). Each saves on its own, outside a dialog ([AC-754](../verification.md#1515-navigation-and-interaction)). Actions:
+Shows the username and the status. Display name, roles and email can be edited ([AC-553](../verification.md#1513-user-management)); each of these saves on its own, outside a dialog ([AC-754](../verification.md#1515-navigation-and-interaction)). Actions:
 
 - **Passwort zurücksetzen** — dialog: new password with confirmation; no submission until both match.
 - **Deaktivieren / Reaktivieren** — confirmation dialog.

@@ -1053,7 +1053,13 @@ describe('InvoiceSection — stale draft', () => {
     const current = makeDraft({
       version: 2,
       taxMode: 'reverse_charge',
-      lines: [line('Lack', 200)],
+      performanceDate: '2026-02-03',
+      recipient: {
+        name: 'Neue GmbH',
+        address: { street: 'Neue Str. 2', zip: '50667', city: 'Köln' },
+        ustId: 'DE222222222',
+      },
+      lines: [{ ...line('Lack', 200), quantity: 7, unit: 'Stück' }],
     });
     listByProjectMock.mockResolvedValue({ ok: true, data: { data: [opened], total: 1 } });
     vi.mocked(invoicesApi.updateDraft).mockReset();
@@ -1075,9 +1081,15 @@ describe('InvoiceSection — stale draft', () => {
     await userEvent.click(screen.getByTestId('invoice-form-save'));
 
     expect(await screen.findByText('Inzwischen geändert.')).toBeInTheDocument();
-    expect(screen.getByTestId('invoice-line-description-input')).toHaveValue('Lack');
-    expect(screen.getByTestId('invoice-line-unit-price-input')).toHaveValue('200');
-    expect(screen.getByTestId('invoice-tax-mode-select')).toHaveValue('reverse_charge');
+    const values = [
+      ...screen.getByTestId('invoice-form').querySelectorAll<HTMLInputElement>('input, select'),
+    ].map((field) => field.value);
+    expect(values).toEqual(
+      expect.arrayContaining([
+        ...['Neue GmbH', 'Neue Str. 2', '50667', 'Köln', 'DE222222222', '2026-02-03'],
+        ...['Lack', '7', 'Stück', '200', 'reverse_charge'],
+      ]),
+    );
     const sentVersions = () =>
       vi.mocked(invoicesApi.updateDraft).mock.calls.map(([, version]) => version);
     expect(sentVersions()).toEqual([1]);
