@@ -221,6 +221,19 @@ describe('AC-757: ProjectManagement — the create form is locked while its crea
   });
 });
 
+describe('ProjectManagement — customer field of the create form', () => {
+  it('Enter does not create the project (#1456)', async () => {
+    await openFilledCreateForm();
+
+    await userEvent.type(
+      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
+      '{Enter}',
+    );
+
+    expect(projectCreateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('ProjectManagement — open customer list of the create form', () => {
   it('Escape closes the list and keeps the form with its input (#1457)', async () => {
     await openFilledCreateForm();
