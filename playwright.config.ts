@@ -15,36 +15,34 @@ const __dirname = path.dirname(__filename);
 // ports, DATABASE_URL) then beat the file values because `webServer.env`
 // is merged on top of process.env.
 //
-// `dev:e2e:server` (see package.json) intentionally skips Node's
-// `--env-file-if-exists=.env` — otherwise Node would re-read the file
-// in the child process and clobber the override values (Node's
-// `--env-file` semantics: file wins over environment).
+// `dev:e2e:server` (see package.json) needs no `--env-file-if-exists=.env`:
+// it inherits all of this.
 try {
   process.loadEnvFile(path.resolve(__dirname, '.env'));
 } catch {
   // .env missing — rely on the ambient environment.
 }
 
-// E2E host ports. Defaults keep the suite off `npm run dev`'s ports
-// (3000/5173); `.env` overrides them, one port block per checkout (#1356).
-const E2E_VITE_PORT = Number(process.env.E2E_VITE_PORT) || 5174;
-const E2E_API_PORT = Number(process.env.E2E_API_PORT) || 3100;
+// E2E host ports: not those of `npm run dev`, in the main checkout
+// (3000/5173) or a worktree (3010/5183), so both can keep running.
+// `dev:e2e:client` bypasses Vite's lock for the same reason: it allows one
+// dev server per checkout, whatever the port.
+const E2E_VITE_PORT = 5174;
+const E2E_API_PORT = 3100;
 // Longer than any queue of real runs; a forgotten `--ui` gets this far.
 const QUEUE_TIMEOUT_MS = 60 * 60_000;
 const E2E_BASE_URL = `http://localhost:${E2E_VITE_PORT}`;
-const E2E_DB_HOST_PORT = process.env.DB_HOST_PORT || '5432';
 
 // The Playwright process itself needs DATABASE_URL pointed at the
 // isolated E2E database — auth.setup.ts opens a direct DB handle
 // (createDatabase → process.env.DATABASE_URL) to run
 // `seed(force: true)`. Without this override, the setup would
 // truncate-and-reseed the developer's main `projekt_manager` DB,
-// defeating the whole point of the isolation. The default port follows
-// DB_HOST_PORT (the dev compose host bind) so a second checkout targets its
-// own Postgres; E2E_DATABASE_URL still overrides the whole URL.
+// defeating the whole point of the isolation. E2E_DATABASE_URL overrides
+// the whole URL.
 const E2E_DATABASE_URL =
   process.env.E2E_DATABASE_URL ||
-  `postgresql://pm:${process.env.POSTGRES_PASSWORD || 'changeme'}@localhost:${E2E_DB_HOST_PORT}/projekt_manager_e2e`;
+  `postgresql://pm:${process.env.POSTGRES_PASSWORD || 'changeme'}@localhost:5432/projekt_manager_e2e`;
 process.env.DATABASE_URL = E2E_DATABASE_URL;
 
 // Same isolation argument for the object store: the Playwright process
@@ -368,7 +366,7 @@ export default defineConfig({
    * against the same database — race conditions there surfaced as
    * sporadic visible-data drift and login failures.
    *
-   * `dev:e2e` recreates that database first (`e2e/recreate-db.mjs`); the
+   * `dev:e2e` recreates that database first (`scripts/recreate-db.mjs`); the
    * backend migrates it when it starts, and auth.setup seeds it.
    *
    * `reuseExistingServer: false` means the devex cost is one vite +
@@ -403,10 +401,6 @@ export default defineConfig({
       // that a slow disk + canvas install could push us past it.
       timeout: 120_000,
       env: {
-        // Fastify defaults to 3000 and vite to 5173 in `npm run dev`; the
-        // e2e ports default to 3100/5174 (override with E2E_API_PORT /
-        // E2E_VITE_PORT in .env) so a long-running `npm run dev` can keep
-        // running alongside `npx playwright test`.
         PORT: String(E2E_API_PORT),
         VITE_DEV_PORT: String(E2E_VITE_PORT),
         VITE_API_PROXY_TARGET: `http://localhost:${E2E_API_PORT}`,

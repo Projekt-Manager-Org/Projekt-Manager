@@ -199,8 +199,7 @@ if ! [[ "$DEV_INVOICE_LOCK_DAYS" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 # Endpoint and root credentials from this checkout's running storage
-# container: STORAGE_ENDPOINT in .env, left behind a changed
-# STORAGE_HOST_PORT, names another checkout's bucket (#1359).
+# container, not from .env, which may name another one (#1359).
 LOCAL_STORAGE_ENDPOINT="http://$(docker compose port storage 9000)"
 LOCAL_EMULATOR_USER=$(docker exec "${LOCAL_PROJECT}-storage-1" printenv MINIO_ROOT_USER)
 LOCAL_EMULATOR_PASS=$(docker exec "${LOCAL_PROJECT}-storage-1" printenv MINIO_ROOT_PASSWORD)

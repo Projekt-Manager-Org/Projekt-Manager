@@ -24,7 +24,7 @@ services:
       # The browser hits the host-published port below; the app signs
       # presigned URLs against this so they are reachable from outside
       # the compose network.
-      STORAGE_PUBLIC_ENDPOINT: http://localhost:${STORAGE_HOST_PORT:-9000}
+      STORAGE_PUBLIC_ENDPOINT: http://localhost:9000
       # MinIO accepts any region; us-east-1 is the SDK default.
       STORAGE_REGION: us-east-1
     depends_on:
@@ -53,11 +53,10 @@ services:
       #
       # Loopback, NOT 0.0.0.0: dev credentials are public (`.env.example`,
       # CI workflows), so nothing beyond this host should reach the port.
-      # Costs nothing: every host-side consumer already uses `localhost:9000`;
-      # STORAGE_HOST_PORT lets a second checkout bind another host port (#1356).
+      # Costs nothing: every host-side consumer already uses `localhost:9000`.
       # Cross-machine dev needs `STORAGE_PUBLIC_ENDPOINT` retargeted anyway —
       # override the bind here in that case, and accept the exposure.
-      - '127.0.0.1:${STORAGE_HOST_PORT:-9000}:9000'
+      - '127.0.0.1:9000:9000'
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
@@ -78,9 +77,8 @@ services:
     entrypoint: /bin/sh
     command: /init-storage.sh
     volumes:
-      # Long-form bind with `create_host_path: false` — same pattern
-      # as docker-compose.dev.yml's `db.volumes` (avoid silent root-
-      # owned auto-creation of a missing source).
+      # Long-form bind with `create_host_path: false`: by default Docker
+      # creates a missing source as a root-owned directory.
       - type: bind
         source: ./docker/init-storage.sh
         target: /init-storage.sh

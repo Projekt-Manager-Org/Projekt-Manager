@@ -5,7 +5,8 @@
  * (`projekt-manager-takeout-test-<pid>`) and per-PID binary `age`
  * identities (`projekt-manager-binary-identity-<pid>.txt`). "Orphan" =
  * the PID encoded in the name is no longer alive. Active runs from other
- * agents/worktrees survive.
+ * agents/worktrees survive. `scripts/dev.sh` uses the prefix and directory
+ * names too, for a worktree's dev server.
  *
  * Runs in the main vitest process (forks/workers have not been spawned
  * yet at setup time and have already exited by teardown time), so it

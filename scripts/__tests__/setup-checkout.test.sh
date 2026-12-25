@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 #
-# Scenario tests for scripts/setup-checkout.sh (#1377).
+# Scenario tests for scripts/setup-checkout.sh (#1377, #1441).
 #
-# A first checkout and its git worktree are set up with no manual edits.
-# `git`, `docker compose config`, Vite's config loading and the port probe
-# are real; only `age-keygen` is a stub. No stack is started.
+# A main checkout and its git worktree are set up with no manual edits. The
+# worktree uses the main checkout's stack, but neither its app ports nor its
+# database, and cannot start a stack.
+# `git`, `docker compose config` and Vite's config loading are real; only
+# `age-keygen` is a stub. No stack is started.
 #
 # Exits 0 when every case matches; 1 otherwise.
 #
@@ -15,17 +17,16 @@ set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP_ROOT="$(mktemp -d)"
-listener=""
-trap '[[ -z "$listener" ]] || kill "$listener" 2>/dev/null; rm -rf "$TMP_ROOT"' EXIT
+trap 'rm -rf "$TMP_ROOT"' EXIT
 
 # shellcheck source=scripts/__tests__/lib/checkout-sandbox.sh
 . "$REPO_ROOT/scripts/__tests__/lib/checkout-sandbox.sh"
 sandbox_env "$TMP_ROOT"
 
-FIRST="$TMP_ROOT/first-checkout"
-SECOND="$TMP_ROOT/second-checkout"
-make_checkout "$FIRST"
-git -C "$FIRST" worktree add -q "$SECOND"
+MAIN="$TMP_ROOT/main-checkout"
+WORKTREE="$TMP_ROOT/worktree"
+make_checkout "$MAIN"
+git -C "$MAIN" worktree add -q "$WORKTREE"
 
 pass=0
 fail=0
@@ -46,33 +47,22 @@ check() {
 
 setup() { out="$(bash "$1/scripts/setup-checkout.sh" 2>&1 </dev/null)"; }
 value() { sed -n "s/^$2=//p" "$1/.env"; }
-# What compose resolves for a checkout, as JSON, reduced by a jq filter.
-compose() { (cd "$1" && docker compose config --format json 2>/dev/null) | jq -r "$2"; }
 
 # shellcheck disable=SC2317  # called through check
-all_ports_differ() {
-  local a b var
-  for var in "${PORT_VARS[@]}"; do
-    a="$(value "$FIRST" "$var")"
-    b="$(value "$SECOND" "$var")"
-    [[ -n "$a" && -n "$b" && "$a" != "$b" ]] || { out="$var: first='$a' second='$b'"; return 1; }
-  done
+differ() {
+  local a b
+  a="$(value "$MAIN" "$1")" b="$(value "$WORKTREE" "$1")"
+  out="$1: main='$a' worktree='$b'"
+  [[ -n "$a" && -n "$b" && "$a" != "$b" ]]
 }
 # shellcheck disable=SC2317  # called through check
-urls_match_published_ports() {
-  local db storage
-  db="$(compose "$1" '.services.db.ports[] | select(.target == 5432) | .published')"
-  storage="$(compose "$1" '.services.storage.ports[] | select(.target == 9000) | .published')"
+names_the_stack() {
+  local config db storage
+  config="$(cd "$MAIN" && docker compose config --format json 2>/dev/null)"
+  db="$(jq -r '.services.db.ports[] | select(.target == 5432) | .published' <<<"$config")"
+  storage="$(jq -r '.services.storage.ports[] | select(.target == 9000) | .published' <<<"$config")"
   out="db=$db storage=$storage $(value "$1" DATABASE_URL) $(value "$1" STORAGE_ENDPOINT)"
   [[ "$(value "$1" DATABASE_URL)" == *"@localhost:$db/"* && "$(value "$1" STORAGE_ENDPOINT)" == "http://localhost:$storage" ]]
-}
-# shellcheck disable=SC2317  # called through check
-differs_in_compose() {
-  local a b
-  a="$(compose "$FIRST" "$1")"
-  b="$(compose "$SECOND" "$1")"
-  out="first='$a' second='$b'"
-  [[ -n "$a" && -n "$b" && "$a" != "$b" ]]
 }
 # The dev server Vite resolves in a checkout: "<port> <strictPort> <proxy target>".
 # PORT in the environment is Vite's own port where a preview tool starts it
@@ -89,38 +79,33 @@ vite_server() {
 
 cd "$REPO_ROOT" || exit 1
 
-echo "Case: a first checkout, then its worktree; neither stack runs"
-setup "$FIRST"
-check "sets up the first checkout" test $? -eq 0
-setup "$SECOND"
+echo "Case: the main checkout, then its worktree"
+setup "$MAIN"
+check "sets up the main checkout" test $? -eq 0
+setup "$WORKTREE"
 check "sets up the worktree" test $? -eq 0
-check "no port is shared" all_ports_differ
-check "first: URLs name the ports its stack publishes" urls_match_published_ports "$FIRST"
-check "worktree: URLs name the ports its stack publishes" urls_match_published_ports "$SECOND"
-check "compose projects differ" differs_in_compose .name
-check "locally built images differ" differs_in_compose .services.db.image
-check "writes the dev age key" test "$(value "$SECOND" BINARY_AGE_RECIPIENT)" = age1pq1stub
+check "main: URLs name the ports the stack publishes" names_the_stack "$MAIN"
+check "worktree: URLs name the same stack" names_the_stack "$WORKTREE"
+for var in PORT DATABASE_URL STORAGE_BUCKET; do
+  check "worktree: its own $var" differ "$var"
+done
+check "writes the dev age key" test "$(value "$WORKTREE" BINARY_AGE_RECIPIENT)" = age1pq1stub
+
+echo "Case: docker compose in the worktree"
+out="$(cd "$WORKTREE" && docker compose config 2>&1)"
+check "refuses" test $? -ne 0
+check "points to the main checkout" test -n "$(grep in-the-main-checkout.yml <<<"$out")"
 
 echo "Case: the Vite client of the worktree"
-out="$(vite_server "$SECOND")"
+out="$(vite_server "$WORKTREE")"
 check "serves on its own port and calls its own backend" \
-  test "$out" = "$(value "$SECOND" VITE_DEV_PORT) true http://localhost:$(value "$SECOND" PORT)"
+  test "$out" = "$(value "$WORKTREE" VITE_DEV_PORT) true http://localhost:$(value "$WORKTREE" PORT)"
 
 echo "Case: .env exists"
-cp "$SECOND/.env" "$TMP_ROOT/before"
-setup "$SECOND"
+cp "$WORKTREE/.env" "$TMP_ROOT/before"
+setup "$WORKTREE"
 check "refuses" test $? -ne 0
-check "leaves .env alone" cmp -s "$TMP_ROOT/before" "$SECOND/.env"
-
-echo "Case: another program listens on one port of the free block"
-taken="$(value "$SECOND" E2E_VITE_PORT)"
-rm "$SECOND/.env"
-node -e 'require("node:net").createServer().listen(+process.argv[1], "127.0.0.1", () => console.log("up"))' "$taken" >"$TMP_ROOT/listener" &
-listener=$!
-for _ in {1..50}; do [[ -s "$TMP_ROOT/listener" ]] && break; sleep 0.1; done
-setup "$SECOND"
-check "sets up the worktree" test $? -eq 0
-check "skips that block" test "$(value "$SECOND" E2E_VITE_PORT)" != "$taken"
+check "leaves .env alone" cmp -s "$TMP_ROOT/before" "$WORKTREE/.env"
 
 echo
 echo "$pass passed, $fail failed"

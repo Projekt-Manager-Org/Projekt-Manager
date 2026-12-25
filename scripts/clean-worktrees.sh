@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Removes finished branches with their worktree and Docker stack (#1418).
+# Removes finished branches with their worktree (#1418).
 #
 #   git pull on main -> .husky/post-merge -> clean-worktrees.sh --merged-only
 #
@@ -15,12 +15,10 @@
 # worktree, or has a program running in it. Other files git ignores, such as
 # .env, go with the worktree.
 #
-# Then removes the stacks of worktrees deleted any other way.
-#
 # Usage:
 #   scripts/clean-worktrees.sh [--merged-only]
 #
-# Exits 1 if GitHub, git or docker could not answer, or if a removal failed.
+# Exits 1 if GitHub or git could not answer, or if a removal failed.
 # Keeping something on purpose is not a failure.
 set -euo pipefail
 
@@ -35,8 +33,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # A git hook exports GIT_DIR and others; they would redirect `git -C`.
 # shellcheck disable=SC2046  # one variable name per word
 unset $(git rev-parse --local-env-vars)
-# shellcheck source=scripts/lib/orphan-stacks.sh
-. scripts/lib/orphan-stacks.sh
 
 # The first checkout: git lists it first. Later steps delete worktrees, maybe
 # the one this script was called from.
@@ -138,5 +134,4 @@ done < <(git for-each-ref refs/heads --format='%(refname:short)%09%(objectname)%
 
 ((merged_only)) || git worktree list | sed -n '/(detached HEAD)/s/^/Kept, on no branch: /p'
 
-remove_orphan_stacks "$FIRST" || status=1
 exit "$status"

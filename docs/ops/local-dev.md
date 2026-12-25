@@ -9,8 +9,8 @@ No Caddy, no TLS, plain HTTP on loopback. `http://localhost` is a W3C secure con
 - **`age`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `scripts/setup-checkout.sh`, which writes the dev key (ADR-0024).
 - **`shellcheck`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Checked by `.husky/pre-push` (local, warns if missing) and CI's `lint` job (hard fail).
 - **`python3-boto3`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `npm test` and [sync-vps-to-dev.md](sync-vps-to-dev.md).
-- **`flock`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by the [test queue](#test-queue).
-- Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (storage emulator). A further checkout gets its own -- see [§ Parallel checkouts](#parallel-checkouts)
+- **`flock`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by the [test queue](#test-queue) and by `npm run dev` in a worktree.
+- Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (storage emulator); in worktrees also `3010` and `5183` -- see [§ Parallel checkouts](#parallel-checkouts)
 - **Claude Code tooling** (only if developing with Claude Code) -- machine-level, not project dependencies:
   - `npx playwright install chrome` -- Chrome binary for the Playwright MCP browser tool. Separate from the project's own `chromium` E2E binary (see [§ Tests](#tests)); needs its own install. Needs root and only runs on Debian/Ubuntu (checks `/etc/os-release`'s `ID` literally) -- on a derivative like Linux Mint it refuses outright. There, install Google Chrome manually from [google.com/chrome](https://www.google.com/chrome/) instead; the MCP tool finds it at the same `/opt/google/chrome/chrome` path either way.
   - `npm install -g typescript-language-server` -- lets the LSP tool do go-to-definition/references/hover. Resolves this project's local `typescript` automatically, no project-side config needed.
@@ -41,41 +41,50 @@ The `.env.example` defaults are dev-ready: `NODE_ENV=development`, `SEED=true`, 
 
 ## Parallel checkouts
 
-Every checkout -- clone or git worktree -- runs [§ First-time setup](#first-time-setup) and gets its own stack: compose project (the directory name), containers, volumes and ports. The first one has the default ports, each further one the next free block (+10, +20, ...). Setup skips ports in use or claimed by other worktrees. A separate clone with a stopped stack is not seen: `docker compose up` then fails with `port is already allocated` -- remove `.env` and rerun setup.
+Work in parallel happens in git worktrees. A worktree owns its files and its branch, nothing else; everything it shares with the others has a queue or refuses. No run silently uses or changes what belongs to another checkout.
 
 ```
- checkout A (.env: defaults)         checkout B (.env: +10)
- Vite 5173 -> Fastify 3000           Vite 5183 -> Fastify 3010
-              |- Postgres 5432                    |- Postgres 5442
-              `- storage  9000                    `- storage  9010
+main checkout                        worktrees, one at a time
+Vite 5173 -> Fastify 3000            Vite 5183 -> Fastify 3010
+             |- projekt_manager                  |- projekt_manager_worktree
+             |                                   |
+             `------- one stack: Postgres 5432, storage 9000 -------'
 ```
 
-`npm run dev` and e2e refuse to start unless `DATABASE_URL` and `STORAGE_ENDPOINT` name containers started from the same checkout (`scripts/assert-own-stack.mjs`). `npm test` does not check: it isolates itself by database and key prefix, so it may share a stack.
+| Work                                           | Data                                                               | If it is in use                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
+| Vitest, Playwright                             | Temporary, or recreated for each run                               | See [§ Test queue](#test-queue)                                |
+| `npm run dev` in the main checkout             | The dev database                                                   | Its own ports; worktrees never use them                        |
+| `npm run dev` in a worktree (`scripts/dev.sh`) | One database for all worktrees, recreated and seeded at each start | Refuses; names the holder and the command to stop it           |
+| `npm run dev:server` alone in a worktree       | None                                                               | Refuses                                                        |
+| `docker compose` in a worktree                 | None                                                               | Refuses; the stack is started and stopped in the main checkout |
 
-The Claude app's preview configurations know only the first checkout's ports; elsewhere run `npm run dev` and open the address setup printed.
+Each new worktree runs `npm ci` and `scripts/setup-checkout.sh`, which writes its `.env`. The dev and e2e servers refuse to start on any other stack than the main checkout's (`scripts/assert-dev-stack.mjs`).
+
+How Claude sessions behave:
+
+- Stop your own dev server when you are done with it.
+- Never stop another session's server. Report the message; the user decides.
+- Run what may wait in the background, see [§ Test queue](#test-queue).
+
+What only the main checkout can do:
+
+- `docker compose down`: it stops the stack for every checkout.
+- `scripts/sync-*.sh` and `scripts/clean-bucket-orphans.sh`.
+- Test a branch that changes the compose files or `docker/`: check it out there.
+
+A separate clone is a main checkout of its own, on the same ports: only one clone's stack can run at a time.
 
 ### Cleanup
 
-```
-git pull on main      -> merged branches, with their worktree and stack
-setup-checkout.sh     -> stacks of deleted worktrees
-clean-worktrees.sh    -> both, plus branches without commits; says what it keeps and why
-```
-
-`git pull` runs it through `.husky/post-merge`, but only when it brings something new; otherwise run `scripts/clean-worktrees.sh`. It needs a logged-in `gh`, since only GitHub knows which squash-merged branches are done.
+`git pull` on `main` removes merged branches with their worktree, through `.husky/post-merge`, but only when it brings something new. `scripts/clean-worktrees.sh` also removes branches without commits, and says what it keeps and why. Both need a logged-in `gh`, since only GitHub knows which squash-merged branches are done.
 
 Uncommitted or unmerged work, notes in `docs/wip/`, a locked worktree and one with a program running in it (dev server, shell) are kept. An idle Claude session does not count as running. Other files git ignores go with the worktree.
-
-Not covered:
-
-- **A separate clone:** run `docker compose down -v` in it before deleting it.
-- **A worktree deleted with `rm -rf`:** git still lists it, so its stack stays until `git worktree prune`.
-- **A stack stopped with `docker compose down`:** its volumes stay, and without containers they are no longer recognised. Use `docker compose down -v`.
 
 ## Daily workflow
 
 ```bash
-# Start backing services (Postgres + storage emulator)
+# Start backing services (Postgres + storage emulator), in the main checkout
 docker compose up -d
 
 # Run Vite (HMR) + Fastify (tsx watch)
@@ -160,11 +169,11 @@ A waiting run prints which checkout it waits for. A Claude session runs the wait
 
 | Symptom                                                             | Fix                                                                                                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Port `5432` already in use                                          | Stop system Postgres (`sudo systemctl stop postgresql`), or remove `.env` and rerun `scripts/setup-checkout.sh`, which picks free ports                                                                                                                                                                                          |
-| `Refusing to start: not the stack of …`                             | `.env` names a database or storage this checkout did not start -- usually a copied `.env` or a stopped stack. Follow the message                                                                                                                                                                                                 |
+| Port `5432` already in use                                          | Stop system Postgres (`sudo systemctl stop postgresql`), or the stack of another clone                                                                                                                                                                                                                                           |
+| `Refusing to start in …`                                            | The stack does not run, or `.env` is old or copied from another checkout. Follow the message                                                                                                                                                                                                                                     |
 | Logging in to one checkout logs the other one out                   | Browsers share the session cookie across ports. Open one of them as `http://second.localhost:<port>`                                                                                                                                                                                                                             |
-| `storage-init` exits 1: `storage emulator not ready`                | Compose recreated a changed dev network and reattached `storage` and `db` without their service names; another `up -d` does not repair it. Run `docker compose down` once, then `docker compose up -d` (volumes are kept). Every stack created before #1356 hits this once.                                                      |
-| E2E fails at random, trace shows `net::ERR_NETWORK_CHANGED`         | Docker networks changed during the run, e.g. `docker compose up` or `down` in another checkout, and Chromium failed its queued requests. Rerun; start and stop stacks only between e2e runs.                                                                                                                                     |
+| `storage-init` exits 1: `storage emulator not ready`                | Compose recreated a changed dev network and reattached `storage` and `db` without their service names; another `up -d` does not repair it. Run `docker compose down` once, then `docker compose up -d` (volumes are kept).                                                                                                       |
+| E2E fails at random, trace shows `net::ERR_NETWORK_CHANGED`         | Docker networks changed during the run, e.g. by `docker compose up` or `down`, and Chromium failed its queued requests. Rerun; start and stop the stack only between e2e runs.                                                                                                                                                   |
 | `getaddrinfo EAI_AGAIN storage`                                     | Verify `.env` has `STORAGE_ENDPOINT=http://localhost:9000` (the default in `.env.example`). If you copied from `.env.production.example`, this var is missing — use `.env.example` for dev.                                                                                                                                      |
 | Login fails on fresh DB                                             | Check `npm run dev` output for seed errors; try `SEED=force`                                                                                                                                                                                                                                                                     |
 | Do NOT run `docker-compose.yml` with `DOMAIN=<prod-domain>` locally | Caddy will mint a real LE cert, burning rate-limit slots uselessly                                                                                                                                                                                                                                                               |

@@ -270,7 +270,7 @@ PORT                  # compose hardcodes "3000"; not an operator-tunable surfac
 LISTEN_HOST           # compose hardcodes "0.0.0.0"; not an operator-tunable surface
 BACKUP_STORAGE_ENDPOINT # compose builds from STORAGE_ENDPOINT — same B2 account (documented in .env.production.example)
 BACKUP_STORAGE_REGION # compose builds from STORAGE_REGION — same B2 account (documented in .env.production.example)
-STORAGE_KEY_PREFIX    # test-only knob — vitest sets `test-<pid>/` via process.env (src/test/integration-setup.ts); production leaves it unset
+STORAGE_KEY_PREFIX    # test and dev knob — vitest (src/test/integration-setup.ts) and scripts/dev.sh set `test-<pid>/` via process.env; production leaves it unset
 EOF
 )
 
