@@ -5,8 +5,8 @@ acs.infra 14
 acs.vis 55
 test-files.citing-no-reason 65
 test-lines.component 11461
-test-lines.e2e 10537
+test-lines.e2e 10536
 test-lines.other 965
-test-lines.scripts 12630
+test-lines.scripts 12713
 test-lines.server 50406
-test-lines.src-other 7954
+test-lines.src-other 7994

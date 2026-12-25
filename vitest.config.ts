@@ -27,6 +27,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    globalSetup: ['src/test/testQueue.ts'],
     exclude: ['e2e/**', 'node_modules/**', '.claude/**'],
     env,
     css: {

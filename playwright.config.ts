@@ -26,10 +26,11 @@ try {
 }
 
 // E2E host ports. Defaults keep the suite off `npm run dev`'s ports
-// (3000/5173); `.env` overrides them so two checkouts can run
-// `npx playwright test` at the same time (#1356).
+// (3000/5173); `.env` overrides them, one port block per checkout (#1356).
 const E2E_VITE_PORT = Number(process.env.E2E_VITE_PORT) || 5174;
 const E2E_API_PORT = Number(process.env.E2E_API_PORT) || 3100;
+// Longer than any queue of real runs; a forgotten `--ui` gets this far.
+const QUEUE_TIMEOUT_MS = 60 * 60_000;
 const E2E_BASE_URL = `http://localhost:${E2E_VITE_PORT}`;
 const E2E_DB_HOST_PORT = process.env.DB_HOST_PORT || '5432';
 
@@ -206,6 +207,9 @@ const DEMO_COLOR_SCHEME = ((): 'light' | 'dark' => {
 })();
 
 export default defineConfig({
+  // For dev-server-loopback.spec.ts: with several `webServer` entries Playwright
+  // does not hand their settings to the tests.
+  metadata: { apiPort: E2E_API_PORT },
   testDir: './e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -370,38 +374,49 @@ export default defineConfig({
    * `reuseExistingServer: false` means the devex cost is one vite +
    * one fastify per run; the gain is a reliable, deterministic suite.
    */
-  webServer: {
-    command: 'npm run dev:e2e',
-    // Probe the backend via vite's /api proxy so readiness covers BOTH
-    // processes started by `concurrently` — vite on E2E_VITE_PORT and
-    // fastify on E2E_API_PORT. Polling just the Vite root only waits for
-    // vite: the proxy answers with a 502 while fastify is still migrating +
-    // seeding, and Playwright has happily started firing tests against a
-    // backend that is not yet listening. That raced the first login in
-    // auth.setup.ts (the others passed because fastify finished while
-    // owner's 15 s timeout was still running). `/api/health` returns
-    // 2xx only when the DB, storage, and fastify are all up, which is
-    // exactly the pre-test invariant the setup tests assume.
-    url: `${E2E_BASE_URL}/api/health`,
-    reuseExistingServer: false,
-    // 2-minute budget covers vite's first-time dep prebundle on a
-    // cold node_modules/.vite cache; the default 60 s was tight enough
-    // that a slow disk + canvas install could push us past it.
-    timeout: 120_000,
-    env: {
-      // Fastify defaults to 3000 and vite to 5173 in `npm run dev`; the
-      // e2e ports default to 3100/5174 (override with E2E_API_PORT /
-      // E2E_VITE_PORT in .env) so a long-running `npm run dev` can keep
-      // running alongside `npx playwright test`.
-      PORT: String(E2E_API_PORT),
-      VITE_DEV_PORT: String(E2E_VITE_PORT),
-      VITE_API_PROXY_TARGET: `http://localhost:${E2E_API_PORT}`,
-      DATABASE_URL: E2E_DATABASE_URL,
-      STORAGE_BUCKET: E2E_STORAGE_BUCKET,
-      BINARY_AGE_RECIPIENT: E2E_BINARY_RECIPIENT,
-      BINARY_AGE_IDENTITY_PATH: E2E_BINARY_IDENTITY_PATH,
-      BINARY_AGE_RETIRED_RECIPIENTS: '',
-      TAKEOUT_STAGING_DIR: E2E_TAKEOUT_STAGING_DIR,
+  webServer: [
+    {
+      // First, so that waiting for other runs (#1441) does not count towards
+      // the start timeout of the servers below. A single spec waits too: it
+      // starts the same servers.
+      name: 'queue',
+      command: `scripts/hold-test-queue.sh ${process.pid}`,
+      wait: { stdout: /held/ },
+      timeout: QUEUE_TIMEOUT_MS,
     },
-  },
+    {
+      command: 'npm run dev:e2e',
+      // Probe the backend via vite's /api proxy so readiness covers BOTH
+      // processes started by `concurrently` — vite on E2E_VITE_PORT and
+      // fastify on E2E_API_PORT. Polling just the Vite root only waits for
+      // vite: the proxy answers with a 502 while fastify is still migrating +
+      // seeding, and Playwright has happily started firing tests against a
+      // backend that is not yet listening. That raced the first login in
+      // auth.setup.ts (the others passed because fastify finished while
+      // owner's 15 s timeout was still running). `/api/health` returns
+      // 2xx only when the DB, storage, and fastify are all up, which is
+      // exactly the pre-test invariant the setup tests assume.
+      url: `${E2E_BASE_URL}/api/health`,
+      reuseExistingServer: false,
+      // 2-minute budget covers vite's first-time dep prebundle on a
+      // cold node_modules/.vite cache; the default 60 s was tight enough
+      // that a slow disk + canvas install could push us past it.
+      timeout: 120_000,
+      env: {
+        // Fastify defaults to 3000 and vite to 5173 in `npm run dev`; the
+        // e2e ports default to 3100/5174 (override with E2E_API_PORT /
+        // E2E_VITE_PORT in .env) so a long-running `npm run dev` can keep
+        // running alongside `npx playwright test`.
+        PORT: String(E2E_API_PORT),
+        VITE_DEV_PORT: String(E2E_VITE_PORT),
+        VITE_API_PROXY_TARGET: `http://localhost:${E2E_API_PORT}`,
+        DATABASE_URL: E2E_DATABASE_URL,
+        STORAGE_BUCKET: E2E_STORAGE_BUCKET,
+        BINARY_AGE_RECIPIENT: E2E_BINARY_RECIPIENT,
+        BINARY_AGE_IDENTITY_PATH: E2E_BINARY_IDENTITY_PATH,
+        BINARY_AGE_RETIRED_RECIPIENTS: '',
+        TAKEOUT_STAGING_DIR: E2E_TAKEOUT_STAGING_DIR,
+      },
+    },
+  ],
 });
