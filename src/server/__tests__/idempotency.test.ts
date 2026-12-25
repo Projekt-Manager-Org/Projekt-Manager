@@ -485,6 +485,12 @@ describe('Idempotent create with client-supplied id', () => {
         }),
       ],
       [
+        'recipient address (none)',
+        () => ({
+          recipient: { name: 'Abweichender Empfänger', ustId: 'DE111111111', address: null },
+        }),
+      ],
+      [
         'recipient VAT ID',
         () => ({ recipient: { name: 'Abweichender Empfänger', ustId: 'DE999999999' } }),
       ],

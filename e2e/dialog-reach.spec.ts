@@ -4,9 +4,10 @@ import { SEED_USERS } from '../src/test/seedAssumptions';
 
 /**
  * AC-857: every dialog can be read and left on a phone, in both orientations.
- * One dialog per layout, in the state with the most content. Reachable = the
- * wheel brings its top and its last button fully into view (`scrollIntoView`
- * would also move content no finger can), and nothing covers a button.
+ * One dialog per layout; the photo and PDF views, which hold one fixed button,
+ * are left out. Reachable = the wheel brings its top and its last button fully
+ * into view (`scrollIntoView` would also move content no finger can), and
+ * nothing covers a button.
  *
  * Runs under `chromium-mutating`: it stores a draft invoice, and deletes it.
  */
@@ -97,13 +98,15 @@ const DIALOGS: {
         mimeType: 'application/zip',
         buffer: Buffer.from('zip'),
       }),
-    last: 'import-job-cancel',
+    last: 'import-job-start',
   },
 ];
 
 for (const viewport of [
   { width: 360, height: 640 },
   { width: 568, height: 320 },
+  // Wider than 768 px: the buttons stand in a row, not stacked.
+  { width: 844, height: 390 },
 ]) {
   test.describe(`AC-857: at ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport });
@@ -125,9 +128,17 @@ for (const viewport of [
             await expect(part).toBeInViewport({ ratio: 1, timeout: 300 });
           }).toPass({ timeout: 5000 });
         }
-        // `trial` clicks nothing, but fails for a button outside or covered.
+        // `trial` clicks nothing, but fails for a button that is covered. It
+        // scrolls by script, also a box with `overflow: hidden`, which no finger can.
         for (const enabled of await box.locator('button:enabled').all()) {
           await enabled.click({ trial: true, timeout: 3000 });
+          const forced = await box.evaluate((el) =>
+            [el, ...el.querySelectorAll('*')]
+              .filter((e) => e.scrollLeft !== 0 || e.scrollTop !== 0)
+              .filter((e) => getComputedStyle(e).overflow.includes('hidden'))
+              .map((e) => e.className),
+          );
+          expect(forced).toEqual([]);
         }
       });
     }

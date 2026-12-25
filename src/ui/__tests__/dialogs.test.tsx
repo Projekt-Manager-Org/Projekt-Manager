@@ -298,6 +298,7 @@ it('AC-856: Escape closes the worker filter', async () => {
   stubServer();
   openAs('office', '/projects');
   await click('worker-filter-toggle');
+  expect(screen.getByTestId('worker-filter-popover')).toBeInTheDocument();
 
   await userEvent.keyboard('{Escape}');
 
@@ -321,6 +322,36 @@ describe('AC-856: Escape stores nothing typed into a field that saves when left'
     await userEvent.keyboard('{Escape}');
 
     await waitFor(() => expect(input).not.toBeInTheDocument());
+    expect(changes).toEqual([]);
+  });
+});
+
+describe('AC-856: the close button of the user panel', () => {
+  const openPanel = async () => {
+    const changes = stubServer();
+    openAs('owner', '/users');
+    await openUser();
+    return changes;
+  };
+  const close = () => userEvent.click(screen.getByRole('button', { name: STRINGS.ui.close }));
+
+  it('saves a typed field, because the user leaves it', async () => {
+    const changes = await openPanel();
+    await type('user-panel-displayname-input', ' neu');
+
+    await close();
+
+    expect(screen.queryByTestId('user-panel-displayname-input')).not.toBeInTheDocument();
+    expect(changes).toEqual(['PATCH /api/users/aktiv']);
+  });
+
+  it('closes the password reset on top of it too', async () => {
+    const changes = await openPanel();
+    await click('user-reset-pw-button');
+
+    await close();
+
+    expect(screen.queryByTestId('user-delete-button')).not.toBeInTheDocument();
     expect(changes).toEqual([]);
   });
 });

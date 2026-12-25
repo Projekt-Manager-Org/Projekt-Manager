@@ -42,8 +42,13 @@ it.each<{ edit: string; act: () => Promise<void>; sent: Record<string, unknown> 
   },
   {
     edit: 'an added role',
+    act: () => userEvent.click(screen.getByTestId('user-panel-role-bookkeeper')),
+    sent: { roles: ['worker', 'office', 'bookkeeper'] },
+  },
+  {
+    edit: 'a removed role',
     act: () => userEvent.click(screen.getByTestId('user-panel-role-office')),
-    sent: { roles: ['worker', 'office'] },
+    sent: { roles: ['worker'] },
   },
 ])('AC-553: $edit is sent', async ({ act, sent }) => {
   const changes = stubServer();

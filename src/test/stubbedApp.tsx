@@ -97,7 +97,10 @@ const user = (id: string, overrides: Partial<User> = {}): User => ({
   lastLoginAt: null,
   ...overrides,
 });
-const USERS = [user('aktiv', { email: 'aktiv@firma.de' }), user('inaktiv', { active: false })];
+const USERS = [
+  user('aktiv', { email: 'aktiv@firma.de', roles: ['worker', 'office'] }),
+  user('inaktiv', { active: false }),
+];
 
 const RULE: NotificationRule = {
   ...STAMPS,
