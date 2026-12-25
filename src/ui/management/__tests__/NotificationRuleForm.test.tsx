@@ -3,6 +3,7 @@
  * the user picker's suggestions and chips included.
  * A retry from the same form carries the same client-supplied id
  * (ARCHITECTURE.md).
+ * #1456: Enter in the user search does not save the rule.
  * The API client is stubbed at the module boundary; real stores run.
  */
 
@@ -84,5 +85,16 @@ describe('NotificationRuleForm', () => {
     const [[first], [second]] = ruleCreateMock.mock.calls as Array<[{ id?: string }]>;
     expect(first.id).toBeTruthy();
     expect(second.id).toBe(first.id);
+  });
+
+  it('Enter in the user search does not save the rule (#1456)', async () => {
+    ruleCreateMock.mockReset();
+    const user = userEvent.setup();
+    render(<NotificationRuleForm rule={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await user.click(screen.getByTestId('notification-rule-role-owner'));
+
+    await user.type(screen.getByTestId('notification-rule-user-search'), 'an{Enter}');
+
+    expect(ruleCreateMock).not.toHaveBeenCalled();
   });
 });
