@@ -233,6 +233,7 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
             <NotificationRuleUserPicker
               users={users}
               selectedIds={userIds}
+              locked={inFlight}
               onAdd={addUser}
               onRemove={removeUser}
             />

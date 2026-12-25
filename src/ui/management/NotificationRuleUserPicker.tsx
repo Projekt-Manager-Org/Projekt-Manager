@@ -15,6 +15,8 @@
 import { useMemo, useState } from 'react';
 import type { User } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { ignoreEnter } from '../utils/ignoreEnter';
 import managementStyles from './Management.module.css';
 import styles from './NotificationRuleForm.module.css';
 
@@ -24,12 +26,17 @@ interface Props {
   /** Full user list (active + inactive — filtering is internal). */
   users: User[];
   selectedIds: string[];
+  /** The form's save is in flight: Escape changes nothing (AC-757). */
+  locked: boolean;
   onAdd: (id: string) => void;
   onRemove: (id: string) => void;
 }
 
-export function NotificationRuleUserPicker({ users, selectedIds, onAdd, onRemove }: Props) {
+export function NotificationRuleUserPicker({ users, selectedIds, locked, onAdd, onRemove }: Props) {
   const [search, setSearch] = useState('');
+  const listOpen = search.trim() !== '';
+  // The list shows while there is a search text, so closing it clears the text.
+  useEscapeKey(() => setSearch(''), listOpen && !locked);
 
   // Full map lets us render a chip label for an already-selected user
   // even if that user is no longer active — edits to a rule pre-dating
@@ -66,10 +73,11 @@ export function NotificationRuleUserPicker({ users, selectedIds, onAdd, onRemove
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={ignoreEnter}
           placeholder={STRINGS.notifications.rules.userPickerPlaceholder}
           data-testid="notification-rule-user-search"
         />
-        {search.trim() !== '' && (
+        {listOpen && (
           <div
             className={styles.suggestionList}
             role="listbox"

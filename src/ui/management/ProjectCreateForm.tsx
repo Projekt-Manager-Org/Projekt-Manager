@@ -12,6 +12,7 @@ import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { LockFieldset } from '../common/LockFieldset';
 import { MenuBackdrop } from '../common/MenuBackdrop';
+import { ignoreEnter } from '../utils/ignoreEnter';
 import { ProjectNumberVerdict } from './ProjectNumberVerdict';
 import { SiteAddressGroup, type SiteAddressGroupHandle } from './SiteAddressGroup';
 import styles from './Management.module.css';
@@ -82,6 +83,9 @@ export function ProjectCreateForm({ onClose }: Props) {
 
   useEscapeKey(close);
 
+  const customerListOpen = customerDropdownOpen && !inFlight;
+  useEscapeKey(() => setCustomerDropdownOpen(false), customerListOpen);
+
   return (
     <div className={styles.formOverlay}>
       <form
@@ -139,10 +143,11 @@ export function ProjectCreateForm({ onClose }: Props) {
                 className={styles.formInput}
                 value={customerId ? (customers.find((c) => c.id === customerId)?.name ?? '') : ''}
                 readOnly
+                onKeyDown={ignoreEnter}
                 onClick={() => setCustomerDropdownOpen(!customerDropdownOpen)}
                 placeholder={STRINGS.ui.search}
               />
-              {customerDropdownOpen && !inFlight && (
+              {customerListOpen && (
                 <>
                   <MenuBackdrop onClose={() => setCustomerDropdownOpen(false)} />
                   <div className={styles.selectDropdown} data-testid="project-customer-options">

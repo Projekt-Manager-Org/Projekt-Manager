@@ -13,6 +13,8 @@
  * AC-757: the review form is locked while its save is in flight.
  * #1017: an empty number field saves the generated number it shows.
  * #1357: a late customer-match response for replaced text is dropped.
+ * #1456: Enter in the customer search does not save.
+ * #1457: Escape with the customer list open closes only the list.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -455,5 +457,57 @@ describe('#1357: EmailExtractModal — customer match', () => {
 
     expect(screen.getByText('Weber Immobilien')).toBeInTheDocument();
     expect(screen.queryByText('Autohaus Kramer')).not.toBeInTheDocument();
+  });
+});
+
+describe('#1456: EmailExtractModal — customer search', () => {
+  it('Enter does not save', async () => {
+    extractMock.mockResolvedValue(
+      ok({
+        customer: {
+          name: 'Neue Firma',
+          phone: null,
+          email: null,
+          street: null,
+          zip: null,
+          city: null,
+        },
+        project: { title: null, description: null, siteAddress: null },
+      }),
+    );
+    render(<EmailExtractModal onClose={() => {}} />);
+    await userEvent.type(screen.getByTestId('extract-email-input'), 'Some email body.');
+    await userEvent.click(screen.getByTestId('extract-submit'));
+
+    await userEvent.type(await screen.findByTestId('extract-customer-search'), '{Enter}');
+
+    expect(customerCreateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('#1457: EmailExtractModal — open customer list', () => {
+  it('Escape closes the list and keeps the form with its input', async () => {
+    extractMock.mockResolvedValue(
+      ok({
+        customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
+        project: { title: null, description: null, siteAddress: null },
+      }),
+    );
+    customerListMock.mockResolvedValue(
+      ok({ customers: [{ id: 'c-1', name: 'Weber Immobilien' } as Customer], total: 1 }),
+    );
+    const onClose = vi.fn();
+    render(<EmailExtractModal onClose={onClose} />);
+    await userEvent.type(screen.getByTestId('extract-email-input'), 'Some email body.');
+    await userEvent.click(screen.getByTestId('extract-submit'));
+    const search = await screen.findByTestId('extract-customer-search');
+    await userEvent.type(search, 'Weber');
+    await screen.findByText('Weber Immobilien');
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByText('Weber Immobilien')).not.toBeInTheDocument();
+    expect(search).toHaveValue('Weber');
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

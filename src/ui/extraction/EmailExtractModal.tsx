@@ -26,6 +26,7 @@ import { LockFieldset } from '../common/LockFieldset';
 import { MenuBackdrop } from '../common/MenuBackdrop';
 import { ProjectNumberVerdict } from '../management/ProjectNumberVerdict';
 import { SiteAddressGroup, type SiteAddressGroupHandle } from '../management/SiteAddressGroup';
+import { ignoreEnter } from '../utils/ignoreEnter';
 import styles from '../management/Management.module.css';
 
 interface Props {
@@ -126,6 +127,8 @@ export function EmailExtractModal({ onClose }: Props) {
     () => (matchSearch.trim() ? matchResults : []),
     [matchSearch, matchResults],
   );
+  const matchListOpen = matchDropdownOpen && !inFlight && effectiveMatchResults.length > 0;
+  useEscapeKey(() => setMatchDropdownOpen(false), matchListOpen);
 
   const handleExtract = async () => {
     if (!emailText.trim()) return;
@@ -342,11 +345,12 @@ export function EmailExtractModal({ onClose }: Props) {
                       setSelectedCustomerId(null);
                       setMatchDropdownOpen(true);
                     }}
+                    onKeyDown={ignoreEnter}
                     onClick={() => effectiveMatchResults.length > 0 && setMatchDropdownOpen(true)}
                     placeholder={STRINGS.ui.search}
                     data-testid="extract-customer-search"
                   />
-                  {matchDropdownOpen && !inFlight && effectiveMatchResults.length > 0 && (
+                  {matchListOpen && (
                     <>
                       <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
                       <div className={styles.selectDropdown}>
