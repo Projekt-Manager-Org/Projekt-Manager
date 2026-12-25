@@ -26,7 +26,7 @@ export CHECKOUT="$TMP_ROOT/second-checkout" STARTED="$TMP_ROOT/started"
 mkdir -p "$CHECKOUT/scripts" "$CHECKOUT/e2e" "$TMP_ROOT/bin" "$TMP_ROOT/first-checkout"
 cp "$REPO_ROOT/package.json" "$CHECKOUT/"
 cp "$REPO_ROOT/scripts/assert-own-stack.mjs" "$CHECKOUT/scripts/" 2>/dev/null
-echo 'import { appendFileSync } from "node:fs"; appendFileSync(process.env.STARTED, "ensure-db\n");' >"$CHECKOUT/e2e/ensure-db.mjs"
+echo 'import { appendFileSync } from "node:fs"; appendFileSync(process.env.STARTED, "recreate-db\n");' >"$CHECKOUT/e2e/recreate-db.mjs"
 
 # First checkout on 5432/9000, second on 5442/9010 when SECOND_UP=1.
 cat >"$TMP_ROOT/bin/docker" <<'STUB'

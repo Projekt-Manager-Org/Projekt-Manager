@@ -59,7 +59,7 @@ jobs:
           # POSTGRES_DB defaults to POSTGRES_USER, so omitting it yields
           # a `pm` database. Playwright overrides DATABASE_URL to
           # `projekt_manager_e2e` in playwright.config.ts and creates
-          # that DB via `e2e/ensure-db.mjs` — the value below only
+          # that DB via `e2e/recreate-db.mjs` — the value below only
           # needs to be reachable for the service health probe.
           POSTGRES_USER: pm
           POSTGRES_PASSWORD: postgres
