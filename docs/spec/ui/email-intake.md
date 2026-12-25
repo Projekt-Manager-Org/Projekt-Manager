@@ -6,7 +6,7 @@ Section 8.12 of the [product spec](../index.md).
 
 ## 8.12 Email Data Intake
 
-A header action `E-Mail Import` opens a dialog that turns a pasted email into a customer and a project. Shown to `customer:write` holders ([AC-121](../verification.md#1521-role-scoping)) while extraction is configured ([AC-734](../verification.md#1518-email-data-intake)). Behavior: [verification.md §15.18](../verification.md#1518-email-data-intake).
+A header action `E-Mail Import` opens a dialog that turns a pasted email into a customer and a project. Shown to `customer:write` holders while extraction is configured ([AC-734](../verification.md#1518-email-data-intake)). Behavior: [verification.md §15.18](../verification.md#1518-email-data-intake).
 
 | Step   | Shows                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

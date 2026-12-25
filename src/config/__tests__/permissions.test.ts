@@ -40,7 +40,7 @@ describe('ROLE_KEYS derivation', () => {
 });
 
 describe('published permission matrix', () => {
-  it('api.md §14.3 publishes exactly ROLE_PERMISSIONS over the production roles', () => {
+  it('AC-576, AC-852: api.md §14.3 publishes exactly ROLE_PERMISSIONS over the production roles', () => {
     const published = tableRows(readCheckedBlock('docs/spec/api.md', 'permissions-table'));
     // Rows in ROLE_KEYS order, so a test-only role cannot be published.
     // Permissions sorted, so a row does not depend on declaration order.

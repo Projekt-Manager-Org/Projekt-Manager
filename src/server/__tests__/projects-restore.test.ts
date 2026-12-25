@@ -13,7 +13,6 @@ import { STATE_KEYS } from '../../config/stateConfig.js';
 describe('Project Restore (undo archive)', () => {
   let ownerToken: string;
   let officeToken: string;
-  let workerToken: string;
   let seededCustomerId: string;
 
   async function createArchivedProject(): Promise<string> {
@@ -64,7 +63,6 @@ describe('Project Restore (undo archive)', () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
     officeToken = await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD);
-    workerToken = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
 
     const customerRes = await authGet(ownerToken, '/api/customers');
     const customers = customerRes.json().customers ?? customerRes.json().data;
@@ -142,12 +140,5 @@ describe('Project Restore (undo archive)', () => {
     const res = await authPost(officeToken, `/api/projects/${projectId}/restore`, {});
     expect(res.statusCode).toBe(200);
     expect(res.json().deleted).toBe(false);
-  });
-
-  it('AC-576: worker cannot restore (lacks project:delete)', async () => {
-    const projectId = await createArchivedProject();
-    const res = await authPost(workerToken, `/api/projects/${projectId}/restore`, {});
-    expect(res.statusCode).toBe(403);
-    expect(res.json().code).toBe('NOT_PERMITTED');
   });
 });

@@ -2,7 +2,7 @@
  * Not-permitted route surface — rendered by the route guard when an
  * authenticated user requests a path their role cannot access.
  *
- * Per AC-149 (`docs/spec/verification.md §15.21`):
+ * Per `docs/spec/ui/index.md §8.7.1`:
  *   - Visible error message indicating access is denied.
  *   - NO redirect to another view.
  *   - URL in the address bar remains unchanged.

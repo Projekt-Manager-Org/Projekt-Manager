@@ -368,7 +368,7 @@ export const STRINGS = {
     fileTooLarge: (maxMb: number) => `Datei zu groß. Maximal ${maxMb} MB erlaubt.`,
     noPermission: 'Keine Berechtigung.',
 
-    // Not-permitted route surface (AC-149). Rendered when an
+    // Not-permitted route surface (ui/index.md §8.7.1). Rendered when an
     // authenticated user opens a URL their role cannot access. Stays
     // on the forbidden path — the client does not redirect, only
     // displays this message.

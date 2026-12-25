@@ -92,6 +92,12 @@ describe('AC-717: POST /api/invoices/export', () => {
     }
   });
 
+  it('AC-789: no cache stores the archive', async () => {
+    const res = await authPost(ownerToken, '/api/invoices/export', { filter: { year: 2000 } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
   /** The archive holds each invoice's own document and lists each one. */
   async function expectArchiveOf(
     body: Record<string, unknown>,

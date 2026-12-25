@@ -4,6 +4,11 @@
  *
  *   - AC-573: while no one is signed in, every path shows the login
  *     screen and nothing else, whatever data is still in memory.
+ *   - AC-395: a page load with a valid session shows the app.
+ *   - AC-566: signing in lands on the view of the role.
+ *   - AC-755: a refused sign-in says so, in German.
+ *   - AC-25: `Abmelden` shows the login screen; that the session is gone is in
+ *     `src/server/__tests__/auth.test.ts`.
  *   - AC-26: after `Abmelden`, going back through the history shows no
  *     project data. The server half (the old session reads nothing) is in
  *     `src/server/__tests__/auth.test.ts`.
@@ -84,6 +89,10 @@ const AGING_STATUS: BackupStatus = {
 let sessionEnded: boolean;
 /** Latency of the session probe (`GET /api/auth/me`). */
 let probeLatencyMs: number;
+/** The user the server knows by those credentials. */
+let account: AuthUser;
+/** Whether the server refuses the credentials. */
+let signInRefused: boolean;
 /** Replaces the server's answer to the session probe. */
 let probeFailure: (() => Promise<Response>) | null;
 
@@ -101,8 +110,11 @@ async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
     return json(200, { success: true });
   }
   if (path === '/api/auth/login') {
+    if (signInRefused) {
+      return json(401, { code: 'INVALID_CREDENTIALS', message: 'Anmeldung fehlgeschlagen.' });
+    }
     sessionEnded = false;
-    return json(200, { user: OWNER, backupStatus: AGING_STATUS });
+    return json(200, { user: account, backupStatus: AGING_STATUS });
   }
   if (path === '/api/auth/me') {
     if (probeFailure) return probeFailure();
@@ -141,6 +153,8 @@ function expectNoProjectData(): void {
 beforeEach(() => {
   sessionEnded = false;
   probeLatencyMs = 0;
+  account = OWNER;
+  signInRefused = false;
   probeFailure = null;
   vi.stubGlobal('fetch', vi.fn(fakeFetch));
   useAuthStore.setState({ authUser: null, authError: null, sessionChecked: true });
@@ -184,6 +198,20 @@ describe('AC-573: while no one is signed in, only the login screen shows', () =>
     expectNoProjectData();
   });
 
+  it('nor anything of the app before the session check answers', async () => {
+    probeLatencyMs = 50;
+    const { container } = render(
+      <MemoryRouter initialEntries={['/kanban']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(container.querySelector('header, nav, main')).toBeNull();
+    expect(screen.queryByTestId('kanban-board')).toBeNull();
+    expectNoProjectData();
+    await screen.findByTestId('login-form');
+  });
+
   it('a first load without a session shows no expiry message', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -197,16 +225,77 @@ describe('AC-573: while no one is signed in, only the login screen shows', () =>
   });
 });
 
-it('AC-612: signing in shows an owner the state of the backup', async () => {
+it('AC-395: a page load with a valid session keeps the user signed in', async () => {
+  useAuthStore.setState({ sessionChecked: false });
+  render(
+    <MemoryRouter initialEntries={['/calendar']}>
+      <App />
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByTestId('calendar-view')).toBeInTheDocument();
+  expect(screen.getByTestId('location-probe')).toHaveTextContent('/calendar');
+  expect(screen.queryByTestId('login-form')).toBeNull();
+  expect(useAuthStore.getState().authUser).toEqual(OWNER);
+});
+
+/** Fills in the login screen and submits it. */
+async function submitSignIn(): Promise<void> {
   sessionEnded = true;
   render(
     <MemoryRouter initialEntries={['/']}>
       <App />
+      <LocationProbe />
     </MemoryRouter>,
   );
   await userEvent.type(screen.getByLabelText('Benutzername'), OWNER.username);
   await userEvent.type(screen.getByLabelText('Passwort'), 'any');
   await userEvent.click(screen.getByRole('button', { name: 'Anmelden' }));
+}
+
+// ui/index.md §8.7.1: the first matching rule wins.
+it.each([
+  [['owner'], '/kanban', 'kanban-board'],
+  [['office'], '/kanban', 'kanban-board'],
+  [['worker'], '/meine-projekte', 'my-projects-view'],
+  [['bookkeeper'], '/rechnungen', 'invoice-list-view'],
+  [['bookkeeper', 'owner'], '/kanban', 'kanban-board'],
+  [['owner', 'worker'], '/meine-projekte', 'my-projects-view'],
+])('AC-566: after signing in, %j lands on %s', async (roles, path, view) => {
+  account = { ...OWNER, roles };
+  await submitSignIn();
+
+  expect(await screen.findByTestId(view)).toBeInTheDocument();
+  expect(screen.getByTestId('location-probe')).toHaveTextContent(path);
+});
+
+it('AC-755: a refused sign-in shows the error in German and stays on the login screen', async () => {
+  signInRefused = true;
+  await submitSignIn();
+
+  expect(await screen.findByTestId('login-error')).toHaveTextContent('Anmeldung fehlgeschlagen.');
+  expect(screen.getByTestId('login-form')).toBeInTheDocument();
+  expectNoProjectData();
+});
+
+it('AC-25: Abmelden signs the user out and shows the login screen', async () => {
+  signIn();
+  render(
+    <MemoryRouter initialEntries={['/kanban']}>
+      <App />
+    </MemoryRouter>,
+  );
+
+  await userEvent.click(screen.getByTestId('user-menu-trigger'));
+  await userEvent.click(screen.getByRole('button', { name: 'Abmelden' }));
+
+  expect(await screen.findByTestId('login-form')).toBeInTheDocument();
+  expect(sessionEnded).toBe(true);
+});
+
+it('AC-612: signing in shows an owner the state of the backup', async () => {
+  await submitSignIn();
 
   expect(await screen.findByTestId('backup-badge')).toHaveAccessibleName(/^Backup: wird alt/);
 });

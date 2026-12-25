@@ -3,18 +3,16 @@
  *
  * Pins the per-role nav matrix in `docs/spec/ui/index.md §8.7.1` (AC-75) at
  * the table level — if a predicate drifts from the spec, this test
- * fires before the UI/guard ever sees the bad value.
+ * fires before the UI/guard ever sees the bad value. That the header shows
+ * it: `Header.test.tsx`.
  *
- * Also pins the per-role landing behavior (ui/index.md §8.7.1): exactly one
- * entry is the landing for any given role set. AC-149 is exercised
- * elsewhere (route-guard test + E2E in Round 9); here we only pin the
- * table's observable contract.
+ * Where a user lands after signing in (AC-566): `signedOut.test.tsx`; here only
+ * the documented order and the fallback of a user without a known role.
  */
 import { describe, it, expect } from 'vitest';
 import {
   LANDING_ORDER,
   ROUTES,
-  assertLandingCoherent,
   landingPathForUser,
   routeByPath,
   routeByView,
@@ -67,13 +65,6 @@ const DEEP_LINKS: readonly {
 
 const ROLE_NAMES: readonly RoleName[] = ['owner', 'office', 'worker', 'bookkeeper'];
 
-const LANDINGS: Record<RoleName, string> = {
-  owner: '/kanban',
-  office: '/kanban',
-  worker: '/meine-projekte',
-  bookkeeper: '/rechnungen',
-};
-
 const NAV_DOC = 'docs/spec/ui/index.md';
 
 /** The production roles a per-role predicate admits, as a §8.7.1 cell. */
@@ -91,18 +82,8 @@ const publishedRow = (entry: RouteEntry): string[] => [
   roleCell(entry.isDefaultFor),
 ];
 
-/**
- * The nav paths §8.7.1 publishes for a role, in table order. Read from
- * the hand-written matrix rather than from `ROUTES`, so AC-75 checks
- * `visibleRoutesForUser` against the spec, not against its own source.
- */
-const navPathsFor = (role: RoleName): string[] =>
-  tableRows(readCheckedBlock(NAV_DOC, 'nav-matrix'))
-    .filter(([, , , roles]) => roles.split(', ').includes(role))
-    .map(([path]) => path.replaceAll('`', ''));
-
 describe('ROUTES — published nav matrix', () => {
-  it('ui/index.md §8.7.1 publishes exactly the nav entries of ROUTES', () => {
+  it('AC-75: ui/index.md §8.7.1 publishes exactly the nav entries of ROUTES', () => {
     const published = tableRows(readCheckedBlock(NAV_DOC, 'nav-matrix'));
     // Parametrized paths are deep-link targets, not nav entries — the
     // same `/:` filter `visibleRoutesForUser` applies.
@@ -150,66 +131,7 @@ describe('ROUTES — deep-link entries', () => {
   }
 });
 
-describe('ROUTES — per-role nav matrix (AC-75)', () => {
-  for (const role of ROLE_NAMES) {
-    it(`role '${role}' sees exactly the matrix set`, () => {
-      const visible = visibleRoutesForUser(caller(role)).map((r) => r.path);
-      // Order included: the Header renders in this order.
-      expect(visible).toEqual(navPathsFor(role));
-    });
-  }
-
-  it('never exposes a Daten tab to a caller without data:export', () => {
-    // worker has neither user:read nor data:export under the default
-    // permission map, so both admin tabs must be hidden (AC-75).
-    const visible = visibleRoutesForUser(caller('worker')).map((r) => r.view);
-    expect(visible).not.toContain('daten');
-    expect(visible).not.toContain('benutzer');
-  });
-
-  it('never exposes an Aktivität tab to a caller without audit:read', () => {
-    // bookkeeper is the only role without `audit:read` in the permission
-    // matrix, so the Aktivität tab must stay hidden. Pins the
-    // audit-surface half of the AC-75 / AC-149 defense-in-depth chain
-    // alongside the Daten negative above.
-    const visible = visibleRoutesForUser(caller('bookkeeper')).map((r) => r.view);
-    expect(visible).not.toContain('aktivitaet');
-  });
-});
-
 describe('ROUTES — landing (ui/index.md §8.7.1)', () => {
-  for (const role of Object.keys(LANDINGS) as RoleName[]) {
-    it(`AC-566: role '${role}' has exactly one landing entry at ${LANDINGS[role]}`, () => {
-      const c = caller(role);
-      expect(() => assertLandingCoherent(c)).not.toThrow();
-      expect(landingPathForUser(c)).toBe(LANDINGS[role]);
-    });
-  }
-
-  it('a multi-role caller lands on the first matching rule, not the last', () => {
-    // `LANDING_ORDER` is first-match: worker, then owner/office, then
-    // bookkeeper. The ordering IS the exclusion rule — an owner who is
-    // also the bookkeeper belongs on the board, not the invoice
-    // register. Pins the semantics that replaced the hand-written
-    // `!landsOnKanban && !landsOnMeineProjekte` guard.
-    expect(landingPathForUser({ roles: ['owner', 'bookkeeper'] })).toBe('/kanban');
-    expect(landingPathForUser({ roles: ['bookkeeper', 'owner'] })).toBe('/kanban');
-    expect(landingPathForUser({ roles: ['worker', 'bookkeeper'] })).toBe('/meine-projekte');
-    expect(landingPathForUser({ roles: ['worker', 'owner'] })).toBe('/meine-projekte');
-  });
-
-  it('every landing view is one the landing role may actually enter', () => {
-    // The failure mode created by declaring landing separately from
-    // access: narrow a view's `access` without revisiting
-    // `LANDING_ORDER` and that role logs straight into NotPermittedView.
-    for (const role of Object.keys(LANDINGS) as RoleName[]) {
-      const c = caller(role);
-      const landing = ROUTES.find((r) => r.isDefaultFor(c));
-      expect(landing, `role '${role}' has no landing route`).toBeDefined();
-      expect(landing?.canAccess(c), `role '${role}' cannot access its landing view`).toBe(true);
-    }
-  });
-
   it('a caller with no recognized roles still lands somewhere safe', () => {
     // Production defensively falls back to the first accessible route
     // rather than crashing. An unknown-role caller has no access, so
@@ -222,7 +144,7 @@ describe('ROUTES — landing (ui/index.md §8.7.1)', () => {
     // Empty-role caller is another flavour of "no access anywhere" —
     // pin both observables so a regression on either surfaces here.
     // Fallback is '/kanban'; the route guard then renders
-    // `NotPermittedView` (AC-149) because the caller cannot access it.
+    // `NotPermittedView` because the caller cannot access it.
     const caller: RouteCaller = { roles: [] };
     expect(visibleRoutesForUser(caller)).toEqual([]);
     expect(landingPathForUser(caller)).toBe('/kanban');

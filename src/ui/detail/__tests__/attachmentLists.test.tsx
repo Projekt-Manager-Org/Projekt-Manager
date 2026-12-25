@@ -1,7 +1,7 @@
 /**
  * What the photo gallery and the document list share: a list that cannot be
- * loaded (AC-808), content that cannot be delivered (AC-436), who is offered
- * `Löschen` (AC-121), and closing what was opened (AC-758). Plus the document
+ * loaded (AC-808), content that cannot be delivered (AC-436), everyone who may
+ * delete a file being offered `Löschen` (AC-852), and closing what was opened (AC-758). Plus the document
  * preview (AC-416), whose frame an e2e test cannot look into.
  *
  * The Service Worker's request handler runs behind `fetch`, as it does in the
@@ -141,21 +141,18 @@ describe.each(LISTS)('$list', ({ element, items }) => {
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const grace = ATTACHMENT_CONFIG.workerSelfDeleteGraceMinutes;
 
-  it.each<[string, string, string, number, boolean]>([
-    ['the owner', 'owner', 'u-owner', grace + 1, true],
-    ['the office', 'office', 'u-office', grace + 1, true],
-    ['a worker, for a file just uploaded', 'worker', 'u-worker', grace - 1, true],
-    ['a worker, after the grace period', 'worker', 'u-worker', grace + 1, false],
-    ['a worker, for the file of another', 'worker', 'u-other', grace - 1, false],
-    ['the bookkeeper', 'bookkeeper', 'u-books', grace + 1, false],
-  ])('AC-121: Löschen for %s', async (_case, role, userId, age, offered) => {
+  it.each<[string, string, string, number]>([
+    ['the owner', 'owner', 'u-owner', grace + 1],
+    ['the office', 'office', 'u-office', grace + 1],
+    ['a worker, for a file just uploaded', 'worker', 'u-worker', grace - 1],
+  ])('AC-852: Löschen is offered to %s', async (_case, role, userId, age) => {
     signIn(userId, role);
     listing({ ...PHOTO, createdAt: minutesAgo(age) }, { ...DOCUMENT, createdAt: minutesAgo(age) });
     render(element);
 
     await waitFor(() => expect(items()).toHaveLength(1));
 
-    expect(screen.queryAllByRole('button', { name: 'Löschen' })).toHaveLength(offered ? 1 : 0);
+    expect(screen.queryAllByRole('button', { name: 'Löschen' })).toHaveLength(1);
   });
 });
 

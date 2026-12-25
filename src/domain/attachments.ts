@@ -143,7 +143,7 @@ export function isSafeFileName(fileName: string): boolean {
  * the server-side check (AC-411, api.md §14.3): owner + office can delete any
  * attachment; a worker only if they authored it AND the grace window has
  * not expired; bookkeeper never. The server stays authoritative — this
- * is UX gating per the hidden-control pattern (AC-121).
+ * is UX gating (ui/index.md §8.7.1).
  */
 export function canDeleteAttachment(
   row: { createdBy: { id: string; displayName: string } | null; createdAt: string },

@@ -33,9 +33,7 @@ async function countProjectWorkers(projectId: string): Promise<number> {
 
 describe('Project Purge (hard-delete)', () => {
   let ownerToken: string;
-  let officeToken: string;
   let workerToken: string;
-  let bookkeeperToken: string;
 
   /** A customer ID obtained from the seeded data, used for project creation. */
   let seededCustomerId: string;
@@ -91,9 +89,7 @@ describe('Project Purge (hard-delete)', () => {
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-    officeToken = await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD);
     workerToken = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
-    bookkeeperToken = await login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD);
 
     const customerRes = await authGet(ownerToken, '/api/customers');
     const customers = customerRes.json().customers ?? customerRes.json().data;
@@ -155,38 +151,6 @@ describe('Project Purge (hard-delete)', () => {
       const getRes = await authGet(ownerToken, `/api/projects/${projectId}`);
       expect(getRes.statusCode).toBe(200);
       expect(getRes.json().deleted).toBe(false);
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // Permission (AC-576)
-  // ---------------------------------------------------------------
-  describe('AC-576: permission gate', () => {
-    it('rejects callers without project:purge — worker, bookkeeper, office; only owner succeeds', async () => {
-      const projectId = await createArchivedProject();
-
-      // Worker — no project:delete either, but the distinction is made
-      // at the project:purge permission check.
-      const workerRes = await authDelete(workerToken, `/api/projects/${projectId}/purge`);
-      expect(workerRes.statusCode).toBe(403);
-      expect(workerRes.json().code).toBe('NOT_PERMITTED');
-
-      // Bookkeeper — read-only role, no purge.
-      const bookkeeperRes = await authDelete(bookkeeperToken, `/api/projects/${projectId}/purge`);
-      expect(bookkeeperRes.statusCode).toBe(403);
-      expect(bookkeeperRes.json().code).toBe('NOT_PERMITTED');
-
-      // Office — LOAD-BEARING assertion per api.md §14.3: office holds
-      // `project:delete` but NOT `project:purge`. The existing delete
-      // permission must not grant the narrower purge.
-      const officeRes = await authDelete(officeToken, `/api/projects/${projectId}/purge`);
-      expect(officeRes.statusCode).toBe(403);
-      expect(officeRes.json().code).toBe('NOT_PERMITTED');
-
-      // Owner — must succeed. Runs last so the earlier 403s had a row
-      // to try the purge against.
-      const ownerRes = await authDelete(ownerToken, `/api/projects/${projectId}/purge`);
-      expect(ownerRes.statusCode).toBe(204);
     });
   });
 });

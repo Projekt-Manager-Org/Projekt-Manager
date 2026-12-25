@@ -6,7 +6,7 @@
  * privileged user can leave it open (e.g. on the Kanban board) and watch
  * the business unfold in real time.
  *
- * - Permission gate (AC-638): rendered ONLY for callers holding
+ * - Permission gate: rendered ONLY for callers holding
  *   `audit:read` (owner / office under the default matrix). The gate runs
  *   before any render so worker / bookkeeper get `null` — the container is
  *   absent from the DOM, not merely hidden. Defense in depth on top of the
@@ -100,7 +100,7 @@ export function ActivityDock() {
   const shortcutDisabled = !canReadAudit || activeView === AUDIT_VIEW_KEY;
   useGlobalShortcut({ key: 'a', alt: true }, toggle, { disabled: shortcutDisabled });
 
-  // AC-638: callers without `audit:read` never get the dock in the DOM.
+  // Callers without `audit:read` never get the dock in the DOM.
   if (!canReadAudit) return null;
 
   // AC-341: hide the dock on `/audit`. The collapse state persists in

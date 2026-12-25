@@ -1,44 +1,16 @@
 /**
- * API integration tests — attachment permission matrix (api.md §14.3;
- * the worker hide rule of AC-411).
- *
- * Pins the 4-role x 3-operation matrix from api.md §14.3:
- *
- *                   | read | write | delete
- *   ----------------|------|-------|--------
- *   owner           |  Y   |   Y   |   Y
- *   office          |  Y   |   Y   |   Y
- *   worker          |  Y*  |   Y*  |   Y* (author + grace)
- *   bookkeeper      |  Y   |   N   |   N
- *
- *   (*) Worker capabilities are additionally scoped at the repository
- *       and service layers — covered in attachments-scope.test.ts
- *       (AC-767). AC-411's grace-window branches also live
- *       here since the permission gate and the grace check share the
- *       DELETE surface.
- *
- * Pattern mirrors permissions.test.ts — a coarse gate per role, with
- * the scope/extent carved out to its own file to preserve T-ACBS
- * (one concern per test).
+ * API integration tests — who may hide which attachment, past the
+ * `attachment:hide` gate: a worker only their own, within the grace window
+ * (AC-411). Who holds the attachment permissions: `access-gate.test.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
-import {
-  startApp,
-  stopApp,
-  login,
-  authGet,
-  authPost,
-  authDelete,
-  createTestUserSession,
-} from '../../test/api-helpers.js';
+import { startApp, stopApp, login, authGet, authDelete } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
-import { initAttachment, stageObjects } from '../../test/fixtures/attachmentUpload.js';
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
-import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
 
 const year = new Date().getFullYear();
 
@@ -79,26 +51,20 @@ async function seedReadyAttachment(projectId: string, createdBy: string | null):
   }
 }
 
-describe('Attachment permission matrix (api.md §14.3 + AC-411)', () => {
+describe('Attachment hiding (AC-411)', () => {
   let ownerToken: string;
   let officeToken: string;
   let workerToken: string;
-  let bookkeeperToken: string;
-  /** A user with no roles — every operation must 403. */
-  let noPermsToken: string;
   let workerUserId: string;
   let projectId: string;
 
   beforeAll(async () => {
     await startApp();
-    [ownerToken, officeToken, workerToken, bookkeeperToken] = await Promise.all([
+    [ownerToken, officeToken, workerToken] = await Promise.all([
       login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD),
       login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD),
       login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD),
     ]);
-    const none = await createTestUserSession({ roles: [] });
-    noPermsToken = none.token;
 
     projectId = await workerReachableProjectId(ownerToken);
     const me = await authGet(workerToken, '/api/auth/me');
@@ -109,119 +75,7 @@ describe('Attachment permission matrix (api.md §14.3 + AC-411)', () => {
     await stopApp();
   });
 
-  // -------------------------------------------------------------------
-  // attachment:read — owner, office, worker (scoped), bookkeeper
-  // -------------------------------------------------------------------
-  describe('read (list) — attachment:read gate', () => {
-    it.each([
-      ['owner', () => ownerToken],
-      ['office', () => officeToken],
-      ['worker', () => workerToken],
-      ['bookkeeper', () => bookkeeperToken],
-    ] as const)('%s receives 200 on list (holds attachment:read)', async (_label, getToken) => {
-      const res = await authGet(getToken(), `/api/projects/${projectId}/attachments`);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('AC-576: user with no roles receives 403 NOT_PERMITTED', async () => {
-      const res = await authGet(noPermsToken, `/api/projects/${projectId}/attachments`);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // attachment:write — owner, office, worker (bookkeeper denied)
-  // -------------------------------------------------------------------
-  describe('write (init) — attachment:write gate', () => {
-    it('AC-576: bookkeeper is rejected with 403 NOT_PERMITTED — lacks attachment:write', async () => {
-      const res = await authPost(
-        bookkeeperToken,
-        `/api/projects/${projectId}/attachments/init`,
-        binaryInitBody({ fileName: 'x.pdf', sizeBytes: 100 }),
-      );
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: user with no roles is rejected with 403 NOT_PERMITTED', async () => {
-      const res = await authPost(
-        noPermsToken,
-        `/api/projects/${projectId}/attachments/init`,
-        binaryInitBody({ fileName: 'x.pdf', sizeBytes: 100 }),
-      );
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: bookkeeper completing an upload is rejected with 403 NOT_PERMITTED; it stays pending', async () => {
-      // Stored and ready to complete, so only the permission stands in the way.
-      const initBody = binaryInitBody({ sizeBytes: 100 });
-      const init = await initAttachment(ownerToken, projectId, initBody);
-      await stageObjects(ownerToken, projectId, init, initBody);
-
-      const res = await authPost(
-        bookkeeperToken,
-        `/api/projects/${projectId}/attachments/${init.attachment.id}/complete`,
-      );
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-      const { db, pool } = createDatabase();
-      try {
-        const row = await db.execute(
-          sql`SELECT status FROM attachments WHERE id = ${init.attachment.id}`,
-        );
-        expect(row.rows).toEqual([{ status: 'pending' }]);
-      } finally {
-        await pool.end();
-      }
-    });
-
-    it.each([
-      ['owner', () => ownerToken],
-      ['office', () => officeToken],
-    ] as const)(
-      '%s passes the permission gate (expected 201 on a valid payload)',
-      async (_label, getToken) => {
-        const res = await authPost(
-          getToken(),
-          `/api/projects/${projectId}/attachments/init`,
-          binaryInitBody({ fileName: 'gate.pdf', sizeBytes: 100, label: 'sonstiges' }),
-        );
-        expect(res.statusCode).toBe(201);
-      },
-    );
-
-    it('worker assigned to the project passes the permission gate', async () => {
-      const res = await authPost(
-        workerToken,
-        `/api/projects/${projectId}/attachments/init`,
-        binaryInitBody({ fileName: 'worker.pdf', sizeBytes: 100, label: 'sonstiges' }),
-      );
-      expect(res.statusCode).toBe(201);
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // attachment:hide — owner, office, worker (author + grace);
-  // bookkeeper denied at the permission gate alone (never reaches
-  // authorship / grace branches).
-  // -------------------------------------------------------------------
-  describe('delete — attachment:hide gate', () => {
-    it('AC-576: bookkeeper is rejected with 403 NOT_PERMITTED — lacks attachment:hide', async () => {
-      const id = await seedReadyAttachment(projectId, null);
-      const res = await authDelete(bookkeeperToken, `/api/projects/${projectId}/attachments/${id}`);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: user with no roles is rejected with 403 NOT_PERMITTED', async () => {
-      const id = await seedReadyAttachment(projectId, null);
-      const res = await authDelete(noPermsToken, `/api/projects/${projectId}/attachments/${id}`);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
+  describe('hiding an attachment', () => {
     it('owner deletes any attachment — returns 204', async () => {
       const id = await seedReadyAttachment(projectId, null);
       const res = await authDelete(ownerToken, `/api/projects/${projectId}/attachments/${id}`);

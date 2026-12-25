@@ -1,5 +1,6 @@
 /**
- * Reverse-proxy trust boundary: TRUSTED_PROXY_CIDRS → Fastify `trustProxy`.
+ * The client address of the rate limits (AC-772) and the sign-in log (AC-784)
+ * behind the reverse proxy: TRUSTED_PROXY_CIDRS → Fastify `trustProxy`.
  *
  * `request.ip` keys the login rate limiter and is written to the login audit
  * trail (routes/auth.ts), so a wrong X-Forwarded-For trust boundary is both a
@@ -68,7 +69,7 @@ async function resolveIp(
   }
 }
 
-describe('request.ip resolution across the reverse-proxy trust boundary', () => {
+describe('AC-772, AC-784: request.ip resolution across the reverse-proxy trust boundary', () => {
   it('reports the forwarded client address when the peer is the trusted proxy', async () => {
     // Arrange + Act — the ordinary production path: Caddy forwards, having
     // appended the client it accepted the connection from.
@@ -104,7 +105,7 @@ describe('request.ip resolution across the reverse-proxy trust boundary', () => 
   });
 });
 
-describe('TRUSTED_PROXY_CIDRS schema', () => {
+describe('AC-772, AC-784: TRUSTED_PROXY_CIDRS schema', () => {
   const minimal = { DATABASE_URL: 'postgres://unused' };
 
   function parse(value: string | undefined): string | undefined {

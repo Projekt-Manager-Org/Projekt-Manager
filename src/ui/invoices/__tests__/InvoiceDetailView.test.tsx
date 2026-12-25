@@ -2,15 +2,13 @@
  * InvoiceDetailView — `/rechnungen/:id` per-invoice viewer (ui/invoices.md §8.16.3).
  *
  * Pins:
- *   - Permission gating mirrors `invoice:read` (worker rejected).
  *   - Issued + cancelled rows render the snapshot fields (number, dates,
  *     issuer/recipient/lines/totals) and the PDF download action.
  *   - The PDF download label flips to "ZUGFeRD herunterladen" when
  *     `profile === 'zugferd-en16931'`.
  *   - Storno row renders the `Original anzeigen` link to its
  *     `cancellationOf`.
- *   - Issued-original viewer renders the Stornieren button for
- *     `invoice:write` holders; cancelled / storno rows do not.
+ *   - Cancelled and storno rows render no Stornieren button.
  *   - A draft id redirects to `/projects/:projectId`.
  *   - A live refresh keeps an open Storno confirmation with its reason (AC-720).
  *   - The Storno confirmation is locked while its cancel is in flight (AC-757).
@@ -146,19 +144,6 @@ function renderAt(path: string): void {
   );
 }
 
-describe('InvoiceDetailView — permission gate (§8.16.3, AC-149)', () => {
-  it('renders NotPermittedView for a caller without invoice:read', async () => {
-    setAuthUser(['worker']);
-    getByIdMock.mockResolvedValue({ ok: true, data: makeInvoice() });
-    renderAt('/rechnungen/inv-1');
-
-    await waitFor(() => {
-      expect(screen.getByTestId('not-permitted-view')).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('invoice-detail-view')).toBeNull();
-  });
-});
-
 describe('InvoiceDetailView — issued row', () => {
   it('renders the snapshot fields and the PDF download action', async () => {
     setAuthUser(['owner']);
@@ -195,24 +180,6 @@ describe('InvoiceDetailView — issued row', () => {
 
     const action = await screen.findByTestId('invoice-detail-download-pdf');
     expect(action).toHaveTextContent('ZUGFeRD herunterladen');
-  });
-
-  it('shows the Stornieren button when caller holds invoice:write', async () => {
-    setAuthUser(['owner']);
-    getByIdMock.mockResolvedValue({ ok: true, data: makeInvoice() });
-    renderAt('/rechnungen/inv-1');
-
-    await screen.findByTestId('invoice-detail-view');
-    expect(screen.getByTestId('invoice-detail-cancel-button')).toBeInTheDocument();
-  });
-
-  it('hides the Stornieren button for invoice:read-only callers (bookkeeper)', async () => {
-    setAuthUser(['bookkeeper']);
-    getByIdMock.mockResolvedValue({ ok: true, data: makeInvoice() });
-    renderAt('/rechnungen/inv-1');
-
-    await screen.findByTestId('invoice-detail-view');
-    expect(screen.queryByTestId('invoice-detail-cancel-button')).toBeNull();
   });
 });
 

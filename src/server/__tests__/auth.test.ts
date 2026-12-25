@@ -7,7 +7,7 @@
  * keep the coupling to `src/server/seed.ts` single-sourced:
  *   - owner (SEED_USERS.owner) — active, owner (admin)
  *   - office (SEED_USERS.office) — active, office
- *   - inactive (SEED_USERS.inactive) — active=false, for AC-396 / AC-28
+ *   - inactive (SEED_USERS.inactive) — active=false, for AC-396
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -27,47 +27,6 @@ import {
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { validateEnvRuntime } from '../config/env.js';
 import { updateBackupStatus } from '../repositories/backupStatus.js';
-
-/**
- * Read a single users row directly from the database via a one-shot
- * pg.Client. Used by the AC-28 tests (and only those) to pin the audit columns
- * written by deactivateUser() — see `docs/spec/data-model.md §5.3`.
- *
- * A one-shot Client (not a long-lived Pool) is deliberate: holding a
- * Pool across the full `describe` block produced intermittent state
- * pollution when this file runs back-to-back with auth-password.test.ts
- * (login failures caused by a confused seed/pool lifecycle). The client
- * is opened at assertion time, used for exactly one SELECT, and closed
- * before the test returns, so there is no long-lived second pool racing
- * with the one startApp() manages.
- */
-async function readUserAuditRow(userId: string): Promise<{
-  active: boolean;
-  updatedBy: string | null;
-  updatedAt: Date;
-}> {
-  const env = validateEnvRuntime();
-  const client = new pg.Client({ connectionString: env.DATABASE_URL });
-  await client.connect();
-  try {
-    const res = await client.query<{
-      active: boolean;
-      updated_by: string | null;
-      updated_at: Date;
-    }>('SELECT active, updated_by, updated_at FROM users WHERE id = $1', [userId]);
-    if (res.rows.length === 0) {
-      throw new Error(`No user row for id ${userId}`);
-    }
-    const row = res.rows[0]!;
-    return {
-      active: row.active,
-      updatedBy: row.updated_by,
-      updatedAt: row.updated_at,
-    };
-  } finally {
-    await client.end();
-  }
-}
 
 describe('Authentication & Session Management', () => {
   beforeAll(async () => {
@@ -135,7 +94,7 @@ describe('Authentication & Session Management', () => {
       }
     });
 
-    it('never includes passwordHash in the response', async () => {
+    it('AC-394: never includes passwordHash in the response', async () => {
       const res = await getApp().inject({
         method: 'POST',
         url: '/api/auth/login',
@@ -146,21 +105,9 @@ describe('Authentication & Session Management', () => {
       expect(body.user).not.toHaveProperty('passwordHash');
     });
 
-    // AC-39: session duration is driven by configuration.
-    //
-    // Before iteration 5 cookieMaxAgeSec and sessionDurationMs were
-    // hand-synchronized with a "must match" comment. They are now
-    // derived from a single constant in config/index.ts, but the only
-    // way to prove the auth route actually reads it is to inspect the
-    // Set-Cookie header on a real login response. Max-Age must match
-    // AUTH_CONFIG.cookieMaxAgeSec byte-for-byte — a regression that
-    // hardcodes a different number fails here and fails loudly.
-    // See consolidation review F F-4 / round-2 F M-3.
-    it('sets the session cookie Max-Age from AUTH_CONFIG.cookieMaxAgeSec (AC-39)', async () => {
+    // The cookie and the stored session, each against the configured duration.
+    it('AC-39: the session lasts the configured duration', async () => {
       const { AUTH_CONFIG } = await import('../config/index.js');
-      // Sanity: the derivation holds at the config layer.
-      expect(AUTH_CONFIG.cookieMaxAgeSec * 1000).toBe(AUTH_CONFIG.sessionDurationMs);
-
       const loginAt = Date.now();
       const res = await getApp().inject({
         method: 'POST',
@@ -175,11 +122,7 @@ describe('Authentication & Session Management', () => {
 
       const maxAgeMatch = /Max-Age=(\d+)/.exec(cookieStr!);
       expect(maxAgeMatch).not.toBeNull();
-      const maxAge = Number(maxAgeMatch![1]);
-      // Exact match — not "within N seconds" — because the value is
-      // derived from the same constant the route reads. Any drift means
-      // a second path has appeared that the test can surface.
-      expect(maxAge).toBe(AUTH_CONFIG.cookieMaxAgeSec);
+      expect(Number(maxAgeMatch![1]) * 1000).toBe(AUTH_CONFIG.sessionDurationMs);
 
       // The server-side expiry is what ends the session (AC-572); the
       // cookie alone would let a hardcoded expiry slip through.
@@ -202,127 +145,38 @@ describe('Authentication & Session Management', () => {
     });
   });
 
-  // ---------------------------------------------------------------
-  // AC-23: Login with invalid credentials returns a generic error
-  // ---------------------------------------------------------------
-  describe('AC-23: Login with invalid credentials', () => {
-    it('returns 401 with INVALID_CREDENTIALS for wrong password', async () => {
-      const res = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        payload: { username: SEED_USERS.owner.username, password: 'wrongpassword' },
+  it('AC-396: every failed sign-in returns the same error, in German', async () => {
+    const attempts = {
+      'wrong password': { username: SEED_USERS.owner.username, password: 'wrong' },
+      'unknown username': { username: 'nobody', password: SEED_DEFAULT_PASSWORD },
+      'deactivated account': {
+        username: SEED_USERS.inactive.username,
+        password: SEED_DEFAULT_PASSWORD,
+      },
+    };
+    for (const [reason, payload] of Object.entries(attempts)) {
+      const res = await getApp().inject({ method: 'POST', url: '/api/auth/login', payload });
+
+      expect(res.statusCode, reason).toBe(401);
+      expect(res.json(), reason).toEqual({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Anmeldung fehlgeschlagen.',
       });
-
-      expect(res.statusCode).toBe(401);
-
-      const body = res.json();
-      expect(body.code).toBe('INVALID_CREDENTIALS');
-      expect(typeof body.message).toBe('string');
-      expect(body.message.length).toBeGreaterThan(0);
-    });
-
-    it('returns 401 with INVALID_CREDENTIALS for nonexistent user', async () => {
-      // 'nobody' is intentionally NOT in SEED_USERS — the test proves a
-      // username with no matching row fails. Keep the literal here.
-      const res = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        payload: { username: 'nobody', password: SEED_DEFAULT_PASSWORD },
-      });
-
-      expect(res.statusCode).toBe(401);
-
-      const body = res.json();
-      expect(body.code).toBe('INVALID_CREDENTIALS');
-      expect(typeof body.message).toBe('string');
-      expect(body.message.length).toBeGreaterThan(0);
-    });
-
-    it('AC-396: returns identical error shape for wrong user and wrong password (no information leakage)', async () => {
-      const wrongPassword = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        payload: { username: SEED_USERS.owner.username, password: 'wrong' },
-      });
-      const wrongUser = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        // 'nonexistent' is intentionally not a seeded username.
-        payload: { username: 'nonexistent', password: SEED_DEFAULT_PASSWORD },
-      });
-
-      expect(wrongPassword.statusCode).toBe(wrongUser.statusCode);
-
-      const bodyA = wrongPassword.json();
-      const bodyB = wrongUser.json();
-      expect(bodyA.code).toBe(bodyB.code);
-      // No information leakage: both must return the exact same message
-      // so an attacker cannot distinguish "user not found" from "wrong password"
-      expect(typeof bodyA.message).toBe('string');
-      expect(bodyA.message.length).toBeGreaterThan(0);
-      expect(bodyA.message).toBe(bodyB.message);
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // AC-396: Login with an inactive user account returns the same error
-  // AC-28 [crit]
-  // ---------------------------------------------------------------
-  describe('AC-396: Login with inactive user', () => {
-    it('AC-396: returns 401 with INVALID_CREDENTIALS (same as wrong password)', async () => {
-      // Seed includes an inactive user for this test — see SEED_USERS.inactive.
-      const res = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        payload: { username: SEED_USERS.inactive.username, password: SEED_DEFAULT_PASSWORD },
-      });
-
-      expect(res.statusCode).toBe(401);
-
-      const body = res.json();
-      expect(body.code).toBe('INVALID_CREDENTIALS');
-      expect(typeof body.message).toBe('string');
-    });
-
-    it('is indistinguishable from a wrong-password error', async () => {
-      const inactive = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        payload: { username: SEED_USERS.inactive.username, password: SEED_DEFAULT_PASSWORD },
-      });
-      const wrongPassword = await getApp().inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        payload: { username: SEED_USERS.owner.username, password: 'wrong' },
-      });
-
-      expect(inactive.statusCode).toBe(wrongPassword.statusCode);
-
-      const bodyInactive = inactive.json();
-      const bodyWrong = wrongPassword.json();
-      expect(bodyInactive.code).toBe(bodyWrong.code);
-      // Same message — no information leakage between inactive and wrong password
-      expect(typeof bodyInactive.message).toBe('string');
-      expect(bodyInactive.message.length).toBeGreaterThan(0);
-      expect(bodyInactive.message).toBe(bodyWrong.message);
-    });
+      expect(res.headers['set-cookie'], reason).toBeUndefined();
+    }
   });
 
   // ---------------------------------------------------------------
   // An authenticated request with a valid session succeeds
   // ---------------------------------------------------------------
   describe('Authenticated request with valid session', () => {
-    it('GET /api/auth/me returns 200 with user profile', async () => {
+    it('AC-394: the session check names the user and never includes passwordHash', async () => {
       const token = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
 
       const res = await authGet(token, '/api/auth/me');
 
       expect(res.statusCode).toBe(200);
 
-      // /me is enveloped as `{ user: { ... } }` — same shape as /login
-      // (consolidation review E F-7). Asserting the envelope and not
-      // the flat body pins the contract so a future regression that
-      // strips the envelope fails here.
       const body = res.json();
       expect(body.user).toBeDefined();
       expect(body.user.id).toBeDefined();
@@ -398,44 +252,8 @@ describe('Authentication & Session Management', () => {
   });
 
   // ---------------------------------------------------------------
-  // AC-574: A request with no session returns an authentication error
-  // ---------------------------------------------------------------
-  describe('AC-574: Request with no session', () => {
-    it('GET /api/auth/me without session cookie returns 401', async () => {
-      const res = await getApp().inject({
-        method: 'GET',
-        url: '/api/auth/me',
-        // No cookie header
-      });
-
-      expect(res.statusCode).toBe(401);
-
-      const body = res.json();
-      // A missing session is NOT the same as an expired session.
-      // SESSION_EXPIRED implies a session existed and timed out (client shows
-      // "Sitzung abgelaufen" message). UNAUTHENTICATED means no session was
-      // ever provided — the client shows a plain login screen.
-      expect(body.code).toBe('UNAUTHENTICATED');
-      expect(typeof body.message).toBe('string');
-    });
-
-    it('GET /api/projects without session cookie returns 401', async () => {
-      const res = await getApp().inject({
-        method: 'GET',
-        url: '/api/projects',
-      });
-
-      expect(res.statusCode).toBe(401);
-
-      const body = res.json();
-      expect(body.code).toBe('UNAUTHENTICATED');
-    });
-  });
-
-  // ---------------------------------------------------------------
   // AC-28: A request with a valid session token for a deactivated user
   //        returns an authentication error
-  // AC-28 [crit]
   // ---------------------------------------------------------------
   describe('AC-28: Valid session for deactivated user', () => {
     it('returns 401 when the user has been deactivated after login', async () => {
@@ -446,12 +264,6 @@ describe('Authentication & Session Management', () => {
       const beforeRes = await authGet(validToken, '/api/auth/me');
       expect(beforeRes.statusCode).toBe(200);
       const userId = beforeRes.json().user.id;
-
-      // Snapshot the audit columns before deactivation so the assertion
-      // below can prove updatedAt actually advanced (not just a no-op
-      // update with a stale timestamp). See data-model.md §5.3.
-      const beforeRow = await readUserAuditRow(userId);
-      const beforeUpdatedAt = beforeRow.updatedAt;
 
       // 2. Deactivate the user account in the database
       await deactivateUser(userId);
@@ -465,29 +277,6 @@ describe('Authentication & Session Management', () => {
       const body = res.json();
       expect(body.code).toBe('SESSION_EXPIRED');
       expect(typeof body.message).toBe('string');
-
-      // Pin the audit columns written by deactivateUser(). The repository
-      // takes `actorId` as a required parameter (commit 362a565), but a
-      // regression that flipped the argument order — e.g. passed the
-      // target user's id instead of the actor — would compile cleanly.
-      // Without this read-back the only line of defense is code review.
-      //
-      // The test helper `deactivateUser(userId)` in api-helpers.ts
-      // deliberately passes actorId=null because no human admin exists
-      // in this iteration (a null actor marks a system/fixture action). Pinning to null here guarantees two
-      // things simultaneously:
-      //   (a) the repository honored the null actor the test supplied,
-      //       i.e. did not silently default to the target's own id, and
-      //   (b) if an admin-deactivates-other-user path is added later and
-      //       the helper is changed to pass an admin id, the rewrite of
-      //       this assertion will be deliberate — not accidental.
-      // See consolidation runtime-assertion task on updatedBy.
-      const afterRow = await readUserAuditRow(userId);
-      expect(afterRow.active).toBe(false);
-      expect(afterRow.updatedBy).toBeNull();
-      // updatedAt must advance — defense against a regression that
-      // writes updatedBy but forgets to bump the timestamp.
-      expect(afterRow.updatedAt.getTime()).toBeGreaterThan(beforeUpdatedAt.getTime());
     });
   });
 
@@ -513,7 +302,7 @@ describe('Authentication & Session Management', () => {
       }
     });
 
-    it("AC-25, AC-551: signing out ends that session and leaves the user's other session signed in", async () => {
+    it("AC-551: signing out ends that session and leaves the user's other session signed in", async () => {
       const closing = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
       const other = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
 
@@ -521,68 +310,6 @@ describe('Authentication & Session Management', () => {
 
       expect((await authGet(closing, '/api/auth/me')).statusCode).toBe(401);
       expect((await authGet(other, '/api/auth/me')).statusCode).toBe(200);
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // AC-29: a saved change reaches every other signed-in user who may
-  // see it, after reloading.
-  //
-  // Before this test AC-29 had zero coverage and was a freeform
-  // assertion that happened to work because the current architecture
-  // (server-authoritative list, client refetches via GET /api/projects)
-  // supports it out of the box. The test pins that assumption: a
-  // silent regression that introduces per-session caching, a
-  // stickiness rule, or a race window would break it here first.
-  // See consolidation review F F-2.
-  // ---------------------------------------------------------------
-  describe('AC-29: multi-user concurrent visibility', () => {
-    it("user A (worker1) sees user B (owner)'s state transition after refetching", async () => {
-      // Observer is a worker — has project:read but not project:transition,
-      // which fits the "second user just observing" shape of AC-29. Mutator
-      // is the owner. Office (buero) is deliberately not used here because
-      // the AC-28 tests in this same file deactivate it, and AC-29 runs after them —
-      // a leftover assumption that held because tests in auth.test.ts run
-      // sequentially within the same Fastify app instance.
-      const observerToken = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
-      const mutatorToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-
-      // Find a project the observer can see. Worker1 is scoped
-      // (AC-579/ADR-0019) to their assigned projects — pick one in
-      // a non-terminal state so the forward transition is always safe.
-      // `geplant` is one of worker1's seeded assignments (2024-007, 008).
-      const initialObserver = await authGet(observerToken, '/api/projects');
-      expect(initialObserver.statusCode).toBe(200);
-      const projectsObserver = initialObserver.json().data as Record<string, unknown>[];
-      const target = projectsObserver.find((p) => p.status === 'geplant');
-      expect(target).toBeDefined();
-      const targetId = target!.id as string;
-      const initialStatus = target!.status as string;
-
-      // Mutator advances the project one step.
-      const transitionRes = await authPost(
-        mutatorToken,
-        `/api/projects/${targetId}/transition/forward`,
-        { expectedStatus: initialStatus },
-      );
-      expect(transitionRes.statusCode).toBe(200);
-      const transitioned = transitionRes.json() as Record<string, unknown>;
-      expect(transitioned.status).not.toBe(initialStatus);
-      const newStatus = transitioned.status as string;
-
-      // Observer refetches — must see the new status, not the stale one.
-      const refreshObserver = await authGet(observerToken, '/api/projects');
-      expect(refreshObserver.statusCode).toBe(200);
-      const projectsRefreshed = refreshObserver.json().data as Record<string, unknown>[];
-      const sameTarget = projectsRefreshed.find((p) => p.id === targetId);
-      expect(sameTarget).toBeDefined();
-      expect(sameTarget!.status).toBe(newStatus);
-
-      // Direct GET by id also returns the new status.
-      const directGet = await authGet(observerToken, `/api/projects/${targetId}`);
-      expect(directGet.statusCode).toBe(200);
-      const direct = directGet.json() as Record<string, unknown>;
-      expect(direct.status).toBe(newStatus);
     });
   });
 
@@ -622,11 +349,6 @@ describe('Authentication & Session Management', () => {
   // ---------------------------------------------------------------
   describe('AC-116: Self-update with a valid themePreference', () => {
     it("PATCH /api/auth/me with themePreference='dark' updates the user row", async () => {
-      // Use worker1 — the owner is deactivated / mutated by other
-      // tests in this file (AC-28 deactivates office, AC-29 advances
-      // a project via owner). worker1 is left alone by the preceding
-      // blocks and has no special permissions required for self-update
-      // (self-scope only).
       const token = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
 
       // Sanity-check the starting state — the worker has not set a
@@ -655,33 +377,6 @@ describe('Authentication & Session Management', () => {
       const afterRes = await authGet(token, '/api/auth/me');
       expect(afterRes.statusCode).toBe(200);
       expect(afterRes.json().user.themePreference).toBe('dark');
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // AC-574: Self-update without a valid session is rejected
-  //
-  // A missing or invalid session is an authentication error. A PATCH with no cookie is exactly the
-  // "missing session" branch. The error code must be UNAUTHENTICATED
-  // (not SESSION_EXPIRED) — SESSION_EXPIRED is reserved for requests
-  // that presented a cookie which no longer validates. The distinction
-  // drives different client UX (login screen vs. expiry message).
-  // ---------------------------------------------------------------
-  describe('AC-574: Self-update without a valid session', () => {
-    it('PATCH /api/auth/me without session cookie returns 401 UNAUTHENTICATED', async () => {
-      const res = await getApp().inject({
-        method: 'PATCH',
-        url: '/api/auth/me',
-        // No cookie header — session absent.
-        payload: { themePreference: 'dark' },
-      });
-
-      expect(res.statusCode).toBe(401);
-
-      const body = res.json();
-      expect(body.code).toBe('UNAUTHENTICATED');
-      expect(typeof body.message).toBe('string');
-      expect(body.message.length).toBeGreaterThan(0);
     });
   });
 

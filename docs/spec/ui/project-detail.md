@@ -8,7 +8,7 @@ Shell and navigation live in [index.md](index.md); cross-cutting interaction rul
 
 ## 8.15 Project Detail Page
 
-Reached by URL, from a project list row ([AC-496](../verification.md#1512-projects)), from the panel's `Öffnen` ([AC-207](../verification.md#1512-projects)), and on narrow viewports from the board and calendar ([AC-847](../verification.md#151-workflow-board)). Access: [AC-509](../verification.md#1512-projects). Controls a caller may not use are hidden ([AC-121](../verification.md#1521-role-scoping)); who may do what: [api.md §14.3](../api.md#143-authorization-rules).
+Reached by URL, from a project list row ([AC-496](../verification.md#1512-projects)), from the panel's `Öffnen` ([AC-207](../verification.md#1512-projects)), and on narrow viewports from the board and calendar ([AC-847](../verification.md#151-workflow-board)). Access: [AC-509](../verification.md#1512-projects). Controls: [index.md §8.7.1](index.md#871-views).
 
 ### 8.15.1 Layout
 

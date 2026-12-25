@@ -126,21 +126,6 @@ describe('Push subscription subscribe + unsubscribe', () => {
     );
     expect(res.statusCode).toBeLessThan(300);
   });
-
-  it('AC-574: subscribe without a session → 401 UNAUTHENTICATED', async () => {
-    const res = await authPost('', '/api/push-subscriptions', {
-      endpoint: 'https://push.test.example/no-session',
-      keys: { p256dh: 'p', auth: 'a' },
-    });
-    expect(res.statusCode).toBe(401);
-    expect(res.json().code).toBe('UNAUTHENTICATED');
-  });
-
-  it('AC-574: unsubscribe without a session → 401 UNAUTHENTICATED', async () => {
-    const res = await authDelete('', '/api/push-subscriptions?endpoint=foo');
-    expect(res.statusCode).toBe(401);
-    expect(res.json().code).toBe('UNAUTHENTICATED');
-  });
 });
 
 // ---------------------------------------------------------------------

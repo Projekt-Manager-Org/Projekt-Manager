@@ -112,7 +112,7 @@ export function attachmentScopeForCaller(user: AuthUser): SQL | null {
  *
  *   - `null`                 — row does not exist (→ 404 NOT_FOUND)
  *   - `{ outOfScope: true }` — row exists but caller's scope excludes it
- *                              (→ 403 NOT_PERMITTED per AC-581/AC-582)
+ *                              (→ 403 NOT_PERMITTED per AC-767/AC-582)
  *   - `T`                    — in-scope row
  *
  * Representing out-of-scope as a discriminated shape (rather than throwing)

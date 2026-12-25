@@ -6,7 +6,7 @@ Section 8.11 of the [product spec](../index.md).
 
 ## 8.11 Daten View
 
-Export and import of the whole deployment as one archive ([data-model.md §5.8](../data-model.md#58-export-archive)). Shown to `data:export` holders ([AC-75](../verification.md#1515-navigation-and-interaction)); the Import section needs `data:restore` ([AC-121](../verification.md#1521-role-scoping)). Behavior: [verification.md §15.14](../verification.md#1514-data-exchange).
+Export and import of the whole deployment as one archive ([data-model.md §5.8](../data-model.md#58-export-archive)). Shown to `data:export` holders ([AC-75](../verification.md#1515-navigation-and-interaction)); the Import section needs `data:restore`. Behavior: [verification.md §15.14](../verification.md#1514-data-exchange).
 
 ### 8.11.1 Export
 

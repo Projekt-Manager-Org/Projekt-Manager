@@ -543,14 +543,10 @@ describe('Bootstrap emits system-actor audit row + CHECK constraint (AC-623, AC-
 // AC-625 — Audit-list access matrix
 // ---------------------------------------------------------------------
 //
-// Owner + office hold `audit:read`; both are unscoped for reachability.
-// Worker + bookkeeper lack the permission and are denied at the
-// permission middleware before reaching the repository.
+// Owner and office hold `audit:read`; both are unscoped for reachability.
 describe('AC-625: Audit-list access matrix', () => {
   let ownerToken: string;
   let officeToken: string;
-  let workerToken: string;
-  let bookkeeperToken: string;
   /** Positive control id — a user-entity audit row authored by the
    *  owner, proves the owner/office blocks aren't asserting on an empty
    *  slice. Seeded by having owner update the office user via admin
@@ -560,11 +556,9 @@ describe('AC-625: Audit-list access matrix', () => {
 
   beforeAll(async () => {
     await startApp();
-    [ownerToken, officeToken, workerToken, bookkeeperToken] = await Promise.all([
+    [ownerToken, officeToken] = await Promise.all([
       login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD),
       login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD),
     ]);
 
     const { db: fixtureDb, pool: fixturePool } = createDatabase();
@@ -638,18 +632,6 @@ describe('AC-625: Audit-list access matrix', () => {
     // predicate admits it for office.
     const ids = new Set(entries.map((row) => row.id));
     expect(ids.has(ownerAuthoredUserRowId)).toBe(true);
-  });
-
-  it('AC-576: worker is denied — lacks audit:read', async () => {
-    const res = await authGet(workerToken, '/api/audit?limit=1');
-    expect(res.statusCode).toBe(403);
-    expect(res.json().code).toBe('NOT_PERMITTED');
-  });
-
-  it('AC-576: bookkeeper is denied — lacks audit:read', async () => {
-    const res = await authGet(bookkeeperToken, '/api/audit?limit=1');
-    expect(res.statusCode).toBe(403);
-    expect(res.json().code).toBe('NOT_PERMITTED');
   });
 });
 

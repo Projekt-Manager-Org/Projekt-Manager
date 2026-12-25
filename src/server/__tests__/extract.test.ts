@@ -2,25 +2,16 @@
  * Route integration tests: POST /api/extract — LLM email extraction — and
  * GET /api/extract/status — whether extraction is configured (AC-734).
  *
- * Covers the route-level contract: auth gate, permission gate, schema
- * validation, happy path (with mocked upstream), upstream failure and the
- * not-configured refusal.
+ * Covers the route-level contract: schema validation, happy path (with
+ * mocked upstream), upstream failure and the not-configured refusal.
  * The ExtractionService's unit-level logic is tested in extraction.test.ts;
- * this file pins the route contract (authentication, authorization,
- * validation, error category mapping) end-to-end via Fastify inject.
+ * this file pins the route contract (validation, error category mapping)
+ * end-to-end via Fastify inject. Who may call it: `access-gate.test.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { count } from 'drizzle-orm';
-import {
-  startApp,
-  stopApp,
-  getApp,
-  getDb,
-  login,
-  authGet,
-  authPost,
-} from '../../test/api-helpers.js';
+import { startApp, stopApp, getDb, login, authGet, authPost } from '../../test/api-helpers.js';
 import { customers, projects } from '../db/schema.js';
 
 /** Sets or clears the extraction key for the next request — the service
@@ -58,7 +49,6 @@ function mockUpstreamSuccess(): void {
 }
 
 let ownerToken: string;
-let workerToken: string;
 const originalFetch = globalThis.fetch;
 
 beforeAll(async () => {
@@ -68,7 +58,6 @@ beforeAll(async () => {
   process.env.OPENROUTER_API_KEY = 'test-key-for-integration';
   await startApp();
   ownerToken = await login('inhaber', 'changeme');
-  workerToken = await login('arbeiter1', 'changeme');
 });
 
 afterAll(async () => {
@@ -82,30 +71,6 @@ afterEach(() => {
 });
 
 describe('POST /api/extract', () => {
-  // ---------------------------------------------------------------
-  // AC-574: Unauthenticated requests are rejected
-  // ---------------------------------------------------------------
-  it('AC-574: unauthenticated request is rejected with auth error', async () => {
-    const res = await getApp().inject({
-      method: 'POST',
-      url: '/api/extract',
-      payload: { text: 'any email text' },
-    });
-
-    expect(res.statusCode).toBe(401);
-    expect(res.json().code).toBe('UNAUTHENTICATED');
-  });
-
-  // ---------------------------------------------------------------
-  // AC-576: customer:write permission required
-  // ---------------------------------------------------------------
-  it('AC-576: worker role (no customer:write) is rejected with authorization error', async () => {
-    const res = await authPost(workerToken, '/api/extract', { text: 'any email text' });
-
-    expect(res.statusCode).toBe(403);
-    expect(res.json().code).toBe('NOT_PERMITTED');
-  });
-
   // ---------------------------------------------------------------
   // AC-102: Input validation
   // ---------------------------------------------------------------
@@ -316,7 +281,7 @@ describe('POST /api/extract', () => {
 // AC-734: the client learns whether extraction is configured
 // ---------------------------------------------------------------
 describe('GET /api/extract/status', () => {
-  it('AC-734: reports configured while the extraction key is set', async () => {
+  it('AC-734, AC-782: reports only that the extraction key is set, not the key', async () => {
     const res = await authGet(ownerToken, '/api/extract/status');
 
     expect(res.statusCode).toBe(200);
@@ -330,19 +295,5 @@ describe('GET /api/extract/status', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ configured: false });
-  });
-
-  it('AC-574: unauthenticated request is rejected with auth error', async () => {
-    const res = await getApp().inject({ method: 'GET', url: '/api/extract/status' });
-
-    expect(res.statusCode).toBe(401);
-    expect(res.json().code).toBe('UNAUTHENTICATED');
-  });
-
-  it('AC-576: worker role (no customer:write) is rejected with authorization error', async () => {
-    const res = await authGet(workerToken, '/api/extract/status');
-
-    expect(res.statusCode).toBe(403);
-    expect(res.json().code).toBe('NOT_PERMITTED');
   });
 });

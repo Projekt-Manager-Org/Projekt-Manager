@@ -23,7 +23,7 @@ describe('Project List Filters', () => {
 
   // Fixtures are created fresh in this block (rather than relying on
   // seed counts) so the assertions remain stable as seed data evolves.
-  describe('AC-579: the Mitarbeiter filter keeps a worker inside their scope', () => {
+  describe('AC-768: the Mitarbeiter filter keeps a worker inside their scope', () => {
     let worker2Id: string;
     let projectAssignedToW2: string; // assigned to worker2 only
     let projectAssignedToBoth: string; // assigned to worker1 and worker2

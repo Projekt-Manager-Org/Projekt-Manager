@@ -62,7 +62,7 @@ The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `A
 - **User menu**: the signed-in user's `displayName` (initials at most 768 px wide), opening the user menu ([§8.7.2](#872-user-menu)).
 - **Mutation error banner**: the message of a failed change made outside a dialog — to a project, the theme or push muting ([AC-755](../verification.md#1515-navigation-and-interaction)), with a dismiss button. Dialogs and other views show their own failures in place.
 - **Footer** (desktop only): footer brand line **[C]**, and, for `data:export` holders, the storage badge: `Daten:` with the visible total; hovering it shows both totals ([daten.md §8.11.3](daten.md#8113-speichernutzung)).
-- **Activity dock**: a collapsible panel directly above the Footer, for callers holding `audit:read` ([AC-638](../verification.md#1532-activity-dock)); absent on phones and on the Aktivität view. Header button `Aktivität (Alt+A)` ([AC-640](../verification.md#1532-activity-dock)). It lists audit entries ([AC-637](../verification.md#1532-activity-dock)) one per line — `Aktor · Projekt · Beschreibung`, the time at the right, as in the activity feed ([workflow-views.md §8.4.1](workflow-views.md#841-activity-feed)) — with no `Details anzeigen`; then `Ältere anzeigen`.
+- **Activity dock**: a collapsible panel directly above the Footer, for callers holding `audit:read`; absent on phones and on the Aktivität view. Header button `Aktivität (Alt+A)` ([AC-640](../verification.md#1532-activity-dock)). It lists audit entries ([AC-637](../verification.md#1532-activity-dock)) one per line — `Aktor · Projekt · Beschreibung`, the time at the right, as in the activity feed ([workflow-views.md §8.4.1](workflow-views.md#841-activity-feed)) — with no `Details anzeigen`; then `Ältere anzeigen`.
 
 ---
 
@@ -98,13 +98,13 @@ Parametrized routes (`/projects/:id`, `/rechnungen/:id`) are deep-link targets r
 **Per-view notes.** What the table cannot carry:
 
 - **"Meine Projekte"** — the worker's assigned projects, grouped ([AC-753](../verification.md#1515-navigation-and-interaction)); each group heading shows its count, an empty group is hidden, and with no assigned project the view reads `"Keine zugewiesenen Projekte."`. Each row shows number, title, state, planned dates and customer, and opens `/projects/:id`. Load failure: [AC-839](../verification.md#151-workflow-board).
-- **"Kanban"**, **"Kalender"** — a worker sees only their assigned projects ([AC-579](../verification.md#1521-role-scoping)).
+- **"Kanban"**, **"Kalender"** — a worker sees only their assigned projects ([AC-768](../verification.md#1521-role-scoping)).
 - **"Rechnungen"** — the invoice register and the company profile; see [invoices.md §8.16](invoices.md#816-invoices-view).
 - **"Daten"** — includes the deployment-wide storage usage row ([daten.md §8.11.3](daten.md#8113-speichernutzung)).
 
 **Grouping.** "Rechnungen", "Benutzer", "Daten", "Aktivität" and "Benachrichtigungen" are secondary. A caller who sees two or more of them finds them under "Verwaltung"; a single one shows inline with the primary entries (bookkeeper: "Rechnungen"). The grouping holds at every viewport width.
 
-A view the caller may not access is absent from navigation ([AC-75](../verification.md#1515-navigation-and-interaction)); opened by URL, it shows the not-permitted surface ([AC-149](../verification.md#1521-role-scoping)).
+A view the caller may not access is absent from navigation ([AC-75](../verification.md#1515-navigation-and-interaction)); opened by URL, it shows the not-permitted surface and keeps the URL. A control the caller may not use is hidden; one they may use is shown ([AC-852](../verification.md#1521-role-scoping)). Who may do what: [api.md §14.3](../api.md#143-authorization-rules).
 
 ### 8.7.2 User Menu
 

@@ -100,7 +100,7 @@ describe('Export envelope (data.json)', () => {
     await stopApp();
   });
 
-  it('AC-576, AC-577: exports for an owner who also holds worker', async () => {
+  it('AC-577: exports for an owner who also holds worker', async () => {
     const envelope = await exportEnvelope({ ...TEST_OWNER, roles: ['owner', 'worker'] });
     expect(envelope.projects.length).toBeGreaterThan(0);
   });

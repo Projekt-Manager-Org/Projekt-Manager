@@ -1,10 +1,6 @@
 /**
  * ProjectDetailPage — the page at `/projects/:id`.
  *
- * A worker not assigned to the project lands on the not-permitted surface
- * (AC-149). The Kunde and Baustelle edit forms and the upload controls are
- * offered only to a caller who may use them (AC-121).
- *
  * `Archivieren` asks for confirmation naming the project and archives only
  * once confirmed (AC-814); `Endgültig löschen` asks for confirmation naming
  * the project and warning that its data is lost for good (AC-505).
@@ -209,28 +205,6 @@ function renderAt(path: string): ReturnType<typeof render> {
   );
 }
 
-describe('ProjectDetailPage — out-of-scope worker surface (AC-149 mirror)', () => {
-  it('renders the not-permitted surface when the server reports NOT_PERMITTED', async () => {
-    // A worker not assigned to the project: the server answers
-    // 403 NOT_PERMITTED per the attachment-scope + project-detail
-    // policy. The page must surface the not-permitted copy, not a
-    // stale or empty detail view.
-    setAuthUser(['worker'], 'u-worker-outside');
-    projectGetMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'NOT_PERMITTED', message: 'Keine Berechtigung.' },
-      category: 'authorization',
-      sessionExpired: false,
-    });
-
-    renderAt('/projects/p-42');
-
-    expect(await screen.findByTestId('not-permitted-view')).toBeInTheDocument();
-    // The detail shell is not mounted on the not-permitted branch.
-    expect(screen.queryByTestId('project-detail-core')).not.toBeInTheDocument();
-  });
-});
-
 describe('ProjectDetailPage — the camera button', () => {
   const uploadFile = vi.fn();
 
@@ -383,52 +357,6 @@ describe('ProjectDetailPage — the open project leaves the active list (#1401)'
     projectGetMock.mockResolvedValue({ ok: true, data: makeProject() });
     act(() => useProjectStore.setState({ projects: [makeProject()] }));
     expect(await screen.findByTestId('project-detail-page')).toBeInTheDocument();
-  });
-});
-
-describe('AC-121: ProjectDetailPage — the Kunde and Baustelle edit forms only for a caller who may save them', () => {
-  // Kunde needs customer:write, Baustelle project:update; the owner holds
-  // both, the bookkeeper neither. The owner rows keep the selectors honest.
-  it.each([
-    { role: 'owner', line: 'project-detail-customer', form: 'customer-save', offered: true },
-    { role: 'bookkeeper', line: 'project-detail-customer', form: 'customer-save', offered: false },
-    {
-      role: 'owner',
-      line: 'project-detail-site-address',
-      form: 'site-address-modal',
-      offered: true,
-    },
-    {
-      role: 'bookkeeper',
-      line: 'project-detail-site-address',
-      form: 'site-address-modal',
-      offered: false,
-    },
-  ])('$line for $role: offered $offered', async ({ role, line, form, offered }) => {
-    setAuthUser([role]);
-    renderAt('/projects/p-42');
-
-    const lineEl = await screen.findByTestId(line);
-    expect(lineEl.closest('[role="button"]') !== null).toBe(offered);
-
-    await userEvent.click(lineEl);
-    if (offered) expect(await screen.findByTestId(form)).toBeInTheDocument();
-    else expect(screen.queryByTestId(form)).toBeNull();
-  });
-});
-
-describe('AC-121: ProjectDetailPage — the upload controls only for a caller who may upload', () => {
-  it.each([
-    { role: 'worker', offered: true },
-    { role: 'bookkeeper', offered: false },
-  ])('for $role: offered $offered', async ({ role, offered }) => {
-    setAuthUser([role]);
-    renderAt('/projects/p-42');
-    await screen.findByTestId('project-detail-binaries');
-
-    for (const control of ['project-detail-upload-cta', 'detail-camera-capture']) {
-      expect(screen.queryAllByTestId(control)).toHaveLength(offered ? 1 : 0);
-    }
   });
 });
 

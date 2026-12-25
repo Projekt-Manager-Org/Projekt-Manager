@@ -68,17 +68,6 @@ describe('Project CRUD Operations', () => {
       expect(stored.customerId).toBe(seededCustomerId);
       expect(stored.status).toBe('anfrage');
     });
-
-    it('AC-576: requires project:create permission — worker is rejected', async () => {
-      const res = await authPost(workerToken, '/api/projects', {
-        number: 'CRUD-DENIED',
-        title: 'Should Not Create',
-        customerId: seededCustomerId,
-      });
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
   });
 
   // ---------------------------------------------------------------
@@ -660,21 +649,6 @@ describe('Project CRUD Operations', () => {
       const projects = listRes.json().data;
       const found = projects.find((p: Record<string, unknown>) => p.id === deleteTargetId);
       expect(found).toBeUndefined();
-    });
-
-    it('AC-576: requires project:delete permission — worker is rejected', async () => {
-      // Create another project to try deleting with insufficient permissions
-      const createRes = await authPost(ownerToken, '/api/projects', {
-        number: 'CRUD-DEL2',
-        title: 'Worker Cannot Delete',
-        customerId: seededCustomerId,
-      });
-      const targetId = createRes.json().id;
-
-      const res = await authDelete(workerToken, `/api/projects/${targetId}`);
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
     });
   });
 });

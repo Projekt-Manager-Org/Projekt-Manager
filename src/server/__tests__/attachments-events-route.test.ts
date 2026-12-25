@@ -5,8 +5,6 @@
  *
  *   - AC-789, AC-776: an authenticated GET carries `Cache-Control: no-store`
  *     and HSTS.
- *   - AC-574: an unauthenticated GET returns 401 UNAUTHENTICATED /
- *     SESSION_EXPIRED with no stream.
  *   - AC-275: a held stream ends within one heartbeat after its session
  *     ends.
  *
@@ -178,25 +176,6 @@ describe('GET /api/events — SSE route', () => {
   afterAll(async () => {
     await stopApp();
     delete process.env.SSE_HEARTBEAT_INTERVAL_MS;
-  });
-
-  // -------------------------------------------------------------------
-  // AC-574 — authentication gate.
-  // -------------------------------------------------------------------
-  describe('AC-574: authentication gate', () => {
-    it('returns 401 UNAUTHENTICATED with no stream when the session cookie is missing', async () => {
-      const res = await app.inject({ method: 'GET', url: '/api/events' });
-      expect(res.statusCode).toBe(401);
-      const body = res.json() as { code?: string };
-      // The session middleware uses UNAUTHENTICATED for missing-session
-      // and SESSION_EXPIRED for an expired session row — both are valid
-      // 401 codes. We accept either at the
-      // missing-cookie boundary (no session row exists at all).
-      expect(['UNAUTHENTICATED', 'SESSION_EXPIRED']).toContain(body.code);
-      // The body MUST NOT carry a `text/event-stream` content-type —
-      // the rejection happens BEFORE the stream begins.
-      expect(String(res.headers['content-type'] ?? '')).not.toContain('text/event-stream');
-    });
   });
 
   // -------------------------------------------------------------------

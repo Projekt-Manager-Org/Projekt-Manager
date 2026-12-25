@@ -983,7 +983,7 @@ export class AttachmentService {
   }
 
   async listForProject(caller: AuthUser, projectId: string): Promise<Attachment[]> {
-    // 404 / 403 order mirrors the project-detail policy (AC-581) —
+    // 404 / 403 order mirrors the project-detail policy (AC-767) —
     // a missing project is 404, an existing project out-of-scope is 403.
     // Archived projects ARE listed: the detail page still renders them
     // for reading, so the attachment listing has to surface alongside

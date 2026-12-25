@@ -1,10 +1,10 @@
 /**
  * API integration tests: worker read scoping (verification.md §15.21,
  * realized per ADR-0019):
- *   - AC-579: worker project list — assigned projects only, [] for none
+ *   - AC-768: worker project list — assigned projects only, [] for none
  *   - AC-580: worker customer list — customers of assigned non-archived
  *             projects only
- *   - AC-581, AC-582: a worker's read of an unassigned project or
+ *   - AC-767, AC-582: a worker's read of an unassigned project or
  *             unreachable customer is 403 NOT_PERMITTED, not 404
  *   - AC-577: owner, office and bookkeeper are unscoped, and so is a user
  *             holding one of them beside `worker`
@@ -93,7 +93,7 @@ describe('Worker Read Scoping', () => {
       login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD),
     ]);
     // A worker account created fresh with no project_workers rows. Anchors
-    // the "empty list" branch of AC-579 without mutating the seed.
+    // the "empty list" branch of AC-768 without mutating the seed.
     const unassigned = await createTestUserSession({
       roles: ['worker'],
       displayName: 'Unassigned Worker',
@@ -128,11 +128,11 @@ describe('Worker Read Scoping', () => {
   });
 
   // ---------------------------------------------------------------
-  // AC-579: GET /api/projects — scoped for worker, unscoped for
+  // AC-768: GET /api/projects — scoped for worker, unscoped for
   // owner / office, empty for unassigned worker.
   // ---------------------------------------------------------------
   describe('GET /api/projects scoped by assignment', () => {
-    it('AC-579: worker sees only projects they are assigned to', async () => {
+    it('AC-768: worker sees only projects they are assigned to', async () => {
       const res = await authGet(worker1Token, '/api/projects?limit=200');
       expect(res.statusCode).toBe(200);
       const body = res.json();
@@ -141,8 +141,20 @@ describe('Worker Read Scoping', () => {
       expect(body.total).toBe(worker1AssignedNumbers.length);
     });
 
-    it('AC-579: worker with no assignments sees an empty list', async () => {
-      const res = await authGet(unassignedWorkerToken, '/api/projects?limit=200');
+    // Each filter and the sort by customer build the query differently.
+    it.each([
+      '',
+      `search=${year}-0`,
+      'includeArchived=true',
+      'status=anfrage',
+      'hasNoDates=true',
+      'includeUnassigned=true',
+      'sortBy=customer',
+    ])('AC-768: worker with no assignments sees an empty list [%s]', async (query) => {
+      const url = `/api/projects?limit=200&${query}`;
+      expect((await authGet(ownerToken, url)).json().total).toBeGreaterThan(0);
+
+      const res = await authGet(unassignedWorkerToken, url);
       expect(res.statusCode).toBe(200);
       const body = res.json();
       expect(body.data).toEqual([]);
@@ -175,6 +187,19 @@ describe('Worker Read Scoping', () => {
       const names = (res.json().customers as { name: string }[]).map((c) => c.name).sort();
       expect(names).toEqual([...worker1AssignedCustomerNames].sort());
     });
+
+    it.each(['', 'search=e'])(
+      'AC-580: worker with no assignments sees no customer [%s]',
+      async (query) => {
+        const url = `/api/customers?limit=200&${query}`;
+        expect((await authGet(ownerToken, url)).json().total).toBeGreaterThan(0);
+
+        const res = await authGet(unassignedWorkerToken, url);
+        expect(res.statusCode).toBe(200);
+        expect(res.json().customers).toEqual([]);
+        expect(res.json().total).toBe(0);
+      },
+    );
 
     it('AC-580: excludes a customer reachable only through a soft-deleted project', async () => {
       // Soft-delete the current year's -011 project (Café Sonnenschein) —
@@ -217,28 +242,16 @@ describe('Worker Read Scoping', () => {
   });
 
   // ---------------------------------------------------------------
-  // AC-581: GET /api/projects/:id — 200 / 403 / 404.
+  // AC-767: GET /api/projects/:id. A worker's assigned project, and the
+  // customer of one: `worker-scope-gate.test.ts`.
   // ---------------------------------------------------------------
-  describe('GET /api/projects/:id distinguishes 403 from 404', () => {
-    it('AC-581: worker receives 403 NOT_PERMITTED for a project they are not assigned to', async () => {
+  describe('GET /api/projects/:id', () => {
+    it('AC-767: worker receives 403 NOT_PERMITTED for a project they are not assigned to', async () => {
       // 2024-001 is an "anfrage" project with no worker assignments.
       const id = await projectIdByNumber(ownerToken, `${year}-001`);
       const res = await authGet(worker1Token, `/api/projects/${id}`);
       expect(res.statusCode).toBe(403);
       expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('worker receives 404 NOT_FOUND for an id that does not exist', async () => {
-      const res = await authGet(worker1Token, '/api/projects/00000000-0000-0000-0000-000000000000');
-      expect(res.statusCode).toBe(404);
-      expect(res.json().code).toBe('NOT_FOUND');
-    });
-
-    it('worker receives 200 for a project they are assigned to', async () => {
-      const id = await projectIdByNumber(ownerToken, `${year}-008`);
-      const res = await authGet(worker1Token, `/api/projects/${id}`);
-      expect(res.statusCode).toBe(200);
-      expect(res.json().id).toBe(id);
     });
 
     describe.each(UNSCOPED_CALLERS)(
@@ -260,7 +273,7 @@ describe('Worker Read Scoping', () => {
   // Invoices follow the same classification: the scope backstop must not
   // empty the list of a caller who holds `invoice:read` through `owner`.
   // ---------------------------------------------------------------
-  it('AC-576, AC-577: an owner who also holds worker lists every invoice', async () => {
+  it('AC-577: an owner who also holds worker lists every invoice', async () => {
     const owner = await authGet(ownerToken, '/api/invoices?limit=500');
     const ownerWorker = await authGet(ownerWorkerToken, '/api/invoices?limit=500');
 
@@ -270,9 +283,9 @@ describe('Worker Read Scoping', () => {
   });
 
   // ---------------------------------------------------------------
-  // AC-582: GET /api/customers/:id — 200 / 403 / 404.
+  // AC-582: GET /api/customers/:id.
   // ---------------------------------------------------------------
-  describe('GET /api/customers/:id distinguishes 403 from 404', () => {
+  describe('GET /api/customers/:id', () => {
     it('AC-582: worker receives 403 NOT_PERMITTED for a customer not reachable through assignments', async () => {
       // "Familie Müller" only appears on 2024-001 (anfrage, unassigned) —
       // worker1 has no path to it.
@@ -280,23 +293,6 @@ describe('Worker Read Scoping', () => {
       const res = await authGet(worker1Token, `/api/customers/${id}`);
       expect(res.statusCode).toBe(403);
       expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('worker receives 404 NOT_FOUND for an id that does not exist', async () => {
-      const res = await authGet(
-        worker1Token,
-        '/api/customers/00000000-0000-0000-0000-000000000000',
-      );
-      expect(res.statusCode).toBe(404);
-      expect(res.json().code).toBe('NOT_FOUND');
-    });
-
-    it('worker receives 200 for a customer reachable through an assigned project', async () => {
-      // "Frau Klein" → 2024-008 (worker1 assigned).
-      const id = await customerIdByName(ownerToken, 'Frau Klein');
-      const res = await authGet(worker1Token, `/api/customers/${id}`);
-      expect(res.statusCode).toBe(200);
-      expect(res.json().id).toBe(id);
     });
 
     describe.each(UNSCOPED_CALLERS)(
@@ -362,6 +358,16 @@ describe('Worker Read Scoping', () => {
         await pool.end();
       }
     }
+
+    it('AC-582: a customer only an archived project references is refused', async () => {
+      const id = await assignedProject(true);
+      const project = await authGet(ownerToken, `/api/projects/${id}`);
+
+      const res = await authGet(worker1Token, `/api/customers/${project.json().customer.id}`);
+
+      expect(res.statusCode).toBe(403);
+      expect(res.json().code).toBe('NOT_PERMITTED');
+    });
 
     it('AC-542: is withheld from a worker on an archived project, except the name', async () => {
       const id = await assignedProject(true, { street: 'Bauweg 2', zip: '50668', city: 'Köln' });
@@ -480,7 +486,7 @@ describe('Worker Read Scoping', () => {
 
     // The invoice count ignored the caller's assignments, and a worker
     // holds no `invoice:read`.
-    it("a worker's response carries no invoice count", async () => {
+    it("AC-578: a worker's response carries no invoice count", async () => {
       const refrathId = await customerIdByName(ownerToken, 'Evangelische Gemeinde Refrath');
 
       const res = await authGet(worker1Token, `/api/customers/${refrathId}`);

@@ -622,7 +622,7 @@ describe('Invoice drafts and documents', () => {
     });
   });
 
-  describe('AC-711: GET /api/invoices/:id/pdf', () => {
+  describe('AC-711, AC-789: GET /api/invoices/:id/pdf', () => {
     /** The stored document, decrypted here rather than by the service. */
     async function storedDocument(descriptorId: string): Promise<Buffer> {
       const { db, pool } = createDatabase();
@@ -655,6 +655,7 @@ describe('Invoice drafts and documents', () => {
         const res = await authGet(ownerToken, `/api/invoices/${id}/pdf`);
         expect(res.statusCode).toBe(200);
         expect(res.headers['content-type']).toBe('application/pdf');
+        expect(res.headers['cache-control']).toBe('no-store');
         // `filename*` is percent-encoded UTF-8 (RFC 5987).
         expect(decodeURIComponent(String(res.headers['content-disposition']))).toContain(
           `${invoice.number}_Müller-Söhne-GmbH.pdf`,

@@ -354,7 +354,7 @@ export async function listProjects(
     if (combined) conditions.push(combined);
   }
 
-  // AC-579: apply per-caller read scope. Owner/office/bookkeeper → null
+  // AC-768: apply per-caller read scope. Owner/office/bookkeeper → null
   // (no additional filter); worker → EXISTS-predicate over project_workers.
   const scope = projectScopeForCaller(caller);
   if (scope) conditions.push(scope);
@@ -449,7 +449,7 @@ export async function listProjects(
  * Three-valued result (ADR-0019):
  *   - `null`              — row does not exist (→ 404 NOT_FOUND)
  *   - `OUT_OF_SCOPE`      — row exists but caller is not assigned
- *                           (→ 403 NOT_PERMITTED; AC-581)
+ *                           (→ 403 NOT_PERMITTED; AC-767)
  *   - `ReturnType<toProject>` — in-scope row, active OR archived. The
  *                           archive flag rides on the project body
  *                           (`deleted: true`) so the UI can render a
