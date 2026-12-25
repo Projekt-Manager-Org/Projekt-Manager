@@ -15,6 +15,7 @@
 import { useMemo, useState } from 'react';
 import type { User } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
+import { ignoreEnter } from '../utils/ignoreEnter';
 import managementStyles from './Management.module.css';
 import styles from './NotificationRuleForm.module.css';
 
@@ -66,6 +67,7 @@ export function NotificationRuleUserPicker({ users, selectedIds, onAdd, onRemove
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={ignoreEnter}
           placeholder={STRINGS.notifications.rules.userPickerPlaceholder}
           data-testid="notification-rule-user-search"
         />

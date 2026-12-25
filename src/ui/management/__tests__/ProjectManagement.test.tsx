@@ -221,6 +221,19 @@ describe('AC-757: ProjectManagement — the create form is locked while its crea
   });
 });
 
+describe('ProjectManagement — customer field of the create form', () => {
+  it('Enter does not create the project (#1456)', async () => {
+    await openFilledCreateForm();
+
+    await userEvent.type(
+      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
+      '{Enter}',
+    );
+
+    expect(projectCreateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('ProjectManagement — list load failure (#1134)', () => {
   it('shows a failed list load until a refetch succeeds', async () => {
     projectListMock.mockResolvedValueOnce({
