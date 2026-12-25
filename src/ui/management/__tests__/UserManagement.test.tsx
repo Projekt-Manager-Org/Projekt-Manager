@@ -24,16 +24,37 @@ it('AC-854: marks each deactivated user as deactivated, and no active one', asyn
   expect(await row('Name aktiv')).not.toHaveTextContent('Deaktiviert');
 });
 
-it('AC-553: an edited display name is sent', async () => {
+it.each<{ edit: string; act: () => Promise<void>; sent: Record<string, unknown> }>([
+  {
+    edit: 'an edited display name',
+    act: () => userEvent.type(screen.getByTestId('user-panel-displayname-input'), ' neu'),
+    sent: { displayName: 'Name aktiv neu' },
+  },
+  {
+    edit: 'an edited email',
+    act: () => userEvent.type(screen.getByTestId('user-email-input'), '.org'),
+    sent: { email: 'aktiv@firma.de.org' },
+  },
+  {
+    edit: 'a cleared email',
+    act: () => userEvent.clear(screen.getByTestId('user-email-input')),
+    sent: { email: null },
+  },
+  {
+    edit: 'an added role',
+    act: () => userEvent.click(screen.getByTestId('user-panel-role-office')),
+    sent: { roles: ['worker', 'office'] },
+  },
+])('AC-553: $edit is sent', async ({ act, sent }) => {
   const changes = stubServer();
   openAs('owner', '/users');
   await userEvent.click(await row('Name aktiv'));
 
-  await userEvent.type(screen.getByTestId('user-panel-displayname-input'), ' neu');
+  await act();
   await userEvent.tab();
 
   expect(changes).toEqual(['PATCH /api/users/aktiv']);
-  expect(lastBody()).toEqual({ displayName: 'Name aktiv neu' });
+  expect(lastBody()).toEqual(sent);
 });
 
 it('AC-556: a password reset sends the typed password', async () => {

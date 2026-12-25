@@ -97,7 +97,7 @@ const user = (id: string, overrides: Partial<User> = {}): User => ({
   lastLoginAt: null,
   ...overrides,
 });
-const USERS = [user('aktiv'), user('inaktiv', { active: false })];
+const USERS = [user('aktiv', { email: 'aktiv@firma.de' }), user('inaktiv', { active: false })];
 
 const RULE: NotificationRule = {
   ...STAMPS,
@@ -138,7 +138,7 @@ const ANSWERS: Record<string, unknown> = {
   '/api/customers': { customers: [CUSTOMER], total: 1 },
   '/api/customers/c-1': { ...CUSTOMER, archivedProjectCount: 0 },
   '/api/users': { users: USERS, total: USERS.length },
-  '/api/workers': { workers: [] },
+  '/api/workers': list([]),
   '/api/invoices': list(INVOICES),
   '/api/invoices/years': { years: [2026] },
   '/api/invoices/issued': ISSUED,

@@ -1,5 +1,5 @@
 /**
- * AC-755: a failed request comes with a German message. All JSON requests go
+ * AC-755: a failed request comes with a German message. All JSON changes go
  * through `apiCall`; uploads and downloads have their own error handling. That a
  * dialog shows the message is tested in `src/ui/__tests__/dialogs.test.tsx`.
  */

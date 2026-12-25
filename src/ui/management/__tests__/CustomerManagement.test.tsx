@@ -231,7 +231,7 @@ describe('CustomerManagement — name autocomplete', () => {
 });
 
 describe('CustomerManagement — open name matches', () => {
-  it('Escape closes the list and keeps the form with its input (#1457)', async () => {
+  it('Escape closes the list and keeps the form with its input (AC-856, #1457)', async () => {
     customerListMock.mockResolvedValue(
       ok({ customers: [{ id: 'c-1', name: 'Ada Lovelace' } as Customer], total: 1 }),
     );

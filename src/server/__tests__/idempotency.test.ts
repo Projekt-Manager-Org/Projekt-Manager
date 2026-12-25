@@ -74,7 +74,7 @@ describe('Idempotent create with client-supplied id', () => {
       id,
       projectId,
       lines: [draftLine, anfahrtLine],
-      recipient: { name: 'Abweichender Empfänger' },
+      recipient: { name: 'Abweichender Empfänger', ustId: 'DE111111111' },
       taxMode: 'standard',
       performanceDate: '2026-07-14',
     };
@@ -236,6 +236,7 @@ describe('Idempotent create with client-supplied id', () => {
       ['city', { address: { street: 'A', zip: '12345', city: 'Y' } }],
       ['address (none)', { address: null }],
       ['ustId', { ustId: 'DE222222222' }],
+      ['ustId (none)', { ustId: null }],
     ])(
       'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the customer',
       async (_field, change) => {
@@ -314,11 +315,14 @@ describe('Idempotent create with client-supplied id', () => {
       ],
       ['site address (none)', () => ({ siteAddress: null })],
       ['plannedStart', () => ({ plannedStart: '2026-07-02' })],
+      ['plannedStart (none)', () => ({ plannedStart: null })],
       ['plannedEnd', () => ({ plannedEnd: '2026-07-15' })],
+      ['plannedEnd (none)', () => ({ plannedEnd: null })],
       ['worker', () => ({ assignedWorkerIds: [w2] })],
       // An omitted worker list stores none, which differs from the stored [w1].
       ['worker list (omitted)', () => ({ assignedWorkerIds: undefined })],
       ['estimatedValue', () => ({ estimatedValue: 1234.51 })],
+      ['estimatedValue (none)', () => ({ estimatedValue: null })],
       ['notes', () => ({ notes: 'Andere Notiz' })],
       ['notes (none)', () => ({ notes: null })],
     ])(
@@ -466,12 +470,16 @@ describe('Idempotent create with client-supplied id', () => {
         'lines',
         () => ({ lines: [{ ...draftLine, description: 'Fliesen verfugen' }, anfahrtLine] }),
       ],
-      ['recipient name', () => ({ recipient: { name: 'Anderer Empfänger' } })],
+      [
+        'recipient name',
+        () => ({ recipient: { name: 'Anderer Empfänger', ustId: 'DE111111111' } }),
+      ],
       [
         'recipient address',
         () => ({
           recipient: {
             name: 'Abweichender Empfänger',
+            ustId: 'DE111111111',
             address: { street: 'Anderswo 9', zip: '80331', city: 'München' },
           },
         }),
@@ -480,8 +488,13 @@ describe('Idempotent create with client-supplied id', () => {
         'recipient VAT ID',
         () => ({ recipient: { name: 'Abweichender Empfänger', ustId: 'DE999999999' } }),
       ],
+      [
+        'recipient VAT ID (none)',
+        () => ({ recipient: { name: 'Abweichender Empfänger', ustId: null } }),
+      ],
       ['taxMode', () => ({ taxMode: 'reverse_charge' })],
       ['performanceDate', () => ({ performanceDate: '2026-07-15' })],
+      ['performanceDate (none)', () => ({ performanceDate: null })],
     ])(
       'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the draft',
       async (_field, change) => {
@@ -528,6 +541,7 @@ describe('Idempotent create with client-supplied id', () => {
     it.each([
       ['eventClass', () => ({ eventClass: 'project.transition_backward' })],
       ['stateFilter', () => ({ stateFilter: 'geplant' })],
+      ['stateFilter (none)', () => ({ stateFilter: null })],
       [
         'recipient roles',
         () => ({ recipientSpec: { ...ruleBody('').recipientSpec, roles: ['owner'] } }),

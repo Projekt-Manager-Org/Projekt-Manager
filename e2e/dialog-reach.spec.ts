@@ -1,11 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
+import { SEED_USERS } from '../src/test/seedAssumptions';
 
 /**
  * AC-857: every dialog can be read and left on a phone, in both orientations.
- * The dialogs with the most content. Reachable = the wheel brings its top and
- * its last button fully into view; `scrollIntoView` would also move content no
- * finger can.
+ * One dialog per layout, in the state with the most content. Reachable = the
+ * wheel brings its top and its last button fully into view (`scrollIntoView`
+ * would also move content no finger can), and nothing covers a button.
  *
  * Runs under `chromium-mutating`: it stores a draft invoice, and deletes it.
  */
@@ -81,26 +82,39 @@ const DIALOGS: {
     open: press('data-export-button'),
     last: 'export-job-start',
   },
+  {
+    dialog: 'the user panel, whose four buttons need the most width',
+    path: () => '/users',
+    open: (page) => page.getByRole('cell', { name: SEED_USERS.worker1.displayName }).click(),
+    last: 'user-delete-button',
+  },
+  {
+    dialog: 'the import',
+    path: () => '/daten',
+    open: (page) =>
+      page.getByTestId('data-import-file-input').setInputFiles({
+        name: 'export.zip',
+        mimeType: 'application/zip',
+        buffer: Buffer.from('zip'),
+      }),
+    last: 'import-job-cancel',
+  },
 ];
 
 for (const viewport of [
   { width: 360, height: 640 },
-  { width: 640, height: 360 },
+  { width: 568, height: 320 },
 ]) {
   test.describe(`AC-857: at ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport });
 
     for (const { dialog, path, open, last } of DIALOGS) {
-      test(`${dialog} can be reached to its top and its last button`, async ({ page }) => {
+      test(`${dialog} can be reached to its top and every button`, async ({ page }) => {
         await page.goto(path());
         await open(page);
         const button = page.getByTestId(last);
-        const top = page
-          .locator('form, [role="dialog"]')
-          .filter({ has: button })
-          .last()
-          .getByRole('heading')
-          .first();
+        const box = page.locator('fieldset, [role="dialog"]').filter({ has: button }).last();
+        const top = box.getByRole('heading').first();
 
         await expect(top).toBeVisible();
         await page.mouse.move(viewport.width / 2, viewport.height / 2);
@@ -110,6 +124,10 @@ for (const viewport of [
             await page.mouse.wheel(0, distance);
             await expect(part).toBeInViewport({ ratio: 1, timeout: 300 });
           }).toPass({ timeout: 5000 });
+        }
+        // `trial` clicks nothing, but fails for a button outside or covered.
+        for (const enabled of await box.locator('button:enabled').all()) {
+          await enabled.click({ trial: true, timeout: 3000 });
         }
       });
     }

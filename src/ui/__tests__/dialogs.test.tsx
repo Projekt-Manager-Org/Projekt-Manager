@@ -4,8 +4,9 @@
  *
  * <App /> with the real stores and API client; only `fetch` is stubbed. A new
  * dialog needs its line here. Elsewhere: only the topmost closes
- * (`useEscapeKey.test.tsx`), the open photo and PDF (`attachmentLists.test.tsx`),
- * the second step of the e-mail intake (`EmailExtractModal.test.tsx`),
+ * (`useEscapeKey.test.tsx`), the suggestion lists (each form's own test), the
+ * open photo and PDF (`attachmentLists.test.tsx`), the second step of the
+ * e-mail intake (`EmailExtractModal.test.tsx`),
  * the lock while saving (AC-757, each dialog's own test).
  */
 
@@ -30,15 +31,13 @@ interface Dialog {
   role: Role;
   path: string;
   open: () => Promise<void>;
-  /** The test ID of an element inside: the text field to type into, if it has one. */
+  /** The test ID of an element inside. */
   inside: string;
-  takesText?: boolean;
-  /** Changes a value of a dialog without a text field. */
-  change?: () => Promise<void>;
+  /** Enters what a save needs, if the dialog takes input. */
+  fill?: () => Promise<void>;
+  submit?: () => Promise<void>;
   /** The test ID of an element of the dialog beneath, which stays open. */
   beneath?: string;
-  /** Fills in what a save needs and saves. */
-  save?: () => Promise<void>;
 }
 
 const openUser = () => clickCell('Name aktiv');
@@ -53,14 +52,13 @@ const DIALOGS: Dialog[] = [
     path: '/users',
     open: () => click('user-create-button'),
     inside: 'user-username-input',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await type('user-username-input', 'neu');
       await type('user-displayname-input', 'Neu');
       await typePasswords('user-password-input', 'user-password-confirm-input');
       await click('user-role-worker');
-      await click('user-submit');
     },
+    submit: () => click('user-submit'),
   },
   {
     dialog: 'user panel',
@@ -78,7 +76,8 @@ const DIALOGS: Dialog[] = [
       await click('user-reset-pw-button');
     },
     inside: 'user-reset-pw-input',
-    takesText: true,
+    fill: () => typePasswords('user-reset-pw-input', 'user-reset-pw-confirm'),
+    submit: () => click('user-reset-pw-submit'),
     beneath: 'user-delete-button',
   },
   {
@@ -98,16 +97,15 @@ const DIALOGS: Dialog[] = [
     path: '/projects',
     open: () => click('project-create-button'),
     inside: 'project-title-input',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await type('project-number-input', 'P-neu');
       await type('project-title-input', 'Neu');
       await userEvent.click(screen.getByLabelText(`${STRINGS.ui.customer} *`));
       await userEvent.click(
         within(screen.getByTestId('project-customer-options')).getByText(CUSTOMER.name),
       );
-      await click('project-submit');
     },
+    submit: () => click('project-submit'),
   },
   {
     dialog: 'customer create form',
@@ -115,11 +113,13 @@ const DIALOGS: Dialog[] = [
     path: '/customers',
     open: () => click('customer-create-button'),
     inside: 'customer-name-input',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await type('customer-name-input', 'Neu');
-      await click('customer-submit');
+      // The match list opens a moment later and would take the next Escape.
+      await screen.findByTestId('customer-match-dropdown');
+      await userEvent.keyboard('{Escape}');
     },
+    submit: () => click('customer-submit'),
   },
   {
     dialog: 'customer edit form',
@@ -127,11 +127,10 @@ const DIALOGS: Dialog[] = [
     path: '/customers',
     open: () => clickCell(CUSTOMER.name),
     inside: 'customer-name-input',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await type('customer-name-input', ' neu');
-      await click('customer-save');
     },
+    submit: () => click('customer-save'),
   },
   {
     dialog: 'notification rule form',
@@ -139,8 +138,8 @@ const DIALOGS: Dialog[] = [
     path: '/benachrichtigungen',
     open: () => click('notification-rule-edit-button'),
     inside: 'notification-rule-event-select',
-    change: () => click('notification-rule-enabled-toggle'),
-    save: () => click('notification-rule-submit'),
+    fill: () => click('notification-rule-enabled-toggle'),
+    submit: () => click('notification-rule-submit'),
   },
   {
     dialog: 'site address form',
@@ -151,7 +150,12 @@ const DIALOGS: Dialog[] = [
       await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
     },
     inside: 'project-site-street-input',
-    takesText: true,
+    fill: async () => {
+      await type('project-site-street-input', 'Neuer Weg 1');
+      await type('project-site-zip-input', '50667');
+      await type('project-site-city-input', 'Köln');
+    },
+    submit: () => click('project-site-save'),
   },
   {
     dialog: 'password change',
@@ -162,11 +166,10 @@ const DIALOGS: Dialog[] = [
       await userEvent.click(screen.getByText(STRINGS.password.change));
     },
     inside: 'pw-change-current',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await typePasswords('pw-change-current', 'pw-change-new', 'pw-change-confirm');
-      await click('pw-change-submit');
     },
+    submit: () => click('pw-change-submit'),
   },
   {
     dialog: 'e-mail intake',
@@ -174,11 +177,10 @@ const DIALOGS: Dialog[] = [
     path: '/kanban',
     open: () => click('extract-button'),
     inside: 'extract-email-input',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await type('extract-email-input', 'Hallo');
-      await click('extract-submit');
     },
+    submit: () => click('extract-submit'),
   },
   {
     dialog: 'invoice draft form',
@@ -186,7 +188,12 @@ const DIALOGS: Dialog[] = [
     path: '/projects/faellig',
     open: () => click('invoice-draft-create'),
     inside: 'invoice-recipient-name-input',
-    takesText: true,
+    fill: async () => {
+      await type('invoice-recipient-name-input', ' neu');
+      await type('invoice-line-description-input', 'Streichen');
+      await type('invoice-line-unit-price-input', '10');
+    },
+    submit: () => click('invoice-form-save'),
   },
   {
     dialog: 'Storno',
@@ -194,11 +201,10 @@ const DIALOGS: Dialog[] = [
     path: '/rechnungen/issued',
     open: () => click('invoice-detail-cancel-button'),
     inside: 'invoice-cancel-reason-input',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await type('invoice-cancel-reason-input', 'Fehler');
-      await click('invoice-cancel-confirm');
     },
+    submit: () => click('invoice-cancel-confirm'),
   },
   {
     dialog: 'Storno on the project page',
@@ -206,11 +212,10 @@ const DIALOGS: Dialog[] = [
     path: '/projects/faellig',
     open: () => click('invoice-cancel-button'),
     inside: 'invoice-cancel-reason-input',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await type('invoice-cancel-reason-input', 'Fehler');
-      await click('invoice-cancel-confirm');
     },
+    submit: () => click('invoice-cancel-confirm'),
   },
   {
     dialog: 'export',
@@ -218,7 +223,7 @@ const DIALOGS: Dialog[] = [
     path: '/daten',
     open: () => click('data-export-button'),
     inside: 'export-job-start',
-    save: () => click('export-job-start'),
+    submit: () => click('export-job-start'),
   },
   {
     dialog: 'import',
@@ -230,11 +235,10 @@ const DIALOGS: Dialog[] = [
         new File(['zip'], 'export.zip', { type: 'application/zip' }),
       ),
     inside: 'import-job-phrase-input',
-    takesText: true,
-    save: async () => {
+    fill: async () => {
       await type('import-job-phrase-input', RESTORE_CONFIRMATION_PHRASE);
-      await click('import-job-start');
     },
+    submit: () => click('import-job-start'),
   },
   {
     dialog: 'project side panel',
@@ -251,15 +255,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The dialog without its overlay. The password reset lies in the user panel's. */
+const boxOf = (inside: HTMLElement) =>
+  inside.closest<HTMLElement>('[role="dialog"]') ??
+  inside.closest<HTMLElement>('fieldset:not(fieldset fieldset)')!;
+
 async function show({ role, path, open, inside }: Dialog): Promise<HTMLElement> {
   openAs(role, path);
   await open();
   return screen.findByTestId(inside);
-}
-
-async function enter({ takesText, change }: Dialog, inside: HTMLElement): Promise<void> {
-  if (takesText) await userEvent.type(inside, 'x');
-  await change?.();
 }
 
 /** The dialog's own box: the ancestor that holds the close or cancel button. */
@@ -280,7 +284,7 @@ describe.each([
   it.each(DIALOGS)('$dialog', async (row) => {
     const changes = stubServer();
     const inside = await show(row);
-    await enter(row, inside);
+    await row.fill?.();
 
     await close(inside);
 
@@ -290,12 +294,24 @@ describe.each([
   });
 });
 
+it('AC-856: Escape closes the worker filter', async () => {
+  stubServer();
+  openAs('office', '/projects');
+  await click('worker-filter-toggle');
+
+  await userEvent.keyboard('{Escape}');
+
+  expect(screen.queryByTestId('worker-filter-popover')).not.toBeInTheDocument();
+});
+
 // The close button saves such a field, because the user leaves it.
 describe('AC-856: Escape stores nothing typed into a field that saves when left', () => {
   it.each([
     { dialog: 'user panel', field: 'user-panel-displayname-input', value: 'Tippfehler' },
+    { dialog: 'user panel', field: 'user-email-input', value: 'neu@firma.de' },
     { dialog: 'project side panel', field: 'detail-date-start', value: '2026-05-05' },
-  ])('$dialog', async ({ dialog, field, value }) => {
+    { dialog: 'project side panel', field: 'detail-date-end', value: '2026-05-09' },
+  ])('$dialog, $field', async ({ dialog, field, value }) => {
     const changes = stubServer();
     await show(DIALOGS.find((row) => row.dialog === dialog)!);
     const input = screen.getByTestId(field);
@@ -309,25 +325,29 @@ describe('AC-856: Escape stores nothing typed into a field that saves when left'
   });
 });
 
+// Its close button saves the field, so the table opens it without input.
+const USER_PANEL_WITH_INPUT: Dialog = {
+  ...DIALOGS.find((d) => d.dialog === 'user panel')!,
+  fill: () => type('user-panel-displayname-input', ' neu'),
+};
+
 describe('AC-858: a click outside a dialog that takes input keeps it open with its input', () => {
-  it.each(DIALOGS.filter((d) => d.takesText || d.change))('$dialog', async (row) => {
+  it.each([...DIALOGS.filter((d) => d.fill), USER_PANEL_WITH_INPUT])('$dialog', async (row) => {
     stubServer();
     const inside = await show(row);
-    const form = inside.closest('form, [role="dialog"]')!;
+    const form = boxOf(inside);
     const values = () =>
       [...form.querySelectorAll<HTMLInputElement>('input, select, textarea')].map((field) =>
         field.type === 'checkbox' ? field.checked : field.value,
       );
     const untouched = values();
-    await enter(row, inside);
+    await row.fill!();
     const entered = values();
     expect(entered).not.toEqual(untouched);
 
     // Some forms have a panel between them and the overlay: click each.
     for (let el = form.parentElement; el && el !== document.body; el = el.parentElement) {
-      fireEvent.mouseDown(el);
-      fireEvent.mouseUp(el);
-      fireEvent.click(el);
+      await userEvent.click(el);
     }
 
     expect(inside).toBeInTheDocument();
@@ -336,17 +356,17 @@ describe('AC-858: a click outside a dialog that takes input keeps it open with i
 });
 
 describe('AC-755: a failed save shows the message in the dialog', () => {
-  it.each(DIALOGS.filter((d) => d.save))('$dialog', async (row) => {
+  it.each(DIALOGS.filter((d) => d.submit))('$dialog', async (row) => {
     const message = 'Speichern ging schief.';
     const changes = stubServer({
       write: () => new Response(JSON.stringify({ code: 'SERVER_ERROR', message }), { status: 500 }),
     });
     const inside = await show(row);
 
-    await row.save!();
+    await row.fill?.();
+    await row.submit!();
 
     await waitFor(() => expect(changes).toHaveLength(1));
-    const box = inside.closest<HTMLElement>('form, [role="dialog"]')!;
-    expect(await within(box).findByText(message)).toBeInTheDocument();
+    expect(await within(boxOf(inside)).findByText(message)).toBeInTheDocument();
   });
 });

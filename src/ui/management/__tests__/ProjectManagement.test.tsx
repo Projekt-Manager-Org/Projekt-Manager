@@ -235,7 +235,7 @@ describe('ProjectManagement — customer field of the create form', () => {
 });
 
 describe('ProjectManagement — open customer list of the create form', () => {
-  it('Escape closes the list and keeps the form with its input (#1457)', async () => {
+  it('Escape closes the list and keeps the form with its input (AC-856, #1457)', async () => {
     await openFilledCreateForm();
     await userEvent.click(
       within(screen.getByTestId('project-customer-select')).getByRole('textbox'),

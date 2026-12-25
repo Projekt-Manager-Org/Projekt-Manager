@@ -549,7 +549,7 @@ describe('#1456: EmailExtractModal — customer search', () => {
   });
 });
 
-describe('#1457: EmailExtractModal — open customer list', () => {
+describe('AC-856, #1457: EmailExtractModal — open customer list', () => {
   it('Escape closes the list and keeps the form with its input', async () => {
     extractMock.mockResolvedValue(
       ok({
