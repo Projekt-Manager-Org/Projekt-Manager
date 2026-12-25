@@ -18,6 +18,19 @@ const INTEGRATION_MAX_WORKERS = Math.max(1, Math.min(8, availableParallelism() -
 // has POSTGRES_PASSWORD etc. for server integration tests.
 const env = loadEnv('test', process.cwd(), '');
 
+// The component and integration files. The unit project takes every other
+// test file, so none is left without a project and silently never runs.
+const COMPONENT_TESTS = [
+  'src/ui/**/__tests__/**/*.test.{ts,tsx}',
+  'src/hooks/**/__tests__/**/*.test.{ts,tsx}',
+  'src/sw/__tests__/**/*.test.ts',
+  // The shared test doubles themselves (`src/test/matchMediaStub.ts`).
+  // A stub that silently misbehaves turns real failures green, so it
+  // gets the same coverage as the code it stands in for.
+  'src/test/__tests__/**/*.test.{ts,tsx}',
+];
+const INTEGRATION_TESTS = ['src/server/__tests__/**/*.test.ts'];
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -44,21 +57,18 @@ export default defineConfig({
       {
         // Unit tests: pure domain functions, config validation, and
         // state-store tests that don't touch browser globals.
-        // No database, no Fastify — safe to run files in parallel.
+        // No database — safe to run files in parallel.
         extends: true,
         test: {
           name: 'unit',
           environment: 'node',
           include: [
-            'src/config/__tests__/**/*.test.ts',
-            'src/domain/__tests__/**/*.test.ts',
-            'src/state/__tests__/**/*.test.ts',
-            'src/pwa/__tests__/**/*.test.ts',
-            'src/styles/__tests__/**/*.test.ts',
+            'src/**/*.test.{ts,tsx}',
             // Project-local ESLint rules (`eslint-rules/`, wired in
             // eslint.config.js).
             'eslint-rules/__tests__/**/*.test.mjs',
           ],
+          exclude: [...COMPONENT_TESTS, ...INTEGRATION_TESTS],
         },
       },
       {
@@ -69,15 +79,7 @@ export default defineConfig({
         test: {
           name: 'component',
           environment: 'jsdom',
-          include: [
-            'src/ui/**/__tests__/**/*.test.{ts,tsx}',
-            'src/hooks/**/__tests__/**/*.test.{ts,tsx}',
-            'src/sw/__tests__/**/*.test.ts',
-            // The shared test doubles themselves (`src/test/matchMediaStub.ts`).
-            // A stub that silently misbehaves turns real failures green, so it
-            // gets the same coverage as the code it stands in for.
-            'src/test/__tests__/**/*.test.{ts,tsx}',
-          ],
+          include: COMPONENT_TESTS,
           setupFiles: ['src/test/component-setup.ts'],
         },
       },
@@ -139,7 +141,7 @@ export default defineConfig({
           hookTimeout: 30_000,
           setupFiles: ['src/test/integration-setup.ts'],
           globalSetup: ['src/test/integration-globalsetup.ts'],
-          include: ['src/server/__tests__/**/*.test.ts'],
+          include: INTEGRATION_TESTS,
         },
       },
     ],
