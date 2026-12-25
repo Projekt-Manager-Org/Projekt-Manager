@@ -2,8 +2,8 @@
 # Installs the pinned OSV-Scanner CLI to /usr/local/bin. See action.yml.
 set -euo pipefail
 # renovate: datasource=github-release-attachments depName=google/osv-scanner
-version="v2.8.0"
-expected_sha="8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494"
+version="v2.8.1"
+expected_sha="57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
 url="https://github.com/google/osv-scanner/releases/download/${version}/osv-scanner_linux_amd64"
 code=$(curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 -w '%{http_code}' -o /tmp/osv-scanner "$url") \
   || { echo "::error::OSV-Scanner download failed (curl exit $?, HTTP ${code:-000}): $url"; exit 1; }
