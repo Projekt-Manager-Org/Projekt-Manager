@@ -234,6 +234,21 @@ describe('ProjectManagement — customer field of the create form', () => {
   });
 });
 
+describe('ProjectManagement — open customer list of the create form', () => {
+  it('Escape closes the list and keeps the form with its input (#1457)', async () => {
+    await openFilledCreateForm();
+    await userEvent.click(
+      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
+    );
+    expect(screen.getByTestId('project-customer-options')).toBeInTheDocument();
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByTestId('project-customer-options')).not.toBeInTheDocument();
+    expect(screen.getByTestId('project-title-input')).toHaveValue('Dach');
+  });
+});
+
 describe('ProjectManagement — list load failure (#1134)', () => {
   it('shows a failed list load until a refetch succeeds', async () => {
     projectListMock.mockResolvedValueOnce({

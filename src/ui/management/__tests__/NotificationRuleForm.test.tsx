@@ -4,6 +4,7 @@
  * A retry from the same form carries the same client-supplied id
  * (ARCHITECTURE.md).
  * #1456: Enter in the user search does not save the rule.
+ * #1457: Escape with user suggestions open closes only them.
  * The API client is stubbed at the module boundary; real stores run.
  */
 
@@ -96,5 +97,18 @@ describe('NotificationRuleForm', () => {
     await user.type(screen.getByTestId('notification-rule-user-search'), 'an{Enter}');
 
     expect(ruleCreateMock).not.toHaveBeenCalled();
+  });
+
+  it('Escape closes the user suggestions and keeps the form (#1457)', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<NotificationRuleForm rule={null} onClose={onClose} onSaved={vi.fn()} />);
+    await user.type(screen.getByTestId('notification-rule-user-search'), 'an');
+    await screen.findByTestId('notification-rule-user-suggestion-u-1');
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
