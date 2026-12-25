@@ -40,12 +40,12 @@
  *
  * The opt-in affordance's failure surface lives in
  * `e2e/push-opt-in-failure.spec.ts` (AC-653), the mute toggle in
- * `e2e/push-permission.spec.ts`. This file covers only the browser-API
- * call contract.
+ * `e2e/push-permission.spec.ts`. This file covers the browser-API call
+ * contract, and a refused mute (AC-754).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
-import type { AuthUser } from '@/api/client';
+import { authApi, type AuthUser } from '@/api/client';
 
 const { useAuthStore } = await import('@/state/authStore');
 const { PushSubscriptionControls } = await import('@/ui/layout/PushSubscriptionControls');
@@ -126,7 +126,7 @@ function uninstallPushEnvironment(): void {
   delete navigator.serviceWorker;
 }
 
-describe('AC-201: push permission is user-initiated', () => {
+describe('PushSubscriptionControls', () => {
   beforeEach(() => {
     seedAuthUser();
   });
@@ -138,7 +138,7 @@ describe('AC-201: push permission is user-initiated', () => {
     vi.restoreAllMocks();
   });
 
-  it('does not call Notification.requestPermission on mount', async () => {
+  it('AC-201: does not call Notification.requestPermission on mount', async () => {
     const { requestPermission } = installPushEnvironment('default', async () => 'default');
 
     render(<PushSubscriptionControls />);
@@ -156,7 +156,7 @@ describe('AC-201: push permission is user-initiated', () => {
     expect(requestPermission).not.toHaveBeenCalled();
   });
 
-  it('clicking the opt-in button triggers exactly one requestPermission call', async () => {
+  it('AC-201: clicking the opt-in button triggers exactly one requestPermission call', async () => {
     // Resolve to 'default' (dismissed) so subscribeToPush exits before
     // touching the ServiceWorker registration path. We are asserting
     // only on the browser-permission call, not the full subscribe
@@ -182,7 +182,7 @@ describe('AC-201: push permission is user-initiated', () => {
     expect(requestPermission).toHaveBeenCalledTimes(1);
   });
 
-  it('a second click while busy does not trigger a second prompt', async () => {
+  it('AC-201: a second click while busy does not trigger a second prompt', async () => {
     // Hold the first requestPermission open so `busy` stays true.
     // The assertion catches a regression where the busy-gate is
     // removed or bypassed — the click would produce a second native
@@ -222,7 +222,7 @@ describe('AC-201: push permission is user-initiated', () => {
     });
   });
 
-  it('does not render the opt-in button when permission is already denied', async () => {
+  it('AC-201: does not render the opt-in button when permission is already denied', async () => {
     installPushEnvironment('denied', async () => 'denied');
 
     render(<PushSubscriptionControls />);
@@ -233,5 +233,22 @@ describe('AC-201: push permission is user-initiated', () => {
 
     expect(screen.queryByTestId('push-opt-in-button')).toBeNull();
     expect(screen.getByTestId('push-denied-hint')).toBeInTheDocument();
+  });
+
+  it('AC-754: a refused mute shows the stored setting', async () => {
+    installPushEnvironment('default', async () => 'default');
+    vi.spyOn(authApi, 'updateSelf').mockResolvedValue({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Fehler' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+    render(<PushSubscriptionControls />);
+    const mute = screen.getByRole('checkbox');
+
+    await act(async () => fireEvent.click(mute));
+
+    expect(authApi.updateSelf).toHaveBeenCalledWith({ pushMuted: true });
+    expect(mute).not.toBeChecked();
   });
 });

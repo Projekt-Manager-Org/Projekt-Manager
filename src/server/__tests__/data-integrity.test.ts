@@ -1,5 +1,6 @@
 /**
- * Data integrity tests — AC-94, AC-96, AC-97, AC-99 and the users.theme_preference CHECK.
+ * Data integrity tests — AC-94, AC-96, AC-97, AC-99, AC-567, AC-826 and the
+ * users.theme_preference CHECK.
  *
  * Verifies defense-in-depth constraints identified by the data integrity
  * audit: optimistic locking on transitions, soft-delete immutability,
@@ -25,8 +26,11 @@ import {
   authGet,
   authPost,
   authPatch,
+  authPut,
   authDelete,
+  expectedVersion,
   createTestUserSession,
+  getDb,
   failProjectWorkerInsertsFor,
 } from '../../test/api-helpers.js';
 
@@ -34,8 +38,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
 
 // ---------------------------------------------------------------
-// §15.12 AC-826: Soft-deleted projects are immutable via API
-// AC-826
+// AC-826: Soft-deleted projects are immutable via API
 // ---------------------------------------------------------------
 describe('AC-826: Mutations on soft-deleted projects', () => {
   let token: string;
@@ -146,8 +149,7 @@ describe('AC-826: Mutations on soft-deleted projects', () => {
 });
 
 // ---------------------------------------------------------------
-// §15.17 AC-94: Concurrent state transitions are rejected as conflict
-// AC-94
+// AC-94: Concurrent state transitions are rejected as conflict
 // ---------------------------------------------------------------
 describe('AC-94: Concurrent state transitions', () => {
   let token: string;
@@ -200,11 +202,27 @@ describe('AC-94: Concurrent state transitions', () => {
     expect(verifyRes.statusCode).toBe(200);
     expect(verifyRes.json().status).toBe('geplant');
   });
+
+  it('AC-94: a move back from a state the project has left is rejected as conflict', async () => {
+    const list = (await authGet(token, '/api/projects')).json().data as {
+      id: string;
+      status: string;
+    }[];
+    const { id } = list.find((p) => p.status === 'geplant')!;
+    const before = (await authGet(token, `/api/projects/${id}`)).json();
+
+    const res = await authPost(token, `/api/projects/${id}/transition/backward`, {
+      expectedStatus: 'in_arbeit',
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('CONFLICT');
+    expect((await authGet(token, `/api/projects/${id}`)).json()).toEqual(before);
+  });
 });
 
 // ---------------------------------------------------------------
-// §15.18 AC-96, AC-97: DB-level CHECK constraints
-// AC-96, AC-97
+// AC-96, AC-97: DB-level CHECK constraints
 // ---------------------------------------------------------------
 describe('AC-96/AC-97: DB CHECK constraints', () => {
   let db: Database;
@@ -306,9 +324,9 @@ describe('AC-96/AC-97: DB CHECK constraints', () => {
 });
 
 // ---------------------------------------------------------------
-// AC-567: audit references SET NULL on user delete
+// AC-567: references to a deleted user
 // ---------------------------------------------------------------
-describe('AC-567: Audit FK cascade on user delete', () => {
+describe('AC-567: references to a deleted user', () => {
   let token: string;
 
   beforeAll(async () => {
@@ -320,79 +338,92 @@ describe('AC-567: Audit FK cascade on user delete', () => {
     await stopApp();
   });
 
-  it('AC-567: deleting a user nullifies createdBy/updatedBy on customers', async () => {
-    // Create a temporary user
-    const createUserRes = await authPost(token, '/api/users', {
-      username: 'audit_fk_test_user',
-      displayName: 'FK Test User',
-      password: 'TestPass123!',
-      roles: ['office'],
+  it('AC-567: every record the user created or last edited stays, its reference cleared', async () => {
+    const { userId, token: userToken } = await createTestUserSession({ roles: ['owner'] });
+    const create = async (path: string, body: Record<string, unknown>) => {
+      const res = await authPost(userToken, path, body);
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json().id as string;
+    };
+    const customerId = await create('/api/customers', { name: 'Referenz Kunde' });
+    const projectId = await create('/api/projects', {
+      number: 'REF-1',
+      title: 'Referenz Projekt',
+      customerId,
     });
-    expect(createUserRes.statusCode).toBe(201);
-    const tempUserId = createUserRes.json().id;
-
-    // Log in as that user and create a customer
-    const tempToken = await login('audit_fk_test_user', 'TestPass123!');
-    const createCustRes = await authPost(tempToken, '/api/customers', {
-      name: 'FK Audit Test Kunde',
+    await create('/api/notification-rules', {
+      eventClass: 'project.transition_forward',
+      stateFilter: 'abgerechnet',
+      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
+      enabled: true,
     });
-    expect(createCustRes.statusCode).toBe(201);
-    const customerId = createCustRes.json().id;
-
-    // Verify createdBy is set
-    const beforeRes = await authGet(token, `/api/customers/${customerId}`);
-    expect(beforeRes.json().createdBy).toBe(tempUserId);
-
-    // Delete the user (as owner) — returns 204 No Content
-    const deleteRes = await authDelete(token, `/api/users/${tempUserId}`);
-    expect(deleteRes.statusCode).toBe(204);
-
-    // Verify createdBy is now null
-    const afterRes = await authGet(token, `/api/customers/${customerId}`);
-    expect(afterRes.json().createdBy).toBeNull();
-
-    // Clean up the test customer
-    await authDelete(token, `/api/customers/${customerId}`);
-  });
-
-  it('AC-567: deleting a user keeps their projects and clears the references', async () => {
-    const created = await authPost(token, '/api/users', {
-      username: 'audit_fk_project_user',
-      displayName: 'FK Project User',
-      password: 'TestPass123!',
-      roles: ['office'],
+    const profile = await authPut(userToken, '/api/company-profile', {
+      ...(await expectedVersion(userToken, '/api/company-profile')),
+      companyName: 'Referenz GmbH',
+      address: { street: 'Werkstr. 1', zip: '10115', city: 'Berlin' },
+      taxId: '111/222/33333',
+      ustId: 'DE123456789',
+      iban: 'DE89370400440532013000',
+      accentColor: null,
+      footerText: null,
+      defaultTaxMode: 'standard',
     });
-    expect(created.statusCode).toBe(201);
-    const userId = created.json().id;
-    const userToken = await login('audit_fk_project_user', 'TestPass123!');
-    const customer = await authPost(token, '/api/customers', { name: 'FK Projekt Kunde' });
-    const project = await authPost(userToken, '/api/projects', {
-      number: 'FK-AUDIT-1',
-      title: 'FK Audit Projekt',
-      customerId: customer.json().id,
-    });
-    expect(project.statusCode).toBe(201);
-    const projectId = project.json().id;
-    expect(project.json().createdBy).toBe(userId);
-    expect(project.json().updatedBy).toBe(userId);
+    expect(profile.statusCode, profile.body).toBe(200);
+    // A photo and an export need storage; the rows alone carry the reference.
+    await getDb().execute(sql`
+      INSERT INTO attachments
+        (project_id, status, kind, label, filename, mime_type, size_bytes, original_key,
+         wrapped_dek_version, created_by)
+      VALUES (${projectId}, 'pending', 'photo', 'foto', 'a.jpg', 'image/jpeg', 1, 'ref/a.orig',
+              1, ${userId})`);
+    await getDb().execute(
+      sql`INSERT INTO data_exchange_job (kind, status, created_by) VALUES ('export', 'ready', ${userId})`,
+    );
+
+    /** Records per reference column: those naming the user, and all of them. */
+    const count = async () => {
+      const columns = [
+        ['customers', 'created_by'],
+        ['customers', 'updated_by'],
+        ['projects', 'created_by'],
+        ['projects', 'updated_by'],
+        ['notification_rule', 'created_by'],
+        ['notification_rule', 'updated_by'],
+        ['company_profile', 'updated_by'],
+        ['attachments', 'created_by'],
+        ['data_exchange_job', 'created_by'],
+        ['audit_log', 'actor_id'],
+      ] as const;
+      const named: Record<string, number> = {};
+      const all: Record<string, number> = {};
+      for (const [table, column] of columns) {
+        const res = await getDb().execute(
+          sql`SELECT count(*) FILTER (WHERE ${sql.identifier(column)} = ${userId})::int AS named,
+                     count(*)::int AS total
+              FROM ${sql.identifier(table)}`,
+        );
+        const row = res.rows[0] as { named: number; total: number };
+        named[`${table}.${column}`] = row.named;
+        all[table] = row.total;
+      }
+      return { named, all };
+    };
+    const before = await count();
+    expect(Object.entries(before.named).filter(([, n]) => n === 0)).toEqual([]);
 
     expect((await authDelete(token, `/api/users/${userId}`)).statusCode).toBe(204);
 
-    const after = await authGet(token, `/api/projects/${projectId}`);
-    expect(after.statusCode).toBe(200);
-    expect(after.json().createdBy).toBeNull();
-    expect(after.json().updatedBy).toBeNull();
+    const after = await count();
+    expect(Object.entries(after.named).filter(([, n]) => n > 0)).toEqual([]);
+    // The delete itself adds its audit entry.
+    expect(after.all).toEqual({ ...before.all, audit_log: before.all.audit_log! + 1 });
   });
 });
 
 // ---------------------------------------------------------------
-// AC-567 parity for audit_log.actor_id:
-// data-model.md §5.10 pins ON DELETE SET NULL on `audit_log.actor_id`
-// (parallel to `createdBy`/`updatedBy`). Hard-deleting a user whose id
-// appears in an audit row must nullify `actor_id` rather than cascade
-// the row — the audit trail survives purged actors.
+// AC-99: a project create or edit that fails part-way
 // ---------------------------------------------------------------
-describe('AC-567 parity: audit_log.actor_id FK cascade on user delete', () => {
+describe('AC-99: a project create or edit that fails part-way', () => {
   let token: string;
 
   beforeAll(async () => {
@@ -404,81 +435,7 @@ describe('AC-567 parity: audit_log.actor_id FK cascade on user delete', () => {
     await stopApp();
   });
 
-  it('deleting a user sets audit_log.actor_id to NULL for rows they authored', async () => {
-    // Bring a throwaway user into the seed and log in as them so they
-    // become the actor on an audit row. The customer create below emits
-    // a `customer:create` audit row; that row's `actor_id` equals the
-    // new user's id.
-    const suffix = Date.now().toString(36);
-    const createUserRes = await authPost(token, '/api/users', {
-      username: `audit_actor_fk_${suffix}`,
-      displayName: 'Audit Actor FK Test',
-      password: 'TestPass123!',
-      roles: ['office'],
-    });
-    expect(createUserRes.statusCode).toBe(201);
-    const tempUserId = createUserRes.json().id as string;
-
-    const tempToken = await login(`audit_actor_fk_${suffix}`, 'TestPass123!');
-    const createCustRes = await authPost(tempToken, '/api/customers', {
-      name: `Audit FK Customer ${suffix}`,
-    });
-    expect(createCustRes.statusCode).toBe(201);
-    const customerId = createCustRes.json().id as string;
-
-    // Locate the audit row authored by the temp user (the customer-create
-    // one). The query filters on `actor_id` directly rather than going
-    // via the audit API because the audit route applies role-based
-    // shaping — we want to see the raw FK value here.
-    const { db, pool } = createDatabase();
-    try {
-      const before = await db.execute(
-        sql`SELECT id, actor_id FROM audit_log
-             WHERE entity_type = 'customer' AND entity_id = ${customerId}
-             ORDER BY created_at DESC LIMIT 1`,
-      );
-      const auditRowBefore = before.rows[0] as { id: string; actor_id: string | null };
-      expect(auditRowBefore.actor_id).toBe(tempUserId);
-
-      // Hard-delete the user via the admin endpoint.
-      const deleteRes = await authDelete(token, `/api/users/${tempUserId}`);
-      expect(deleteRes.statusCode).toBe(204);
-
-      // The audit row must still exist, but `actor_id` must be NULL —
-      // FK ON DELETE SET NULL, not CASCADE. Pins data-model.md §5.10
-      // "Referential integrity" and AC-567 parity.
-      const after = await db.execute(
-        sql`SELECT id, actor_id FROM audit_log WHERE id = ${auditRowBefore.id}`,
-      );
-      expect(after.rows).toHaveLength(1);
-      expect((after.rows[0] as { actor_id: string | null }).actor_id).toBeNull();
-    } finally {
-      await pool.end();
-    }
-
-    // Clean up the test customer — the actor is already gone, so no
-    // further housekeeping is needed for the user record.
-    await authDelete(token, `/api/customers/${customerId}`);
-  });
-});
-
-// ---------------------------------------------------------------
-// §15.18 AC-99: Atomic project creation
-// AC-99
-// ---------------------------------------------------------------
-describe('AC-99: Atomic project creation', () => {
-  let token: string;
-
-  beforeAll(async () => {
-    await startApp();
-    token = await login('inhaber', 'changeme');
-  });
-
-  afterAll(async () => {
-    await stopApp();
-  });
-
-  it('AC-99: a failed worker assignment rolls back entire project creation', async () => {
+  it('AC-99: a project whose worker assignment fails is not created', async () => {
     const customerRes = await authGet(token, '/api/customers');
     const custId = customerRes.json().customers[0].id;
     const { userId: workerId } = await createTestUserSession({ roles: ['worker'] });
@@ -496,8 +453,8 @@ describe('AC-99: Atomic project creation', () => {
       await restore();
     }
 
-    // The request should fail (the worker insert raises mid-transaction)
-    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    // 500: the insert failed, not a check ahead of the transaction.
+    expect(res.statusCode).toBe(500);
 
     // The project should NOT exist in the database
     const listRes = await authGet(token, '/api/projects');
@@ -505,6 +462,27 @@ describe('AC-99: Atomic project creation', () => {
       .json()
       .data.find((p: Record<string, unknown>) => p.number === 'ATOMIC-FAIL-01');
     expect(orphan).toBeUndefined();
+  });
+
+  it('AC-99: a project edit whose worker assignment fails changes nothing', async () => {
+    const list = (await authGet(token, '/api/projects')).json().data as { id: string }[];
+    const url = `/api/projects/${list[0]!.id}`;
+    const before = (await authGet(token, url)).json();
+    const { userId: workerId } = await createTestUserSession({ roles: ['worker'] });
+    const restore = await failProjectWorkerInsertsFor(workerId);
+
+    let res;
+    try {
+      res = await authPatch(token, url, {
+        title: 'should not persist',
+        assignedWorkerIds: [workerId],
+      });
+    } finally {
+      await restore();
+    }
+
+    expect(res.statusCode).toBe(500);
+    expect((await authGet(token, url)).json()).toEqual(before);
   });
 });
 

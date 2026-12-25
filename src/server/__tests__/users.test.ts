@@ -5,18 +5,6 @@
  * themePreference default for newly-created users (data-model.md §5.3).
  * Runs against a real test database via Fastify inject (no network).
  *
- * These tests are written ahead of the implementation (TDD). They define
- * the API contract for user management introduced in iteration 6.
- *
- * Route conventions (inferred from existing patterns):
- *   GET    /api/users                       → list users
- *   GET    /api/users/:id                   → get single user
- *   POST   /api/users                       → create user
- *   PATCH  /api/users/:id                   → update user
- *   POST   /api/users/:id/deactivate        → deactivate user
- *   POST   /api/users/:id/reactivate        → reactivate user
- *   POST   /api/users/:id/reset-password    → reset password (admin)
- *
  * Who may call them: `access-gate.test.ts`.
  */
 
@@ -65,7 +53,7 @@ describe('User Management Operations', () => {
   // List users — all (including deactivated), no passwordHash
   // ---------------------------------------------------------------
   describe('List users', () => {
-    it('returns all users including deactivated ones', async () => {
+    it('AC-563: returns all users including deactivated ones', async () => {
       const res = await authGet(ownerToken, '/api/users');
 
       expect(res.statusCode).toBe(200);
@@ -82,15 +70,6 @@ describe('User Management Operations', () => {
       expect(inactive).toBeDefined();
       expect(inactive.active).toBe(false);
     });
-
-    it('AC-394: never includes passwordHash in response', async () => {
-      const res = await authGet(ownerToken, '/api/users');
-      const body = res.json();
-
-      for (const user of body.users) {
-        expect(user).not.toHaveProperty('passwordHash');
-      }
-    });
   });
 
   // ---------------------------------------------------------------
@@ -102,7 +81,7 @@ describe('User Management Operations', () => {
         username: 'testuser_at28',
         displayName: 'Test Benutzer',
         password: 'SecurePass123!',
-        roles: ['worker'],
+        roles: ['office', 'worker'],
       });
 
       expect(res.statusCode).toBe(201);
@@ -111,11 +90,11 @@ describe('User Management Operations', () => {
       expect(user.id).toBeDefined();
       expect(user.username).toBe('testuser_at28');
       expect(user.displayName).toBe('Test Benutzer');
-      expect(user.roles).toEqual(['worker']);
+      expect(user.roles).toEqual(['office', 'worker']);
       expect(user.active).toBe(true);
-      expect(user).not.toHaveProperty('passwordHash');
 
       createdUserId = user.id;
+      expect((await authGet(ownerToken, `/api/users/${createdUserId}`)).json()).toEqual(user);
 
       // Verify the new user can log in
       const loginToken = await login('testuser_at28', 'SecurePass123!');
@@ -136,6 +115,45 @@ describe('User Management Operations', () => {
       expect(res.statusCode).toBe(201);
       expect(res.json().email).toBe('test@example.de');
     });
+  });
+
+  it('AC-394: no answer about a user holds the password hash, the activity feed included', async () => {
+    const created = await authPost(ownerToken, '/api/users', {
+      username: 'ac394_user',
+      displayName: 'Hash Test',
+      password: 'SecurePass123!',
+      roles: ['worker'],
+    });
+    const url = `/api/users/${created.json().id}`;
+    const stored = await getDb().execute(
+      sql`SELECT password_hash FROM users WHERE username = 'ac394_user'`,
+    );
+    const hash = (stored.rows[0] as { password_hash: string }).password_hash;
+    const answers = [
+      created,
+      await authGet(ownerToken, '/api/users?limit=200'),
+      await authGet(ownerToken, url),
+      await authPatch(ownerToken, url, { displayName: 'Hash Test 2' }),
+      await authPost(ownerToken, `${url}/deactivate`),
+      await authPost(ownerToken, `${url}/reactivate`),
+      await authPost(ownerToken, `${url}/reset-password`, { newPassword: 'SecurePass456!' }),
+      await authDelete(ownerToken, url),
+    ];
+    const feed = await authGet(ownerToken, '/api/audit?limit=100');
+
+    expect(answers.map((res) => res.statusCode)).toEqual([201, 200, 200, 200, 200, 200, 200, 204]);
+    // One entry per change above.
+    const entries = (feed.json().data as { entityId: string }[]).filter(
+      (e) => e.entityId === created.json().id,
+    );
+    expect(entries).toHaveLength(6);
+    // `$2b$10$`: how every stored hash starts, whichever password it is of.
+    const start = hash.slice(0, hash.lastIndexOf('$') + 1);
+    expect(start.length).toBeGreaterThan(1);
+    for (const { body } of [...answers, feed]) {
+      expect(body).not.toContain(start);
+      expect(body).not.toContain('passwordHash');
+    }
   });
 
   describe('AC-550: Password policy on create', () => {
@@ -247,6 +265,7 @@ describe('User Management Operations', () => {
       ['an email over 255 characters', { email: `${'x'.repeat(245)}@example.de` }],
       ['no role', { roles: [] }],
       ['a repeated role', { roles: ['worker', 'worker'] }],
+      ['an unknown role', { roles: ['polier'] }],
     ])('refuses a create with %s and creates nothing', async (label, override) => {
       const before = await listUsernames();
       // A username per case, so an earlier wrongly accepted case cannot turn this one into a 409.
@@ -275,6 +294,7 @@ describe('User Management Operations', () => {
       ['an email over 255 characters', { email: `${'x'.repeat(245)}@example.de` }],
       ['no role', { roles: [] }],
       ['a repeated role', { roles: ['worker', 'worker'] }],
+      ['an unknown role', { roles: ['polier'] }],
     ])('refuses an edit with %s and changes nothing', async (_label, override) => {
       const before = (await authGet(ownerToken, `/api/users/${createdUserId}`)).json();
       const res = await authPatch(ownerToken, `/api/users/${createdUserId}`, override);
@@ -291,6 +311,10 @@ describe('User Management Operations', () => {
   // AC-553 [crit]
   // ---------------------------------------------------------------
   describe('AC-553: Update user', () => {
+    async function readCreated() {
+      return (await authGet(ownerToken, `/api/users/${createdUserId}`)).json();
+    }
+
     it('changes display name and roles', async () => {
       const res = await authPatch(ownerToken, `/api/users/${createdUserId}`, {
         displayName: 'Aktualisierter Name',
@@ -299,18 +323,26 @@ describe('User Management Operations', () => {
 
       expect(res.statusCode).toBe(200);
 
-      const user = res.json();
-      expect(user.displayName).toBe('Aktualisierter Name');
-      expect(user.roles).toEqual(['office']);
+      const stored = await readCreated();
+      expect(stored.displayName).toBe('Aktualisierter Name');
+      expect(stored.roles).toEqual(['office']);
     });
 
-    it('updates email', async () => {
-      const res = await authPatch(ownerToken, `/api/users/${createdUserId}`, {
-        email: 'updated@example.de',
+    it('stores the email, keeps it over an edit of the name, and clears it', async () => {
+      const url = `/api/users/${createdUserId}`;
+      expect((await authPatch(ownerToken, url, { email: 'neu@example.de' })).statusCode).toBe(200);
+      expect((await readCreated()).email).toBe('neu@example.de');
+
+      expect((await authPatch(ownerToken, url, { displayName: 'Nur der Name' })).statusCode).toBe(
+        200,
+      );
+      expect(await readCreated()).toMatchObject({
+        displayName: 'Nur der Name',
+        email: 'neu@example.de',
       });
 
-      expect(res.statusCode).toBe(200);
-      expect(res.json().email).toBe('updated@example.de');
+      expect((await authPatch(ownerToken, url, { email: null })).statusCode).toBe(200);
+      expect((await readCreated()).email).toBeNull();
     });
 
     it('refuses a username change (immutable, AC-516)', async () => {
@@ -384,6 +416,8 @@ describe('User Management Operations', () => {
   describe('AC-66: Reactivate user', () => {
     /** A user created, deactivated, then reactivated in this block. */
     let reactivateTargetId: string;
+    /** A session from before the deactivation. */
+    let oldToken: string;
 
     beforeAll(async () => {
       // Create and deactivate a user
@@ -394,6 +428,7 @@ describe('User Management Operations', () => {
         roles: ['worker'],
       });
       reactivateTargetId = createRes.json().id;
+      oldToken = await login('testuser_reactivate', 'ReactPass123!');
 
       await authPost(ownerToken, `/api/users/${reactivateTargetId}/deactivate`);
     });
@@ -405,6 +440,11 @@ describe('User Management Operations', () => {
 
       const user = res.json();
       expect(user.active).toBe(true);
+    });
+
+    // While the account is inactive every session is refused, ended or not.
+    it('AC-570: a session from before the deactivation stays ended', async () => {
+      expect((await authGet(oldToken, '/api/auth/me')).statusCode).toBe(401);
     });
 
     it('allows the user to log in again', async () => {

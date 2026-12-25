@@ -118,7 +118,7 @@ describe('VollstaendigerImportDialog — confirmation', () => {
   );
 });
 
-describe('VollstaendigerImportDialog — a failed start (AC-755, #1390)', () => {
+describe('VollstaendigerImportDialog — a failed start (#1390)', () => {
   const NETWORK_FAILURE: ApiResult<DataExchangeJobDto> = {
     ok: false,
     error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler. Bitte Verbindung überprüfen.' },
@@ -206,7 +206,7 @@ async function startImport(upload: () => Promise<void>, onClose = vi.fn()): Prom
   });
 }
 
-describe('VollstaendigerImportDialog — Escape while uploading (AC-758)', () => {
+describe('VollstaendigerImportDialog — Escape while uploading (AC-856)', () => {
   it('closes the dialog while this page uploads', async () => {
     const onClose = vi.fn();
     await startImport(() => {

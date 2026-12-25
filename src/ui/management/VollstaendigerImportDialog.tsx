@@ -142,7 +142,7 @@ export function VollstaendigerImportDialog({ file, onClose }: VollstaendigerImpo
     onClose();
   };
 
-  // Escape closes in every phase (AC-758). Closing never stops the import:
+  // Escape closes in every phase (AC-856). Closing never stops the import:
   // an active upload continues in the store, the server-side job continues,
   // and reopening the dialog re-attaches to the job.
   useDialogA11y({

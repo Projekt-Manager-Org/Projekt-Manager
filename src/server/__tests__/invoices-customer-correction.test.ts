@@ -380,7 +380,7 @@ describe('customer correction on open drafts', () => {
       expect(invoiceChangedEvents()).toBe(0);
     });
 
-    it('a failing draft write rejects the edit and leaves everything unchanged', async () => {
+    it('AC-99: a failing draft write rejects the edit and leaves everything unchanged', async () => {
       const customer = await mintCustomer();
       const first = await saveDraft(await mintProject(customer.id));
       const second = await saveDraft(await mintProject(customer.id));

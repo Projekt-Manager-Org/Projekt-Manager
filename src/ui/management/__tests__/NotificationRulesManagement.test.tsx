@@ -1,7 +1,6 @@
 /**
- * AC-762: a new rule refused as an idempotency conflict refreshes the rule
- * list; the form closing with the message is pinned in
- * e2e/notification-rules.spec.ts.
+ * AC-762: a new rule refused as an idempotency conflict closes the form and
+ * refreshes the rule list, which shows the message (AC-755).
  * The API client is stubbed at the module boundary; real stores run.
  */
 
@@ -48,7 +47,7 @@ const STORED: NotificationRule = {
 };
 
 describe('NotificationRulesManagement', () => {
-  it('AC-762: a create refused as an idempotency conflict refreshes the list', async () => {
+  it('AC-762, AC-755: a create refused as an idempotency conflict closes the form and shows the current list with the message', async () => {
     useAuthStore.setState({
       authUser: {
         id: 'u-0',
@@ -80,5 +79,7 @@ describe('NotificationRulesManagement', () => {
     await user.click(screen.getByTestId('notification-rule-submit'));
 
     expect(await screen.findByTestId('notification-rule-row-r-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('notification-rule-submit')).not.toBeInTheDocument();
+    expect(screen.getByText(CONFLICT)).toBeInTheDocument();
   });
 });

@@ -62,8 +62,11 @@ function ruleBody(id: string) {
 describe('Idempotent create with client-supplied id', () => {
   let ownerToken: string;
   let seededCustomerId: string;
+  let otherCustomerId: string;
   let projectId: string;
   let otherProjectId: string;
+  let w1: string;
+  let w2: string;
 
   /** The body the draft form sends: a partial recipient, every other field set. */
   function draftBody(id: string) {
@@ -71,7 +74,7 @@ describe('Idempotent create with client-supplied id', () => {
       id,
       projectId,
       lines: [draftLine, anfahrtLine],
-      recipient: { name: 'Abweichender Empfänger' },
+      recipient: { name: 'Abweichender Empfänger', ustId: 'DE111111111' },
       taxMode: 'standard',
       performanceDate: '2026-07-14',
     };
@@ -81,9 +84,15 @@ describe('Idempotent create with client-supplied id', () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
     const customerRes = await authGet(ownerToken, '/api/customers');
-    seededCustomerId = customerRes.json().customers[0].id;
+    [seededCustomerId, otherCustomerId] = customerRes
+      .json()
+      .customers.map((c: { id: string }) => c.id);
     const projectRes = await authGet(ownerToken, '/api/projects?limit=200');
     [projectId, otherProjectId] = projectRes.json().data.map((p: { id: string }) => p.id);
+    const w1Tok = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
+    const w2Tok = await login(SEED_USERS.worker2.username, SEED_DEFAULT_PASSWORD);
+    w1 = (await authGet(w1Tok, '/api/auth/me')).json().user.id;
+    w2 = (await authGet(w2Tok, '/api/auth/me')).json().user.id;
   });
 
   afterAll(async () => {
@@ -95,8 +104,7 @@ describe('Idempotent create with client-supplied id', () => {
   // -----------------------------------------------------------------
   /**
    * One row per create endpoint: a body setting the create's optional
-   * fields (a project's assigned workers aside), and the number of
-   * stored records that body could have produced — counted by a field
+   * fields, and the number of stored records that body could have produced — counted by a field
    * other than the id, so a create that ignored the client id and
    * inserted a second row would show.
    */
@@ -135,6 +143,7 @@ describe('Idempotent create with client-supplied id', () => {
         siteAddress: { street: 'Baustellenweg 3', zip: '50667', city: 'Köln' },
         plannedStart: '2026-07-01',
         plannedEnd: '2026-07-14',
+        assignedWorkerIds: [w1],
         estimatedValue: 1234.5,
         notes: 'initial',
       }),
@@ -177,7 +186,8 @@ describe('Idempotent create with client-supplied id', () => {
       const second = await authPost(ownerToken, path, payload);
 
       expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
-      expect([first.json().id, second.json().id]).toEqual([id, id]);
+      expect(first.json().id).toBe(id);
+      expect(second.json()).toEqual(first.json());
       expect(await stored(payload)).toBe(before + 1);
     });
 
@@ -205,6 +215,9 @@ describe('Idempotent create with client-supplied id', () => {
       return {
         id,
         name: `Idem Customer ${id}`,
+        phone: '0111-2222',
+        email: 'idem@example.de',
+        notes: 'Notiz',
         address: { street: 'A', zip: '12345', city: 'X' },
         ustId: 'DE111111111',
       };
@@ -212,8 +225,18 @@ describe('Idempotent create with client-supplied id', () => {
 
     it.each([
       ['name', { name: 'Different Name' }],
-      ['address', { address: { street: 'A', zip: '12345', city: 'Y' } }],
+      ['phone', { phone: '0333-4444' }],
+      ['phone (none)', { phone: null }],
+      ['email', { email: 'anders@example.de' }],
+      ['notes', { notes: 'Andere Notiz' }],
+      ['notes (none)', { notes: null }],
+      ['email (none)', { email: null }],
+      ['ZIP', { address: { street: 'A', zip: '54321', city: 'X' } }],
+      ['street', { address: { street: 'B', zip: '12345', city: 'X' } }],
+      ['city', { address: { street: 'A', zip: '12345', city: 'Y' } }],
+      ['address (none)', { address: null }],
       ['ustId', { ustId: 'DE222222222' }],
+      ['ustId (none)', { ustId: null }],
     ])(
       'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the customer',
       async (_field, change) => {
@@ -259,44 +282,82 @@ describe('Idempotent create with client-supplied id', () => {
   // Projects
   // -----------------------------------------------------------------
   describe('POST /api/projects', () => {
-    let w1: string;
-    let w2: string;
-
-    beforeAll(async () => {
-      const w1Tok = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
-      const w2Tok = await login(SEED_USERS.worker2.username, SEED_DEFAULT_PASSWORD);
-      w1 = (await authGet(w1Tok, '/api/auth/me')).json().user.id;
-      w2 = (await authGet(w2Tok, '/api/auth/me')).json().user.id;
-    });
+    function projectBody(id: string) {
+      return {
+        id,
+        number: nextProjectNumber('DIFF'),
+        title: 'Idem Project',
+        customerId: seededCustomerId,
+        siteAddress: { street: 'Baustellenweg 3', zip: '50667', city: 'Köln' },
+        plannedStart: '2026-07-01',
+        plannedEnd: '2026-07-14',
+        assignedWorkerIds: [w1],
+        estimatedValue: 1234.5,
+        notes: 'Notiz',
+      };
+    }
 
     it.each([
-      ['title', (body: Record<string, unknown>) => ({ ...body, title: 'Different Title' })],
-      // An omitted worker list stores none, which differs from the stored [w1].
+      ['number', () => ({ number: nextProjectNumber('OTHER') })],
+      ['title', () => ({ title: 'Different Title' })],
+      ['customer', () => ({ customerId: otherCustomerId })],
       [
-        'assignedWorkerIds (omitted)',
-        ({ assignedWorkerIds: _omitted, ...body }: Record<string, unknown>) => body,
+        'site street',
+        () => ({ siteAddress: { street: 'Baustellenweg 4', zip: '50667', city: 'Köln' } }),
       ],
+      [
+        'site ZIP',
+        () => ({ siteAddress: { street: 'Baustellenweg 3', zip: '50668', city: 'Köln' } }),
+      ],
+      [
+        'site city',
+        () => ({ siteAddress: { street: 'Baustellenweg 3', zip: '50667', city: 'Bonn' } }),
+      ],
+      ['site address (none)', () => ({ siteAddress: null })],
+      ['plannedStart', () => ({ plannedStart: '2026-07-02' })],
+      ['plannedStart (none)', () => ({ plannedStart: null })],
+      ['plannedEnd', () => ({ plannedEnd: '2026-07-15' })],
+      ['plannedEnd (none)', () => ({ plannedEnd: null })],
+      ['worker', () => ({ assignedWorkerIds: [w2] })],
+      // An omitted worker list stores none, which differs from the stored [w1].
+      ['worker list (omitted)', () => ({ assignedWorkerIds: undefined })],
+      ['estimatedValue', () => ({ estimatedValue: 1234.51 })],
+      ['estimatedValue (none)', () => ({ estimatedValue: null })],
+      ['notes', () => ({ notes: 'Andere Notiz' })],
+      ['notes (none)', () => ({ notes: null })],
     ])(
       'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the project',
       async (_field, change) => {
         const id = randomUUID();
-        const body = {
-          id,
-          number: nextProjectNumber('DIFF'),
-          title: 'Idem Project',
-          customerId: seededCustomerId,
-          assignedWorkerIds: [w1],
-        };
+        const body = projectBody(id);
         expect((await authPost(ownerToken, '/api/projects', body)).statusCode).toBe(201);
         const before = (await authGet(ownerToken, `/api/projects/${id}`)).json();
 
-        const second = await authPost(ownerToken, '/api/projects', change(body));
+        const second = await authPost(ownerToken, '/api/projects', { ...body, ...change() });
 
         expect(second.statusCode).toBe(409);
         expect(second.json().code).toBe('IDEMPOTENCY_CONFLICT');
         expect((await authGet(ownerToken, `/api/projects/${id}`)).json()).toEqual(before);
       },
     );
+
+    it('AC-127: rejects a retry once the project has moved on and keeps the project', async () => {
+      const id = randomUUID();
+      const body = projectBody(id);
+      const created = await authPost(ownerToken, '/api/projects', body);
+      expect(created.statusCode).toBe(201);
+      const moved = await authPost(ownerToken, `/api/projects/${id}/transition/forward`, {
+        expectedStatus: created.json().status,
+      });
+      expect(moved.statusCode).toBe(200);
+      const before = (await authGet(ownerToken, `/api/projects/${id}`)).json();
+
+      const retry = await authPost(ownerToken, '/api/projects', body);
+
+      expect(retry.statusCode).toBe(409);
+      expect(retry.json().code).toBe('IDEMPOTENCY_CONFLICT');
+      expect((await authGet(ownerToken, `/api/projects/${id}`)).json()).toEqual(before);
+    });
 
     it('AC-811: replays when only assignedWorkerIds order differs (set semantics)', async () => {
       const id = randomUUID();
@@ -409,9 +470,37 @@ describe('Idempotent create with client-supplied id', () => {
         'lines',
         () => ({ lines: [{ ...draftLine, description: 'Fliesen verfugen' }, anfahrtLine] }),
       ],
-      ['recipient', () => ({ recipient: { name: 'Anderer Empfänger' } })],
+      [
+        'recipient name',
+        () => ({ recipient: { name: 'Anderer Empfänger', ustId: 'DE111111111' } }),
+      ],
+      [
+        'recipient address',
+        () => ({
+          recipient: {
+            name: 'Abweichender Empfänger',
+            ustId: 'DE111111111',
+            address: { street: 'Anderswo 9', zip: '80331', city: 'München' },
+          },
+        }),
+      ],
+      [
+        'recipient address (none)',
+        () => ({
+          recipient: { name: 'Abweichender Empfänger', ustId: 'DE111111111', address: null },
+        }),
+      ],
+      [
+        'recipient VAT ID',
+        () => ({ recipient: { name: 'Abweichender Empfänger', ustId: 'DE999999999' } }),
+      ],
+      [
+        'recipient VAT ID (none)',
+        () => ({ recipient: { name: 'Abweichender Empfänger', ustId: null } }),
+      ],
       ['taxMode', () => ({ taxMode: 'reverse_charge' })],
       ['performanceDate', () => ({ performanceDate: '2026-07-15' })],
+      ['performanceDate (none)', () => ({ performanceDate: null })],
     ])(
       'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the draft',
       async (_field, change) => {
@@ -429,6 +518,7 @@ describe('Idempotent create with client-supplied id', () => {
         expect((await authGet(ownerToken, `/api/invoices/${id}`)).json()).toEqual(before);
       },
     );
+
     it('AC-127: rejects a retry once the draft has been issued and keeps the invoice', async () => {
       const ready = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
       const readyProjectId = ready.json().data[0].id as string;
@@ -455,13 +545,22 @@ describe('Idempotent create with client-supplied id', () => {
   // -----------------------------------------------------------------
   describe('POST /api/notification-rules', () => {
     it.each([
-      ['eventClass', { eventClass: 'project.transition_backward' }],
-      ['stateFilter', { stateFilter: 'geplant' }],
+      ['eventClass', () => ({ eventClass: 'project.transition_backward' })],
+      ['stateFilter', () => ({ stateFilter: 'geplant' })],
+      ['stateFilter (none)', () => ({ stateFilter: null })],
       [
-        'recipientSpec',
-        { recipientSpec: { roles: ['owner'], includeAssignedWorkers: true, userIds: [] } },
+        'recipient roles',
+        () => ({ recipientSpec: { ...ruleBody('').recipientSpec, roles: ['owner'] } }),
       ],
-      ['enabled', { enabled: false }],
+      [
+        'assigned-workers flag',
+        () => ({ recipientSpec: { ...ruleBody('').recipientSpec, includeAssignedWorkers: false } }),
+      ],
+      [
+        'recipient users',
+        () => ({ recipientSpec: { ...ruleBody('').recipientSpec, userIds: [w1] } }),
+      ],
+      ['enabled', () => ({ enabled: false })],
     ])(
       'AC-127: rejects same id + different %s with 409 IDEMPOTENCY_CONFLICT and keeps the rule',
       async (_field, change) => {
@@ -473,7 +572,7 @@ describe('Idempotent create with client-supplied id', () => {
 
         const second = await authPost(ownerToken, '/api/notification-rules', {
           ...ruleBody(id),
-          ...change,
+          ...change(),
         });
 
         expect(second.statusCode).toBe(409);

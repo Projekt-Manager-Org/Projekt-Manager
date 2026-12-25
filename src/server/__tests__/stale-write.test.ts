@@ -11,6 +11,7 @@
  *   - AC-381: two writes carrying the same current version, queued
  *     in a fixed order behind a row lock held by a third connection, commit
  *     exactly once — the first in the queue.
+ *   - AC-763: a stale write to an issued invoice is refused as frozen.
  *
  * Regression guards for the mechanism (no AC; ARCHITECTURE.md § Edit
  * Concurrency): a versioned operation without `expectedVersion` is a
@@ -547,5 +548,27 @@ describe('AC-381: concurrent writes with the same version commit exactly once', 
     expect((after.lines as { description: string }[]).map((l) => l.description)).toEqual([
       LINE.description,
     ]);
+  });
+
+  it.each([
+    ['discard', (id: string, v: number) => deleteDraft(id, v)],
+    [
+      'second issue',
+      (id: string, v: number) =>
+        authPost(ownerToken, `/api/invoices/${id}/issue`, { expectedVersion: v }),
+    ],
+  ])('AC-763: a stale %s of an issued invoice reports it frozen', async (_name, write) => {
+    const { invoiceId } = await mintDraft();
+    const url = `/api/invoices/${invoiceId}`;
+    const stale = await versionOf(url);
+    const issued = await authPost(ownerToken, `${url}/issue`, { expectedVersion: stale });
+    expect(issued.statusCode, issued.body).toBe(200);
+    const before = await read(url);
+
+    const res = await write(invoiceId, stale);
+
+    expect(res.statusCode, res.body).toBe(422);
+    expect(res.json().code).toBe('INVOICE_FROZEN');
+    expect(await read(url)).toEqual(before);
   });
 });

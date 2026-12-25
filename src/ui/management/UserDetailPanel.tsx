@@ -134,7 +134,7 @@ export function UserDetailPanel({ user, onClose }: Props) {
     setResetPwConfirm('');
   });
 
-  // The reset is a dialog on top of the panel: Escape closes it first (AC-758).
+  // The reset is a dialog on top of the panel: Escape closes it first (AC-856).
   useEscapeKey(cancelResetForm, resetOpen);
 
   return (

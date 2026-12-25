@@ -1,7 +1,7 @@
 /**
- * AC-759: Enter in the reset-password sub-form submits the reset.
- * AC-758: Escape in the open reset closes the reset, not the panel.
- * AC-754: after a failed email save, the panel shows the stored email.
+ * AC-856: Escape in the open reset closes the reset, not the panel.
+ * AC-553, AC-754: the panel sends an edited field, and shows the stored value
+ * again if the save fails.
  * AC-757: the reset dialog is locked while the reset is in flight, and the
  * panel cannot be closed under it.
  * The API client is stubbed at the module boundary; real stores run.
@@ -62,19 +62,48 @@ beforeEach(() => {
 });
 
 describe('UserDetailPanel', () => {
-  it('AC-759: Enter in a reset-password field submits the reset', async () => {
-    resetPasswordMock.mockResolvedValue({ ok: true, data: { success: true } });
+  const SAVE_FAILED = {
+    ok: false,
+    error: { code: 'NETWORK_ERROR', message: 'Speichern fehlgeschlagen' },
+    category: 'network',
+    sessionExpired: false,
+  };
+
+  it.each([
+    { field: 'displayName', testId: 'user-panel-displayname-input', stored: 'Monteur' },
+    { field: 'email', testId: 'user-email-input', stored: 'alt@firma.de' },
+  ])(
+    'AC-553, AC-754: sends the edited $field; a failed save shows the stored one',
+    async ({ field, testId, stored }) => {
+      updateMock.mockResolvedValue(SAVE_FAILED);
+      const user = userEvent.setup();
+      render(<UserDetailPanel user={target} onClose={vi.fn()} />);
+
+      const input = screen.getByTestId(testId);
+      await user.clear(input);
+      await user.type(input, 'neu@firma.de');
+      await user.tab();
+
+      expect(updateMock).toHaveBeenCalledExactlyOnceWith('u-2', { [field]: 'neu@firma.de' });
+      expect(await screen.findByText('Speichern fehlgeschlagen')).toBeInTheDocument();
+      expect(input).toHaveValue(stored);
+    },
+  );
+
+  it('AC-553, AC-754: sends the picked roles; a failed save shows the stored ones', async () => {
+    updateMock.mockResolvedValue(SAVE_FAILED);
     const user = userEvent.setup();
     render(<UserDetailPanel user={target} onClose={vi.fn()} />);
 
-    await user.click(screen.getByTestId('user-reset-pw-button'));
-    await user.type(screen.getByTestId('user-reset-pw-input'), 'neu-geheim');
-    await user.type(screen.getByTestId('user-reset-pw-confirm'), 'neu-geheim{Enter}');
+    await user.click(screen.getByTestId('user-panel-role-office'));
 
-    expect(resetPasswordMock).toHaveBeenCalledWith('u-2', 'neu-geheim');
+    expect(updateMock).toHaveBeenCalledExactlyOnceWith('u-2', { roles: ['worker', 'office'] });
+    expect(await screen.findByText('Speichern fehlgeschlagen')).toBeInTheDocument();
+    expect(screen.getByTestId('user-panel-role-office')).not.toBeChecked();
+    expect(screen.getByTestId('user-panel-role-worker')).toBeChecked();
   });
 
-  it('AC-758: Escape in the open reset closes the reset, not the panel', async () => {
+  it('AC-856: Escape in the open reset closes the reset, not the panel', async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(<UserDetailPanel user={target} onClose={onClose} />);
@@ -85,26 +114,6 @@ describe('UserDetailPanel', () => {
 
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.queryByTestId('user-reset-pw-input')).not.toBeInTheDocument();
-  });
-
-  it('AC-754: a failed email save shows the stored email', async () => {
-    updateMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'NETWORK_ERROR', message: 'Speichern fehlgeschlagen' },
-      category: 'network',
-      sessionExpired: false,
-    });
-    const user = userEvent.setup();
-    render(<UserDetailPanel user={target} onClose={vi.fn()} />);
-
-    const input = screen.getByTestId('user-email-input');
-    await user.clear(input);
-    await user.type(input, 'neu@firma.de');
-    await user.tab();
-
-    expect(updateMock).toHaveBeenCalledWith('u-2', { email: 'neu@firma.de' });
-    expect(await screen.findByText('Speichern fehlgeschlagen')).toBeInTheDocument();
-    expect(input).toHaveValue('alt@firma.de');
   });
 
   it('AC-757: locks the reset dialog while the reset is in flight', async () => {

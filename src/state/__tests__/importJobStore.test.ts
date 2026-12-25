@@ -71,25 +71,6 @@ beforeEach(() => {
 });
 
 describe('importJobStore — create()', () => {
-  it('AC-755: keeps the message when the active job cannot be fetched (#1390)', async () => {
-    createMock.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'IMPORT_JOB_ACTIVE', message: 'Es läuft bereits ein Import.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-    getLatestMock.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler.' },
-      category: 'network',
-      sessionExpired: false,
-    });
-
-    await useImportJobStore.getState().create({ file: makeArchive(), override: true, phrase: 'X' });
-
-    expect(useImportJobStore.getState().createError).toBe('Netzwerkfehler.');
-  });
-
   it('#881: a refetch started before create() resolves cannot overwrite the job it created', async () => {
     // The create discards the earlier job's archive and signals it before
     // the new row exists; a refetch from that frame returns the earlier job.

@@ -1,10 +1,9 @@
 /**
- * ProjectDetailPanel — what a date edit sends, and closing the panel.
+ * ProjectDetailPanel — what a date edit sends, and what a refused one shows.
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { Customer, Project } from '@/domain/types';
 
@@ -154,26 +153,22 @@ describe('ProjectDetailPanel — AC-7: a changed date is sent, the other one lef
   });
 });
 
-describe('ProjectDetailPanel — Escape closes the panel (AC-758)', () => {
-  it('invokes onClose on Escape, consistent with every other dismissable surface', async () => {
-    // Regression guard for issue #242: the panel shipped with no Esc
-    // handler at all (overlay-click and the close button were the only
-    // exits), so it was the lone surface that ignored Escape. It now
-    // routes through the shared stack-aware `useEscapeKey`.
-    const onClose = renderPanel();
-
-    await userEvent.keyboard('{Escape}');
-
-    expect(onClose).toHaveBeenCalledTimes(1);
+it.each([
+  { field: 'start', value: '2026-05-04', stored: '2026-05-01' },
+  { field: 'end', value: '2026-06-10', stored: '2026-06-01' },
+])('AC-754: a refused $field date shows the stored one', async ({ field, value, stored }) => {
+  updateDates.mockResolvedValue({
+    ok: false,
+    error: { code: 'SERVER_ERROR', message: 'Fehler' },
+    category: 'server_error',
+    sessionExpired: false,
   });
-});
+  renderPanel();
+  const input = screen.getByTestId(`detail-date-${field}`);
 
-describe('ProjectDetailPanel — a click outside closes the panel (AC-761)', () => {
-  it('invokes onClose when the overlay beside the panel is clicked', async () => {
-    const onClose = renderPanel();
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
 
-    await userEvent.click(screen.getByTestId('detail-overlay'));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
+  expect(updateDates).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(input).toHaveValue(stored));
 });

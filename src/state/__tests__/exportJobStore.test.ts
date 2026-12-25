@@ -50,25 +50,6 @@ beforeEach(() => {
 });
 
 describe('exportJobStore — start()', () => {
-  it('AC-755: keeps the message when the active job cannot be fetched (#1390)', async () => {
-    createMock.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'EXPORT_JOB_ACTIVE', message: 'Es läuft bereits ein Export.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-    getLatestMock.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Serverfehler.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    await useExportJobStore.getState().start();
-
-    expect(useExportJobStore.getState().startError).toBe('Serverfehler.');
-  });
-
   it('#881: a refetch started before start() resolves cannot overwrite the job it created', async () => {
     // The create discards the earlier job's archive and signals it before
     // the new row exists; a refetch from that frame returns the earlier job.

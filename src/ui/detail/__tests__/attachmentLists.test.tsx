@@ -1,7 +1,7 @@
 /**
  * What the photo gallery and the document list share: a list that cannot be
  * loaded (AC-808), content that cannot be delivered (AC-436), everyone who may
- * delete a file being offered `Löschen` (AC-852), and closing what was opened (AC-758). Plus the document
+ * delete a file being offered `Löschen` (AC-852), and closing what was opened (AC-856). Plus the document
  * preview (AC-416), whose frame an e2e test cannot look into.
  *
  * The Service Worker's request handler runs behind `fetch`, as it does in the
@@ -315,22 +315,27 @@ describe('opened content', () => {
     );
   });
 
-  it.each([
-    ['the full view of a photo', GALLERY, () => screen.findByTestId('photo-thumb-photo')],
-    [
-      'the preview of a document',
-      DOCUMENTS,
-      () => screen.findByRole('button', { name: 'Ansehen' }),
-    ],
-  ])('AC-758: Escape closes %s', async (_case, list, opener) => {
-    await serveContent();
-    render(list.element);
-    await userEvent.click(await opener());
-    await screen.findByRole('dialog');
+  describe.each([
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+    ['×', () => userEvent.click(screen.getByRole('button', { name: 'Schließen' }))],
+  ])('AC-856: %s closes', (_how, close) => {
+    it.each([
+      ['the full view of a photo', GALLERY, () => screen.findByTestId('photo-thumb-photo')],
+      [
+        'the preview of a document',
+        DOCUMENTS,
+        () => screen.findByRole('button', { name: 'Ansehen' }),
+      ],
+    ])('%s', async (_case, list, opener) => {
+      await serveContent();
+      render(list.element);
+      await userEvent.click(await opener());
+      await screen.findByRole('dialog');
 
-    await userEvent.keyboard('{Escape}');
+      await close();
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
   });
 });
 

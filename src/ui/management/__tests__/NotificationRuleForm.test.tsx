@@ -99,7 +99,7 @@ describe('NotificationRuleForm', () => {
     expect(ruleCreateMock).not.toHaveBeenCalled();
   });
 
-  it('Escape closes the user suggestions and keeps the form (#1457)', async () => {
+  it('Escape closes the user suggestions and keeps the form (AC-856, #1457)', async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(<NotificationRuleForm rule={null} onClose={onClose} onSaved={vi.fn()} />);

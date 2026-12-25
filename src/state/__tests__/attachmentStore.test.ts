@@ -1,6 +1,6 @@
 /**
  * attachmentStore — what an upload sends to object storage (AC-401, AC-439), a
- * hide that fails (AC-755), and a cancelled upload (#855). Uploads as the user
+ * hide that fails (AC-754), and a cancelled upload (#855). Uploads as the user
  * sees them: `src/ui/detail/__tests__/UploadCta.test.tsx`.
  */
 
@@ -276,7 +276,7 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep']);
   });
 
-  it('AC-755: rolls back the optimistic removal and shows the server message on a server error', async () => {
+  it('AC-754, AC-755: rolls back the optimistic removal and shows the message', async () => {
     seedLive();
     deleteMock.mockResolvedValueOnce({
       ok: false,
@@ -291,19 +291,6 @@ describe('attachmentStore — hideAttachment optimistic-with-rollback', () => {
     expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep', 'att-doomed']);
     expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
       ['error', 'Ein interner Fehler ist aufgetreten.'],
-    ]);
-  });
-
-  it('AC-755: rolls back the optimistic removal and shows the canonical message on a network throw', async () => {
-    seedLive();
-    deleteMock.mockRejectedValueOnce(new Error('fetch failed'));
-
-    await useAttachmentStore.getState().hideAttachment('proj-1', 'att-doomed');
-
-    const state = useAttachmentStore.getState();
-    expect(state.byProject['proj-1']?.map((a) => a.id)).toEqual(['att-keep', 'att-doomed']);
-    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
-      ['error', 'Änderung fehlgeschlagen. Bitte erneut versuchen.'],
     ]);
   });
 

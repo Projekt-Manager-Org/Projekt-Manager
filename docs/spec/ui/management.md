@@ -56,7 +56,7 @@ The same fields with the customer's values, reached from a row or the Project De
 
 ### 8.9.5 Delete Customer
 
-`Löschen` on a row, for a caller who may delete. A confirmation names the customer, or warns about its archived projects ([AC-534](../verification.md#1511-customer-management), [AC-535](../verification.md#1511-customer-management), [AC-533](../verification.md#1511-customer-management)). Behavior: [AC-530](../verification.md#1511-customer-management), [AC-531](../verification.md#1511-customer-management), [AC-541](../verification.md#1511-customer-management), [AC-92](../verification.md#1511-customer-management), [AC-532](../verification.md#1511-customer-management).
+`Löschen` on a row, for a caller who may delete. A confirmation names the customer, or warns about its archived projects ([AC-534](../verification.md#1511-customer-management), [AC-535](../verification.md#1511-customer-management), [AC-533](../verification.md#1511-customer-management)). Behavior: [AC-530](../verification.md#1511-customer-management), [AC-531](../verification.md#1511-customer-management), [AC-99](../verification.md#1517-data-integrity), [AC-92](../verification.md#1511-customer-management), [AC-532](../verification.md#1511-customer-management).
 
 ---
 
@@ -74,7 +74,7 @@ Fields: username, display name, password with confirmation, roles (multi-select 
 
 ### 8.10.3 User Panel
 
-Shows the username (read-only), display name, roles, email and status. Editable fields: [AC-554](../verification.md#1513-user-management). Each saves on its own, outside a dialog ([AC-754](../verification.md#1515-navigation-and-interaction)). Actions:
+Shows the username and the status. Display name, roles and email can be edited ([AC-553](../verification.md#1513-user-management)); each of these saves on its own, outside a dialog ([AC-754](../verification.md#1515-navigation-and-interaction)). Actions:
 
 - **Passwort zurücksetzen** — dialog: new password with confirmation; no submission until both match.
 - **Deaktivieren / Reaktivieren** — confirmation dialog.

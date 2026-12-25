@@ -540,7 +540,7 @@ describe('ProjectDetailPage — archived project (AC-820)', () => {
   });
 });
 
-describe('ProjectDetailPage — a failed archive, restore or purge shows the error (AC-755, #1207)', () => {
+describe('ProjectDetailPage — a failed archive, restore or purge shows the error (#1207)', () => {
   const FAILURE = 'Ein interner Fehler ist aufgetreten.';
   const refused = {
     ok: false as const,

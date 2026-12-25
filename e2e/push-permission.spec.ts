@@ -138,44 +138,4 @@ test.describe('AC-658: Stummschalten reflects pushMuted and persists', () => {
     await page.getByTestId('user-menu-trigger').click();
     await expect(page.getByTestId('push-mute-toggle')).not.toBeChecked();
   });
-
-  test('failed mutation reverts the optimistic toggle', async ({ page }) => {
-    // Hold the PATCH response until the test releases it. The optimistic
-    // flip is observable for as long as the request is in flight, so we
-    // can pin it deterministically — no race against CDP / fulfill
-    // latency. Once we assert the flipped state, release the deferred
-    // promise so the 500 lands and the store reverts.
-    let releaseResponse!: () => void;
-    const responseHeld = new Promise<void>((resolve) => {
-      releaseResponse = resolve;
-    });
-    await page.route('**/api/auth/me', async (route) => {
-      if (route.request().method() === 'PATCH') {
-        await responseHeld;
-        await route.fulfill({
-          status: 500,
-          contentType: 'application/json',
-          body: JSON.stringify({ code: 'SERVER_ERROR', message: 'synthetic test failure' }),
-        });
-        return;
-      }
-      await route.continue();
-    });
-
-    await page.goto('/');
-    await page.getByTestId('user-menu-trigger').click();
-    const toggle = page.getByTestId('push-mute-toggle');
-    const before = await toggle.isChecked();
-
-    await toggle.click();
-
-    // AC-658 / AC-754 contract — two halves to pin:
-    //  1. The optimistic flip is observable BEFORE the server responds.
-    //  2. The flip reverts after the 500 lands.
-    await expect.poll(async () => toggle.isChecked()).toBe(!before);
-
-    // Release the 500 → the toggle must revert to its prior state.
-    releaseResponse();
-    await expect.poll(async () => toggle.isChecked()).toBe(before);
-  });
 });
