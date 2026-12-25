@@ -50,21 +50,19 @@ The trigger question: **"Does this change affect how the system authenticates, a
 
 ## Testing
 
-| Layer                | Command                                     |
-| -------------------- | ------------------------------------------- |
-| Unit + integration   | `npm run test`                              |
-| Tier 1 backup verify | `npm run test:backup-roundtrip`             |
-| E2E headless         | `npm run test:e2e`                          |
-| E2E interactive      | `npx playwright test --ui --project=<name>` |
-| Trace review         | `npx playwright show-trace <zip>`           |
+| Layer                | Command                                                                    |
+| -------------------- | -------------------------------------------------------------------------- |
+| Unit + integration   | `npm run test`                                                             |
+| Tier 1 backup verify | `npm run test:backup-roundtrip`                                            |
+| E2E headless         | `npm run test:e2e`                                                         |
+| E2E interactive      | `npx playwright test --ui`, see [§ UI mode](docs/ops/local-dev.md#ui-mode) |
+| Trace review         | `npx playwright show-trace <zip>`                                          |
 
 **Parallel checkouts**: run `scripts/setup-checkout.sh` in each checkout; see [local-dev.md § Parallel checkouts](docs/ops/local-dev.md#parallel-checkouts). Full `npm run test` and Playwright runs take turns; see [§ Test queue](docs/ops/local-dev.md#test-queue).
 
 **E2E** runs nightly on main and on demand, not on PRs (e2e.yml). For changes to covered flows, run it on the branch before requesting merge.
 
 **Visual quality**: before promoting to the real deployment, a timeboxed manual walk on staging over the slices the promotion touches, for minor flaws and inconveniences. Whatever blocks or misleads a user is a `[crit]` AC with a test ([ADR-0014](docs/adr/0014-ac-tier-system-critical-vs-design.md)).
-
-**UI Mode gotcha**: pass `--project=<name>` explicitly — `chromium` for read-only specs (including `permission-visibility`), `chromium-mutating` for serial tests that mutate DB state, `smoke` for the unauthenticated boot check. Without an explicit project, the filter defaults hide everything but the `setup` login and the test tree appears empty.
 
 **Integration prerequisites**: a running dev stack, see [local-dev.md § Daily workflow](docs/ops/local-dev.md#daily-workflow) — `npm run test` needs Postgres and the storage emulator (Silo); Playwright needs those plus its dev server (Vite + Fastify, auto-started via `webServer`). The dev `.env` sets `COMPOSE_FILE` so bare compose commands pick up the dev overlay triple. Close the MCP Chromium browser or limit workers before Playwright runs — the persistent MCP instance plus per-worker Playwright browsers OOM Chrome.
 
