@@ -44,10 +44,9 @@ test('vite and fastify accept on loopback and refuse on the LAN address', async 
   test.skip(!ip, 'No non-loopback IPv4 address available');
 
   const { baseURL } = test.info().project.use;
-  const webServer = test.info().config.webServer;
   const ports = {
     vite: Number(new URL(baseURL!).port),
-    fastify: Number(webServer?.env?.PORT),
+    fastify: Number(test.info().config.metadata.apiPort),
   };
 
   for (const [name, port] of Object.entries(ports)) {

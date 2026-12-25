@@ -11,6 +11,7 @@ For lists of category-specific conventions (spec, docs, code, tests, ARCHITECTUR
 - `age` ≥ 1.4.0, in `/usr/bin`. If apt has an older one, install the release tarball as [install-age.sh](.github/actions/install-age/install-age.sh) does. Required from the first `npm run dev`, by integration/Playwright tests, and by every operator workflow.
 - `python3-boto3` — `sudo apt install python3-boto3`. Required by the integration suite and `scripts/sync-vps-to-dev.sh`.
 - `shellcheck` — `sudo apt install shellcheck`. Required by CI's `lint` job; `.husky/pre-push` warns if missing.
+- `flock` — part of `util-linux`, preinstalled on Linux. Required by full `npm run test` runs and by Playwright.
 
 ## Tech Stack
 
@@ -57,7 +58,7 @@ The trigger question: **"Does this change affect how the system authenticates, a
 | E2E interactive      | `npx playwright test --ui --project=<name>` |
 | Trace review         | `npx playwright show-trace <zip>`           |
 
-**Parallel checkouts**: run `scripts/setup-checkout.sh` in each checkout; see [local-dev.md § Parallel checkouts](docs/ops/local-dev.md#parallel-checkouts).
+**Parallel checkouts**: run `scripts/setup-checkout.sh` in each checkout; see [local-dev.md § Parallel checkouts](docs/ops/local-dev.md#parallel-checkouts). Full `npm run test` and Playwright runs take turns; see [§ Test queue](docs/ops/local-dev.md#test-queue).
 
 **E2E** runs nightly on main and on demand, not on PRs (e2e.yml). For changes to covered flows, run it on the branch before requesting merge.
 
@@ -65,7 +66,7 @@ The trigger question: **"Does this change affect how the system authenticates, a
 
 **UI Mode gotcha**: pass `--project=<name>` explicitly — `chromium` for read-only specs (including `permission-visibility`), `chromium-mutating` for serial tests that mutate DB state, `smoke` for the unauthenticated boot check. Without an explicit project, the filter defaults hide everything but the `setup` login and the test tree appears empty.
 
-**Integration prerequisites**: `docker compose up -d` — `npm run test` needs Postgres and the storage emulator (Silo); Playwright needs those plus its dev server (Vite + Fastify, auto-started via `webServer`). Ports per checkout — see above. The dev `.env` sets `COMPOSE_FILE` so bare compose commands pick up the dev overlay triple. Close the MCP Chromium browser or limit workers before Playwright runs — the persistent MCP instance plus per-worker Playwright browsers OOM Chrome.
+**Integration prerequisites**: a running dev stack, see [local-dev.md § Daily workflow](docs/ops/local-dev.md#daily-workflow) — `npm run test` needs Postgres and the storage emulator (Silo); Playwright needs those plus its dev server (Vite + Fastify, auto-started via `webServer`). The dev `.env` sets `COMPOSE_FILE` so bare compose commands pick up the dev overlay triple. Close the MCP Chromium browser or limit workers before Playwright runs — the persistent MCP instance plus per-worker Playwright browsers OOM Chrome.
 
 **`age` in `/usr/bin`**: integration setup and Playwright's `webServer` both shell out to `age-keygen` to generate a per-fork/per-run binary identity (ADR-0024) — see [§ Runtime Requirements](#runtime-requirements).
 

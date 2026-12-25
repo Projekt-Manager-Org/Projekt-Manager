@@ -9,6 +9,7 @@ No Caddy, no TLS, plain HTTP on loopback. `http://localhost` is a W3C secure con
 - **`age`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `scripts/setup-checkout.sh`, which writes the dev key (ADR-0024).
 - **`shellcheck`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Checked by `.husky/pre-push` (local, warns if missing) and CI's `lint` job (hard fail).
 - **`python3-boto3`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `npm test` and [sync-vps-to-dev.md](sync-vps-to-dev.md).
+- **`flock`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by the [test queue](#test-queue).
 - Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (storage emulator). A further checkout gets its own -- see [§ Parallel checkouts](#parallel-checkouts)
 - **Claude Code tooling** (only if developing with Claude Code) -- machine-level, not project dependencies:
   - `npx playwright install chrome` -- Chrome binary for the Playwright MCP browser tool. Separate from the project's own `chromium` E2E binary (see [§ Tests](#tests)); needs its own install. Needs root and only runs on Debian/Ubuntu (checks `/etc/os-release`'s `ID` literally) -- on a derivative like Linux Mint it refuses outright. There, install Google Chrome manually from [google.com/chrome](https://www.google.com/chrome/) instead; the MCP tool finds it at the same `/opt/google/chrome/chrome` path either way.
@@ -128,6 +129,22 @@ npm run test:e2e          # Playwright E2E
 Before merging a change to the streamed download (`src/sw/streamDownload*`), run its e2e on Firefox too, locally only (`npx playwright install firefox` once): `PLAYWRIGHT_RUN_FIREFOX=1 npx playwright test --project=firefox`.
 
 Integration tests wipe and re-seed per file -- do not run against a database you care about.
+
+### Test queue
+
+Heavy runs of all worktrees take turns (`scripts/hold-test-queue.sh`): side by side they are hardly faster, and tests fail on timeouts.
+
+| Run                                                                             | Queue       |
+| ------------------------------------------------------------------------------- | ----------- |
+| Full vitest run, also with `--coverage` or `--project`                          | Waits       |
+| Any Playwright run, also a single spec; `--ui` holds the queue while it is open | Waits       |
+| Vitest with a file or directory filter, watch mode                              | Never waits |
+
+`npx vitest run src/server` is most of the suite: run it without the filter, so that it waits.
+
+Never start two Playwright runs in one checkout: the waiting one deletes the `test-results/` of the running one, whose tests then fail.
+
+A waiting run prints which checkout it waits for. A Claude session runs the waiting kinds in the background: its foreground commands are cut off after 10 minutes.
 
 ## Common pitfalls
 
