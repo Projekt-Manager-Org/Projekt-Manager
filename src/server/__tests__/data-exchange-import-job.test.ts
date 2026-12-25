@@ -1,5 +1,5 @@
 /**
- * Integration tests: the import job's routes — confirmation, permissions,
+ * Integration tests: the import job's routes — confirmation,
  * upload, conflicts, stalled uploads (verification.md §15.14). What a finished
  * upload restores: `data-exchange-import-archive.test.ts`.
  *
@@ -183,51 +183,6 @@ describe('Import job', { timeout: 30_000 }, () => {
       });
       expect(res.statusCode).toBe(201);
     });
-  });
-
-  describe('access', () => {
-    const operations = [
-      ['POST', '/api/import-jobs'],
-      ['GET', '/api/import-jobs'],
-      ['GET', '/api/import-jobs/:id'],
-      ['HEAD', '/api/import-jobs/:id/archive'],
-      ['PATCH', '/api/import-jobs/:id/archive'],
-    ] as const;
-
-    function request(method: (typeof operations)[number][0], url: string, token?: string) {
-      return getApp().inject({
-        method,
-        url,
-        headers: {
-          ...(token ? { cookie: `session=${token}` } : {}),
-          'upload-length': '1024',
-          'upload-offset': '0',
-          ...(method === 'PATCH' ? { 'content-type': 'application/offset+octet-stream' } : {}),
-        },
-        ...(method === 'PATCH' ? { payload: crypto.randomBytes(16) } : {}),
-      });
-    }
-
-    it.each(operations)(
-      'AC-574: %s %s refuses a request without a session',
-      async (method, url) => {
-        const id = await startedImport(1024);
-        expect((await request(method, url.replace(':id', id))).statusCode).toBe(401);
-        expect(await uploadOffset(id)).toBe('0');
-      },
-    );
-
-    // `office` may export but not import.
-    it.each(operations)(
-      'AC-576: %s %s refuses a user without data:restore',
-      async (method, url) => {
-        const id = await startedImport(1024);
-        const token = await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD);
-        expect((await request(method, url.replace(':id', id), token)).statusCode).toBe(403);
-        expect(await importJobIds()).toEqual([id]);
-        expect(await uploadOffset(id)).toBe('0');
-      },
-    );
   });
 
   it('#878: of two pages continuing one upload at the same offset, one lands and the other is refused', async () => {

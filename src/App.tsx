@@ -60,9 +60,8 @@ function UrlStoreSync() {
 /**
  * Route guard driven by the central route table (`src/config/routes.ts`).
  *
- * AC-149: a caller who cannot access the path sees a not-permitted
- * error surface. The URL is NOT changed — no redirect, no swap — so
- * the spec-mandated "URL in the address bar remains unchanged" holds.
+ * A caller who cannot access the path sees the not-permitted surface;
+ * the URL stays (ui/index.md §8.7.1).
  * Unauthenticated callers still hit the login screen via the outer
  * `authUser` branch in `App`, so this guard only runs for authenticated
  * users.
@@ -179,8 +178,8 @@ export function App() {
   if (authUser) {
     // View content — either router-managed or store-managed.
     // Router path: every known route goes through `ProtectedRoute`, which
-    // renders `NotPermittedView` when the caller cannot access the path
-    // (AC-149). The `/` and `*` fallbacks route to the user's landing
+    // renders `NotPermittedView` when the caller cannot access the path.
+    // The `/` and `*` fallbacks route to the user's landing
     // view (ui/index.md §8.7.1) via the central route table — never hardcoded.
     // Store-only fallback is used by tests rendering <App /> without a
     // router; it mirrors the same gate by consulting the table directly.

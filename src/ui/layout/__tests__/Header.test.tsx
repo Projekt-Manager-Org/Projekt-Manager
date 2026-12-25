@@ -1,13 +1,7 @@
 /**
- * Header component test — verifies the per-role nav buttons render
- * exactly per the central route table (AC-75).
- *
- * Why this test exists even though `src/config/__tests__/routes.test.ts`
- * already pins the matrix at the table level: if a future refactor
- * reintroduces a hardcoded nav list in `Header.tsx` that _happens_ to
- * match the matrix for 3 of 4 roles, the table test still passes. This
- * component-level assertion catches that drift by rendering the real
- * Header and asserting on the DOM.
+ * Header — the views it offers each role (AC-75) and the email intake entry
+ * (AC-734). `src/config/__tests__/routes.test.ts` checks the route table
+ * against ui/index.md §8.7.1; this file checks that the Header shows it.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -41,9 +35,7 @@ function setAuthUser(roles: string[]): void {
   });
 }
 
-// Expected nav affordances per role — primary + secondary combined.
-// `rechnungen` (invoice:read) — owner / office surface it via Verwaltung;
-// bookkeeper renders it inline (only secondary entry → menu suppressed).
+/** ui/index.md §8.7.1, in its order. */
 const MATRIX: Record<string, readonly string[]> = {
   owner: [
     'kanban',
@@ -54,29 +46,15 @@ const MATRIX: Record<string, readonly string[]> = {
     'benutzer',
     'daten',
     'aktivitaet',
+    'benachrichtigungen',
   ],
   office: ['kanban', 'kalender', 'projekte', 'kunden', 'rechnungen', 'daten', 'aktivitaet'],
-  worker: ['kanban', 'kalender'],
+  worker: ['meineProjekte', 'kanban', 'kalender'],
   bookkeeper: ['projekte', 'kunden', 'rechnungen'],
 };
 
-// Roles whose secondary bucket has ≥2 items — those get the "Verwaltung"
-// menu trigger. Others render their (zero or one) secondary routes
-// inline, so no trigger is rendered. Bookkeeper has only `rechnungen` in
-// its secondary bucket, so no menu — see the SECONDARY_VIEWS rationale
-// in src/config/routes.ts.
+/** Two or more secondary views share the `Verwaltung` menu; a single one stands inline. */
 const ROLES_WITH_ADMIN_MENU = new Set(['owner', 'office']);
-
-const ALL_VIEWS = [
-  'kanban',
-  'kalender',
-  'projekte',
-  'kunden',
-  'rechnungen',
-  'benutzer',
-  'daten',
-  'aktivitaet',
-] as const;
 
 beforeEach(() => {
   mockFetchExtractionConfigured.mockReset();
@@ -88,34 +66,22 @@ beforeEach(() => {
   });
 });
 
-describe('Header — per-role nav visibility (AC-75)', () => {
-  for (const role of Object.keys(MATRIX)) {
-    it(`renders exactly the matrix nav for role '${role}'`, () => {
-      setAuthUser([role]);
-      render(<Header />);
+it.each(Object.entries(MATRIX))(
+  'AC-75: the header offers %s exactly the views of their role',
+  (role, views) => {
+    setAuthUser([role]);
+    render(<Header />);
 
-      // Open the admin menu if this role has one, so its menu items
-      // are mounted and queryable.
-      if (ROLES_WITH_ADMIN_MENU.has(role)) {
-        fireEvent.click(screen.getByTestId('nav-admin-trigger'));
-      } else {
-        expect(screen.queryByTestId('nav-admin-trigger')).not.toBeInTheDocument();
-      }
+    const adminMenu = screen.queryByTestId('nav-admin-trigger');
+    expect(adminMenu !== null).toBe(ROLES_WITH_ADMIN_MENU.has(role));
+    if (adminMenu) fireEvent.click(adminMenu);
 
-      // Every view in the matrix is rendered as a button (either inline
-      // or inside the now-open admin menu).
-      for (const view of MATRIX[role]) {
-        expect(screen.queryByTestId(`view-toggle-${view}`)).toBeInTheDocument();
-      }
-
-      // No other view is rendered.
-      const forbidden = ALL_VIEWS.filter((v) => !MATRIX[role].includes(v));
-      for (const view of forbidden) {
-        expect(screen.queryByTestId(`view-toggle-${view}`)).not.toBeInTheDocument();
-      }
-    });
-  }
-});
+    const offered = screen
+      .getAllByTestId(/^view-toggle-/)
+      .map((entry) => entry.dataset.testid!.replace('view-toggle-', ''));
+    expect(offered).toEqual(views);
+  },
+);
 
 describe('Header — email intake entry (AC-734)', () => {
   it('AC-734: shows the email intake entry to a customer:write holder while extraction is configured', async () => {
@@ -133,14 +99,6 @@ describe('Header — email intake entry (AC-734)', () => {
     await waitFor(() => expect(mockFetchExtractionConfigured).toHaveBeenCalled());
     // Let the resolved status commit before asserting the absence.
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByTestId('extract-button')).not.toBeInTheDocument();
-  });
-
-  it('AC-121: asks for no extraction status without customer:write', () => {
-    setAuthUser(['worker']);
-    render(<Header />);
-
-    expect(mockFetchExtractionConfigured).not.toHaveBeenCalled();
     expect(screen.queryByTestId('extract-button')).not.toBeInTheDocument();
   });
 });

@@ -216,3 +216,19 @@ test('walks the email intake ACs', async ({ page }) => {
     }
   });
 });
+
+test.describe('AC-734: email intake entry while extraction is not configured', () => {
+  test.use({ storageState: STORAGE_STATES.office });
+
+  test('a customer:write holder sees no email intake entry', async ({ page }) => {
+    await page.route('**/api/extract/status', (route) =>
+      route.fulfill({ json: { configured: false } }),
+    );
+    const status = page.waitForResponse('**/api/extract/status');
+    await page.goto('/');
+    await status;
+    await page.getByTestId('view-toggle-kanban').waitFor();
+
+    await expect(page.getByTestId('extract-button')).toHaveCount(0);
+  });
+});

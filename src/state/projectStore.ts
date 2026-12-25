@@ -19,8 +19,8 @@ import { useProjectManagementStore } from './projectManagementStore';
 
 /**
  * Outcome of `fetchProject(id)`. Distinguishes the meaningful branches
- * the project-detail page cares about: authorization failure (AC-149
- * mirror), not-found, and everything-else. Archived (soft-deleted)
+ * the project-detail page cares about: authorization failure,
+ * not-found, and everything-else. Archived (soft-deleted)
  * projects flow through `kind: 'ok'` with `project.deleted = true` —
  * the page renders them as a read-only preview.
  */

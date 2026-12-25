@@ -8,7 +8,7 @@
  * emitting empty mid-edit) don't clobber unrelated fields.
  *
  * Out-of-scope workers land here via the server returning
- * NOT_PERMITTED — render the AC-149 mirror surface.
+ * NOT_PERMITTED — the page renders the not-permitted surface.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';

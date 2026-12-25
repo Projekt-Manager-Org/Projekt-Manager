@@ -10,7 +10,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
-import { clickView, expectViewReachable } from './nav-helpers';
+import { clickView } from './nav-helpers';
 import { STRINGS } from '../src/config/strings';
 import { AUDIT_ACTION_LABELS } from '../src/config/auditActionLabels';
 import { AUDIT_PAGE_SIZE } from '../src/config/auditPageSize';
@@ -27,8 +27,6 @@ import { SEED_USERS } from '../src/test/seedAssumptions';
  *   - AC-625 — owner sees a project purge in the Aktivität view (positive
  *     arm); the office negative arm (AC-182) is pinned at the API by
  *     `src/server/__tests__/audit-log.test.ts`.
- *   - AC-75 — worker and bookkeeper lack `audit:read`: the nav tab and
- *     the deep link are denied.
  *   - AC-629, AC-631, AC-639, AC-641, AC-672, AC-833 — one flow over the
  *     Aktivität view, the project activity feed and the activity dock
  *     (`walks the Activity ACs`).
@@ -87,37 +85,6 @@ async function showAllActivity(page: Page): Promise<void> {
     toggle.check(),
   ]);
 }
-
-// ---------------------------------------------------------------
-// AC-75 — Aktivität nav presence per role (precondition for everything)
-// ---------------------------------------------------------------
-test.describe('AC-75: Aktivität nav visibility per role', () => {
-  // Owner + office see the Aktivität entry (inside the Verwaltung menu
-  // for both — their secondary bucket has ≥2 items).
-  for (const role of ['owner', 'office'] as const) {
-    test.describe(role, () => {
-      test.use({ storageState: STORAGE_STATES[role] });
-      test('Aktivität tab is reachable from the header', async ({ page }) => {
-        await page.goto('/');
-        await expectViewReachable(page, 'aktivitaet', true);
-      });
-    });
-  }
-
-  // Worker and bookkeeper lack `audit:read`. Nav tab absent from
-  // header; deep-link to /audit hits the not-permitted surface.
-  for (const role of ['worker', 'bookkeeper'] as const) {
-    test.describe(role, () => {
-      test.use({ storageState: STORAGE_STATES[role] });
-      test('Aktivität tab absent from nav; /audit is not-permitted', async ({ page }) => {
-        await page.goto('/');
-        await expectViewReachable(page, 'aktivitaet', false);
-        await page.goto('/audit');
-        await expect(page.getByTestId('not-permitted-view')).toBeVisible();
-      });
-    });
-  }
-});
 
 // ---------------------------------------------------------------
 // AC-626, AC-627, AC-628 — Project-detail activity feed

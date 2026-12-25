@@ -1,8 +1,8 @@
 /**
  * API integration tests: User management operations.
  *
- * Covers user CRUD, deactivate/reactivate, password reset, permission enforcement,
- * and the themePreference default for newly-created users (data-model.md §5.3).
+ * Covers user CRUD, deactivate/reactivate, password reset and the
+ * themePreference default for newly-created users (data-model.md §5.3).
  * Runs against a real test database via Fastify inject (no network).
  *
  * These tests are written ahead of the implementation (TDD). They define
@@ -17,9 +17,7 @@
  *   POST   /api/users/:id/reactivate        → reactivate user
  *   POST   /api/users/:id/reset-password    → reset password (admin)
  *
- * Permission model:
- *   - user:read: owner, office
- *   - user:manage: owner only
+ * Who may call them: `access-gate.test.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -36,10 +34,15 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 
+/** One password per rule of the policy (data-model.md §5.3). Each entry point answers a violation on its own. */
+const BAD_PASSWORDS = [
+  ['too short', 'short1!'],
+  ['too long in bytes', '测'.repeat(25)],
+  ['on the blocklist', 'qwerty123'],
+];
+
 describe('User Management Operations', () => {
   let ownerToken: string;
-  let officeToken: string;
-  let workerToken: string;
   let ownerId: string;
 
   /** ID of the user created in the AC-63 test, used by subsequent tests. */
@@ -48,8 +51,6 @@ describe('User Management Operations', () => {
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-    officeToken = await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD);
-    workerToken = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
 
     // Get the owner's user ID for self-deactivation test
     const meRes = await authGet(ownerToken, '/api/auth/me');
@@ -89,13 +90,6 @@ describe('User Management Operations', () => {
       for (const user of body.users) {
         expect(user).not.toHaveProperty('passwordHash');
       }
-    });
-
-    it('office can list users (has user:read)', async () => {
-      const res = await authGet(officeToken, '/api/users');
-
-      expect(res.statusCode).toBe(200);
-      expect(Array.isArray(res.json().users)).toBe(true);
     });
   });
 
@@ -145,21 +139,24 @@ describe('User Management Operations', () => {
   });
 
   describe('AC-550: Password policy on create', () => {
-    it('refuses a too-short password and creates nothing', async () => {
-      const username = 'policy_refused_user';
-      const res = await authPost(ownerToken, '/api/users', {
-        username,
-        displayName: 'Policy Refused',
-        password: 'kurz',
-        roles: ['worker'],
-      });
+    it.each(BAD_PASSWORDS)(
+      'refuses a password that is %s and creates nothing',
+      async (_, password) => {
+        const username = 'policy_refused_user';
+        const res = await authPost(ownerToken, '/api/users', {
+          username,
+          displayName: 'Policy Refused',
+          password,
+          roles: ['worker'],
+        });
 
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-      const list = await authGet(ownerToken, '/api/users');
-      const usernames = list.json().users.map((u: { username: string }) => u.username);
-      expect(usernames).not.toContain(username);
-    });
+        expect(res.statusCode).toBe(422);
+        expect(res.json().code).toBe('VALIDATION_ERROR');
+        const list = await authGet(ownerToken, '/api/users');
+        const usernames = list.json().users.map((u: { username: string }) => u.username);
+        expect(usernames).not.toContain(username);
+      },
+    );
   });
 
   // ---------------------------------------------------------------
@@ -470,9 +467,9 @@ describe('User Management Operations', () => {
       expect(res.statusCode).toBe(401);
     });
 
-    it('AC-550: rejects a new password that violates password policy', async () => {
+    it.each(BAD_PASSWORDS)('AC-550: refuses a new password that is %s', async (_, newPassword) => {
       const res = await authPost(ownerToken, `/api/users/${resetTargetId}/reset-password`, {
-        newPassword: 'short', // Below minimum length (8 chars)
+        newPassword,
       });
 
       expect(res.statusCode).toBe(422);
@@ -634,72 +631,6 @@ describe('User Management Operations', () => {
       expect(res.statusCode).toBe(422);
       expect(res.json().code).toBe('VALIDATION_ERROR');
       expect((await authGet(ownerToken, `/api/users/${self.id}`)).statusCode).toBe(200);
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // AC-576: a caller without user:manage / user:read is refused
-  // ---------------------------------------------------------------
-  describe('AC-576: Permission enforcement', () => {
-    it('office cannot create users (has user:read, lacks user:manage)', async () => {
-      const res = await authPost(officeToken, '/api/users', {
-        username: 'office_cannot_create',
-        displayName: 'Should Fail',
-        password: 'Password123!',
-        roles: ['worker'],
-      });
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-      const list = await authGet(ownerToken, '/api/users');
-      const usernames = list.json().users.map((u: { username: string }) => u.username);
-      expect(usernames).not.toContain('office_cannot_create');
-    });
-
-    it('office cannot update users', async () => {
-      const res = await authPatch(officeToken, `/api/users/${createdUserId}`, {
-        displayName: 'Office Cannot Update',
-      });
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-      const user = (await authGet(ownerToken, `/api/users/${createdUserId}`)).json();
-      expect(user.displayName).not.toBe('Office Cannot Update');
-    });
-
-    it('office cannot deactivate users', async () => {
-      const res = await authPost(officeToken, `/api/users/${createdUserId}/deactivate`);
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('office cannot reset passwords', async () => {
-      const res = await authPost(officeToken, `/api/users/${createdUserId}/reset-password`, {
-        newPassword: 'OfficeCantReset!',
-      });
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('worker cannot list users (lacks user:read)', async () => {
-      const res = await authGet(workerToken, '/api/users');
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('worker cannot create users', async () => {
-      const res = await authPost(workerToken, '/api/users', {
-        username: 'worker_cannot_create',
-        displayName: 'Should Fail',
-        password: 'Password123!',
-        roles: ['worker'],
-      });
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
     });
   });
 });

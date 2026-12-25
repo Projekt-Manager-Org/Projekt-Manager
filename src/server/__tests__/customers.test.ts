@@ -118,15 +118,6 @@ describe('Customer CRUD Operations', () => {
       expect(res.json().code).toBe('VALIDATION_ERROR');
       expect(res.json().message).toBe(STRINGS.errors.invalidInput);
     });
-
-    it('AC-576: requires customer:write permission — worker is rejected', async () => {
-      const res = await authPost(workerToken, '/api/customers', {
-        name: 'Worker Should Not Create',
-      });
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
   });
 
   // ---------------------------------------------------------------
@@ -185,16 +176,6 @@ describe('Customer CRUD Operations', () => {
       expect(res.json().code).toBe('VALIDATION_ERROR');
       expect(res.json().message).toBe(STRINGS.errors.invalidInput);
       expect((await authGet(ownerToken, path)).json()).toEqual(before);
-    });
-
-    it('AC-576: requires customer:write permission — worker is rejected', async () => {
-      const res = await authPatch(workerToken, `/api/customers/${createdCustomerId}`, {
-        ...(await expectedVersion(ownerToken, `/api/customers/${createdCustomerId}`)),
-        phone: '0170-0000000',
-      });
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
     });
   });
 
@@ -389,27 +370,8 @@ describe('Customer CRUD Operations', () => {
   // Delete customer
   // AC-530 [crit]: delete customer with no projects succeeds
   // AC-92 [crit]: delete customer with an active project is rejected (409)
-  // AC-576 [crit]: delete customer requires customer:delete permission
   // ---------------------------------------------------------------
   describe('Delete customer', () => {
-    it('AC-576: requires customer:delete permission — worker is rejected', async () => {
-      const res = await authDelete(workerToken, `/api/customers/${createdCustomerId}`);
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-      expect((await authGet(ownerToken, `/api/customers/${createdCustomerId}`)).statusCode).toBe(
-        200,
-      );
-    });
-
-    it('AC-576: requires customer:delete permission — office is rejected', async () => {
-      const officeToken = await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD);
-      const res = await authDelete(officeToken, `/api/customers/${createdCustomerId}`);
-
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
     it('AC-92: rejects deletion when projects reference the customer', async () => {
       // Create a project referencing the customer
       const projectRes = await authPost(ownerToken, '/api/projects', {

@@ -143,11 +143,11 @@ Integration tests wipe and re-seed per file -- do not run against a database you
 
 `npx playwright test --ui` starts with only `setup` ticked; `--project` does not change that. Run `setup` first in each session, because every Playwright run starts with a new database and earlier logins are gone. Then tick the project:
 
-| Project             | Specs                                        |
-| ------------------- | -------------------------------------------- |
-| `chromium`          | Read-only, including `permission-visibility` |
-| `chromium-mutating` | Serial, change the database                  |
-| `smoke`             | Boot check without a saved login             |
+| Project             | Specs                            |
+| ------------------- | -------------------------------- |
+| `chromium`          | Read-only                        |
+| `chromium-mutating` | Serial, change the database      |
+| `smoke`             | Boot check without a saved login |
 
 ### Test queue
 

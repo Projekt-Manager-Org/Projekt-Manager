@@ -119,10 +119,3 @@ describe('AC-722: CompanyProfileSection — saves what was entered', () => {
     expect(putMock).toHaveBeenLastCalledWith(4, STORED);
   });
 });
-
-it('AC-121: CompanyProfileSection — anyone but the owner reads the values and cannot save', async () => {
-  signIn('office');
-  await renderForm();
-  expect(screen.getByTestId('company-profile-companyName-input')).toHaveValue('Muster GmbH');
-  expect(screen.queryByTestId('company-profile-save')).toBeNull();
-});

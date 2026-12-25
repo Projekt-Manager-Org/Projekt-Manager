@@ -35,6 +35,13 @@ import { SEED_USERS } from '../../test/seedAssumptions.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
 
+/** The refusal names the seconds left of the window just opened. */
+function expectMinuteWindow(refused: { headers: Record<string, unknown> }): void {
+  const secondsLeft = Number(refused.headers['retry-after']);
+  expect(secondsLeft).toBeGreaterThan(30);
+  expect(secondsLeft).toBeLessThanOrEqual(60);
+}
+
 let app: FastifyInstance;
 let pool: pg.Pool;
 
@@ -118,11 +125,7 @@ describe('AC-772: sign-in and password-change rate limits (end-to-end)', () => {
     expect(typeof body.message).toBe('string');
     expect(body.message.length).toBeGreaterThan(0);
 
-    // @fastify/rate-limit sets the Retry-After header before throwing.
-    // Asserting it here proves our error handler's reply.code + send
-    // preserves headers the plugin added (rather than wiping them with a
-    // fresh 500 response).
-    expect(sixth.headers['retry-after']).toBeDefined();
+    expectMinuteWindow(sixth);
 
     // The limit is per client address: another address in the same
     // window is not refused. Guards against a single global bucket.
@@ -190,7 +193,7 @@ describe('AC-772: sign-in and password-change rate limits (end-to-end)', () => {
     expect(body.code).toBe('RATE_LIMITED');
     expect(typeof body.message).toBe('string');
     expect(body.message.length).toBeGreaterThan(0);
-    expect(sixth.headers['retry-after']).toBeDefined();
+    expectMinuteWindow(sixth);
 
     // The limit is per client address, not per session: a fresh session
     // from the same address is still refused.
@@ -229,7 +232,7 @@ describe('AC-772: sign-in and password-change rate limits (end-to-end)', () => {
 // 'invalid override' case asserts the new schema-rejection contract
 // rather than the old silent-fallback behaviour: an unparseable
 // override is now an operator-facing fault, not a runtime fallback.
-describe('getRateLimit() login default selection', () => {
+describe('AC-772: getRateLimit() login default selection', () => {
   const originalNodeEnv = process.env.NODE_ENV;
   const originalOverride = process.env.LOGIN_RATE_LIMIT_MAX;
   const originalDatabaseUrl = process.env.DATABASE_URL;

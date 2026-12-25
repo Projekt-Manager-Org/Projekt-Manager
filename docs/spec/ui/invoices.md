@@ -41,4 +41,4 @@ A modal, opened from a project's invoice block ([project-detail.md §8.15.11](pr
 
 ### 8.16.4 Company Profile
 
-The `Firmendaten` panel of the list: `Firmenname`, `Straße`, `PLZ`, `Ort`, `Steuernummer`, `USt-IdNr.`, `IBAN`, `Akzentfarbe`, `Fußzeile`, `Standard-Steuermodus` (`Regulär`, `Reverse-Charge §13b`). Fields: [data-model.md §5.17](../data-model.md#517-company-profile-entity). The owner edits it with `Speichern`, which marks each empty required field; for anyone else it is read-only ([AC-121](../verification.md#1521-role-scoping)). Behavior: [verification.md §15.31](../verification.md#1531-company-profile).
+The `Firmendaten` panel of the list: `Firmenname`, `Straße`, `PLZ`, `Ort`, `Steuernummer`, `USt-IdNr.`, `IBAN`, `Akzentfarbe`, `Fußzeile`, `Standard-Steuermodus` (`Regulär`, `Reverse-Charge §13b`). Fields: [data-model.md §5.17](../data-model.md#517-company-profile-entity). The owner edits it with `Speichern`, which marks each empty required field; for anyone else it is read-only. Behavior: [verification.md §15.31](../verification.md#1531-company-profile).

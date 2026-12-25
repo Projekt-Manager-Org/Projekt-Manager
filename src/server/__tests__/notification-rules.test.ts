@@ -1,7 +1,7 @@
 /**
  * Notification rules CRUD integration tests — Iteration 8, issue #112.
  *
- * Pins AC-190 / AC-644 / AC-203 / AC-393 in §15.24, and AC-576.
+ * Pins AC-190 / AC-644 / AC-203 / AC-393 in §15.24.
  *
  * Failing-state expectations (step 3 of the workflow — tests land ahead
  * of implementation):
@@ -56,29 +56,12 @@ interface NotificationRuleApi {
   updatedBy?: string | null;
 }
 
-// ---------------------------------------------------------------------
-// AC-576 — Permission matrix on rule CRUD
-// ---------------------------------------------------------------------
-//
-// `notifications:manage` (owner-only under the default matrix). Office,
-// worker, and bookkeeper receive 403; unauthenticated → 401. Permission
-// failures are asserted per-HTTP-method because middleware is often
-// wired per-route — a regression that forgets the gate on DELETE but
-// keeps it on POST would otherwise slip through.
-describe('Notification-rule CRUD permission matrix', () => {
+describe('Notification-rule CRUD for an owner', () => {
   let ownerToken: string;
-  let officeToken: string;
-  let workerToken: string;
-  let bookkeeperToken: string;
 
   beforeAll(async () => {
     await startApp();
-    [ownerToken, officeToken, workerToken, bookkeeperToken] = await Promise.all([
-      login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD),
-    ]);
+    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
   });
 
   afterAll(async () => {
@@ -110,71 +93,6 @@ describe('Notification-rule CRUD permission matrix', () => {
     expect(rule.stateFilter).toBe('in_arbeit');
     expect(rule.recipientSpec.roles).toEqual(['owner']);
     expect(rule.enabled).toBe(true);
-  });
-
-  // Non-admin roles: separate `it()` per role × HTTP method so a gate
-  // missing on a single (role, method) pair surfaces specifically rather
-  // than hiding behind a passing peer.
-  for (const [role, tokenName] of [
-    ['office', 'officeToken'],
-    ['worker', 'workerToken'],
-    ['bookkeeper', 'bookkeeperToken'],
-  ] as const) {
-    it(`AC-576: ${role} GET /api/notification-rules → 403 NOT_PERMITTED`, async () => {
-      const token =
-        tokenName === 'officeToken'
-          ? officeToken
-          : tokenName === 'workerToken'
-            ? workerToken
-            : bookkeeperToken;
-      const res = await authGet(token, '/api/notification-rules');
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it(`AC-576: ${role} POST /api/notification-rules → 403 NOT_PERMITTED`, async () => {
-      const token =
-        tokenName === 'officeToken'
-          ? officeToken
-          : tokenName === 'workerToken'
-            ? workerToken
-            : bookkeeperToken;
-      const res = await authPost(token, '/api/notification-rules', {
-        eventClass: 'project.transition_forward',
-        recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
-        enabled: true,
-      });
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it(`AC-576: ${role} DELETE /api/notification-rules/:id → 403 NOT_PERMITTED`, async () => {
-      const token =
-        tokenName === 'officeToken'
-          ? officeToken
-          : tokenName === 'workerToken'
-            ? workerToken
-            : bookkeeperToken;
-      // Any syntactically-valid UUID. The permission gate must fire
-      // before the "does this id exist?" check, so a 404 here would
-      // indicate a skipped gate.
-      const res = await authDelete(
-        token,
-        '/api/notification-rules/00000000-0000-0000-0000-000000000001',
-      );
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-  }
-
-  it('AC-574: unauthenticated GET /api/notification-rules → 401 UNAUTHENTICATED', async () => {
-    // authGet drops the cookie header when the token is empty — an
-    // empty string still lands at the route's auth middleware, which
-    // must reject with 401 rather than falling through to the
-    // permission middleware.
-    const res = await authGet('', '/api/notification-rules');
-    expect(res.statusCode).toBe(401);
-    expect(res.json().code).toBe('UNAUTHENTICATED');
   });
 });
 

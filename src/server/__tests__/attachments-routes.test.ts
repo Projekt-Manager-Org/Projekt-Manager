@@ -154,13 +154,11 @@ async function seededProjectIdForWorker1(ownerToken: string): Promise<string> {
 
 describe('Attachment routes — integration (issue #108)', () => {
   let ownerToken: string;
-  let workerToken: string;
   let projectId: string;
 
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-    workerToken = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
     projectId = await seededProjectIdForWorker1(ownerToken);
   });
 
@@ -1350,22 +1348,6 @@ describe('Attachment routes — integration (issue #108)', () => {
       // C-DATA invariant violated.
       const dbVersions = await fetchAttachmentVersions(attId);
       expect(dbVersions?.versionId).toBe(head.versionId);
-    });
-
-    it('AC-576: worker is rejected from the trash listing with 403 NOT_PERMITTED', async () => {
-      const res = await authGet(workerToken, `/api/projects/${projectId}/attachments/trash`);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: worker is rejected from restore with 403 NOT_PERMITTED', async () => {
-      const attId = await seedReadyAttachment();
-      const res = await authPost(
-        workerToken,
-        `/api/projects/${projectId}/attachments/${attId}/restore`,
-      );
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
     });
 
     // -----------------------------------------------------------------

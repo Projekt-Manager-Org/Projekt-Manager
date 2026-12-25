@@ -77,7 +77,7 @@ A preHandler derives a `scopePredicate` and attaches it to `request`; handlers p
 
 - Spec commit `fccb905` — `docs/spec/api.md §14.3` (permission matrix), `docs/spec/verification.md §15.21` (the role-scoping ACs)
 - [Kickoff](../project/kickoff.md) — line 60 (worker-visible projects)
-- [ADR-0014](0014-ac-tier-system-critical-vs-design.md) — AC tiers; AC-579, AC-580, AC-581 and AC-582 are `[crit]` and require unit/integration coverage of the predicate
+- [ADR-0014](0014-ac-tier-system-critical-vs-design.md) — AC tiers; AC-580, AC-582, AC-767 and AC-768 are `[crit]` and require unit/integration coverage of the predicate
 - [ADR-0018](0018-data-persistence-and-recovery-layered-strategy.md) — test-seed path that bypasses the API (reason RLS is ruled out)
 - [ADR-0004](0004-backend-stack-fastify-drizzle-node-postgres.md) — `node-postgres` pool shape (reason per-connection RLS is expensive)
 - `docs/spec/api.md §14.4.1` — NOT_PERMITTED vs NOT_FOUND taxonomy underlying the 403-over-404 choice

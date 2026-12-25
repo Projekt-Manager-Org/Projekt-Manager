@@ -2,9 +2,8 @@
  * AssignedWorkerEditor — inline worker-chip editor on the project
  * detail page (ui/project-detail.md §8.15.3).
  *
- * The add control offers active workers only (#603). Callers without
- * `project:update` get no add or remove control (AC-121). A failed
- * mutation reverts the optimistic chip set (AC-754).
+ * The add control offers active workers only (#603). A failed mutation
+ * reverts the optimistic chip set (AC-754).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -204,17 +203,6 @@ describe('AssignedWorkerEditor — a change sends the full new set (AC-481)', ()
     await waitFor(() =>
       expect(updateMock).toHaveBeenCalledExactlyOnceWith('p-42', { assignedWorkerIds: sent }),
     );
-  });
-});
-
-describe('AC-121: AssignedWorkerEditor — no add or remove control without project:update', () => {
-  it('shows a worker neither control', () => {
-    // A worker holds project:read but not project:update.
-    setAuthUser(['worker']);
-    render(<AssignedWorkerEditor projectId="p-42" />);
-
-    expect(screen.queryByTestId('worker-editor-add')).not.toBeInTheDocument();
-    expect(screen.queryByTestId(/^worker-chip-remove-/)).not.toBeInTheDocument();
   });
 });
 

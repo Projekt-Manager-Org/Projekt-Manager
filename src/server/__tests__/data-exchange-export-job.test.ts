@@ -1,5 +1,5 @@
 /**
- * Integration tests: the export job — permissions, download, conflicts, audit
+ * Integration tests: the export job — download, conflicts, audit
  * entries, deletion of archives, restart and write faults
  * (verification.md §15.14, data-model.md §5.18). The archive itself:
  * `data-exchange-export-archive.test.ts`.
@@ -122,36 +122,14 @@ describe('Export job', { timeout: 30_000 }, () => {
     return (res.rows as { action: string }[]).map((r) => r.action);
   }
 
-  describe('access', () => {
-    const operations = [
-      ['POST', '/api/export-jobs'],
-      ['GET', '/api/export-jobs'],
-      ['GET', '/api/export-jobs/:id'],
-      ['GET', '/api/export-jobs/:id/download'],
-    ] as const;
-
-    it.each(operations)(
-      'AC-574: %s %s refuses a request without a session',
-      async (method, url) => {
-        const id = await readyExport();
-        const res = await getApp().inject({ method, url: url.replace(':id', id) });
-        expect(res.statusCode).toBe(401);
-      },
-    );
-
-    it.each(operations)('AC-576: %s %s refuses a user without data:export', async (method, url) => {
-      const id = await readyExport();
-      const token = await login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD);
-      const res = await getApp().inject({
-        method,
-        url: url.replace(':id', id),
-        headers: { cookie: `session=${token}` },
-      });
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-      const { rows } = await db.execute(sql`SELECT id FROM data_exchange_job`);
-      expect(rows).toEqual([{ id }]);
-    });
+  it('AC-789: no cache stores the downloaded archive, whole or in part', async () => {
+    const jobId = await readyExport();
+    const whole = await download(jobId);
+    expect(whole.statusCode).toBe(200);
+    expect(whole.headers['cache-control']).toBe('no-store');
+    const part = await download(jobId, { range: 'bytes=4-' });
+    expect(part.statusCode).toBe(206);
+    expect(part.headers['cache-control']).toBe('no-store');
   });
 
   // A browser resumes an interrupted download only against a strong

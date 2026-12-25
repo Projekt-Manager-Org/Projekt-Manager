@@ -17,7 +17,7 @@ import { SEED_USERS } from '../src/test/seedAssumptions';
  *
  * ── Testid contract (the implementer must provide these) ──────────────
  *   - `activity-dock`            — outer container; rendered ONLY for
- *                                  `audit:read` holders on desktop (AC-638).
+ *                                  `audit:read` holders on desktop.
  *   - `activity-dock-toggle`     — collapse/expand control.
  *   - `activity-dock-panel`      — expanded feed region; ABSENT/hidden
  *                                  when collapsed.

@@ -249,7 +249,7 @@ describe('AC-781: session tokens', () => {
       expect(token).toMatch(/^[0-9a-f]+$/);
       expect(token.length * 4).toBeGreaterThanOrEqual(128);
       const decoded = Buffer.from(token, 'hex').toString('latin1');
-      for (const data of [owner, userId]) {
+      for (const data of [owner, userId, userId.replaceAll('-', '')]) {
         expect(token).not.toContain(data);
         expect(decoded).not.toContain(data);
       }
@@ -364,6 +364,7 @@ describe('AC-786: password changes and resets are logged', () => {
 });
 
 // A sample of JSON reads from separate route plugins; the default is global.
+// The file downloads set headers of their own: tested where each is tested.
 // The SSE stream, which bypasses `reply.send()`, is pinned in
 // `attachments-events-route.test.ts`.
 describe('AC-789: responses carrying protected data are not stored', () => {

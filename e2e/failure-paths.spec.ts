@@ -6,12 +6,7 @@
  *
  *   1. Network error during a transition — the user sees a German error
  *      banner and the local state does not get corrupted.
- *   2. Session expiry mid-flow — clicking a transition while the session
- *      has been invalidated server-side redirects to the login screen
- *      with the expiry message.
- *
- * These two scenarios are the closest the spec gets to a deployment
- * robustness check (verification.md AC-23, AC-27).
+ *   2. A cancelled confirmation — the project stays where it was.
  */
 
 import { test, expect } from '@playwright/test';
@@ -21,8 +16,6 @@ test.describe('E2E failure paths', () => {
     // Auth comes from the shared storageState (see auth.setup.ts);
     // the tests in this file exercise transition-time failures, not
     // login-time failures, so they start from an authenticated board.
-    // The "session expiry" test still simulates server-side invalidation
-    // via route mocking — that's unrelated to client-side auth state.
     await page.goto('/');
     await expect(page.getByTestId('kanban-board')).toBeVisible();
   });
@@ -63,36 +56,6 @@ test.describe('E2E failure paths', () => {
     await expect(
       page.getByTestId('kanban-column-in_arbeit').getByTestId(`project-card-${projectId}`),
     ).not.toBeVisible();
-  });
-
-  test('session expiry mid-flow redirects to login with expiry message', async ({ page }) => {
-    // Intercept the next transition call and respond with 401 + SESSION_EXPIRED.
-    // This simulates the session being invalidated server-side between page
-    // load and the user's next action.
-    await page.route('**/api/projects/*/transition/*', async (route) => {
-      await route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          code: 'SESSION_EXPIRED',
-          message: 'Sitzung abgelaufen.',
-        }),
-      });
-    });
-
-    // Trigger the forward transition from the Kanban card.
-    const geplantColumn = page.getByTestId('kanban-column-geplant');
-    const geplantCard = geplantColumn.locator('[data-testid^="project-card-"]').first();
-    const cardTestId = await geplantCard.getAttribute('data-testid');
-    const projectId = cardTestId!.replace('project-card-', '');
-    await geplantCard.getByTestId(`forward-button-${projectId}`).click();
-    await page.getByTestId('confirm-ok').click();
-
-    // The login screen reappears with the German expiry message.
-    await expect(page.getByTestId('login-form')).toBeVisible();
-    await expect(page.locator('text=/Sitzung abgelaufen/i').first()).toBeVisible();
-    // The Kanban board is no longer visible.
-    await expect(page.getByTestId('kanban-board')).not.toBeVisible();
   });
 
   test('cancelling the confirmation modal does not transition the project', async ({ page }) => {

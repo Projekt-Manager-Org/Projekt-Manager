@@ -71,14 +71,12 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 
 - **AC-573** `[crit]`: While a user is not signed in, the system shows only the login screen.
 - **AC-574** `[crit]`: If a request to read or change protected data carries no session, the system refuses it as an authentication error.
-- **AC-23** `[crit]`: If a user submits invalid credentials, the system shows a generic error message in German.
-- **AC-24** `[vis]`: While a user is signed in, the header shows their display name.
 - **AC-25** `[crit]`: When a user clicks "Abmelden", the system signs them out and shows the login screen.
 - **AC-26** `[crit]`: If a user presses the browser back button after signing out, the system shows no project data.
 - **AC-27** `[crit]`: If an open app's session expires or is ended elsewhere, the system shows the login screen with an expiry message within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) plus 30 seconds.
 - **AC-572** `[crit]`: If a request carries an expired session token, the system refuses it as an authentication error.
 - **AC-28** `[crit]`: If a request carries a valid session token of a deactivated user, the system refuses it as an authentication error.
-- **AC-395** `[vis]`: While a session is valid, reloading the app keeps the user signed in.
+- **AC-395** `[crit]`: While a session is valid, reloading the app keeps the user signed in.
 - **AC-39** `[crit]`: When a user signs in, the system issues a session that lasts the session duration **[C]** ([data-model.md §5.4](data-model.md#54-session)).
 - **AC-396** `[crit]`: If a login attempt fails — unknown username, wrong password, or deactivated account — the system returns the same error.
 - **AC-566** `[crit]`: When a user submits valid credentials, the system signs them in and shows the landing view of their role ([ui/index.md §8.7.1](ui/index.md#871-views)).
@@ -96,10 +94,6 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-784** `[crit]`: When the system accepts or rejects a sign-in's credentials, it writes a line to the operational log naming the username and the client address.
 - **AC-786** `[crit]`: When a user's password is changed or reset, the system writes a line to the operational log naming the user and, for a reset, who reset it.
 - **AC-552** `[crit]`: The system delivers the session token only in a cookie that page scripts cannot read and the browser withholds from cross-site requests ([ADR-0005](../adr/0005-session-management-httponly-cookies.md)).
-
-### 15.5 Multi-User
-
-- **AC-29** `[crit]`: When a user's change is saved, every other signed-in user who may see it sees it after reloading.
 
 ### 15.6 Deployment
 
@@ -178,7 +172,7 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 - **AC-502** `[crit]`: When a user permanently deletes an archived project, the system removes it with its worker assignments and draft invoices; its attachments go per [AC-428](#1526-attachments).
 - **AC-503** `[crit]`: If a user permanently deletes a project that is not archived, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-504** `[crit]`: If an archived project has an issued or cancelled invoice, the system refuses its permanent deletion as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message giving that reason, and changes nothing.
-- **AC-509** `[crit]`: When a user who may read a project ([api.md §14.3](api.md#143-authorization-rules), [AC-581](#1521-role-scoping)) opens its Project Detail Page, the system shows it.
+- **AC-509** `[crit]`: When a user who may read a project ([api.md §14.3](api.md#143-authorization-rules), [AC-767](#1521-role-scoping)) opens its Project Detail Page, the system shows it.
 - **AC-820** `[crit]`: While a project is archived, the system shows on its Project Detail Page that it is archived.
 - **AC-207** `[crit]`: While the detail panel is open, it offers `Öffnen`, which opens the project's Project Detail Page.
 
@@ -203,7 +197,6 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 - **AC-567** `[crit]`: When an owner deletes a user, the system keeps the records that user created or last edited and clears those references, except on other user accounts ([data-model.md §6.6](data-model.md#66-referential-integrity)).
 - **AC-560** `[crit]`: If an owner deletes a user whom an issued or cancelled invoice names as creator or last editor, the system refuses it with a message pointing to deactivation and changes nothing.
 - **AC-561** `[crit]`: When an owner deletes a user whom only draft invoices name, the system deletes the user and clears those references on the drafts.
-- **AC-562** `[vis]`: The system admits only users with `user:manage` to the user management view; `user:read` alone is not enough.
 - **AC-563** `[vis]`: The user management view lists all users, including deactivated ones.
 - **AC-571** `[vis]`: The user management view shows deactivated users as visually distinct.
 - **AC-564** `[crit]`: If an owner creates a user with a username already in use, the system refuses it and creates nothing.
@@ -247,12 +240,12 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 
 ### 15.15 Navigation and Interaction
 
-- **AC-75** `[vis]`: The navigation shows a user exactly the views their roles may access ([ui/index.md §8.7.1](ui/index.md#871-views)).
+- **AC-75** `[crit]`: The navigation shows a user exactly the views their roles may access ([ui/index.md §8.7.1](ui/index.md#871-views)).
 - **AC-751** `[vis]`: When a user picks a view in the navigation, the system shows it without reloading the page.
 - **AC-752** `[vis]`: While the viewport is at most 768 px wide, every navigation entry outside `Verwaltung` is one tap away from any view.
 - **AC-753** `[vis]`: The Meine Projekte view lists the worker's assigned projects under `Heute` (a planned date is today, or the planned span covers today), `Demnächst` (planned start after today) and `Weitere` (the rest); each group by planned start, undated last.
 - **AC-754** `[crit]`: If a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
-- **AC-755** `[crit]`: If a user's change fails, the system shows a German error message.
+- **AC-755** `[crit]`: If a user's sign-in or change fails, the system shows a German error message.
 - **AC-821** `[crit]`: The system shows and reads a decimal number in an input field in German notation: a comma is the decimal separator; dots that group the whole part in threes are thousands separators (`12.500`); otherwise a single dot is the decimal separator (`12.50`, `0.125`). A trailing `€` is ignored. Any other text is not a number and is not stored.
 - **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
 - **AC-758** `[vis]`: When the user presses Escape, the system closes the topmost open dialog or side panel and discards its unsaved input.
@@ -315,17 +308,14 @@ The values and the surfaces each one reaches: [architecture.md §12.2](architect
 Who may do what: [api.md §14.3](api.md#143-authorization-rules). A worker, here, is a user whose only role is `worker`.
 
 - **AC-576** `[crit]`: If a caller lacks what [api.md §14.3](api.md#143-authorization-rules) lists for an operation, the system refuses it as an authorization error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
+- **AC-852** `[crit]`: Where a view offers a control or panel, the system shows it to every user who may use it ([api.md §14.3](api.md#143-authorization-rules)).
 - **AC-577** `[crit]`: The system lets a user holding any role but `worker` reach every project and every customer, whatever other roles they hold.
-- **AC-579** `[crit]`: When a worker lists projects, the system returns only those the worker is assigned to.
 - **AC-580** `[crit]`: When a worker lists customers, the system returns only those referenced by a non-archived project the worker is assigned to.
-- **AC-581** `[crit]`: If a worker reads a project they are not assigned to, the system refuses it as an authorization error, not as not-found.
 - **AC-582** `[crit]`: If a worker reads a customer that no non-archived project assigned to them references, the system refuses it as an authorization error, not as not-found.
-- **AC-767** `[crit]`: If a worker's request names a project they are not assigned to, or anything belonging to one, the system refuses it ([ADR-0019](../adr/0019-worker-data-scoping-repository-layer-predicate.md)).
+- **AC-767** `[crit]`: If a worker's request names a project they are not assigned to, or anything belonging to one, the system refuses it — a read of the project itself as an authorization error, not as not-found ([ADR-0019](../adr/0019-worker-data-scoping-repository-layer-predicate.md)).
 - **AC-768** `[crit]`: When a worker lists anything, the system returns nothing belonging to a project they are not assigned to ([ADR-0019](../adr/0019-worker-data-scoping-repository-layer-predicate.md)).
 - **AC-578** `[crit]`: When a worker reads a customer, the system reveals nothing about the customer's projects or invoices beyond the worker's assigned projects.
 - **AC-542** `[crit]`: When a worker reads an archived project, the system shows its customer's name and none of the customer's other details: phone, email, USt-IdNr., notes, and the address unless the project has no site address ([AC-490](#1512-projects)). Other roles see them all.
-- **AC-121** `[crit]`: If a user lacks the permission a mutation needs, the system does not show the control that triggers it.
-- **AC-149** `[vis]`: If a user opens by URL a view their roles may not access ([ui/index.md §8.7.1](ui/index.md#871-views)), the system shows the not-permitted surface in its place and keeps the URL.
 
 ### 15.22 Backup and Recovery
 
@@ -404,7 +394,7 @@ Pushes:
 - **AC-649** `[crit]`: A push about a project event names the project as it was named when the event fired; for a status move it adds the new status, for an upload that a file was added.
 - **AC-650** `[crit]`: A `backup.failed` push says what the backup badge says for its reason ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)).
 - **AC-651** `[crit]`: A `disk.threshold_reached` push reads `Speicher zu N% belegt.`, N being the fill percentage, rounded.
-- **AC-652** `[crit]`: When a user opens a push, the system opens the project's page for a project event, the Daten view for `disk.threshold_reached`, and the Kanban view for `backup.failed` ([ui/index.md §8.7.1](ui/index.md#871-views); a view the user may not access: [AC-149](#1521-role-scoping)).
+- **AC-652** `[crit]`: When a user opens a push, the system opens the project's page for a project event, the Daten view for `disk.threshold_reached`, and the Kanban view for `backup.failed` ([ui/index.md §8.7.1](ui/index.md#871-views)).
 - **AC-371** `[crit]`: The system records no audit entry for a `backup.failed` or `disk.threshold_reached` event, so it shows on no activity surface ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)).
 
 Devices:
@@ -612,7 +602,6 @@ Fields: [data-model.md §5.17](data-model.md#517-company-profile-entity). Who ma
 
 The live audit feed in the app shell ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)).
 
-- **AC-638** `[vis]`: The system shows the activity dock only to callers holding `audit:read`.
 - **AC-637** `[vis]`: The activity dock lists the entries the Aktivität view lists while `Alles anzeigen` is on ([AC-672](#1524-notifications)).
 - **AC-634** `[vis]`: When a page loads, the system shows the activity dock collapsed.
 - **AC-635** `[vis]`: When a user switches views, the activity dock stays expanded or collapsed as it was.

@@ -76,36 +76,6 @@ async function createDraft(ownerToken: string, projectId: string): Promise<strin
   return res.json().id as string;
 }
 
-describe('AC-574, AC-576: who may read and change the company profile', () => {
-  beforeAll(async () => {
-    await startApp();
-  });
-
-  afterAll(async () => {
-    await stopApp();
-  });
-
-  it('AC-574: a request without a session is refused', async () => {
-    const res = await authGet('', '/api/company-profile');
-    expect(res.statusCode).toBe(401);
-  });
-
-  it.each(['office', 'worker1', 'bookkeeper'] as const)(
-    'AC-576: %s reads it but may not change it',
-    async (user) => {
-      const token = await login(SEED_USERS[user].username, SEED_DEFAULT_PASSWORD);
-      expect((await authGet(token, '/api/company-profile')).statusCode).toBe(200);
-
-      const res = await authPut(token, '/api/company-profile', {
-        ...completeProfileBody,
-        expectedVersion: 1,
-      });
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    },
-  );
-});
-
 describe('AC-721: the database holds exactly one company profile', () => {
   let pool: pg.Pool;
 

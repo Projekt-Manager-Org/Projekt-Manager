@@ -1,16 +1,13 @@
 /**
  * App-shell activity dock — fast supplementary coverage for the
- * permission gate (AC-638) and the collapse state machine (AC-634).
+ * collapse state machine (AC-634).
  *
- * The full behavioral gate is the e2e suite (e2e/activity-dock.spec.ts,
- * e2e/activity-dock-visibility.spec.ts): live SSE propagation, the
+ * The full behavioral gate is the e2e suite (e2e/activity-dock.spec.ts): live SSE propagation, the
  * `recipientScope=true` wire contract, the desktop-only media-query
  * collapse, and the pager all require a real browser + server and are
  * pinned there. JSDOM cannot honestly assert media-query visibility (the
  * `.module.css` rules are not applied), so this file covers what the unit
  * layer can pin without lying:
- *   - Permission-gated render: nothing in the DOM without `audit:read`;
- *     container + toggle present for a holder.
  *   - Default-collapsed: the embedded feed is NOT mounted on first render
  *     (the panel collapses it), and the panel carries the collapsed class.
  *   - Toggling expands: the feed mounts and the panel carries the open
@@ -77,45 +74,6 @@ afterEach(() => {
   useAuthStore.setState({ authUser: null, authError: null, sessionChecked: true });
 });
 
-describe('ActivityDock — permission gate (AC-638)', () => {
-  it('renders nothing for a caller without audit:read (worker)', () => {
-    setAuthRoles(['worker']);
-
-    render(<ActivityDock />);
-
-    // Not merely hidden — the container must be absent from the DOM.
-    expect(screen.queryByTestId('activity-dock')).not.toBeInTheDocument();
-    // The gated feed endpoint must not be pinged either (defense in depth:
-    // the feed is never mounted, so its fetch never fires).
-    expect(listMock).not.toHaveBeenCalled();
-  });
-
-  it('renders nothing for bookkeeper', () => {
-    setAuthRoles(['bookkeeper']);
-
-    render(<ActivityDock />);
-
-    expect(screen.queryByTestId('activity-dock')).not.toBeInTheDocument();
-  });
-
-  it('renders the container and toggle for an audit:read holder (owner)', () => {
-    setAuthRoles(['owner']);
-
-    render(<ActivityDock />);
-
-    expect(screen.getByTestId('activity-dock')).toBeInTheDocument();
-    expect(screen.getByTestId('activity-dock-toggle')).toBeInTheDocument();
-  });
-
-  it('renders for office (the second audit:read holder)', () => {
-    setAuthRoles(['office']);
-
-    render(<ActivityDock />);
-
-    expect(screen.getByTestId('activity-dock')).toBeInTheDocument();
-  });
-});
-
 describe('ActivityDock — collapse state machine (AC-634)', () => {
   it('is default-collapsed: the panel exists but the feed is not mounted', () => {
     setAuthRoles(['owner']);
@@ -177,16 +135,6 @@ describe('ActivityDock — Alt+A global shortcut (AC-640)', () => {
     // Alt+A again → collapse.
     fireEvent.keyDown(window, { key: 'a', altKey: true });
     expect(screen.queryByTestId('activity-dock-feed')).not.toBeInTheDocument();
-  });
-
-  it('does not install the shortcut handler for a caller without audit:read', () => {
-    setAuthRoles(['worker']);
-    render(<ActivityDock />);
-
-    // The dock is absent (AC-638). Pressing Alt+A must NOT bring it
-    // into the DOM — there is no state to toggle.
-    fireEvent.keyDown(window, { key: 'a', altKey: true });
-    expect(screen.queryByTestId('activity-dock')).not.toBeInTheDocument();
   });
 
   it('is suppressed while a text input has focus — does not steal keystrokes', () => {

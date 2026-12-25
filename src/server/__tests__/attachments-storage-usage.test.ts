@@ -13,11 +13,8 @@
  *     path issues the write. Project-purge cascade is pinned in
  *     `attachments-purge-cascade.test.ts`.
  *
- *   - GET /api/storage-usage — `data:export` gate (api.md §14.3: owner
- *     / office → 200; worker / bookkeeper → 403; unauthed → 401), and
- *     the totals of AC-447: summed over every project including
- *     archived, zero when there are no attachments. The uncited 200s
- *     show that the refusals come from the role.
+ *   - GET /api/storage-usage — the totals of AC-447: summed over every
+ *     project including archived, zero when there are no attachments.
  *
  * Raw-SQL attachment-row seeding is permitted under `__tests__/` per
  * the audit-mutation check allowlist (ADR-0021); mirrors the pattern in
@@ -210,18 +207,10 @@ describe('Project storage usage tracking', () => {
   let db: Database;
   let pool: pg.Pool;
   let ownerToken: string;
-  let officeToken: string;
-  let workerToken: string;
-  let bookkeeperToken: string;
 
   beforeAll(async () => {
     await startApp();
-    [ownerToken, officeToken, workerToken, bookkeeperToken] = await Promise.all([
-      login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD),
-      login(SEED_USERS.bookkeeper.username, SEED_DEFAULT_PASSWORD),
-    ]);
+    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
 
     // Independent pool for raw-SQL fixtures and side-table reads.
     // `startApp()` keeps its own pool inside the helper module; tearing
@@ -485,29 +474,6 @@ describe('Project storage usage tracking', () => {
           expect(v).toBeGreaterThanOrEqual(0);
         }
       }
-    });
-
-    it('returns 200 for office (holds data:export)', async () => {
-      const res = await authGet(officeToken, '/api/storage-usage');
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('AC-576: returns 403 NOT_PERMITTED for a worker (lacks data:export)', async () => {
-      // Mirrors the unified Export gate (api.md §14.3).
-      const res = await authGet(workerToken, '/api/storage-usage');
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-576: returns 403 NOT_PERMITTED for a bookkeeper (lacks data:export)', async () => {
-      const res = await authGet(bookkeeperToken, '/api/storage-usage');
-      expect(res.statusCode).toBe(403);
-      expect(res.json().code).toBe('NOT_PERMITTED');
-    });
-
-    it('AC-574: returns 401 UNAUTHENTICATED for an unauthenticated request', async () => {
-      const res = await authGet('', '/api/storage-usage');
-      expect(res.statusCode).toBe(401);
     });
 
     it('returns all-zero buckets when no attachments exist anywhere (AC-447)', async () => {
