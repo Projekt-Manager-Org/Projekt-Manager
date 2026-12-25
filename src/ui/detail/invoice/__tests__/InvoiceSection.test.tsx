@@ -32,8 +32,9 @@
  *
  * A retry from the same draft form carries the same client-supplied id
  * (ARCHITECTURE.md). AC-762: a create refused as an idempotency conflict
- * refreshes the invoices; the form closing with the message is pinned in
- * e2e/invoices.spec.ts.
+ * closes the form and refreshes the invoices.
+ *
+ * AC-379: a draft saved from a stale form shows the current values.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -930,7 +931,7 @@ describe('InvoiceSection — Storno reason', () => {
     );
 
   it.each([
-    { how: 'Escape (AC-758)', close: () => userEvent.keyboard('{Escape}') },
+    { how: 'Escape (AC-856)', close: () => userEvent.keyboard('{Escape}') },
     {
       how: 'a completed Storno (#1153)',
       close: () => userEvent.click(screen.getByTestId('invoice-cancel-confirm')),
@@ -1018,7 +1019,7 @@ describe('InvoiceSection — retrying a new draft', () => {
     expect(second).toBe(first);
   });
 
-  it('AC-762: a create refused as an idempotency conflict refreshes the invoices', async () => {
+  it('AC-762, AC-755: a create refused as an idempotency conflict closes the form and shows the current invoices with the message', async () => {
     listByProjectMock.mockResolvedValue({ ok: true, data: { data: [], total: 0 } });
     vi.mocked(invoicesApi.createDraft).mockReset();
     vi.mocked(invoicesApi.createDraft).mockResolvedValue({
@@ -1033,5 +1034,55 @@ describe('InvoiceSection — retrying a new draft', () => {
     await userEvent.click(screen.getByTestId('invoice-form-save'));
 
     expect(await screen.findByTestId('invoice-row-draft-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-form')).not.toBeInTheDocument();
+    expect(screen.getByText(CONFLICT)).toBeInTheDocument();
+  });
+});
+
+describe('InvoiceSection — stale draft', () => {
+  it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
+    const line = (description: string, unitPrice: number) =>
+      ({
+        description,
+        quantity: 1,
+        unit: 'm²',
+        unitPrice,
+        taxRate: 19,
+      }) as Invoice['lines'][number];
+    const opened = makeDraft({ version: 1, lines: [line('Anstrich', 100)] });
+    const current = makeDraft({
+      version: 2,
+      taxMode: 'reverse_charge',
+      lines: [line('Lack', 200)],
+    });
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [opened], total: 1 } });
+    vi.mocked(invoicesApi.updateDraft).mockReset();
+    vi.mocked(invoicesApi.updateDraft).mockResolvedValue({
+      ok: false,
+      error: { code: 'VERSION_CONFLICT', message: 'Inzwischen geändert.' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-draft-edit'));
+    const description = screen.getByTestId('invoice-line-description-input');
+    await userEvent.type(description, ' innen');
+
+    // A live refresh behind the open form brings the other user's change.
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [current], total: 1 } });
+    await act(async () => useInvoiceStore.getState().fetchByProject('proj-abc'));
+    expect(description).toHaveValue('Anstrich innen');
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+
+    expect(await screen.findByText('Inzwischen geändert.')).toBeInTheDocument();
+    expect(screen.getByTestId('invoice-line-description-input')).toHaveValue('Lack');
+    expect(screen.getByTestId('invoice-line-unit-price-input')).toHaveValue('200');
+    expect(screen.getByTestId('invoice-tax-mode-select')).toHaveValue('reverse_charge');
+    const sentVersions = () =>
+      vi.mocked(invoicesApi.updateDraft).mock.calls.map(([, version]) => version);
+    expect(sentVersions()).toEqual([1]);
+
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+    await waitFor(() => expect(sentVersions()).toEqual([1, 2]));
   });
 });

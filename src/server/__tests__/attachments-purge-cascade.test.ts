@@ -1,6 +1,6 @@
 /**
  * API integration tests — a project purge takes the project's attachments
- * with it (AC-428), also when a customer delete triggers it; AC-541 (a
+ * with it (AC-428), also when a customer delete triggers it; AC-99 (a
  * part-way failure changes nothing).
  */
 
@@ -199,12 +199,12 @@ describe('Attachment purge cascade', () => {
   });
 
   // -------------------------------------------------------------------
-  // A customer delete that fails part-way changes nothing (AC-541). A
+  // A customer delete that fails part-way changes nothing (AC-99). A
   // test trigger fails the customer row's DELETE — the last domain write,
   // after both archived projects were purged in the same transaction — so
   // the rollback has the whole cascade to undo.
   // -------------------------------------------------------------------
-  it('AC-541: a customer delete failing after its archived projects were purged changes nothing', async () => {
+  it('AC-99: a customer delete failing after its archived projects were purged changes nothing', async () => {
     const created = await authPost(ownerToken, '/api/customers', {
       name: `Delete-rollback fixture ${crypto.randomUUID().slice(0, 8)}`,
     });

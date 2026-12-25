@@ -130,7 +130,6 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-85** `[vis]`: When a user has created a customer, the system lets them create a project for it without a page reload.
 - **AC-530** `[crit]`: When a user deletes a customer with no active project and no issued or cancelled invoice, the system removes it.
 - **AC-531** `[crit]`: When the system removes a customer ([AC-530](#1511-customer-management)), it permanently deletes the customer's archived projects with it, with their worker assignments and draft invoices ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md)); their attachments go per [AC-428](#1526-attachments).
-- **AC-541** `[crit]`: If a customer delete fails part-way, the system changes nothing.
 - **AC-92** `[crit]`: If a customer has an active project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-532** `[crit]`: If a customer without an active project has an issued or cancelled invoice on an archived project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message saying why and changes nothing ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
 - **AC-534** `[crit]`: When a user starts deleting a customer with archived projects, the confirmation warns that they will be permanently deleted with it and names their count.
@@ -186,7 +185,6 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 - **AC-575** `[crit]`: If a user's edit of their own roles would leave them without `user:manage`, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-394** `[crit]`: The system never sends a password hash to a client, except inside an export archive ([data-model.md §5.8](data-model.md#58-export-archive)).
 - **AC-553** `[crit]`: When an owner changes a user's display name, roles or email, the system stores them.
-- **AC-554** `[vis]`: The user panel offers display name, roles and email for editing.
 - **AC-555** `[crit]`: When an owner deactivates a user, the system marks the account inactive.
 - **AC-570** `[crit]`: When an owner deactivates a user, the system ends all that user's sessions.
 - **AC-813** `[crit]`: When an owner deactivates an assigned worker, the system keeps them assigned.
@@ -197,8 +195,8 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 - **AC-567** `[crit]`: When an owner deletes a user, the system keeps the records that user created or last edited and clears those references, except on other user accounts ([data-model.md §6.6](data-model.md#66-referential-integrity)).
 - **AC-560** `[crit]`: If an owner deletes a user whom an issued or cancelled invoice names as creator or last editor, the system refuses it with a message pointing to deactivation and changes nothing.
 - **AC-561** `[crit]`: When an owner deletes a user whom only draft invoices name, the system deletes the user and clears those references on the drafts.
-- **AC-563** `[vis]`: The user management view lists all users, including deactivated ones.
-- **AC-571** `[vis]`: The user management view shows deactivated users as visually distinct.
+- **AC-563** `[crit]`: The user management view lists all users, including deactivated ones.
+- **AC-854** `[crit]`: The user management view marks each deactivated user as deactivated, and no active one.
 - **AC-564** `[crit]`: If an owner creates a user with a username already in use, the system refuses it and creates nothing.
 - **AC-565** `[crit]`: If a user create or edit violates a blank, length or role-set constraint of [data-model.md §5.3](data-model.md#53-user-entity), the system refuses it as a validation error and changes nothing.
 
@@ -241,18 +239,15 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 ### 15.15 Navigation and Interaction
 
 - **AC-75** `[crit]`: The navigation shows a user exactly the views their roles may access ([ui/index.md §8.7.1](ui/index.md#871-views)).
-- **AC-751** `[vis]`: When a user picks a view in the navigation, the system shows it without reloading the page.
-- **AC-752** `[vis]`: While the viewport is at most 768 px wide, every navigation entry outside `Verwaltung` is one tap away from any view.
-- **AC-753** `[vis]`: The Meine Projekte view lists the worker's assigned projects under `Heute` (a planned date is today, or the planned span covers today), `Demnächst` (planned start after today) and `Weitere` (the rest); each group by planned start, undated last.
+- **AC-853** `[crit]`: When a user picks a view in the navigation, the system shows that view, at every viewport width.
+- **AC-855** `[crit]`: The Meine Projekte view lists the worker's active projects under `Heute` (a planned date is today, or the planned span covers today), `Demnächst` (planned start after today) and `Weitere` (the rest).
 - **AC-754** `[crit]`: If a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
 - **AC-755** `[crit]`: If a user's sign-in or change fails, the system shows a German error message.
 - **AC-821** `[crit]`: The system shows and reads a decimal number in an input field in German notation: a comma is the decimal separator; dots that group the whole part in threes are thousands separators (`12.500`); otherwise a single dot is the decimal separator (`12.50`, `0.125`). A trailing `€` is ignored. Any other text is not a number and is not stored.
 - **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
-- **AC-758** `[vis]`: When the user presses Escape, the system closes the topmost open dialog or side panel and discards its unsaved input.
-- **AC-759** `[vis]`: When the user presses Enter in a single-line field of a create or edit dialog, the system submits the dialog.
-- **AC-760** `[vis]`: If the user clicks outside a form or confirmation dialog, the system keeps it open.
-- **AC-761** `[vis]`: When the user clicks outside the project panel, the system closes it.
-- **AC-795** `[vis]`: The system gives every form field an accessible name.
+- **AC-856** `[crit]`: Unless [AC-757](#1515-navigation-and-interaction) keeps it open, when the user presses Escape, or the close or cancel button of a dialog or side panel, the system closes only the topmost one and stores no form input that was not submitted.
+- **AC-857** `[crit]`: While a dialog is open, the user can reach all its content and every button, also on a phone screen in either orientation.
+- **AC-858** `[crit]`: If the user clicks outside a dialog that takes input, the system keeps it open with its input.
 
 ### 15.17 Data Integrity
 
@@ -262,12 +257,12 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-381** `[crit]`: If two saves, discards or issues of the same customer, invoice draft or company profile run at once from the same loaded state, the system applies exactly one and refuses the other, which changes nothing.
 - **AC-763** `[crit]`: If a stale change is also refused because its target is archived ([AC-826](#1512-projects)) or frozen ([AC-709](#1530-invoices)), the system reports that refusal, not the stale one.
 - **AC-770** `[crit]`: If another user changed a project after a user loaded it, the system applies the user's later edit of its title, site address, estimated value, notes, planned dates or assigned workers rather than refusing it as stale.
-- **AC-96** `[crit]`: The system never holds a project whose status is not a workflow state, a database write bypassing the application included.
-- **AC-97** `[crit]`: The system never holds a project whose planned end precedes its planned start, a database write bypassing the application included.
-- **AC-99** `[crit]`: If assigning the workers fails while a project is created, the system creates no project.
+- **AC-96** `[crit]`: The system never holds a project whose status is not a workflow state.
+- **AC-97** `[crit]`: The system never holds a project whose planned end precedes its planned start.
+- **AC-99** `[crit]`: If a create, edit or delete of a customer or project fails part-way, the system changes nothing.
 - **AC-811** `[crit]`: When a customer, project, invoice draft or notification rule create is retried after its response was lost, the system stores the record once and reports it as created.
 - **AC-127** `[crit]`: If a customer, project, invoice draft or notification rule create carries the ID of an existing record that differs from what the create would store — values taken from another record aside — the system refuses it as an idempotency conflict and changes nothing.
-- **AC-762** `[vis]`: If saving the Create Project ([ui/management.md §8.8.2](ui/management.md#882-create-project)), Create Customer ([§8.9.2](ui/management.md#892-create-customer)), new invoice draft ([ui/invoices.md §8.16.2](ui/invoices.md#8162-draft-form)) or new notification rule ([ui/management.md §8.14](ui/management.md#814-notification-rules-view)) form is refused as an idempotency conflict, the system closes the form and shows the current list — for a draft, the project's invoices — with a German message.
+- **AC-762** `[crit]`: If saving the Create Project ([ui/management.md §8.8.2](ui/management.md#882-create-project)), Create Customer ([§8.9.2](ui/management.md#892-create-customer)), new invoice draft ([ui/invoices.md §8.16.2](ui/invoices.md#8162-draft-form)) or new notification rule ([ui/management.md §8.14](ui/management.md#814-notification-rules-view)) form is refused as an idempotency conflict, the system closes the form and shows the current list — for a draft, the project's invoices.
 - **AC-516** `[crit]`: If a request body carries a field the operation does not define, at any depth, the system refuses it as a validation error and changes nothing.
 
 ### 15.18 Email Data Intake
@@ -594,7 +589,7 @@ Lists and export:
 
 Fields: [data-model.md §5.17](data-model.md#517-company-profile-entity). Who may edit: [api.md §14.3](api.md#143-authorization-rules). Screen: [ui/invoices.md §8.16.4](ui/invoices.md#8164-company-profile).
 
-- **AC-721** `[crit]`: The system holds exactly one company profile — a database write bypassing the application included.
+- **AC-721** `[crit]`: The system holds exactly one company profile.
 - **AC-722** `[crit]`: When the owner saves the company profile, the system stores the entered values.
 - **AC-723** `[crit]`: If a company profile save violates a field constraint ([data-model.md §5.17](data-model.md#517-company-profile-entity)) — an empty required field included — the system refuses it as a validation error naming the offending field, and changes nothing.
 

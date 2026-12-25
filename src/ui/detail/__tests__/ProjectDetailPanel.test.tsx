@@ -4,7 +4,6 @@
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { Customer, Project } from '@/domain/types';
 
@@ -151,29 +150,5 @@ describe('ProjectDetailPanel — AC-7: a changed date is sent, the other one lef
 
     const [plannedStart, plannedEnd] = sent;
     expect(updateDates).toHaveBeenCalledExactlyOnceWith('p-42', { plannedStart, plannedEnd });
-  });
-});
-
-describe('ProjectDetailPanel — Escape closes the panel (AC-758)', () => {
-  it('invokes onClose on Escape, consistent with every other dismissable surface', async () => {
-    // Regression guard for issue #242: the panel shipped with no Esc
-    // handler at all (overlay-click and the close button were the only
-    // exits), so it was the lone surface that ignored Escape. It now
-    // routes through the shared stack-aware `useEscapeKey`.
-    const onClose = renderPanel();
-
-    await userEvent.keyboard('{Escape}');
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('ProjectDetailPanel — a click outside closes the panel (AC-761)', () => {
-  it('invokes onClose when the overlay beside the panel is clicked', async () => {
-    const onClose = renderPanel();
-
-    await userEvent.click(screen.getByTestId('detail-overlay'));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

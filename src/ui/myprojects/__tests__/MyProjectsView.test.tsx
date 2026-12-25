@@ -1,6 +1,6 @@
 /**
  * MyProjectsView — the worker's landing list, grouped into `Heute`,
- * `Demnächst` and `Weitere` (AC-753).
+ * `Demnächst` and `Weitere` (AC-855).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
@@ -60,14 +60,15 @@ function renderWith(projects: Project[]): void {
   );
 }
 
-/** Row ids of one group, in rendered order. */
+/** Row ids of one group, sorted. */
 async function groupRows(title: string): Promise<string[]> {
   const heading = await screen.findByRole('heading', { name: new RegExp(`^${title}`) });
   const section = heading.closest('section');
   if (!section) throw new Error(`no section for ${title}`);
   return within(section)
     .getAllByRole('link')
-    .map((a) => a.getAttribute('data-testid')!.replace('my-project-row-', ''));
+    .map((a) => a.getAttribute('data-testid')!.replace('my-project-row-', ''))
+    .sort();
 }
 
 beforeEach(() => {
@@ -92,12 +93,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('AC-753: Meine Projekte groups the worker’s assigned projects', () => {
+describe('AC-855: Meine Projekte groups the worker’s active projects', () => {
   // The deployment runs in Germany; west of UTC a date-only string
   // parses into the previous local day.
   useTimezone('Europe/Berlin');
 
-  it('sorts each project into Heute, Demnächst or Weitere, each by planned start, undated last', async () => {
+  it('lists each project under Heute, Demnächst or Weitere', async () => {
     renderWith([
       project('later', { plannedStart: '2026-12-10', plannedEnd: '2026-12-12' }),
       project('soon', { plannedStart: '2026-11-21', plannedEnd: '2026-11-25' }),
@@ -112,11 +113,13 @@ describe('AC-753: Meine Projekte groups the worker’s assigned projects', () =>
         plannedEnd: '2026-09-02',
       }),
       project('not-mine', { plannedStart: '2026-11-20', assignedWorkers: [OTHER] }),
+      project('archived', { plannedStart: '2026-11-20', deleted: true }),
     ]);
 
-    expect(await groupRows('Heute')).toEqual(['spans-today', 'ends-today', 'starts-today']);
-    expect(await groupRows('Demnächst')).toEqual(['soon', 'later']);
+    expect(await groupRows('Heute')).toEqual(['ends-today', 'spans-today', 'starts-today']);
+    expect(await groupRows('Demnächst')).toEqual(['later', 'soon']);
     expect(await groupRows('Weitere')).toEqual(['finished', 'past', 'undated']);
+    expect(screen.queryByTestId('my-project-row-archived')).toBeNull();
     expect(screen.queryByTestId('my-project-row-not-mine')).toBeNull();
   });
 

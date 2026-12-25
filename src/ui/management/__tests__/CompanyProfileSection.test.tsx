@@ -3,6 +3,8 @@
  * and sends every entered one. The server reads a missing optional field as
  * empty (`company-profile.test.ts`), so only this test notices a lost one.
  *
+ * AC-379: a stale save shows the current values.
+ *
  * The API client is stubbed at module boundary; the real store runs.
  */
 
@@ -118,4 +120,27 @@ describe('AC-722: CompanyProfileSection — saves what was entered', () => {
     await save();
     expect(putMock).toHaveBeenLastCalledWith(4, STORED);
   });
+});
+
+it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
+  putMock.mockResolvedValue({
+    ok: false,
+    error: { code: 'VERSION_CONFLICT', message: 'Inzwischen geändert.' },
+    category: 'server_error',
+    sessionExpired: false,
+  });
+  await renderForm();
+  getMock.mockResolvedValue({
+    ok: true,
+    data: { ...PROFILE, companyName: 'Andere GmbH', version: 4 },
+  });
+  await userEvent.type(screen.getByTestId('company-profile-companyName-input'), ' & Co.');
+  await save();
+
+  expect(await screen.findByText('Inzwischen geändert.')).toBeInTheDocument();
+  expect(screen.getByTestId('company-profile-companyName-input')).toHaveValue('Andere GmbH');
+  expect(putMock.mock.calls.map(([version]) => version)).toEqual([3]);
+
+  await save();
+  expect(putMock.mock.calls.map(([version]) => version)).toEqual([3, 4]);
 });

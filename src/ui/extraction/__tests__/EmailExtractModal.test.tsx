@@ -11,6 +11,8 @@
  * Also covers AC-521: extraction often yields only part of an address, and
  * AC-735: each save path (new customer, selected customer, no title).
  * AC-757: the review form is locked while its save is in flight.
+ * AC-856: its cancel button closes it.
+ * AC-811: a retried save carries the ids of the first try.
  * #1017: an empty number field saves the generated number it shows.
  * #1357: a late customer-match response for replaced text is dropped.
  * #1456: Enter in the customer search does not save.
@@ -161,6 +163,49 @@ describe('AC-736: EmailExtractModal — two-step save resilience', () => {
   });
 });
 
+it('AC-811: EmailExtractModal — a retried save sends the same ids, so nothing is stored twice', async () => {
+  extractMock.mockResolvedValue(
+    ok({
+      customer: {
+        name: 'Neue Firma',
+        phone: null,
+        email: null,
+        street: null,
+        zip: null,
+        city: null,
+      },
+      project: { title: 'Dachsanierung', description: null, siteAddress: null },
+    }),
+  );
+  // Both creates lose their first response.
+  const lost = {
+    ok: false as const,
+    error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+    category: 'network' as const,
+    sessionExpired: false,
+  };
+  customerCreateMock
+    .mockResolvedValueOnce(lost)
+    .mockResolvedValueOnce(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer));
+  projectCreateMock.mockResolvedValue(lost);
+  render(<EmailExtractModal onClose={() => {}} />);
+  await userEvent.type(screen.getByTestId('extract-email-input'), 'Anfrage per E-Mail.');
+  await userEvent.click(screen.getByTestId('extract-submit'));
+  await screen.findByTestId('extract-save');
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await userEvent.click(screen.getByTestId('extract-save'));
+  }
+
+  const ids = (mock: { mock: { calls: unknown[][] } }) =>
+    mock.mock.calls.map(([body]) => (body as { id: string }).id);
+  const [customerId, projectId] = [ids(customerCreateMock)[0], ids(projectCreateMock)[0]];
+  expect(ids(customerCreateMock)).toEqual([customerId, customerId]);
+  expect(ids(projectCreateMock)).toEqual([projectId, projectId]);
+  expect(customerId).toBeTruthy();
+  expect(projectId).toBeTruthy();
+});
+
 describe('AC-757: EmailExtractModal — the review form is locked while its save is in flight', () => {
   it('locks the form', async () => {
     extractMock.mockResolvedValue(
@@ -191,6 +236,25 @@ describe('AC-757: EmailExtractModal — the review form is locked while its save
 
     await act(async () => create.resolve(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer)));
   });
+});
+
+it('AC-856: EmailExtractModal — the cancel button of the review form closes it and stores nothing', async () => {
+  extractMock.mockResolvedValue(
+    ok({
+      customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
+      project: { title: null, description: null, siteAddress: null },
+    }),
+  );
+  const onClose = vi.fn();
+  render(<EmailExtractModal onClose={onClose} />);
+  await userEvent.type(screen.getByTestId('extract-email-input'), 'Anfrage per E-Mail.');
+  await userEvent.click(screen.getByTestId('extract-submit'));
+  await userEvent.type(await screen.findByTestId('extract-customer-name'), 'Neue Firma');
+
+  await userEvent.click(screen.getByRole('button', { name: STRINGS.ui.cancel }));
+
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(customerCreateMock).not.toHaveBeenCalled();
 });
 
 describe('AC-732: EmailExtractModal — review form pre-fill', () => {

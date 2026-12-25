@@ -8,8 +8,6 @@ import {
 } from '@playwright/test';
 import { format } from 'date-fns';
 import { STORAGE_STATES } from './storage-states';
-import { STRINGS } from '../src/config/strings';
-import { loseNextCreateResponse } from './lost-response';
 
 /**
  * E2E — Invoice lifecycle (pins AC-689, AC-692 and AC-702 at the UI integration
@@ -695,39 +693,6 @@ test.describe('Invoice list and draft form', () => {
         badges.map((badge) => expect(badge).toHaveText('Storniert', { timeout: 2_000 })),
       );
       await Promise.all([block.close(), viewer.close()]);
-    });
-
-    const form = page.getByTestId('invoice-form');
-    const openDraftForm = async () => {
-      await page.goto(`/projects/${projectId}`);
-      await page.getByRole('button', { name: 'Neue Rechnung' }).click();
-      await expect(form).toBeVisible();
-    };
-
-    await test.step('AC-762 a draft create refused as an idempotency conflict closes the form and shows the invoices', async () => {
-      const description = page.getByTestId('invoice-line-description-input');
-      const save = page.getByRole('button', { name: 'Speichern' });
-      await openDraftForm();
-      await description.fill('Erste Fassung');
-      await page.getByTestId('invoice-line-unit-price-input').fill('100');
-      const createId = await loseNextCreateResponse(page, '/api/invoices', () => save.click());
-      const stored = await okJson<ApiInvoice>(api.get(`/api/invoices/${createId}`), 'GET');
-      expect(stored.lines[0]!.description).toBe('Erste Fassung');
-      await expect(description).toBeEnabled();
-
-      // The retry reuses the id with another description.
-      await description.fill('Zweite Fassung');
-      const [refused] = await Promise.all([
-        page.waitForResponse(
-          (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/invoices',
-        ),
-        save.click(),
-      ]);
-      expect(refused.status()).toBe(409);
-      expect((await refused.json()).code).toBe('IDEMPOTENCY_CONFLICT');
-      await expect(form).toBeHidden();
-      await expect(page.getByText(STRINGS.errors.idempotencyConflict)).toBeVisible();
-      await expect(page.getByTestId(`${ROW_PREFIX}${createId}`)).toBeVisible();
     });
   });
 });

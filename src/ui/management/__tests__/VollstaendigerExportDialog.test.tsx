@@ -79,7 +79,7 @@ describe('VollstaendigerExportDialog — a fresh open over an earlier export', (
   });
 });
 
-describe('VollstaendigerExportDialog — a failed start (AC-755, #1390)', () => {
+describe('VollstaendigerExportDialog — a failed start (#1390)', () => {
   const SERVER_FAILURE: ApiResult<DataExchangeJobDto> = {
     ok: false,
     error: { code: 'SERVER_ERROR', message: 'Ein interner Fehler ist aufgetreten.' },

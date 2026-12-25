@@ -1,6 +1,6 @@
 /**
- * MobileTabBar — the tabs each role gets (AC-752; ui/index.md §8.7.1). That
- * the bar shows at most 768 px wide: `e2e/navigation.spec.ts`.
+ * MobileTabBar — the tabs each role gets (AC-75; ui/index.md §8.7.1). That
+ * they open their view at most 768 px wide: `e2e/navigation.spec.ts`.
  */
 import { it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 
 it.each(Object.entries(MOBILE_TABS))(
-  'AC-752: the tab bar offers %s exactly their primary views',
+  'AC-75: the tab bar offers %s exactly their primary views',
   (role, views) => {
     setAuthUser([role]);
     render(<MobileTabBar />);

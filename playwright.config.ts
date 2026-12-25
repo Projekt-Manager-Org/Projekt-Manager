@@ -181,7 +181,7 @@ const STORAGE_STATE = path.resolve(__dirname, 'e2e/.auth/owner.json');
  * in a separate project that completes before this one starts.
  */
 const MUTATING_TESTS =
-  /kanban-flows|management-flows|import-export-flows|data-exchange|archive-flows|activity-feed|notification-rules|activity-recipient-scope|activity-dock|push-permission|attachment-upload|papierkorb|daten-jobs|project-lifecycle-multi-user|attachment-lifecycle-multi-user|attachment-zip|realtime-after-fresh-login|session-end-idle|invoices|company-profile|stale-write/;
+  /kanban-flows|management-flows|import-export-flows|data-exchange|archive-flows|activity-feed|notification-rules|activity-recipient-scope|activity-dock|push-permission|attachment-upload|papierkorb|daten-jobs|project-lifecycle-multi-user|attachment-lifecycle-multi-user|attachment-zip|realtime-after-fresh-login|session-end-idle|invoices|company-profile|dialog-reach/;
 const ZIP_DOWNLOAD_TESTS = /attachment-zip\.spec\.ts/;
 const DEMO_TESTS = /demo-.*\.spec\.ts/;
 const DEMO_MOBILE_TESTS = /demo-.*\.mobile\.spec\.ts$/;

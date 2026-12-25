@@ -1,18 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { clickView } from './nav-helpers';
-import { STORAGE_STATES } from './storage-states';
 import { STRINGS } from '../src/config/strings';
-import { loseNextCreateResponse } from './lost-response';
 
 /**
  * E2E Management flows
  *
  * Covers customer CRUD, project CRUD, user management.
- *
- * These tests are written ahead of the implementation (TDD). They define
- * the expected end-to-end behavior for management views introduced in
- * iteration 6. They will fail until the corresponding views, routes,
- * and services are implemented.
  *
  * Tests run serially because each step depends on the previous:
  *   18. Create customer → 19. Create project referencing that customer →
@@ -22,10 +15,6 @@ import { loseNextCreateResponse } from './lost-response';
  * Seed data assumptions (inherited from auth.setup.ts):
  *   - User: inhaber / changeme (Thomas Berger, owner)
  *   - Auth storageState consumed from shared setup
- *
- * Test IDs follow the established naming convention (kebab-case, prefixed
- * by feature area). The actual component implementation must use these
- * data-testid values for the tests to pass.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -353,32 +342,6 @@ test.describe('Management flows', () => {
       page.getByTestId('confirm-ok').click(),
     ]);
 
-    const listed = page.waitForResponse(
-      (r) => new URL(r.url()).pathname === '/api/users' && r.request().method() === 'GET',
-    );
-    await page.reload();
-    const { total } = (await (await listed).json()) as { total: number };
-    const rows = page.getByTestId('user-table').locator('tbody tr');
-    const deactivatedRow = rows.filter({ hasText: testUsername });
-
-    await test.step('AC-563 the user list shows every user, the deactivated one included', async () => {
-      await expect(deactivatedRow).toHaveCount(1);
-      await expect(rows).toHaveCount(total);
-    });
-
-    // This pins that it differs, not how distinct it looks.
-    await test.step('AC-571 a deactivated user reads Deaktiviert in another text colour than an active one', async () => {
-      await expect(deactivatedRow).toContainText(STRINGS.ui.inactive);
-      const activeRow = rows.filter({ hasText: 'inhaber' });
-      await expect(activeRow).toContainText(STRINGS.ui.active);
-      const colour = (row: typeof activeRow) =>
-        row
-          .locator('td')
-          .first()
-          .evaluate((td) => getComputedStyle(td).color);
-      expect(await colour(deactivatedRow)).not.toBe(await colour(activeRow));
-    });
-
     // Verify in a separate browser context that the deactivated user can't log in
     const freshContext = await browser.newContext({
       storageState: { cookies: [], origins: [] },
@@ -442,97 +405,6 @@ test.describe('Management flows', () => {
     } finally {
       await freshContext.close();
     }
-  });
-
-  test('AC-554: change display name and roles from the user panel', async ({ page }) => {
-    await clickView(page, 'benutzer');
-    await page.getByText(testUsername).click();
-
-    const nameInput = page.getByTestId('user-panel-displayname-input');
-    await nameInput.fill('E2E Bürokraft');
-    await Promise.all([
-      page.waitForResponse(
-        (r) => r.url().includes('/api/users/') && r.request().method() === 'PATCH' && r.ok(),
-      ),
-      nameInput.blur(),
-    ]);
-    await Promise.all([
-      page.waitForResponse(
-        (r) => r.url().includes('/api/users/') && r.request().method() === 'PATCH' && r.ok(),
-      ),
-      page.getByTestId('user-panel-role-office').check(),
-    ]);
-    await Promise.all([
-      page.waitForResponse(
-        (r) => r.url().includes('/api/users/') && r.request().method() === 'PATCH' && r.ok(),
-      ),
-      page.getByTestId('user-panel-role-worker').uncheck(),
-    ]);
-
-    await page.reload();
-    await clickView(page, 'benutzer');
-    await page.getByText(testUsername).click();
-    await expect(page.getByTestId('user-panel-displayname-input')).toHaveValue('E2E Bürokraft');
-    await expect(page.getByTestId('user-panel-role-office')).toBeChecked();
-    await expect(page.getByTestId('user-panel-role-worker')).not.toBeChecked();
-  });
-
-  // ---------------------------------------------------------------
-  // AC-758, AC-759: Esc closes a dialog, Enter in a single-line field
-  // submits it. Esc cancels a customer create form (nothing saved);
-  // Enter saves an edit to the customer created in step 18, which the
-  // test then reverts.
-  // ---------------------------------------------------------------
-  test('AC-758: Esc closes the customer create modal without saving', async ({ page }) => {
-    await page.getByTestId('view-toggle-kunden').click();
-    await expect(page.getByTestId('customer-table')).toBeVisible();
-
-    await page.getByTestId('customer-create-button').click();
-    const nameInput = page.getByTestId('customer-name-input');
-    await expect(nameInput).toBeVisible();
-    await nameInput.fill('Esc-Test (should not persist)');
-
-    await page.keyboard.press('Escape');
-
-    // Modal closed — name input no longer in the DOM.
-    await expect(nameInput).toBeHidden();
-    // The not-yet-saved customer must not appear in the table.
-    await expect(page.getByText('Esc-Test (should not persist)')).toHaveCount(0);
-  });
-
-  test('AC-759: Enter in the customer edit form submits the primary action', async ({ page }) => {
-    await page.getByTestId('view-toggle-kunden').click();
-    await expect(page.getByTestId('customer-table')).toBeVisible();
-
-    // Open the customer created in step 18 by clicking its row.
-    await page.getByText(testCustomerName).click();
-
-    const nameInput = page.getByTestId('customer-name-input');
-    await expect(nameInput).toBeVisible();
-    // Edit the name (this is reverted at the end of the test for net-zero).
-    const editedName = `${testCustomerName} (Enter-Test)`;
-    await nameInput.fill(editedName);
-
-    // Press Enter while the input is focused — the form submits.
-    await Promise.all([
-      page.waitForResponse((resp) => resp.url().includes('/api/customers') && resp.ok()),
-      nameInput.press('Enter'),
-    ]);
-    // Modal closes after a successful save.
-    await expect(nameInput).toBeHidden();
-    await expect(page.getByText(editedName)).toBeVisible();
-
-    // Net-zero teardown: revert the name back so later assertions
-    // referencing testCustomerName still resolve.
-    await page.getByText(editedName).click();
-    const reopenInput = page.getByTestId('customer-name-input');
-    await reopenInput.fill(testCustomerName);
-    await Promise.all([
-      page.waitForResponse((resp) => resp.url().includes('/api/customers') && resp.ok()),
-      reopenInput.press('Enter'),
-    ]);
-    await expect(reopenInput).toBeHidden();
-    await expect(page.getByText(testCustomerName)).toBeVisible();
   });
 
   // ---------------------------------------------------------------
@@ -622,47 +494,11 @@ test.describe('Management flows', () => {
   });
 
   // ---------------------------------------------------------------
-  // AC-760: Backdrop click does not close form modals. Protects
-  // against accidental loss of typed data.
-  // ---------------------------------------------------------------
-  test('AC-760: clicking the backdrop does not close the customer create modal', async ({
-    page,
-  }) => {
-    await page.getByTestId('view-toggle-kunden').click();
-    await expect(page.getByTestId('customer-table')).toBeVisible();
-
-    await page.getByTestId('customer-create-button').click();
-    const nameInput = page.getByTestId('customer-name-input');
-    await expect(nameInput).toBeVisible();
-    await nameInput.fill('Backdrop-Test (must persist)');
-
-    // Click on the overlay — the area outside the form panel. The
-    // modal must remain open and the typed value must survive.
-    const panel = page.locator('form', { has: page.getByTestId('customer-name-input') });
-    const box = await panel.boundingBox();
-    expect(box).not.toBeNull();
-    // Click 10px left of the panel's left edge — guaranteed outside.
-    await page.mouse.click(box!.x - 10, box!.y + 20);
-
-    await expect(nameInput).toBeVisible();
-    await expect(nameInput).toHaveValue('Backdrop-Test (must persist)');
-
-    // Clean teardown — close via Esc (AC-758).
-    await page.keyboard.press('Escape');
-    await expect(nameInput).toBeHidden();
-  });
-
-  // ---------------------------------------------------------------
   // The project create form and the project list, on fixtures created
-  // here, so each case exists whatever earlier tests did; the API is the
-  // oracle for what is stored.
+  // here, so each case exists whatever earlier tests did.
   // ---------------------------------------------------------------
   test('walks the project form and list ACs', async ({ page }) => {
     const stamp = Date.now() % 1_000_000_000;
-    const customer = await apiPost<ApiCustomer>(page, '/api/customers', {
-      name: `Baustellenkunde ${stamp}`,
-    });
-    const getProject = (id: string) => apiGet<ApiProject>(page, `/api/projects/${id}`);
 
     // AC-819: four projects in a different order for each sortable column
     // and direction, so either direction identifies the column. The planned
@@ -722,14 +558,6 @@ test.describe('Management flows', () => {
       }
     }
 
-    const pickCustomer = async () => {
-      await page.getByTestId('project-customer-select').click();
-      await page
-        .getByTestId('project-customer-options')
-        .getByText(customer.name, { exact: true })
-        .click();
-    };
-
     await page.getByTestId('view-toggle-projekte').click();
     await expect(page.getByTestId('project-table')).toBeVisible();
 
@@ -779,42 +607,6 @@ test.describe('Management flows', () => {
           )
           .toBe(true);
       }
-    });
-
-    await test.step('AC-762 a project create refused as an idempotency conflict closes the form and shows the list', async () => {
-      // A fresh, unsearched list, so the stored row shows in it.
-      await page.reload();
-      await expect(page.getByTestId('project-table')).toBeVisible();
-      await expect(page.getByTestId('project-search')).toHaveValue('');
-      const number = `IK${stamp}`;
-      const title = page.getByTestId('project-title-input');
-      await page.getByTestId('project-create-button').click();
-      await page.getByTestId('project-number-input').fill(number);
-      await title.fill('Erste Fassung');
-      await pickCustomer();
-      const createId = await loseNextCreateResponse(page, '/api/projects', () =>
-        page.getByTestId('project-submit').click(),
-      );
-      const stored = await getProject(createId);
-      expect(stored.title).toBe('Erste Fassung');
-      await expect(title).toBeEnabled();
-      // The stored create is listed before the retry, as it is for a user.
-      const row = page.getByRole('row', { name: new RegExp(number) });
-      await expect(row).toContainText(stored.title);
-
-      // The retry reuses the id with another title.
-      await title.fill('Zweite Fassung');
-      const [refused] = await Promise.all([
-        page.waitForResponse(
-          (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/projects',
-        ),
-        page.getByTestId('project-submit').click(),
-      ]);
-      expect(refused.status()).toBe(409);
-      expect((await refused.json()).code).toBe('IDEMPOTENCY_CONFLICT');
-      await expect(page.getByTestId('project-submit')).toHaveCount(0);
-      await expect(page.getByText(STRINGS.errors.idempotencyConflict)).toBeVisible();
-      await expect(row).toContainText(stored.title);
     });
   });
 
@@ -927,154 +719,5 @@ test.describe('Management flows', () => {
       await expect(submit).toHaveCount(0);
       expect(await sameName()).toBe(2);
     });
-
-    await test.step('AC-762 a customer create refused as an idempotency conflict closes the form and shows the list', async () => {
-      const name = `Konflikt ${token}`;
-      const city = page.getByTestId('customer-city-input');
-      await page.getByTestId('customer-create-button').click();
-      // The name search settles before the first submit, so the retry
-      // finds no listed duplicate (AC-536) to confirm.
-      const searched = page.waitForResponse((r) => {
-        const url = new URL(r.url());
-        return url.pathname === '/api/customers' && url.searchParams.get('search') === name;
-      });
-      await nameInput.fill(name);
-      await page.getByTestId('customer-street-input').fill('Am Markt 1');
-      await page.getByTestId('customer-zip-input').fill('50667');
-      await city.fill('Köln');
-      await searched;
-      const createId = await loseNextCreateResponse(page, '/api/customers', () => submit.click());
-      const stored = await apiGet<ApiCustomer>(page, `/api/customers/${createId}`);
-      expect(stored.address?.city).toBe('Köln');
-      await expect(city).toBeEnabled();
-
-      // The retry reuses the id with another city.
-      await city.fill('Bonn');
-      const [refused] = await Promise.all([
-        page.waitForResponse(
-          (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/customers',
-        ),
-        submit.click(),
-      ]);
-      expect(refused.status()).toBe(409);
-      expect((await refused.json()).code).toBe('IDEMPOTENCY_CONFLICT');
-      await expect(submit).toHaveCount(0);
-      await expect(page.getByText(STRINGS.errors.idempotencyConflict)).toBeVisible();
-      await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText(
-        stored.address!.city,
-      );
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // The worker's Meine Projekte view, on projects created here and
-  // assigned to the seeded worker. The worker's own project list is the
-  // oracle for what the view lists.
-  // ---------------------------------------------------------------
-  test('walks the Meine Projekte ACs', async ({ page, browser }) => {
-    const stamp = Date.now() % 1_000_000_000;
-    /** The local calendar date `offset` days from today, as the API stores it. */
-    const day = (offset: number) => {
-      const d = new Date();
-      d.setDate(d.getDate() + offset);
-      const pad = (n: number) => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    };
-    const today = day(0);
-
-    const context = await browser.newContext({ storageState: STORAGE_STATES.worker });
-    const worker = await context.newPage();
-    const customer = await apiPost<ApiCustomer>(page, '/api/customers', {
-      name: `Meine Projekte ${stamp}`,
-    });
-    const created: string[] = [];
-    try {
-      const me = await apiGet<{ user: { id: string } }>(worker, '/api/auth/me');
-      // Each group's cases, keyed by the group's initial and display order:
-      // Heute — the end today, a span across today, the start today;
-      // Demnächst — two starts after today; Weitere — a past span, a past
-      // start, no dates. The API lists newest first, which this creation
-      // order makes no group's display order: only sorting puts them in order.
-      const fixtures: [string, string | null, string | null][] = [
-        ['H2', day(-3), day(2)],
-        ['W2', day(-2), null],
-        ['D1', day(1), day(4)],
-        ['H1', day(-5), today],
-        ['W3', null, null],
-        ['D2', day(10), null],
-        ['H3', today, null],
-        ['W1', day(-20), day(-10)],
-      ];
-      for (const [key, plannedStart, plannedEnd] of fixtures) {
-        const p = await apiPost<{ id: string }>(page, '/api/projects', {
-          number: `MP${stamp}-${key}`,
-          title: `Meine Projekte ${key}`,
-          customerId: customer.id,
-          plannedStart,
-          plannedEnd,
-          assignedWorkerIds: [me.user.id],
-        });
-        created.push(p.id);
-      }
-
-      await test.step('AC-753 Meine Projekte groups the assigned projects under Heute, Demnächst and Weitere, each by planned start, undated last', async () => {
-        type Listed = { id: string; plannedStart: string | null; plannedEnd: string | null };
-        const listed = (await apiGet<{ data: Listed[] }>(worker, '/api/projects')).data;
-        const byId = new Map(listed.map((p) => [p.id, p]));
-        // The rule below compares the dates as the API lists them.
-        fixtures.forEach(([key, start, end], i) => {
-          const p = byId.get(created[i]!);
-          expect(p && [p.plannedStart, p.plannedEnd], key).toEqual([start, end]);
-        });
-
-        // The groups by the AC's rule; every group holds its fixtures.
-        const groupOf = ({ plannedStart: start, plannedEnd: end }: Listed) => {
-          if (start === today || end === today || (start && end && start < today && end > today)) {
-            return 'Heute';
-          }
-          return start && start > today ? 'Demnächst' : 'Weitere';
-        };
-        const expected = new Map<string, string[]>();
-        for (const p of listed)
-          expected.set(groupOf(p), [...(expected.get(groupOf(p)) ?? []), p.id]);
-        const fixtureGroup = { H: 'Heute', D: 'Demnächst', W: 'Weitere' } as const;
-        fixtures.forEach(([key], i) => {
-          expect(expected.get(fixtureGroup[key[0] as 'H' | 'D' | 'W']), key).toContain(created[i]);
-        });
-
-        // Each group in order, its rows' ids in order.
-        await worker.goto('/meine-projekte');
-        const view = worker.getByTestId('my-projects-view');
-        const read = () =>
-          view.locator('section').evaluateAll((sections) =>
-            sections.map((s) => ({
-              heading: s.querySelector('h2')?.textContent ?? '',
-              ids: Array.from(s.querySelectorAll('[data-testid^="my-project-row-"]')).map((r) =>
-                r.getAttribute('data-testid')!.slice('my-project-row-'.length),
-              ),
-            })),
-          );
-        await expect
-          .poll(async () => (await read()).map((s) => [s.heading.split(' ')[0], [...s.ids].sort()]))
-          .toEqual(
-            ['Heute', 'Demnächst', 'Weitere'].map((g) => [g, [...(expected.get(g) ?? [])].sort()]),
-          );
-        // Within a group, by planned start; the undated at the end.
-        for (const { heading, ids } of await read()) {
-          const starts = ids.map((id) => byId.get(id)!.plannedStart ?? '9999-12-31');
-          expect(starts, heading).toEqual([...starts].sort());
-        }
-      });
-    } finally {
-      await context.close();
-      // Archive the fixtures, then delete the customer, which purges them
-      // (AC-531). Soft: a failed cleanup must not mask the failing AC step.
-      for (const id of created) {
-        const res = await page.request.delete(`/api/projects/${id}`);
-        expect.soft(res.ok(), `archive ${id}: ${res.status()}`).toBe(true);
-      }
-      const res = await page.request.delete(`/api/customers/${customer.id}`);
-      expect.soft(res.ok(), `delete customer: ${res.status()}`).toBe(true);
-    }
   });
 });

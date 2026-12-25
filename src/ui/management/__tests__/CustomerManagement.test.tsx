@@ -530,7 +530,7 @@ describe('CustomerManagement — address group and optional fields', () => {
 });
 
 describe('CustomerManagement — stale write', () => {
-  it('AC-379: resets USt-IdNr. and notes to the refetched customer', async () => {
+  it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
     const stored = {
       id: 'c-1',
       name: 'Ada',
@@ -554,12 +554,24 @@ describe('CustomerManagement — stale write', () => {
 
     render(<CustomerManagement />);
     await userEvent.click(await screen.findByText('Ada'));
+    // A live refresh behind the open form brings the other user's change.
+    customerListMock.mockResolvedValue(
+      ok({ customers: [{ ...stored, notes: 'Neu', version: 2 }], total: 1 }),
+    );
+    await act(async () => useCustomerStore.getState().fetchCustomers());
     await userEvent.click(screen.getByTestId('customer-save'));
 
     await waitFor(() =>
       expect(screen.getByTestId('customer-ustid-input')).toHaveValue('DE222222222'),
     );
     expect(screen.getByTestId('customer-notes-input')).toHaveValue('Neu');
+    expect(screen.getByText('Veraltet')).toBeInTheDocument();
+    const sentVersions = () =>
+      vi.mocked(customerApi.update).mock.calls.map(([, version]) => version);
+    expect(sentVersions()).toEqual([1]);
+
+    await userEvent.click(screen.getByTestId('customer-save'));
+    await waitFor(() => expect(sentVersions()).toEqual([1, 2]));
   });
 });
 
