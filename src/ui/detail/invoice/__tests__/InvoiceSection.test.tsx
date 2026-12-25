@@ -854,6 +854,22 @@ describe('AC-720: InvoiceSection — a live refresh keeps an open dialog with it
     );
   });
 
+  it.each([
+    ['issued', [makeDraft({ status: 'issued', number: 'RE-2026-0001', version: 2 })]],
+    ['discarded', []],
+  ])(
+    'the draft form opened from the invoice list, its draft %s elsewhere (#1458)',
+    async (_, data) => {
+      renderSection({ search: '?editDraft=draft-1' });
+      const price = await screen.findByTestId('invoice-line-unit-price-input');
+      await userEvent.clear(price);
+      await userEvent.type(price, '250');
+      await duringAndAfterRefresh(data, () =>
+        expect(screen.getByTestId('invoice-line-unit-price-input')).toHaveValue('250'),
+      );
+    },
+  );
+
   it('the Storno dialog', async () => {
     const issued = makeDraft({ id: 'inv-1', status: 'issued', number: 'RE-2026-0001' });
     listByProjectMock.mockResolvedValue({ ok: true, data: { data: [issued], total: 1 } });
