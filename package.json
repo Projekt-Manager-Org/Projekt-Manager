@@ -13,7 +13,7 @@
   },
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
-    "dev:e2e": "node scripts/assert-own-stack.mjs && node e2e/ensure-db.mjs && concurrently -k -n server,client -c blue,green \"npm:dev:e2e:server\" \"npm:dev:client\"",
+    "dev:e2e": "node scripts/assert-own-stack.mjs && node e2e/recreate-db.mjs && concurrently -k -n server,client -c blue,green \"npm:dev:e2e:server\" \"npm:dev:client\"",
     "dev:client": "vite",
     "dev:server": "node --env-file-if-exists=.env scripts/assert-own-stack.mjs && tsx watch --env-file-if-exists=.env src/server/start.ts",
     "dev:e2e:server": "tsx watch src/server/start.ts",

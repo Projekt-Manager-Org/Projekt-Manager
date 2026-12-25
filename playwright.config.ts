@@ -36,7 +36,7 @@ const E2E_DB_HOST_PORT = process.env.DB_HOST_PORT || '5432';
 
 // The Playwright process itself needs DATABASE_URL pointed at the
 // isolated E2E database — auth.setup.ts opens a direct DB handle
-// (createDatabase → process.env.DATABASE_URL) to run `migrate()` +
+// (createDatabase → process.env.DATABASE_URL) to run
 // `seed(force: true)`. Without this override, the setup would
 // truncate-and-reseed the developer's main `projekt_manager` DB,
 // defeating the whole point of the isolation. The default port follows
@@ -114,7 +114,7 @@ const E2E_BINARY_IDENTITY_PATH = process.env.BINARY_AGE_IDENTITY_PATH!;
 // without an override the webServer stages every `<jobId>.zip` in the env
 // default (`<tmpdir>/projekt-manager-takeout`), shared with `npm run dev`.
 // Nothing reclaims them: the TTL reaper only sweeps `ready` rows on a 24h
-// clock and the e2e database is dropped at end-of-run, so the rows naming
+// clock and the next run recreates the e2e database, so the rows naming
 // the archives vanish before anything deletes the files. Measured: 41 zips
 // left behind by a single run.
 //
@@ -368,8 +368,8 @@ export default defineConfig({
    * against the same database — race conditions there surfaced as
    * sporadic visible-data drift and login failures.
    *
-   * The E2E database must exist ahead of time. The auth.setup reseed
-   * creates the schema via `migrate(db, …)` before the first login.
+   * `dev:e2e` recreates that database first (`e2e/recreate-db.mjs`); the
+   * backend migrates it when it starts, and auth.setup seeds it.
    *
    * `reuseExistingServer: false` means the devex cost is one vite +
    * one fastify per run; the gain is a reliable, deterministic suite.

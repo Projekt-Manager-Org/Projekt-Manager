@@ -130,6 +130,16 @@ Before merging a change to the streamed download (`src/sw/streamDownload*`), run
 
 Integration tests wipe and re-seed per file -- do not run against a database you care about.
 
+### UI mode
+
+`npx playwright test --ui` starts with only `setup` ticked; `--project` does not change that. Run `setup` first in each session, because every Playwright run starts with a new database and earlier logins are gone. Then tick the project:
+
+| Project             | Specs                                        |
+| ------------------- | -------------------------------------------- |
+| `chromium`          | Read-only, including `permission-visibility` |
+| `chromium-mutating` | Serial, change the database                  |
+| `smoke`             | Boot check without a saved login             |
+
 ### Test queue
 
 Heavy runs of all worktrees take turns (`scripts/hold-test-queue.sh`): side by side they are hardly faster, and tests fail on timeouts.

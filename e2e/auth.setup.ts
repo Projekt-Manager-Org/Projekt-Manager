@@ -2,7 +2,6 @@ import { test as setup } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { sql } from 'drizzle-orm';
 import { createDatabase } from '../src/server/db/connection.js';
 import { seed } from '../src/server/seed.js';
@@ -57,15 +56,8 @@ setup('reseed database and storage', async () => {
   // TTL); the seed then re-populates both DB and bucket atomically.
   await resetE2eBucket();
 
-  // Runs migrations first so a fresh E2E database (created on-demand
-  // for the isolated `projekt_manager_e2e` target — see
-  // playwright.config.ts webServer) gets its schema before the seed's
-  // TRUNCATE reaches for tables that would not yet exist. Drizzle
-  // tracks applied migrations, so this is a no-op on subsequent runs.
-  const migrationsFolder = path.resolve(__dirname, '..', 'src/server/db/migrations');
   const { db, pool } = createDatabase();
   try {
-    await migrate(db, { migrationsFolder });
     await seed(db, { force: true });
 
     // Demo recordings only: seed a healthy backup status so the header
