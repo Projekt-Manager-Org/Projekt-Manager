@@ -74,16 +74,21 @@ describe('AC-230: push runs exactly when the manifest reports it enabled', () =>
   });
 
   it.each([
-    ['sends pushes when the keys resolve', { VAPID_PRIVATE_KEY: PUSH_KEY, VAPID_SUBJECT: SUBJECT }],
-    ['sends none when they do not', {}],
+    [
+      'sends pushes and hands the browser its key (AC-674) when the keys resolve',
+      { VAPID_PRIVATE_KEY: PUSH_KEY, VAPID_SUBJECT: SUBJECT },
+    ],
+    ['does neither when they do not', {}],
   ])('the app %s', async (_label, overrides) => {
     const vapid = resolveVapidKeyMaterial({ env: makeEnv(overrides) });
-    // Wiring only: the app is never made ready, so no route touches the database.
+    // Wiring only: the one route called here does not touch the database.
     const app = buildApp({ db: {} as Database, vapid });
     try {
       const { dispatcher } = vi.mocked(registerNotificationPublisher).mock.lastCall![0];
       if (vapid) expect(dispatcher).toBeInstanceOf(WebPushDispatcher);
       else expect(dispatcher).toBe(noopPushDispatcher);
+      const key = await app.inject({ method: 'GET', url: '/api/push/vapid-public-key' });
+      expect(key.json()).toEqual({ vapidPublicKey: vapid?.publicKey ?? null });
     } finally {
       await app.close();
     }

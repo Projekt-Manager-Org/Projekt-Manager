@@ -68,7 +68,7 @@ async function loadCreateSseBus(): Promise<(opts?: CreateSseBusOpts) => SseBus> 
   // Dynamic import via a string variable so TS --noEmit does not block
   // the file. The bus module does not exist at step-3 time; the import
   // fails at runtime with MODULE_NOT_FOUND — the intended failure
-  // surface (mirrors loadPublisher() in notification-publisher.test.ts).
+  // surface.
   const path = '../sse/bus.js';
   const mod = (await import(/* @vite-ignore */ path)) as {
     createSseBus: (opts?: CreateSseBusOpts) => SseBus;

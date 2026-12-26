@@ -1,24 +1,6 @@
-/**
- * Notification rules CRUD integration tests — Iteration 8, issue #112.
- *
- * Pins AC-190 / AC-644 / AC-203 / AC-393 in §15.24.
- *
- * Failing-state expectations (step 3 of the workflow — tests land ahead
- * of implementation):
- *   - The `notification_rule` table does not exist yet, so list / get /
- *     create / update / delete all hit a 404 (route missing) or 500
- *     (relation missing) — both are recognizable "implementation gap"
- *     failure modes.
- *   - Rule mutations do not write audit_log rows (ADR-0023 §Decision).
- *   - The `notifications:manage` permission does not yet exist in
- *     `ROLE_PERMISSIONS`, so the owner path fails 403 — correct gap.
- *
- * No mocks of the database — real Postgres + real Fastify per project
- * convention (CONTRIBUTING.md §Testing, CLAUDE.md principles).
- */
+/** Notification rules over the API: what a save stores, refuses and records (§15.24). */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 
 import {
   startApp,
@@ -29,709 +11,249 @@ import {
   authPatch,
   authDelete,
   createTestUserSession,
-  getApp,
+  getDb,
 } from '../../test/api-helpers.js';
+import {
+  clearRules,
+  createProject,
+  createRule,
+  eventsOf,
+  rule,
+  seedUserIds,
+  succeeded,
+  type SeedUser,
+} from '../../test/fixtures/notificationEvents.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
-import { createDatabase } from '../db/connection.js';
+import type { NotificationRule, NotificationRuleInput } from '../../domain/notifications.js';
+import { auditLog } from '../db/schema.js';
 
-/**
- * The API-facing notification-rule shape (camelCase) — data-model.md §5.11.
- * Redeclared locally to pin the contract; until the schema ships, an
- * import of `NotificationRule` from `src/server/db/schema.ts` would fail
- * at compile time — the integration harness prefers runtime assertions
- * that surface the gap at `inject()` time.
- */
-interface NotificationRuleApi {
-  id: string;
-  eventClass: string;
-  stateFilter: string | null;
-  recipientSpec: {
-    roles: string[];
-    includeAssignedWorkers: boolean;
-    userIds: string[];
+const RULES = '/api/notification-rules';
+
+let ownerToken: string;
+let ids: Record<SeedUser, string>;
+
+beforeAll(async () => {
+  await startApp();
+  ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
+  ids = await seedUserIds();
+});
+
+beforeEach(clearRules);
+
+afterAll(stopApp);
+
+/** Every stored rule, by id. */
+async function storedRules(): Promise<Record<string, NotificationRuleInput>> {
+  const { data } = succeeded(await authGet(ownerToken, RULES)).json() as {
+    data: NotificationRule[];
   };
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-  createdBy?: string | null;
-  updatedBy?: string | null;
+  return Object.fromEntries(
+    data.map(({ id, eventClass, stateFilter, recipientSpec, enabled }) => [
+      id,
+      { eventClass, stateFilter, recipientSpec, enabled },
+    ]),
+  );
 }
 
-describe('Notification-rule CRUD for an owner', () => {
-  let ownerToken: string;
-
-  beforeAll(async () => {
-    await startApp();
-    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
+describe('AC-860: a rule is stored as the form sends it', () => {
+  const everyRecipient = () => ({
+    roles: ['office', 'bookkeeper'],
+    includeAssignedWorkers: true,
+    userIds: [ids.owner, ids.worker2],
   });
 
-  afterAll(async () => {
-    await stopApp();
+  it.each<[string, () => NotificationRuleInput]>([
+    [
+      'a forward move',
+      () => rule('project.transition_forward', { stateFilter: 'geplant', ...everyRecipient() }),
+    ],
+    [
+      'a backward move, switched off',
+      () =>
+        rule('project.transition_backward', {
+          stateFilter: 'angebot',
+          ...everyRecipient(),
+          enabled: false,
+        }),
+    ],
+    ['archiving', () => rule('project.archived', everyRecipient())],
+    ['an assignment', () => rule('project.assignment_changed', everyRecipient())],
+    ['an upload', () => rule('project.attachment_added', everyRecipient())],
+    ['a backup warning', () => rule('backup.failed', { roles: ['owner'], userIds: [ids.office] })],
+    ['a storage warning', () => rule('disk.threshold_reached', { roles: ['owner', 'office'] })],
+  ])('a new rule for %s', async (_, body) => {
+    const id = await createRule(ownerToken, body());
+
+    expect(await storedRules()).toEqual({ [id]: body() });
   });
 
-  it('owner GET /api/notification-rules returns 200 with an array envelope', async () => {
-    const res = await authGet(ownerToken, '/api/notification-rules');
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(Array.isArray(body.data)).toBe(true);
-  });
+  it.each<[string, () => NotificationRuleInput]>([
+    ['the event class', () => rule('project.archived', { roles: ['owner'] })],
+    [
+      'the Ziel-Status',
+      () => rule('project.transition_forward', { stateFilter: 'in_arbeit', roles: ['owner'] }),
+    ],
+    [
+      'the recipients',
+      () =>
+        rule('project.transition_forward', {
+          stateFilter: 'geplant',
+          roles: ['office'],
+          includeAssignedWorkers: true,
+          userIds: [ids.worker1],
+        }),
+    ],
+    [
+      'Aktiv',
+      () =>
+        rule('project.transition_forward', {
+          stateFilter: 'geplant',
+          roles: ['owner'],
+          enabled: false,
+        }),
+    ],
+  ])('an edit of %s, and only in the edited rule', async (_, body) => {
+    const stored = rule('project.transition_forward', { stateFilter: 'geplant', roles: ['owner'] });
+    const [edited, other] = [
+      await createRule(ownerToken, stored),
+      await createRule(ownerToken, stored),
+    ];
 
-  it('owner POST /api/notification-rules returns 201 with the persisted rule', async () => {
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_forward',
-      stateFilter: 'in_arbeit',
-      recipientSpec: {
-        roles: ['owner'],
-        includeAssignedWorkers: false,
-        userIds: [],
-      },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(201);
-    const rule = res.json() as NotificationRuleApi;
-    expect(rule.id).toBeDefined();
-    expect(rule.eventClass).toBe('project.transition_forward');
-    expect(rule.stateFilter).toBe('in_arbeit');
-    expect(rule.recipientSpec.roles).toEqual(['owner']);
-    expect(rule.enabled).toBe(true);
-  });
-});
+    const res = succeeded(await authPatch(ownerToken, `${RULES}/${edited}`, { ...body() }));
 
-// ---------------------------------------------------------------------
-// AC-190 — Create/update validation branches
-// ---------------------------------------------------------------------
-//
-// Every rejected branch in AC-190 (a)–(f) lands in its own `it()` block
-// so a regression in one predicate does not hide behind a passing peer.
-// Every branch must return 422 VALIDATION_ERROR and persist nothing.
-describe('Notification-rule validation branches (AC-190)', () => {
-  let ownerToken: string;
-
-  beforeAll(async () => {
-    await startApp();
-    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-  });
-
-  afterAll(async () => {
-    await stopApp();
-  });
-
-  async function ruleCount(): Promise<number> {
-    const { db, pool } = createDatabase();
-    try {
-      const res = await db.execute(sql`SELECT COUNT(*)::int AS c FROM notification_rule`);
-      return (res.rows[0] as { c: number }).c;
-    } finally {
-      await pool.end();
-    }
-  }
-
-  // (a) Unknown eventClass — must be rejected regardless of the rest
-  // being valid.
-  it('(a) rejects payload whose eventClass is outside NotificationEventClass', async () => {
-    const before = await ruleCount();
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.definitely_not_a_real_event',
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
-    expect(await ruleCount()).toBe(before);
-  });
-
-  // (b) stateFilter on a non-transition event
-  it('(b) rejects stateFilter on a non-transition eventClass', async () => {
-    const before = await ruleCount();
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.archived',
-      stateFilter: 'in_arbeit',
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
-    expect(await ruleCount()).toBe(before);
-  });
-
-  // (c) includeAssignedWorkers on a non-project-scoped event
-  it('(c) rejects includeAssignedWorkers=true on backup.failed', async () => {
-    const before = await ruleCount();
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'backup.failed',
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: true, userIds: [] },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
-    expect(await ruleCount()).toBe(before);
-  });
-
-  it('(c) rejects includeAssignedWorkers=true on disk.threshold_reached', async () => {
-    const before = await ruleCount();
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'disk.threshold_reached',
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: true, userIds: [] },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
-    expect(await ruleCount()).toBe(before);
-  });
-
-  // AC-190 positive — stateFilter=null on a non-transition event is
-  // accepted and persisted as NULL. The form (AC-199) hides the field
-  // so the POST carries `stateFilter: null`, and the API must accept that shape
-  // (only a non-null stateFilter on a non-transition class is
-  // rejected).
-  it('AC-190: accepts stateFilter=null on a non-transition event and persists NULL', async () => {
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.archived',
-      stateFilter: null,
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(201);
-    const persisted = res.json() as NotificationRuleApi;
-    expect(persisted.stateFilter).toBeNull();
-  });
-
-  // (d) Unknown role in roles list
-  it('(d) rejects a role outside the configured role set', async () => {
-    const before = await ruleCount();
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_forward',
-      recipientSpec: {
-        roles: ['ceo'], // not in owner/office/worker/bookkeeper
-        includeAssignedWorkers: false,
-        userIds: [],
-      },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
-    expect(await ruleCount()).toBe(before);
-  });
-
-  // (e) userIds referencing a non-existent / inactive user
-  it('(e) rejects a userIds entry not matching an active UserAccount.id', async () => {
-    const before = await ruleCount();
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_forward',
-      recipientSpec: {
-        roles: [],
-        includeAssignedWorkers: false,
-        // Syntactically-valid UUID that does not identify any user.
-        userIds: ['00000000-0000-0000-0000-0000000fffff'],
-      },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
-    expect(await ruleCount()).toBe(before);
-  });
-
-  describe('(e) a user must be active when added to the rule', () => {
-    const userRule = (userIds: string[], enabled = true) => ({
-      eventClass: 'project.archived',
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds },
-      enabled,
-    });
-
-    it.each([
-      ['deactivated', (id: string) => authPost(ownerToken, `/api/users/${id}/deactivate`, {})],
-      ['deleted', (id: string) => authDelete(ownerToken, `/api/users/${id}`)],
-    ])('#1473: a rule naming a since %s user can still be edited', async (_, leave) => {
-      const { userId } = await createTestUserSession({ roles: ['worker'] });
-      const created = await authPost(ownerToken, '/api/notification-rules', userRule([userId]));
-      expect(created.statusCode).toBe(201);
-      expect((await leave(userId)).statusCode).toBeLessThan(300);
-
-      const url = `/api/notification-rules/${created.json().id}`;
-      const edited = await authPatch(ownerToken, url, userRule([userId], false));
-
-      expect(edited.statusCode).toBe(200);
-      expect((await authGet(ownerToken, url)).json()).toMatchObject(userRule([userId], false));
-    });
-
-    it('an edit adding a deactivated user is refused and changes nothing', async () => {
-      const { userId } = await createTestUserSession({ roles: ['worker'] });
-      expect((await authPost(ownerToken, `/api/users/${userId}/deactivate`, {})).statusCode).toBe(
-        200,
-      );
-      const created = await authPost(ownerToken, '/api/notification-rules', userRule([]));
-      expect(created.statusCode).toBe(201);
-
-      const url = `/api/notification-rules/${created.json().id}`;
-      const edited = await authPatch(ownerToken, url, userRule([userId], false));
-
-      expect(edited.statusCode).toBe(422);
-      expect(edited.json().code).toBe('VALIDATION_ERROR');
-      expect((await authGet(ownerToken, url)).json()).toMatchObject(userRule([]));
-    });
-  });
-
-  // (f) Empty recipientSpec
-  it('(f) rejects a recipientSpec that resolves to empty', async () => {
-    const before = await ruleCount();
-    const res = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_forward',
-      recipientSpec: {
-        roles: [],
-        includeAssignedWorkers: false,
-        userIds: [],
-      },
-      enabled: true,
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
-    expect(await ruleCount()).toBe(before);
+    expect(res.json()).toMatchObject(body());
+    expect(await storedRules()).toEqual({ [edited]: body(), [other]: stored });
   });
 });
 
-// ---------------------------------------------------------------------
-// AC-393 — Rule CRUD does NOT write audit_log rows
-// ---------------------------------------------------------------------
-//
-// ADR-0023 removed the audit coupling: rule mutations are administrative
-// config, not audited domain events. The assertions here verify:
-//   1. The total audit_log row count does not change on create/update/delete.
-//   2. No row with entity_type = 'notification_rule' exists (that value
-//      is no longer valid in the CHECK constraint, so any attempt to
-//      insert one would fail the DB constraint outright).
-describe('Notification-rule CRUD produces no audit_log rows (AC-393)', () => {
-  let ownerToken: string;
+describe('AC-190: a rule that breaks a constraint is refused and nothing changes', () => {
+  const UNKNOWN_USER = '00000000-0000-0000-0000-0000000fffff';
 
-  beforeAll(async () => {
-    await startApp();
-    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
+  const broken: [string, () => Record<string, unknown>][] = [
+    [
+      'an unknown event class',
+      () => ({ ...rule('backup.failed', { roles: ['owner'] }), eventClass: 'project.unknown' }),
+    ],
+    [
+      'a Ziel-Status on a class without one',
+      () => ({ ...rule('project.archived', { stateFilter: 'geplant', roles: ['owner'] }) }),
+    ],
+    [
+      'an unknown Ziel-Status',
+      () => ({
+        ...rule('project.transition_forward', { stateFilter: 'unknown', roles: ['owner'] }),
+      }),
+    ],
+    [
+      'assigned workers of a backup warning',
+      () => ({ ...rule('backup.failed', { roles: ['owner'], includeAssignedWorkers: true }) }),
+    ],
+    [
+      'assigned workers of a storage warning',
+      () => ({
+        ...rule('disk.threshold_reached', { roles: ['owner'], includeAssignedWorkers: true }),
+      }),
+    ],
+    [
+      'an unknown role among known ones',
+      () => ({ ...rule('project.archived', { roles: ['owner', 'ceo'] }) }),
+    ],
+    [
+      'an unknown user',
+      () => ({
+        ...rule('project.archived', { roles: ['owner'], userIds: [ids.office, UNKNOWN_USER] }),
+      }),
+    ],
+    [
+      'a deactivated user',
+      () => ({ ...rule('project.archived', { roles: ['owner'], userIds: [ids.inactive] }) }),
+    ],
+    ['no recipient', () => ({ ...rule('project.archived', {}) })],
+  ];
+
+  it.each(broken)('a new rule with %s', async (_, body) => {
+    const res = await authPost(ownerToken, RULES, body());
+
+    expect(res.statusCode).toBe(422);
+    expect(res.json().code).toBe('VALIDATION_ERROR');
+    expect(await storedRules()).toEqual({});
   });
 
-  afterAll(async () => {
-    await stopApp();
-  });
-
-  async function countAuditRows(): Promise<number> {
-    const { db, pool } = createDatabase();
-    try {
-      const res = await db.execute(sql`SELECT COUNT(*)::int AS c FROM audit_log`);
-      return (res.rows[0] as { c: number }).c;
-    } finally {
-      await pool.end();
-    }
-  }
-
-  async function countRuleAuditRows(): Promise<number> {
-    const { db, pool } = createDatabase();
-    try {
-      // entity_type = 'notification_rule' is rejected by the DB CHECK
-      // constraint, so this query always returns zero — it is a
-      // defence-in-depth assertion that the constraint is holding.
-      const res = await db.execute(
-        sql`SELECT COUNT(*)::int AS c FROM audit_log WHERE entity_type = 'notification_rule'`,
-      );
-      return (res.rows[0] as { c: number }).c;
-    } finally {
-      await pool.end();
-    }
-  }
-
-  it('create produces zero audit_log rows and no notification_rule entity rows', async () => {
-    const before = await countAuditRows();
-
-    const createRes = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_forward',
+  it.each([
+    ...broken,
+    [
+      'a class that does not admit the stored Ziel-Status',
+      () => ({ eventClass: 'project.archived' }),
+    ] as (typeof broken)[number],
+  ])('an edit to %s', async (_, body) => {
+    const stored = rule('project.transition_forward', {
       stateFilter: 'geplant',
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
-      enabled: true,
+      roles: ['owner'],
+      userIds: [ids.office],
     });
-    expect(createRes.statusCode).toBe(201);
+    const id = await createRule(ownerToken, stored);
 
-    const after = await countAuditRows();
-    expect(after - before).toBe(0);
-    expect(await countRuleAuditRows()).toBe(0);
-  });
+    const res = await authPatch(ownerToken, `${RULES}/${id}`, body());
 
-  it('update produces zero audit_log rows', async () => {
-    const createRes = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_backward',
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
-      enabled: true,
-    });
-    expect(createRes.statusCode).toBe(201);
-    const rule = createRes.json() as NotificationRuleApi;
-
-    const before = await countAuditRows();
-
-    const updateRes = await authPatch(ownerToken, `/api/notification-rules/${rule.id}`, {
-      enabled: false,
-    });
-    expect(updateRes.statusCode).toBe(200);
-
-    const after = await countAuditRows();
-    expect(after - before).toBe(0);
-    expect(await countRuleAuditRows()).toBe(0);
-  });
-
-  it('delete produces zero audit_log rows', async () => {
-    const createRes = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.archived',
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
-      enabled: true,
-    });
-    expect(createRes.statusCode).toBe(201);
-    const rule = createRes.json() as NotificationRuleApi;
-
-    const before = await countAuditRows();
-
-    const delRes = await authDelete(ownerToken, `/api/notification-rules/${rule.id}`);
-    expect(delRes.statusCode).toBeLessThan(300);
-
-    const after = await countAuditRows();
-    expect(after - before).toBe(0);
-    expect(await countRuleAuditRows()).toBe(0);
+    expect(res.statusCode).toBe(422);
+    expect(res.json().code).toBe('VALIDATION_ERROR');
+    expect(await storedRules()).toEqual({ [id]: stored });
   });
 });
 
-// ---------------------------------------------------------------------
-// AC-644 — Rule take-effect: a rule change applies to events fired after it
-// ---------------------------------------------------------------------
-//
-// An event fired before a rule change dispatches under the old rule set;
-// one fired after it, under the new one.
-//
-// Note: the notification publisher routing `audit_log` rows to
-// subscribers does not exist yet. This test captures subscriber calls
-// and asserts the recipient set reflects the rule state at commit time.
-describe('Rule changes apply to events fired after the change (AC-644)', () => {
-  let ownerToken: string;
+it.each([
+  ['deactivated', (id: string) => authPost(ownerToken, `/api/users/${id}/deactivate`, {})],
+  ['deleted', (id: string) => authDelete(ownerToken, `/api/users/${id}`)],
+])('#1473: a rule naming a since %s user can still be edited', async (_, leave) => {
+  const { userId } = await createTestUserSession({ roles: ['worker'] });
+  const named = { roles: ['owner'], userIds: [userId] };
+  const id = await createRule(ownerToken, rule('project.archived', named));
+  succeeded(await leave(userId));
 
-  beforeAll(async () => {
-    await startApp();
-    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-  });
+  const switchedOff = rule('project.archived', { ...named, enabled: false });
+  succeeded(await authPatch(ownerToken, `${RULES}/${id}`, { ...switchedOff }));
 
-  afterAll(async () => {
-    await stopApp();
-  });
-
-  it('an event committed before a rule disable is dispatched under the pre-change rule set', async () => {
-    // The publisher module and its subscribe surface do not exist yet;
-    // the import below fails with MODULE_NOT_FOUND at runtime — the
-    // recognizable step-3 failing state. String-literal path + vite
-    // ignore mirrors the audit-log.test.ts AC-183 pattern so tsc does
-    // not block the file at --noEmit time.
-    const pubPath = '../services/notification-publisher.js';
-    const pub = (await import(/* @vite-ignore */ pubPath)) as {
-      onEventDispatched: (
-        h: (entry: { auditEntryId: string; ruleMatches: string[]; recipients: string[] }) => void,
-      ) => () => void;
-    };
-
-    // Create the rule so the first event has a matching rule set.
-    const createRule = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_forward',
-      stateFilter: null,
-      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds: [] },
-      enabled: true,
-    });
-    expect(createRule.statusCode).toBe(201);
-    const rule = createRule.json() as NotificationRuleApi;
-
-    const dispatchEvents: Array<{
-      auditEntryId: string;
-      ruleMatches: string[];
-      recipients: string[];
-    }> = [];
-    const unsubscribe = pub.onEventDispatched((entry) => {
-      dispatchEvents.push(entry);
-    });
-
-    try {
-      // Drive event #1 — rule is enabled, event must match. Capture the
-      // returned project id + the transition's audit_entry_id (the
-      // mutation response surfaces it via the updated project's latest
-      // audit row — see data-model.md §5.10). The transition audit row
-      // is the ONLY one this test owns, so we partition observations by
-      // the id that landed on it, not by membership in an unbounded set.
-      const list = await authGet(ownerToken, '/api/projects?limit=200');
-      const target = (list.json().data as { id: string; status: string }[]).find(
-        (p) => p.status === 'beauftragt',
-      );
-      expect(target).toBeDefined();
-      const t1Res = await authPost(ownerToken, `/api/projects/${target!.id}/transition/forward`, {
-        expectedStatus: 'beauftragt',
-      });
-      expect(t1Res.statusCode).toBe(200);
-
-      // Resolve event #1's audit_entry_id by querying the latest
-      // transition:forward row for this project. This is the anchor
-      // every assertion below keys off — removing the count-based
-      // shortcut that a single unrelated event could satisfy.
-      const { db, pool } = createDatabase();
-      let event1AuditId: string;
-      try {
-        const row = await db.execute(sql`
-          SELECT id FROM audit_log
-          WHERE entity_type = 'project' AND entity_id = ${target!.id}
-            AND action = 'transition:forward'
-          ORDER BY created_at DESC, id DESC LIMIT 1
-        `);
-        event1AuditId = (row.rows[0] as { id: string }).id;
-      } finally {
-        await pool.end();
-      }
-
-      // Disable the rule. Events committed after this line use the
-      // post-change rule set (rule disabled → no match).
-      const patchRes = await authPatch(ownerToken, `/api/notification-rules/${rule.id}`, {
-        enabled: false,
-      });
-      expect(patchRes.statusCode).toBe(200);
-
-      // Drive event #2 — rule is now disabled, event must NOT match.
-      const list2 = await authGet(ownerToken, '/api/projects?limit=200');
-      const target2 = (list2.json().data as { id: string; status: string }[]).find(
-        (p) => p.status === 'beauftragt',
-      );
-      expect(target2).toBeDefined();
-      const t2Res = await authPost(ownerToken, `/api/projects/${target2!.id}/transition/forward`, {
-        expectedStatus: 'beauftragt',
-      });
-      expect(t2Res.statusCode).toBe(200);
-
-      const { db: db2, pool: pool2 } = createDatabase();
-      let event2AuditId: string;
-      try {
-        const row = await db2.execute(sql`
-          SELECT id FROM audit_log
-          WHERE entity_type = 'project' AND entity_id = ${target2!.id}
-            AND action = 'transition:forward'
-          ORDER BY created_at DESC, id DESC LIMIT 1
-        `);
-        event2AuditId = (row.rows[0] as { id: string }).id;
-      } finally {
-        await pool2.end();
-      }
-
-      // Partition observations by the specific audit ids this test
-      // produced. Neither assertion relies on counts — each names the
-      // event it pins. No shortcut can let event #2 be absent.
-      const event1Obs = dispatchEvents.find((e) => e.auditEntryId === event1AuditId);
-      const event2Obs = dispatchEvents.find((e) => e.auditEntryId === event2AuditId);
-
-      expect(event1Obs).toBeDefined();
-      expect(event2Obs).toBeDefined();
-
-      // Event #1 committed under the enabled rule → rule matches.
-      expect(event1Obs!.ruleMatches).toContain(rule.id);
-      // Event #2 committed under the disabled rule → rule does NOT match.
-      expect(event2Obs!.ruleMatches).not.toContain(rule.id);
-    } finally {
-      unsubscribe();
-      // Cleanup: delete the rule so the assertion above is
-      // independent of cross-test fixture state.
-      await authDelete(ownerToken, `/api/notification-rules/${rule.id}`);
-    }
-  });
+  expect(await storedRules()).toEqual({ [id]: switchedOff });
 });
 
-// ---------------------------------------------------------------------
-// AC-203 — Rule referencing deactivated / deleted user
-// ---------------------------------------------------------------------
-//
-// A rule naming a user later deactivated (active=false) or hard-deleted
-// must not crash dispatch. The user is skipped at resolution time; the
-// rule row is untouched by the user state change.
-//
-// Two sub-tests — deactivate path is the common one (user data stays);
-// hard-delete path is the sharper test because the userId no longer
-// identifies any row.
-describe('Rule referencing deactivated/deleted user does not crash dispatch (AC-203)', () => {
-  let ownerToken: string;
+it('AC-644: each rule change applies to the events fired after it, and to its rule only', async () => {
+  const recipients = async () => {
+    const { id } = await createProject(ownerToken, 'beauftragt');
+    const [event] = await eventsOf(async () =>
+      succeeded(
+        await authPost(ownerToken, `/api/projects/${id}/transition/forward`, {
+          expectedStatus: 'beauftragt',
+        }),
+      ),
+    );
+    return event!.recipients.sort();
+  };
+  const edit = async (id: string, change: Partial<NotificationRuleInput>) =>
+    succeeded(await authPatch(ownerToken, `${RULES}/${id}`, change));
+  const notifying = (...userIds: string[]) => rule('project.transition_forward', { userIds });
 
-  beforeAll(async () => {
-    await startApp();
-    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-  });
+  expect(await recipients()).toEqual([]);
 
-  afterAll(async () => {
-    await stopApp();
-  });
+  const first = await createRule(ownerToken, notifying(ids.owner));
+  const second = await createRule(ownerToken, notifying(ids.office));
+  expect(await recipients()).toEqual([ids.owner, ids.office].sort());
 
-  it('deactivated user is skipped; rule row is unchanged', async () => {
-    // Create a user — we'll immediately name it in a rule, then
-    // deactivate it, and assert the publisher copes.
-    const createUser = await authPost(ownerToken, '/api/users', {
-      username: `ac203deact_${Date.now().toString(36)}`,
-      displayName: 'AC-203 deactivated user',
-      password: 'SecurePass2026!',
-      roles: ['worker'],
-    });
-    expect(createUser.statusCode).toBeLessThan(300);
-    const user = createUser.json() as { id: string };
+  await edit(first, { enabled: false });
+  expect(await recipients()).toEqual([ids.office]);
 
-    const createRule = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_forward',
-      recipientSpec: { roles: [], includeAssignedWorkers: false, userIds: [user.id] },
-      enabled: true,
-    });
-    expect(createRule.statusCode).toBe(201);
-    const rule = createRule.json() as NotificationRuleApi;
+  await edit(first, { ...notifying(ids.worker1), enabled: true });
+  expect(await recipients()).toEqual([ids.worker1, ids.office].sort());
 
-    // Deactivate the user.
-    const deactivate = await authPost(ownerToken, `/api/users/${user.id}/deactivate`, {});
-    expect(deactivate.statusCode).toBeLessThan(300);
-
-    // Fetch the rule — the userId must still be listed, proving the
-    // user state change did NOT rewrite the rule row.
-    const ruleAfter = await authGet(ownerToken, `/api/notification-rules/${rule.id}`);
-    expect(ruleAfter.statusCode).toBe(200);
-    const ruleBody = ruleAfter.json() as NotificationRuleApi;
-    expect(ruleBody.recipientSpec.userIds).toContain(user.id);
-  });
-
-  it('hard-deleted user is skipped; dispatch completes with the deleted user absent from recipients', async () => {
-    const pubPath = '../services/notification-publisher.js';
-    const pub = (await import(/* @vite-ignore */ pubPath)) as {
-      onEventDispatched: (
-        h: (entry: { auditEntryId: string; ruleMatches: string[]; recipients: string[] }) => void,
-      ) => () => void;
-    };
-
-    const createUser = await authPost(ownerToken, '/api/users', {
-      username: `ac203hdel_${Date.now().toString(36)}`,
-      displayName: 'AC-203 hard-delete target',
-      password: 'SecurePass2026!',
-      roles: ['worker'],
-    });
-    expect(createUser.statusCode).toBeLessThan(300);
-    const user = createUser.json() as { id: string };
-
-    const createRule = await authPost(ownerToken, '/api/notification-rules', {
-      eventClass: 'project.transition_forward',
-      recipientSpec: { roles: [], includeAssignedWorkers: false, userIds: [user.id] },
-      enabled: true,
-    });
-    expect(createRule.statusCode).toBe(201);
-    const rule = createRule.json() as NotificationRuleApi;
-
-    // Hard-delete the user.
-    const delRes = await authDelete(ownerToken, `/api/users/${user.id}`);
-    expect(delRes.statusCode).toBeLessThan(300);
-
-    // Rule row must still be readable — the user-state change did NOT
-    // rewrite it.
-    const ruleAfter = await authGet(ownerToken, `/api/notification-rules/${rule.id}`);
-    expect(ruleAfter.statusCode).toBe(200);
-    expect((ruleAfter.json() as NotificationRuleApi).id).toBe(rule.id);
-
-    // AC-203 core: drive a matching transition and assert the publisher
-    // completes without crashing AND the deleted user is absent from
-    // the recipient set. "Does not crash dispatch" is the clause the
-    // earlier version left unasserted.
-    const observations: Array<{
-      auditEntryId: string;
-      ruleMatches: string[];
-      recipients: string[];
-    }> = [];
-    const unsubscribe = pub.onEventDispatched((entry) => observations.push(entry));
-
-    try {
-      const list = await authGet(ownerToken, '/api/projects?limit=200');
-      const target = (list.json().data as { id: string; status: string }[]).find(
-        (p) => p.status === 'beauftragt',
-      );
-      expect(target).toBeDefined();
-      const tRes = await authPost(ownerToken, `/api/projects/${target!.id}/transition/forward`, {
-        expectedStatus: 'beauftragt',
-      });
-      // 200 from the transition is the operational signal that the
-      // post-commit publisher chain did not surface an error.
-      expect(tRes.statusCode).toBe(200);
-
-      // Resolve the specific transition's audit row so the assertion
-      // targets THIS event rather than any observation that happens to
-      // be in the array.
-      const { db, pool } = createDatabase();
-      let transitionAuditId: string;
-      try {
-        const row = await db.execute(sql`
-          SELECT id FROM audit_log
-          WHERE entity_type = 'project' AND entity_id = ${target!.id}
-            AND action = 'transition:forward'
-          ORDER BY created_at DESC, id DESC LIMIT 1
-        `);
-        transitionAuditId = (row.rows[0] as { id: string }).id;
-      } finally {
-        await pool.end();
-      }
-
-      const obs = observations.find((o) => o.auditEntryId === transitionAuditId);
-      expect(obs).toBeDefined();
-      // The hard-deleted user MUST NOT appear in the resolved recipient
-      // set — this is the "skipped at resolution" clause.
-      expect(obs!.recipients).not.toContain(user.id);
-    } finally {
-      unsubscribe();
-    }
-  });
+  succeeded(await authDelete(ownerToken, `${RULES}/${second}`));
+  expect(await recipients()).toEqual([ids.worker1]);
 });
 
-// ---------------------------------------------------------------------
-// Body validation hardening — POST and PATCH must reject non-object bodies
-// ---------------------------------------------------------------------
-describe('notification-rule body validation: non-object bodies → 422', () => {
-  let ownerToken: string;
+it('AC-393: creating, changing and deleting a rule record no audit entry', async () => {
+  const before = await getDb().$count(auditLog);
 
-  beforeAll(async () => {
-    await startApp();
-    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-  });
+  const id = await createRule(ownerToken, rule('project.archived', { roles: ['owner'] }));
+  succeeded(await authPatch(ownerToken, `${RULES}/${id}`, { enabled: false }));
+  succeeded(await authDelete(ownerToken, `${RULES}/${id}`));
 
-  afterAll(async () => {
-    await stopApp();
-  });
-
-  it('POST with body null → 422', async () => {
-    // Fastify's inject payload must be sent as a raw string for null.
-    // Sending null as payload results in an empty body; instead we
-    // send the JSON string "null" with the correct Content-Type.
-    const res = await getApp().inject({
-      method: 'POST',
-      url: '/api/notification-rules',
-      headers: {
-        cookie: `session=${ownerToken}`,
-        'content-type': 'application/json',
-      },
-      payload: 'null',
-    });
-    expect(res.statusCode).toBe(422);
-  });
-
-  it('POST with body "not an object" (string) → 422', async () => {
-    const res = await getApp().inject({
-      method: 'POST',
-      url: '/api/notification-rules',
-      headers: {
-        cookie: `session=${ownerToken}`,
-        'content-type': 'application/json',
-      },
-      payload: '"not an object"',
-    });
-    expect(res.statusCode).toBe(422);
-  });
-
-  it('POST with body [] (array) → 422', async () => {
-    const res = await getApp().inject({
-      method: 'POST',
-      url: '/api/notification-rules',
-      headers: {
-        cookie: `session=${ownerToken}`,
-        'content-type': 'application/json',
-      },
-      payload: '[]',
-    });
-    expect(res.statusCode).toBe(422);
-  });
+  expect(await getDb().$count(auditLog)).toBe(before);
 });

@@ -297,6 +297,19 @@ describe('threshold monitor — storage condition', () => {
     });
   });
 
+  it.each([
+    [84.4, 84],
+    [84.6, 85],
+  ])('AC-651: reports %s %% as %s', async (filled, percent) => {
+    getGlobalUsage.mockResolvedValue(usage(filled * GB));
+    const publish = vi.fn().mockResolvedValue(undefined);
+    await run({ publish, quotaBytes: 100 * GB });
+    expect(publish).toHaveBeenCalledWith({
+      eventClass: 'disk.threshold_reached',
+      payload: expect.objectContaining({ percent }),
+    });
+  });
+
   it('AC-667: counts hidden ciphertext — those bytes still occupy the bucket', async () => {
     // 60 ready + 25 hidden = 85% of the cap. Counting ready alone would
     // read 60% and stay silent while the bucket is nearly full.

@@ -111,7 +111,7 @@ A view the caller may not access is absent from navigation ([AC-75](../verificat
 The user menu, opened from the header, offers:
 
 - "Darstellung" — the theme selector: "Hell" (`light`), "Dunkel" (`dark`), "Systemstandard" (`system`) ([verification.md §15.19](../verification.md#1519-theming)).
-- "Push-Benachrichtigungen" — for this device ([verification.md §15.24](../verification.md#1524-notifications)): `Push-Benachrichtigungen aktivieren` while the device is not registered for the user and the browser does not block push; `Gerät abmelden` while it is; the `Stummschalten` toggle. A hint takes the place of `Push-Benachrichtigungen aktivieren` when the browser blocks push, and of the whole group when it lacks push; after activation, a hint names a failure, e.g. no push keys configured on the server.
+- "Push-Benachrichtigungen" — for this device ([verification.md §15.24](../verification.md#1524-notifications)): `Push-Benachrichtigungen aktivieren` or `Gerät abmelden` ([AC-861](../verification.md#1524-notifications)); the `Stummschalten` toggle. A hint takes the place of `Push-Benachrichtigungen aktivieren` when the browser blocks push, and of the whole group when it lacks push.
 - "Passwort ändern" — opens a password change form (current password, new password, confirmation)
 - "Abmelden" — logs out and returns to the login screen
 

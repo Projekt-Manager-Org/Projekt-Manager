@@ -89,7 +89,7 @@ function countStorageUsageChanged(conn: SubscribedFake): number {
   return matches ? matches.length : 0;
 }
 
-/** Notification publisher observation surface — see `notification-publisher.test.ts`. */
+/** Notification publisher observation surface. */
 interface DispatchObservation {
   auditEntryId: string;
   recipients: string[];

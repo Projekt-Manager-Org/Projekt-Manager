@@ -255,8 +255,7 @@ export const STRINGS = {
 
   /**
    * Push-notifications group in the user menu (spec ui/index.md §8.7.2,
-   * verification.md §15.24). Labels pinned by the spec and the e2e contract
-   * in e2e/push-permission.spec.ts.
+   * verification.md §15.24). Labels pinned by the spec.
    *
    * The permission-denied copy intentionally does NOT offer an in-app
    * remediation — a denied browser permission is near-irreversible and

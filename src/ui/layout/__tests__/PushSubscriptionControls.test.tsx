@@ -1,254 +1,250 @@
 /**
- * PushSubscriptionControls — component test for AC-201's activation
- * clause ("the prompt is raised only on user activation of
- * `Push-Benachrichtigungen aktivieren`"). The first clause ("no
- * auto-request on page load") is covered by `e2e/push-permission.spec.ts`.
- *
- * The second clause — "activation triggers exactly one prompt" — has
- * its failure in this component's click handler, and cannot be E2E'd
- * under our default headless Chromium:
- *
- *   - Headless Chromium pins `Notification.permission === 'denied'`
- *     regardless of `context.clearPermissions()` /
- *     `context.grantPermissions(['notifications'])`. Empirically
- *     verified: the three-step grant/clear cycle leaves permission
- *     at `'denied'` in headless, while headed resolves to `'default'`.
- *   - The UI gates the opt-in button on `permission !== 'denied'`
- *     (`PushSubscriptionControls.tsx`), so the affordance never
- *     renders in headless → no button to click → no prompt to
- *     observe.
- *
- * Prior e2e workaround used `Object.defineProperty(window.Notification,
- * 'permission', { get: () => 'default' })` to force the button to
- * render. That shipped a fake-pass: a regression where the click
- * handler calls `requestPermission()` zero or two times would still
- * have passed because the DOM override masks the real browser state.
- * The e2e does not exercise this clause (see its header); this
- * component test is the real regression gate for the "exactly one
- * prompt per click" contract.
- *
- * Options evaluated before writing this file:
- *   1. `headless: false` + `xvfb-run` in CI — correct but adds CI
- *      plumbing to every run. Reserved as escalation if this unit
- *      test starts missing real bugs.
- *   2. Drop / re-scope the AC — rejected; "exactly one prompt" is a
- *      deliberate UX safety (double-prompt bug would annoy users and
- *      conflict with AC-201's rationale that every prompt is a
- *      deliberate user action).
- *   3. This component test (chosen) — covers the regression surface
- *      (handler wiring, busy-gate against double-click).
- *
- * The opt-in affordance's failure surface lives in
- * `e2e/push-opt-in-failure.spec.ts` (AC-653), the mute toggle in
- * `e2e/push-permission.spec.ts`. This file covers the browser-API call
- * contract, and a refused mute (AC-754).
+ * The push controls of the user menu (verification.md §15.24), with the real
+ * push client and auth store; the browser's push side and `fetch` are stubbed.
  */
+
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
-import { authApi, type AuthUser } from '@/api/client';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { AuthUser } from '@/api/client';
+import { useAuthStore } from '@/state/authStore';
+import { stubPushBrowser, THIS_DEVICE } from '@/test/pushBrowserStub';
+import { PushSubscriptionControls } from '../PushSubscriptionControls';
 
-const { useAuthStore } = await import('@/state/authStore');
-const { PushSubscriptionControls } = await import('@/ui/layout/PushSubscriptionControls');
+const REFUSED = 'Vom Server abgelehnt.';
+const OTHER_DEVICE = 'https://push.test.example/other-device';
 
-function seedAuthUser(): void {
-  const user: AuthUser = {
-    id: 'u-1',
-    username: 'owner',
-    displayName: 'Test Owner',
-    roles: ['owner'],
-    email: null,
-    themePreference: 'system',
-    pushMuted: false,
-  };
+/** The server: the user's devices and mute, its push key, whether it refuses changes. */
+let server: { devices: string[]; key: string | null; refuses: boolean; pushMuted: boolean };
+let sent: { method: string; path: string; body: unknown }[];
+
+const USER = { id: 'u-1', username: 'owner', displayName: 'Owner', roles: ['owner'] };
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+function answer(method: string, url: URL, body: Record<string, unknown>): Response {
+  if (method === 'GET' && url.pathname === '/api/push/vapid-public-key') {
+    return json({ vapidPublicKey: server.key });
+  }
+  if (url.pathname === '/api/auth/login' || (method === 'GET' && url.pathname === '/api/auth/me')) {
+    return json({ user: { ...USER, pushMuted: server.pushMuted } });
+  }
+  sent.push({ method, path: url.pathname, body });
+  if (server.refuses) return json({ code: 'SERVER_ERROR', message: REFUSED }, 500);
+  switch (`${method} ${url.pathname}`) {
+    case 'POST /api/push-subscriptions':
+      server.devices.push(String(body.endpoint));
+      return json({}, 201);
+    case 'DELETE /api/push-subscriptions':
+      server.devices = server.devices.filter((d) => d !== url.searchParams.get('endpoint'));
+      return new Response(null, { status: 204 });
+    case 'PATCH /api/auth/me':
+      return json({ user: { ...useAuthStore.getState().authUser, ...body } });
+    default:
+      throw new Error(`unexpected request: ${method} ${url.pathname}`);
+  }
+}
+
+beforeEach(() => {
+  server = { devices: [], key: '-_8', refuses: false, pushMuted: false };
+  sent = [];
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) =>
+    answer(
+      init.method ?? 'GET',
+      new URL(input, window.location.origin),
+      init.body ? JSON.parse(String(init.body)) : {},
+    ),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function openMenu({ pushMuted = false } = {}): void {
+  cleanup();
   useAuthStore.setState({
-    authUser: user,
-    authError: null,
+    authUser: { ...USER, pushMuted } as AuthUser,
     sessionChecked: true,
   });
+  render(<PushSubscriptionControls />);
 }
 
-/**
- * Stub the three globals `isPushSupported()` checks plus the
- * `Notification` API surface. pushClient reads these synchronously, so
- * the stubs must land before the component mounts.
- *
- * Returns the spy on `Notification.requestPermission` so the test
- * asserts on the call count. Each test installs its own stub with the
- * permission state and permission-resolve semantics it needs — no
- * shared mutable state between tests.
- */
-function installPushEnvironment(
-  initialPermission: 'default' | 'granted' | 'denied',
-  requestPermissionImpl: () => Promise<NotificationPermission>,
-): { requestPermission: ReturnType<typeof vi.fn> } {
-  const requestPermission = vi.fn(requestPermissionImpl);
-  const NotificationStub = {
-    permission: initialPermission,
-    requestPermission,
-  };
-  // Notification must be both on `window` (the component reads
-  // `window.Notification.permission`) and in the global scope (the
-  // `'Notification' in window` feature check inside pushClient).
-  Object.defineProperty(window, 'Notification', {
-    configurable: true,
-    writable: true,
-    value: NotificationStub,
+const activate = () => screen.findByRole('button', { name: 'Push-Benachrichtigungen aktivieren' });
+const unregister = () => screen.findByRole('button', { name: 'Gerät abmelden' });
+/** Every button the group offers. */
+const offered = () => screen.queryAllByRole('button').map((button) => button.textContent);
+
+describe('registering the device', () => {
+  it('AC-674, AC-861: registers it with its keys, then offers Gerät abmelden, also after a reload', async () => {
+    const browser = stubPushBrowser();
+    openMenu();
+
+    await userEvent.click(await activate());
+
+    await unregister();
+    expect(offered()).toEqual(['Gerät abmelden']);
+    expect(browser.subscribe).toHaveBeenCalledWith({
+      // Chrome refuses a subscription for silent pushes.
+      userVisibleOnly: true,
+      applicationServerKey: new Uint8Array([0xfb, 0xff]).buffer,
+    });
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        path: '/api/push-subscriptions',
+        body: {
+          endpoint: THIS_DEVICE,
+          keys: { p256dh: '-_8', auth: 'AQ' },
+          userAgent: navigator.userAgent,
+        },
+      },
+    ]);
+
+    openMenu();
+    await unregister();
+    expect(offered()).toEqual(['Gerät abmelden']);
   });
-  // PushManager presence is the second feature check. A minimal stub
-  // suffices — the component never calls into it in the branches this
-  // test exercises (permission dismissed/denied exits before subscribe).
-  Object.defineProperty(window, 'PushManager', {
-    configurable: true,
-    writable: true,
-    value: function PushManagerStub() {},
-  });
-  // navigator.serviceWorker is the third feature check. Not called in
-  // the tested branches either, but must be present for isPushSupported
-  // to return true.
-  Object.defineProperty(navigator, 'serviceWorker', {
-    configurable: true,
-    writable: true,
-    value: {
-      register: vi.fn(),
-      getRegistration: vi.fn(async () => undefined),
+
+  it.each<[string, (browser: ReturnType<typeof stubPushBrowser>) => void, string]>([
+    [
+      'the browser refuses',
+      ({ subscribe }) => void subscribe.mockRejectedValue(new DOMException('', 'AbortError')),
+      'Anmeldung für Push-Benachrichtigungen fehlgeschlagen.',
+    ],
+    [
+      // Seen with Firefox on Android.
+      'the browser returns no subscription',
+      ({ subscribe }) => void subscribe.mockResolvedValue(null),
+      'Anmeldung für Push-Benachrichtigungen fehlgeschlagen.',
+    ],
+    [
+      'the server has no push key',
+      () => void (server.key = null),
+      'Push-Benachrichtigungen sind auf diesem Server nicht konfiguriert.',
+    ],
+    ['the server refuses', () => void (server.refuses = true), REFUSED],
+  ])(
+    'AC-755, AC-861: %s: names the failure and keeps offering aktivieren, also after a reload',
+    async (_, fail, message) => {
+      fail(stubPushBrowser());
+      openMenu();
+
+      await userEvent.click(await activate());
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      expect(offered()).toEqual(['Push-Benachrichtigungen aktivieren']);
+
+      openMenu();
+      await activate();
+      expect(offered()).toEqual(['Push-Benachrichtigungen aktivieren']);
     },
-  });
-  return { requestPermission };
-}
+  );
 
-function uninstallPushEnvironment(): void {
-  // @ts-expect-error — non-standard deletion on jsdom.
-  delete window.Notification;
-  // @ts-expect-error — non-standard deletion on jsdom.
-  delete window.PushManager;
-  // @ts-expect-error — navigator.serviceWorker is read-only in the DOM
-  // spec but configurable in jsdom per our defineProperty above.
-  delete navigator.serviceWorker;
-}
+  const BLOCKED = /für diese Webseite blockiert/;
 
-describe('PushSubscriptionControls', () => {
-  beforeEach(() => {
-    seedAuthUser();
+  it('AC-861: is not offered while the browser blocks push', async () => {
+    stubPushBrowser({ permission: 'denied' });
+    openMenu();
+
+    expect(screen.getByText(BLOCKED)).toBeInTheDocument();
+    expect(offered()).toEqual([]);
   });
 
-  afterEach(() => {
-    cleanup();
-    useAuthStore.setState({ authUser: null, authError: null, sessionChecked: false });
-    uninstallPushEnvironment();
-    vi.restoreAllMocks();
+  // An iPhone, unless the app is installed. jsdom has no push either.
+  it('AC-861: is not offered in a browser without push', () => {
+    openMenu();
+
+    expect(screen.getByText(/unterstützt keine Push/)).toBeInTheDocument();
+    expect(offered()).toEqual([]);
   });
 
-  it('AC-201: does not call Notification.requestPermission on mount', async () => {
-    const { requestPermission } = installPushEnvironment('default', async () => 'default');
+  it('AC-861: is no longer offered once the user blocks the prompt', async () => {
+    stubPushBrowser({ answer: 'denied' });
+    openMenu();
 
-    render(<PushSubscriptionControls />);
+    await userEvent.click(await activate());
 
-    // Drain the mount-effect's async getCurrentSubscription probe.
-    // Three microtask ticks are enough for the effect → .catch →
-    // setState chain to settle; a regression that auto-prompts on
-    // mount would be caught regardless of tick count.
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    expect(offered()).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+});
 
-    expect(requestPermission).not.toHaveBeenCalled();
+describe('unregistering the device', () => {
+  it('AC-675, AC-861: removes only its registration, then offers aktivieren', async () => {
+    const browser = stubPushBrowser({ permission: 'granted', subscribed: true });
+    server.devices = [THIS_DEVICE, OTHER_DEVICE];
+    openMenu();
+
+    await userEvent.click(await unregister());
+
+    await activate();
+    expect(offered()).toEqual(['Push-Benachrichtigungen aktivieren']);
+    expect(server.devices).toEqual([OTHER_DEVICE]);
+    expect(browser.isSubscribed()).toBe(false);
+    expect(browser.requestPermission).not.toHaveBeenCalled();
   });
 
-  it('AC-201: clicking the opt-in button triggers exactly one requestPermission call', async () => {
-    // Resolve to 'default' (dismissed) so subscribeToPush exits before
-    // touching the ServiceWorker registration path. We are asserting
-    // only on the browser-permission call, not the full subscribe
-    // round-trip — the latter is covered by the failure-path e2e spec.
-    const { requestPermission } = installPushEnvironment('default', async () => 'default');
+  // The same call signs the device off on sign-out: pushRegistrationOnAuth.test.ts.
+  it('AC-755, AC-655, AC-861: when the server fails, shows a message and still offers abmelden; the browser takes no more pushes', async () => {
+    const browser = stubPushBrowser({ permission: 'granted', subscribed: true });
+    server.refuses = true;
+    openMenu();
 
-    render(<PushSubscriptionControls />);
+    await userEvent.click(await unregister());
 
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    const button = screen.getByTestId('push-opt-in-button');
-
-    await act(async () => {
-      fireEvent.click(button);
-      // Drain microtasks so subscribeToPush's await
-      // `Notification.requestPermission` has resolved.
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(requestPermission).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/\S/);
+    expect(offered()).toEqual(['Gerät abmelden']);
+    expect(browser.isSubscribed()).toBe(false);
   });
+});
 
-  it('AC-201: a second click while busy does not trigger a second prompt', async () => {
-    // Hold the first requestPermission open so `busy` stays true.
-    // The assertion catches a regression where the busy-gate is
-    // removed or bypassed — the click would produce a second native
-    // prompt in a real browser.
-    let resolveFirst!: (value: NotificationPermission) => void;
-    const firstCall = new Promise<NotificationPermission>((resolve) => {
-      resolveFirst = resolve;
-    });
-    const { requestPermission } = installPushEnvironment('default', () => firstCall);
+describe('Stummschalten', () => {
+  const mute = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Stummschalten' });
 
-    render(<PushSubscriptionControls />);
+  const signIn = () => useAuthStore.getState().login('owner', 'secret');
+  const reload = () => useAuthStore.getState().checkSession();
 
-    await act(async () => {
-      await Promise.resolve();
-    });
+  it.each([
+    { stored: true, after: 'sign-in', start: signIn },
+    { stored: false, after: 'sign-in', start: signIn },
+    { stored: true, after: 'a reload', start: reload },
+    { stored: false, after: 'a reload', start: reload },
+  ])(
+    'AC-658: after $after shows the stored mute ($stored), and sets the other',
+    async ({ stored, start }) => {
+      const { requestPermission } = stubPushBrowser();
+      server.pushMuted = stored;
+      openMenu({ pushMuted: !stored });
+      await start();
+      await waitFor(() => expect(mute().checked).toBe(stored));
 
-    const button = screen.getByTestId('push-opt-in-button');
+      await userEvent.click(mute());
 
-    await act(async () => {
-      fireEvent.click(button);
-      await Promise.resolve();
-    });
+      expect(mute().checked).toBe(!stored);
+      await waitFor(() =>
+        expect(sent).toEqual([
+          { method: 'PATCH', path: '/api/auth/me', body: { pushMuted: !stored } },
+        ]),
+      );
+      expect(requestPermission).not.toHaveBeenCalled();
+    },
+  );
 
-    // Second click while the first prompt is still open.
-    await act(async () => {
-      fireEvent.click(button);
-      await Promise.resolve();
-    });
+  it('AC-754: a refused change shows the stored mute', async () => {
+    stubPushBrowser();
+    server.refuses = true;
+    openMenu({ pushMuted: false });
 
-    expect(requestPermission).toHaveBeenCalledTimes(1);
+    await userEvent.click(mute());
 
-    // Settle the hanging promise so the test runner doesn't hold it.
-    await act(async () => {
-      resolveFirst('default');
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-  });
-
-  it('AC-201: does not render the opt-in button when permission is already denied', async () => {
-    installPushEnvironment('denied', async () => 'denied');
-
-    render(<PushSubscriptionControls />);
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(screen.queryByTestId('push-opt-in-button')).toBeNull();
-    expect(screen.getByTestId('push-denied-hint')).toBeInTheDocument();
-  });
-
-  it('AC-754: a refused mute shows the stored setting', async () => {
-    installPushEnvironment('default', async () => 'default');
-    vi.spyOn(authApi, 'updateSelf').mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Fehler' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-    render(<PushSubscriptionControls />);
-    const mute = screen.getByRole('checkbox');
-
-    await act(async () => fireEvent.click(mute));
-
-    expect(authApi.updateSelf).toHaveBeenCalledWith({ pushMuted: true });
-    expect(mute).not.toBeChecked();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(mute()).not.toBeChecked());
   });
 });
