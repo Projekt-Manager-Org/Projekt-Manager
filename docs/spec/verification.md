@@ -382,6 +382,7 @@ Pushes:
 
 - **AC-645** `[crit]`: When an event fires, the system pushes it to every device its recipients registered, except where [AC-195](#1524-notifications) or [AC-321](#1524-notifications) rules it out.
 - **AC-646** `[crit]`: Under standard circumstances — every push service answering — the system sends an event's pushes within 5 seconds of the event firing ([kickoff](../project/kickoff.md): delivered instantaneously).
+- **AC-859** `[crit]`: If a device is offline when an event is pushed to it, the system keeps the push for it for 2 hours, then drops it.
 - **AC-195** `[crit]`: While a user has push muted, the system pushes nothing to their devices; the devices stay registered, and the user stays a recipient ([AC-192](#1524-notifications)).
 - **AC-321** `[crit]`: The system pushes no event to the user who caused it; that user stays a recipient ([AC-192](#1524-notifications)).
 - **AC-647** `[crit]`: If pushing to one device fails, the system still pushes to the other devices.

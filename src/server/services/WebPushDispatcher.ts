@@ -28,14 +28,14 @@ import type {
 } from './PushDispatcher.js';
 import { formatErrorChain } from '../format-error-chain.js';
 
+/** How long the push service holds a push for an offline device (AC-859). */
+const PUSH_TTL_SECONDS = 2 * 60 * 60;
+
 /**
- * TTL in seconds the push service retains the message while the device
- * is offline. 60 s matches the "instant delivery under standard
- * conditions" clause from kickoff §Done when #64 — notifications that
- * cannot reach the device promptly are dropped rather than queued for
- * hours.
+ * At the default urgency, Android may hold a push until the phone wakes
+ * (Doze); a high one is delivered at once.
  */
-const PUSH_TTL_SECONDS = 60;
+const PUSH_URGENCY = 'high';
 
 /**
  * Limit for the POST to the push service: on a silent socket (passed to
@@ -89,6 +89,7 @@ export class WebPushDispatcher implements PushDispatcher {
     try {
       const answer = webpush.sendNotification(subscription, JSON.stringify(payload), {
         TTL: PUSH_TTL_SECONDS,
+        urgency: PUSH_URGENCY,
         timeout: PUSH_TIMEOUT_MS,
         // Re-assert vapidDetails per-call so concurrent dispatchers
         // (test harness) cannot race on the module-level state.

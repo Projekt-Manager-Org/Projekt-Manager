@@ -176,7 +176,31 @@ describe('WebPushDispatcher', () => {
     });
   });
 
-  it('JSON-serializes the payload and forwards TTL + timeout options', async () => {
+  it('AC-859: the push service holds a push for an offline device for 2 hours', async () => {
+    mockSendNotification.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+
+    await new WebPushDispatcher({
+      publicKey: 'pub',
+      privateKey: 'priv',
+      subject: 'mailto:admin@example.test',
+    }).send(target, payload);
+
+    expect(mockSendNotification.mock.lastCall![2]).toMatchObject({ TTL: 7200 });
+  });
+
+  it('#1471: a push is urgent, so that a sleeping phone gets it at once', async () => {
+    mockSendNotification.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+
+    await new WebPushDispatcher({
+      publicKey: 'pub',
+      privateKey: 'priv',
+      subject: 'mailto:admin@example.test',
+    }).send(target, payload);
+
+    expect(mockSendNotification.mock.lastCall![2]).toMatchObject({ urgency: 'high' });
+  });
+
+  it('JSON-serializes the payload and forwards the timeout option', async () => {
     mockSendNotification.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
 
     const dispatcher = new WebPushDispatcher({
@@ -196,7 +220,6 @@ describe('WebPushDispatcher', () => {
     expect(payloadArg).toBe(JSON.stringify(payload));
     expect(optsArg).toEqual(
       expect.objectContaining({
-        TTL: expect.any(Number),
         timeout: expect.any(Number),
         vapidDetails: expect.objectContaining({
           subject: 'mailto:admin@example.test',
