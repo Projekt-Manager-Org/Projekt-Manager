@@ -707,8 +707,8 @@ jobs:
 
       # Static check (S-ACTR, S-TRAC): every AC is cited by a test or
       # listed in docs/testing/verification-exceptions.md, and every AC
-      # citation in the tree resolves to a defined, non-retired AC. AC
-      # and test volume match scripts/traceability-baseline.txt (#1153).
+      # citation in the tree resolves to a defined, non-retired AC. The
+      # counts match scripts/traceability-baseline.txt (#1153).
       - name: AC traceability check
         run: bash scripts/check-traceability.sh
 
