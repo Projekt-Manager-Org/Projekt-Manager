@@ -697,7 +697,7 @@ describe('every project mutation emits project_changed once, post-commit', () =>
 
   // -------------------------------------------------------------------
   // UserService — project reads carry each assigned worker's display
-  // name, and a deleted user's assignments cascade away (AC-559).
+  // name, and deleting a user ends their assignments (AC-559).
   // -------------------------------------------------------------------
   describe('#979: UserService emits exactly one event when an assigned worker changes', () => {
     it('a subscribed connection observes one project_changed event after renaming an assigned worker', async () => {

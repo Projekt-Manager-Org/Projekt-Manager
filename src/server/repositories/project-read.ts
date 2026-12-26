@@ -3,7 +3,12 @@
  */
 
 import { eq, count, inArray, and, ilike, or, isNull, desc, sql, type SQL } from 'drizzle-orm';
-import type { Database, MutatingDatabase, TransactionalDatabase } from '../db/connection.js';
+import type {
+  Database,
+  MutatingDatabase,
+  TransactionalDatabase,
+  TxHandle,
+} from '../db/connection.js';
 import { projects, projectWorkers, users, customers } from '../db/schema.js';
 import { STATE_KEYS, type WorkflowState } from '../../config/stateConfig.js';
 import { STRINGS } from '../../config/strings.js';
@@ -588,7 +593,8 @@ export async function updateProjectFields(
  * Compute the diff between the current project_workers set and the
  * requested assignedWorkerIds. Returns the ids to add and the ids to
  * remove as disjoint sets. Idempotent — an id present in both sets is
- * dropped from both.
+ * dropped from both. Locks the current set: deleting a worker ends their
+ * assignments too, and each must end once (#1486).
  */
 export async function diffProjectWorkers(
   db: TransactionalDatabase,
@@ -598,7 +604,8 @@ export async function diffProjectWorkers(
   const current = await db
     .select({ userId: projectWorkers.userId })
     .from(projectWorkers)
-    .where(eq(projectWorkers.projectId, projectId));
+    .where(eq(projectWorkers.projectId, projectId))
+    .for('update');
   const existing = current.map((r) => r.userId);
   const existingSet = new Set(existing);
   const requestedSet = new Set(requested);
@@ -607,6 +614,29 @@ export async function diffProjectWorkers(
     toRemove: existing.filter((id) => !requestedSet.has(id)),
     existing,
   };
+}
+
+/**
+ * The projects a user is assigned to, archived ones included. Locks them and
+ * the assignments until the user's delete is done, so that none ends twice.
+ * Projects first, like a purge: the other order can deadlock with it.
+ */
+export async function lockAssignmentsOfUser(
+  db: TxHandle,
+  userId: string,
+): Promise<Pick<ProjectRow, 'id' | 'number' | 'title' | 'deleted'>[]> {
+  return db
+    .select({
+      id: projects.id,
+      number: projects.number,
+      title: projects.title,
+      deleted: projects.deleted,
+    })
+    .from(projects)
+    .innerJoin(projectWorkers, eq(projects.id, projectWorkers.projectId))
+    .where(eq(projectWorkers.userId, userId))
+    .orderBy(projects.number)
+    .for('no key update');
 }
 
 /** Add a single project_worker row. */

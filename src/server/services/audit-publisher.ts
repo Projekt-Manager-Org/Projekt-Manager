@@ -64,7 +64,7 @@ export interface AuditLogRow {
   correlationId: string | null;
 }
 
-/** Subscriber function: gets every row of one commit. Its return value is ignored. */
+/** Subscriber function: gets the rows dispatched for one commit. Its return value is ignored. */
 export type AuditHandler = (rows: readonly AuditLogRow[]) => void | Promise<void>;
 
 /**

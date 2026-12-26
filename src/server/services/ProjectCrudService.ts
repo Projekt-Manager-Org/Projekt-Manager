@@ -20,7 +20,6 @@ import {
   updateProjectFields,
   diffProjectWorkers,
   addProjectWorker,
-  removeProjectWorker,
   softDeleteProject as softDeleteProjectRepo,
   hardDeleteProject as hardDeleteProjectRepo,
   restoreProject as restoreProjectRepo,
@@ -66,6 +65,7 @@ import { isOutOfScope } from '../repositories/scope.js';
 import { mutate, mutateInTx, dispatchAuditRows } from './mutate.js';
 import type { AuditLogRow } from './audit-publisher.js';
 import { projectAuditLabel } from '../../domain/audit.js';
+import { endAssignment } from './projectAssignment.js';
 import { bestEffortHideStorageKeys } from './AttachmentService.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
 import {
@@ -543,25 +543,7 @@ export class ProjectCrudService {
           // assignment stays assigned (AC-813).
           await assertAssignableWorkers(tx, toAdd);
           for (const workerId of toRemove) {
-            const res = await mutateInTx(tx, ctx, {
-              entityType: 'project_worker',
-              action: 'delete',
-              run: async (innerTx) => {
-                const displayName = await getUserDisplayName(innerTx, workerId);
-                await removeProjectWorker(innerTx, id, workerId);
-                return {
-                  entityId: id,
-                  entityLabel: displayName ?? null,
-                  value: null,
-                  before: { projectId: id, userId: workerId, displayName },
-                  after: {},
-                  ancestorEntityType: 'project',
-                  ancestorEntityId: id,
-                  ancestorEntityLabel: projectAuditLabel(currentRow),
-                };
-              },
-            });
-            collected.push(res.auditRow);
+            collected.push(await endAssignment(tx, ctx, currentRow, workerId));
           }
           for (const workerId of toAdd) {
             const res = await mutateInTx(tx, ctx, {
