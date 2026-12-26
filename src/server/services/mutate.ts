@@ -175,7 +175,7 @@ export async function mutate<T>(db: Database, ctx: MutateContext, spec: MutateSp
   // (AC-183), so we do NOT wrap this in try/catch here — the contract
   // is already fulfilled inside the publisher and wrapping again would
   // hide a dispatch-internal bug.
-  await dispatch(auditRow);
+  await dispatch([auditRow]);
 
   return value;
 }
@@ -296,14 +296,11 @@ export function toAuditLogRow(inserted: typeof auditLog.$inferSelect): AuditLogR
 }
 
 /**
- * Dispatch a batch of audit rows to the publisher. Intended to be
- * invoked after an outer transaction commits, typically pairing with
- * `mutateInTx()` calls accumulated inside the transaction.
+ * Dispatch the audit rows of one commit to the publisher, after the outer
+ * transaction commits. Pairs with the `mutateInTx()` calls inside it.
  */
 export async function dispatchAuditRows(rows: AuditLogRow[]): Promise<void> {
-  for (const row of rows) {
-    await dispatch(row);
-  }
+  if (rows.length > 0) await dispatch(rows);
 }
 
 /**

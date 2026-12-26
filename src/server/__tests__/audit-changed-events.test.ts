@@ -7,8 +7,8 @@
  * so the filterKey stayed stable and the feed showed stale data until
  * a manual reload.
  *
- * Fix: the audit publisher's `onAuditCommitted` hook fans every
- * committed audit row to the SSE bus as `audit_changed`. The client
+ * Fix: the audit publisher's `onAuditCommitted` hook tells the SSE bus
+ * of every commit with audit rows, as `audit_changed`. The client
  * `ActivityFeed` subscribes to that event and refetches the current
  * filter; the audit store's `fetchSeq` guard collapses concurrent
  * fetches into one rendered result.

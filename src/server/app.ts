@@ -36,6 +36,7 @@ import { onAuditCommitted } from './services/audit-publisher.js';
 import {
   registerNotificationPublisher,
   setNotificationPublisherLogger,
+  whenPushesSent,
 } from './services/notification-publisher.js';
 import { noopPushDispatcher, type PushDispatcher } from './services/PushDispatcher.js';
 import { WebPushDispatcher } from './services/WebPushDispatcher.js';
@@ -380,8 +381,9 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
     // being swallowed (AC-183).
     setNotificationPublisherLogger(app.log);
     registerNotificationPublisher({ db: opts.db, dispatcher: pickPushDispatcher(vapid) });
+    app.addHook('onClose', whenPushesSent);
 
-    // Fan every committed audit row to the SSE bus as `audit_changed`
+    // Tell the SSE bus of every commit with audit rows, as `audit_changed`,
     // so the per-project ActivityFeed (and any future audit consumer)
     // refreshes on every mutation — not just the ones that bump the
     // parent project's `updatedAt`. The notification publisher is the

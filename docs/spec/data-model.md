@@ -243,7 +243,7 @@ A rule names at least one recipient: a role, the assigned workers, or a user. Ru
 | `project.transition_forward`  | `Projekt-Statuswechsel vorwärts` | A project's status moves forward (status move)                                               | yes           |
 | `project.transition_backward` | `Projekt-Statuswechsel zurück`   | A project's status moves backward (status move)                                              | yes           |
 | `project.archived`            | `Projekt archiviert`             | A project is archived                                                                        | yes           |
-| `project.assignment_changed`  | `Mitarbeiter-Zuweisung geändert` | A worker is assigned to or removed from a project                                            | yes           |
+| `project.assignment_changed`  | `Mitarbeiter-Zuweisung geändert` | A save changes a project's assigned workers — once, however many change                      | yes           |
 | `project.attachment_added`    | `Datei hinzugefügt`              | An upload to a project completes                                                             | yes           |
 | `backup.failed`               | `Backup-Warnung`                 | The backup badge is amber or red([AC-663](verification.md#1533-threshold-monitor))           | no            |
 | `disk.threshold_reached`      | `Speichergrenze erreicht`        | Stored data reaches the storage warn band ([AC-667](verification.md#1533-threshold-monitor)) | no            |

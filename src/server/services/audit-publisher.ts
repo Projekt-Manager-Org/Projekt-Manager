@@ -20,7 +20,7 @@
  *     structured log line, so production code must call this once at
  *     startup.
  *
- *   dispatch(row)
+ *   dispatch(rows)
  *     Internal — called by `mutate()` after commit. Exported so tests
  *     can drive the publisher directly if needed.
  */
@@ -64,8 +64,8 @@ export interface AuditLogRow {
   correlationId: string | null;
 }
 
-/** Subscriber function. Return value (sync or async) is ignored. */
-export type AuditHandler = (row: AuditLogRow) => void | Promise<void>;
+/** Subscriber function: gets every row of one commit. Its return value is ignored. */
+export type AuditHandler = (rows: readonly AuditLogRow[]) => void | Promise<void>;
 
 /**
  * Structured logger used to surface subscriber failures. Only the
@@ -114,24 +114,26 @@ export function setOperationalLogger(l: OperationalLogger): void {
  * Invoked by `mutate()` after the transaction commits. Iterates every
  * registered handler and catches any thrown error so one bad subscriber
  * cannot prevent the next from running. Each failure surfaces through
- * the operational logger with the AC-183 field set exactly.
+ * the operational logger with the AC-183 field set exactly, once per row.
  *
  * Snapshots the handler set at dispatch entry so a subscriber that
- * registers during its own dispatch does not receive the current row
+ * registers during its own dispatch does not receive the current rows
  * as well (would double-fire). Unsubscription mid-dispatch is also
- * safe: the removed handler still runs once for this row, which is
+ * safe: the removed handler still runs once for this commit, which is
  * the existing behavior and matches the registration-order guarantee.
  */
-export async function dispatch(row: AuditLogRow): Promise<void> {
+export async function dispatch(rows: readonly AuditLogRow[]): Promise<void> {
   for (const handler of [...handlers]) {
     try {
-      await handler(row);
+      await handler(rows);
     } catch (err) {
-      logger?.error({
-        event: EVENT_HANDLER_ERROR,
-        audit_entry_id: row.id,
-        error_message: formatErrorChain(err),
-      });
+      for (const row of rows) {
+        logger?.error({
+          event: EVENT_HANDLER_ERROR,
+          audit_entry_id: row.id,
+          error_message: formatErrorChain(err),
+        });
+      }
     }
   }
 }

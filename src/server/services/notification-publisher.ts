@@ -9,19 +9,26 @@
  * union (AC-192), drops muted users from the push attempt (AC-195),
  * and fans out a `DispatchObservation` per trigger.
  *
- * A failed push is logged and does not stop the others (AC-647).
+ * A failed push is logged and does not stop the others (AC-647). Pushes are
+ * sent in the background: a slow push service must not hold up the change.
  * Recipient-resolution helpers live in `notificationRecipientResolver.ts`;
  * this file is the orchestrator (bus wiring + dispatch flow).
  */
 
 import type { Database } from '../db/connection.js';
 import { listEnabledRulesForEventClass } from '../repositories/notificationRule.js';
+import { findPushTargetsByUserIds } from '../repositories/pushSubscription.js';
 import {
   eventClassForAudit,
   type NotificationEventClass,
 } from '../../config/notificationEvents.js';
 import { onAuditCommitted, type AuditLogRow } from './audit-publisher.js';
-import { dispatchToSubscriptions, type PushDispatcher } from './PushDispatcher.js';
+import {
+  deliverToDevices,
+  type PushDispatcher,
+  type PushPayload,
+  type PushSubscriptionTarget,
+} from './PushDispatcher.js';
 import {
   extractAfterStatus,
   extractProjectId,
@@ -99,6 +106,14 @@ let boundDb: Database | null = null;
 let boundDispatcher: PushDispatcher | null = null;
 let auditUnsubscribe: (() => void) | null = null;
 
+/** Deliveries still running; none rejects. */
+const deliveries = new Set<Promise<void>>();
+
+/** Resolves once every push sent so far is answered or given up; a shutdown waits for it. */
+export async function whenPushesSent(): Promise<void> {
+  await Promise.all(deliveries);
+}
+
 /**
  * Attach the publisher to the audit bus and system bus. Idempotent —
  * subsequent calls replace prior bindings so tests can re-wire per
@@ -117,20 +132,23 @@ export function registerNotificationPublisher(opts: {
     auditUnsubscribe();
     auditUnsubscribe = null;
   }
-  auditUnsubscribe = onAuditCommitted(async (row) => {
-    const eventClass = eventClassForAudit({
-      entityType: row.entityType,
-      action: row.action,
-    });
-    if (!eventClass) return; // Not a notification-worthy mutation.
-    await handleEvent({ eventClass, auditRow: row });
+  auditUnsubscribe = onAuditCommitted(async (rows) => {
+    // One event per class and project: a save that changes several assigned
+    // workers commits a row for each (data-model.md §5.11).
+    const events = new Map<string, { eventClass: NotificationEventClass; auditRow: AuditLogRow }>();
+    for (const row of rows) {
+      const eventClass = eventClassForAudit({ entityType: row.entityType, action: row.action });
+      if (!eventClass) continue; // Not a notification-worthy mutation.
+      const key = `${eventClass}:${row.ancestorEntityId}`;
+      if (!events.has(key)) events.set(key, { eventClass, auditRow: row });
+    }
+    for (const event of events.values()) await handleEvent(event);
   });
 }
 
 /**
  * Publish a non-mutation system event. Used by backup and disk-threshold
- * paths. Returns once dispatch completes (observation handlers + push
- * attempts are awaited sequentially).
+ * paths. Returns once the pushes are on their way.
  */
 export async function publishSystemEvent(event: SystemEvent): Promise<void> {
   await handleEvent({
@@ -191,26 +209,15 @@ async function handleEvent(ctx: {
   // with an empty body — the iter-8 wiring gap that prompted this fix.
   const rendered = composePushPayload(eventClass, auditRow, ctx.systemPayload ?? null);
 
-  // Push dispatch. We capture attempt ids BEFORE delegating so
-  // observation handlers see the full set even if the transport throws.
-  const results = await dispatchToSubscriptions(boundDb, boundDispatcher, pushCandidates, {
+  // The devices are read before the change is answered, so who gets the push
+  // does not depend on what happens while it is sent.
+  const devices = await findPushTargetsByUserIds(boundDb, pushCandidates);
+  const delivery = deliver(boundDb, boundDispatcher, devices, {
     ...rendered,
     eventClass,
     auditEntryId: auditRow?.id ?? null,
-  });
-  // `gone` is routine: the device unsubscribed, and its row is pruned.
-  for (const result of results) {
-    if (result.status !== 'error') continue;
-    logger?.error(
-      {
-        event: 'push-failed',
-        eventClass,
-        subscriptionId: result.subscriptionId,
-        error: result.error,
-      },
-      'push-failed',
-    );
-  }
+  }).finally(() => deliveries.delete(delivery));
+  deliveries.add(delivery);
 
   const observation: DispatchObservation = {
     auditEntryId: auditRow?.id ?? `system:${eventClass}:${Date.now()}`,
@@ -231,6 +238,36 @@ async function handleEvent(ctx: {
         'Observation handler threw — swallowed to protect dispatch',
       );
     }
+  }
+}
+
+/** Send one event's pushes and log the failed ones. Never rejects: nothing awaits its result. */
+async function deliver(
+  db: Database,
+  dispatcher: PushDispatcher,
+  devices: readonly PushSubscriptionTarget[],
+  payload: PushPayload,
+): Promise<void> {
+  const { eventClass } = payload;
+  try {
+    // `gone` is routine: the device unsubscribed, and its row is pruned.
+    for (const result of await deliverToDevices(db, dispatcher, devices, payload)) {
+      if (result.status !== 'error') continue;
+      logger?.error(
+        {
+          event: 'push-failed',
+          eventClass,
+          subscriptionId: result.subscriptionId,
+          error: result.error,
+        },
+        'push-failed',
+      );
+    }
+  } catch (err) {
+    logger?.error(
+      { event: 'push-prune-failed', eventClass, error: formatErrorChain(err) },
+      'push-prune-failed',
+    );
   }
 }
 
