@@ -31,7 +31,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
-import { startApp, stopApp, login, authGet, authPost } from '../../test/api-helpers.js';
+import { startApp, stopApp, login, authGet, authPost, authDelete } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
 import type { Database } from '../db/connection.js';
@@ -138,6 +138,27 @@ describe('audit_changed: SSE emission per audit-row commit', () => {
 
       // createProject writes exactly one audit row (the project's
       // creation), so the SSE bus sees one audit_changed frame.
+      expect(countAuditChanged(conn)).toBe(1);
+    } finally {
+      bus.unsubscribe(conn);
+    }
+  });
+
+  it('#1480: restoring a project emits exactly one audit_changed frame', async () => {
+    const bus = await loadBus();
+    const customerId = await seededCustomerIdAny(ownerToken);
+    const created = await authPost(ownerToken, '/api/projects', {
+      number: `AUD-RESTORE-${crypto.randomUUID().slice(0, 8)}`,
+      title: 'audit_changed restore',
+      customerId,
+    });
+    const id = created.json().id as string;
+    await authDelete(ownerToken, `/api/projects/${id}`);
+
+    const conn = subscribeFake(bus);
+    try {
+      const res = await authPost(ownerToken, `/api/projects/${id}/restore`, {});
+      expect(res.statusCode).toBe(200);
       expect(countAuditChanged(conn)).toBe(1);
     } finally {
       bus.unsubscribe(conn);
