@@ -299,7 +299,7 @@ describe('Boot-time reconciliation of hidden attachment content', () => {
     expect((await rowState(id)).status).toBe('ready');
   });
 
-  it('AC-427: records exactly one system hide entry per moved attachment, linked to the project', async () => {
+  it('AC-623, AC-624: records exactly one system hide entry per moved attachment, linked to the project', async () => {
     const { id, key } = newKey('attachments');
     const versionId = await putObject(key);
     await hideObject(key);

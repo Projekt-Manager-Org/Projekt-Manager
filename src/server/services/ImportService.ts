@@ -813,7 +813,7 @@ export class ImportService {
       // `attachments` is included in `counts` with value 0 for shape
       // uniformity — the text leg never inserts attachment rows;
       // per-attachment audit on the binary-leg restore is the existing
-      // `attachment:add` flow under AC-427.
+      // `attachment:add` flow.
       //
       // `correlationId` is null — the route layer doesn't thread the
       // Fastify request id through the ImportService constructor (would

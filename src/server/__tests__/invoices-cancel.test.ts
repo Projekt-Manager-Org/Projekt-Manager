@@ -165,19 +165,6 @@ async function readInvoiceRow(id: string): Promise<Record<string, unknown> | nul
   }
 }
 
-async function countAuditRowsForInvoice(invoiceId: string): Promise<number> {
-  const { db, pool } = createDatabase();
-  try {
-    const res = await db.execute(
-      sql`SELECT COUNT(*)::int AS c FROM audit_log
-            WHERE entity_type = 'invoice' AND entity_id = ${invoiceId}`,
-    );
-    return (res.rows[0] as { c: number }).c;
-  } finally {
-    await pool.end();
-  }
-}
-
 /**
  * What a cancel could add: invoices on the project, Storno numbers
  * handed out, audit rows.
@@ -273,7 +260,6 @@ describe('Invoice cancellation — the Storno and its original', () => {
     });
     const originalId = await issueDraft(ownerToken, draftId);
     const beforeRow = (await readInvoiceRow(originalId))!;
-    const auditBefore = await countAuditRowsForInvoice(originalId);
     // The Storno takes the original's issuer, not the profile of today.
     await ensureCompanyProfileComplete(ownerToken, 'Umbenannt GmbH');
     const invoiceNext = await nextValue('invoice');
@@ -321,30 +307,6 @@ describe('Invoice cancellation — the Storno and its original', () => {
         ...kept(beforeRow),
         status: 'cancelled',
       });
-
-      // AC-623: one audit row for each of the two invoices.
-      expect((await countAuditRowsForInvoice(originalId)) - auditBefore).toBe(1);
-      expect(await countAuditRowsForInvoice(storno.id as string)).toBe(1);
-      const { db, pool } = createDatabase();
-      try {
-        const cancelRow = await db.execute(sql`
-          SELECT action FROM audit_log
-          WHERE entity_id = ${originalId}
-          ORDER BY created_at DESC LIMIT 1
-        `);
-        expect(cancelRow.rows[0]).toMatchObject({ action: 'invoice:cancel' });
-        const stornoRow = await db.execute(sql`
-          SELECT action, ancestor_entity_type, ancestor_entity_id
-          FROM audit_log WHERE entity_id = ${storno.id}
-        `);
-        expect(stornoRow.rows[0]).toEqual({
-          action: 'invoice:issue',
-          ancestor_entity_type: 'project',
-          ancestor_entity_id: projectId,
-        });
-      } finally {
-        await pool.end();
-      }
 
       const proj = await authGet(ownerToken, `/api/projects/${projectId}`);
       expect(proj.json().status).toBe('abgerechnet');

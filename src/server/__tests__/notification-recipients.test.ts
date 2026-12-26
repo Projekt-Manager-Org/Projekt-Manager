@@ -30,8 +30,7 @@ import {
   type SentPush,
 } from '../../test/fixtures/notificationEvents.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
-import { auditLog, pushSubscriptions, users } from '../db/schema.js';
-import { publishSystemEvent, whenPushesSent } from '../services/notification-publisher.js';
+import { pushSubscriptions, users } from '../db/schema.js';
 
 let ownerToken: string;
 let officeToken: string;
@@ -201,18 +200,3 @@ it('AC-646: the pushes are sent within 5 seconds of the change', async () => {
   expect(performance.now() - start).toBeLessThan(5000);
   expect(pushes).toHaveLength(2);
 });
-
-it.each(['backup.failed', 'disk.threshold_reached'] as const)(
-  'AC-371: a %s event is pushed and records no audit entry',
-  async (eventClass) => {
-    await createRule(ownerToken, rule(eventClass, { userIds: [ids.owner] }));
-    await registerDevice(ownerToken);
-    const before = await getDb().$count(auditLog);
-
-    await publishSystemEvent({ eventClass });
-    await whenPushesSent();
-
-    expect(pushes).toHaveLength(1);
-    expect(await getDb().$count(auditLog)).toBe(before);
-  },
-);

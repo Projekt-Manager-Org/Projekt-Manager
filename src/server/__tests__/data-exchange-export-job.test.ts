@@ -115,11 +115,12 @@ describe('Export job', { timeout: 30_000 }, () => {
     });
   }
 
+  /** The audit entries of a job: action and the system's reason. */
   async function auditActions(jobId: string): Promise<string[]> {
     const res = await db.execute(
-      sql`SELECT action FROM audit_log WHERE entity_type = 'data_import' AND entity_id = ${jobId}`,
+      sql`SELECT action, actor_reason FROM audit_log WHERE entity_type = 'data_import' AND entity_id = ${jobId}`,
     );
-    return (res.rows as { action: string }[]).map((r) => r.action);
+    return res.rows.map((r) => `${r.action as string}: ${r.actor_reason as string}`);
   }
 
   it('AC-789: no cache stores the downloaded archive, whole or in part', async () => {
@@ -228,8 +229,8 @@ describe('Export job', { timeout: 30_000 }, () => {
     }
   });
 
-  it('AC-332: a finished export has exactly one audit entry', async () => {
-    expect(await auditActions(await readyExport())).toEqual(['export_built']);
+  it('AC-332, AC-624: a finished export has exactly one audit entry', async () => {
+    expect(await auditActions(await readyExport())).toEqual(['export_built: data_import']);
   });
 
   it('AC-589: the archive is deleted once the TTL has passed since the export ended', async () => {
@@ -355,7 +356,7 @@ describe('Export job', { timeout: 30_000 }, () => {
           expect.objectContaining({ jobId: id, error_hint: expect.stringContaining('restart') }),
           EVENT_DATA_EXCHANGE_BOOT_REAPER,
         );
-        expect(await auditActions(id)).toEqual([`${kind}_failed`]);
+        expect(await auditActions(id)).toEqual([`${kind}_failed: data_import`]);
       }
     });
   });
@@ -405,6 +406,6 @@ describe('Export job', { timeout: 30_000 }, () => {
       status: 'failed',
       errorDetail: STRINGS.dataExchange.failedInternal,
     });
-    expect(await auditActions(job!.id)).toEqual(['export_failed']);
+    expect(await auditActions(job!.id)).toEqual(['export_failed: data_import']);
   });
 });

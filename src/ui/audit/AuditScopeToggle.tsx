@@ -25,12 +25,7 @@ export function AuditScopeToggle({ showAll, onChange }: Props) {
 
   return (
     <label className={styles.scopeToggle}>
-      <input
-        type="checkbox"
-        checked={showAll}
-        onChange={handleChange}
-        data-testid="activity-recipient-toggle"
-      />
+      <input type="checkbox" checked={showAll} onChange={handleChange} />
       <span>{STRINGS.audit.toggleShowAll}</span>
     </label>
   );

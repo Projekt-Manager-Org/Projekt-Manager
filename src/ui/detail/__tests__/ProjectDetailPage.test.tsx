@@ -96,7 +96,7 @@ const { useAuthStore } = await import('@/state/authStore');
 const { useProjectStore } = await import('@/state/projectStore');
 const { useAttachmentStore } = await import('@/state/attachmentStore');
 const { useToastStore } = await import('@/state/toastStore');
-const { attachmentApi, projectApi } = await import('@/api/client');
+const { attachmentApi, auditApi, projectApi } = await import('@/api/client');
 
 const CUSTOMER: Customer = {
   id: 'c-1',
@@ -651,4 +651,14 @@ describe('ProjectDetailPage — permanent delete (AC-505)', () => {
     await userEvent.click(screen.getByTestId('confirm-ok'));
     expect(projectPurgeMock).toHaveBeenCalledExactlyOnceWith('p-42');
   });
+});
+
+it('AC-631: the page asks for the activity of its project', async () => {
+  vi.mocked(auditApi.list).mockClear();
+  setAuthUser(['owner']);
+  renderAt('/projects/p-42');
+  const project = { ancestorType: 'project', ancestorId: 'p-42' };
+  await waitFor(() =>
+    expect(auditApi.list).toHaveBeenLastCalledWith(expect.objectContaining(project)),
+  );
 });

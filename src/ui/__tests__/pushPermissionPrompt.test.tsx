@@ -50,4 +50,5 @@ it('AC-201: over a page load, sign-out and sign-in the browser asks for push per
   // Without a service worker, activating waits forever (AC-674).
   expect(register).toHaveBeenCalledWith('/sw.js');
   expect(requestPermission).toHaveBeenCalledTimes(1);
-});
+  // Loading the whole app takes most of the default 5 s.
+}, 20_000);

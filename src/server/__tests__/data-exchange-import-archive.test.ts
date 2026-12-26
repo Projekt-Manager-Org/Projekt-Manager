@@ -642,23 +642,23 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
       expect(list.json().data).toEqual([]);
     });
 
-    it('AC-332: a ready import has one audit entry and signals storage and attachments once, at its end', async () => {
+    it('AC-332, AC-624, AC-862: a ready import has one audit entry, none per record, and signals storage and attachments once, at its end', async () => {
       await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'e.pdf' });
 
       const result = await runImport(await exportArchive());
 
       expect(result.status).toBe('ready');
-      expect(await auditActions(result.id)).toEqual(['import_restored']);
+      expect(await auditActions(result.id)).toEqual(['import_restored: data_import']);
       expectSignalledAtEnd(result.events);
     });
   });
 
-  /** The audit entries of any export or import since the job began, whatever id they carry. */
+  /** The audit entries (action and the system's reason) since the job began, whatever they are about. */
   async function auditActions(jobId: string): Promise<string[]> {
     const { rows } = await db.execute(sql`
-      SELECT action FROM audit_log WHERE entity_type = 'data_import'
-        AND created_at >= (SELECT created_at FROM data_exchange_job WHERE id = ${jobId})`);
-    return rows.map((r) => r.action as string);
+      SELECT action, actor_reason FROM audit_log
+      WHERE created_at >= (SELECT created_at FROM data_exchange_job WHERE id = ${jobId})`);
+    return rows.map((r) => `${r.action as string}: ${r.actor_reason as string}`);
   }
 
   /** One storage and one attachment event, after the last one of the job. */

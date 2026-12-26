@@ -202,12 +202,7 @@ export function AuditManagement() {
   // While `Alles anzeigen` is off, an empty list says that it covers only the
   // user's notifications (AC-662). A filter does not change that: many changes
   // never notify anyone, and `Keine Aktivität` would deny them (#1481).
-  const emptyState = showAll
-    ? undefined
-    : {
-        testId: 'activity-recipient-empty-state',
-        message: STRINGS.audit.emptyStateRecipient,
-      };
+  const emptyMessage = showAll ? undefined : STRINGS.audit.emptyStateRecipient;
 
   return (
     <div className={styles.container}>
@@ -235,7 +230,7 @@ export function AuditManagement() {
         filterKey={filterKey}
         testId="audit-list"
         layout="table"
-        emptyState={emptyState}
+        emptyMessage={emptyMessage}
       />
     </div>
   );

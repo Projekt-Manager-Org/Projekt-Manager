@@ -45,7 +45,7 @@ export function auditRoutes(db: Database) {
             properties: {
               offset: LIST_OFFSET_SCHEMA,
               // Upper bound sized for the activity-feed use case: the
-              // integration tests in `audit-log.test.ts` fetch up to
+              // integration tests in `audit-list.test.ts` fetch up to
               // 1000 entries in a single page to avoid flake from
               // pagination-boundary effects when many audit rows are
               // written during seed + fixture setup. Keeping the bound

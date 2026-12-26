@@ -1,5 +1,5 @@
 /**
- * Attachment hidden reaper — AC-426, AC-427.
+ * Attachment hidden reaper — AC-426.
  *
  * Hard-deletes `attachment` rows at `status = 'hidden'` whose age past
  * `hiddenAt` exceeds the configured TTL. Each removed row produces

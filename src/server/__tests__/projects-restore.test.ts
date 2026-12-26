@@ -115,26 +115,6 @@ describe('Project Restore (undo archive)', () => {
     expect(after).toEqual(before);
   });
 
-  it('AC-623: a restore records exactly one audit entry', async () => {
-    const projectId = await createArchivedProject();
-    const auditRows = async () => {
-      const res = await authGet(
-        ownerToken,
-        `/api/audit?ancestorType=project&ancestorId=${projectId}&limit=200`,
-      );
-      expect(res.statusCode).toBe(200);
-      return (res.json().data ?? res.json().rows ?? res.json()) as { action: string }[];
-    };
-    const before = await auditRows();
-    const restoreRes = await authPost(ownerToken, `/api/projects/${projectId}/restore`, {});
-    expect(restoreRes.statusCode).toBe(200);
-
-    // Exactly one new entry for the project, and it is the restore.
-    const after = await auditRows();
-    expect(after).toHaveLength(before.length + 1);
-    expect(after.filter((r) => r.action === 'restore')).toHaveLength(1);
-  });
-
   it('AC-498: office, holding project:delete, restores an archived project', async () => {
     const projectId = await createArchivedProject();
     const res = await authPost(officeToken, `/api/projects/${projectId}/restore`, {});

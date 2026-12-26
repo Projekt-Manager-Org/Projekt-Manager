@@ -72,7 +72,6 @@ export function AuditFilterBar({
           className={styles.filterSelect}
           value={local.entityType ?? ''}
           onChange={handleEntityTypeChange}
-          data-testid="audit-filter-entity-type"
         >
           <option value="">{STRINGS.audit.allEntityTypes}</option>
           {entityTypeOptions.map((opt) => (
@@ -94,7 +93,6 @@ export function AuditFilterBar({
           value={local.entityLabelQuery ?? ''}
           onChange={(e) => onChange({ entityLabelQuery: e.target.value || undefined })}
           placeholder={STRINGS.audit.filterEntityLabelPlaceholder}
-          data-testid="audit-filter-entity-label"
           aria-invalid={entityLabelHasError ? 'true' : 'false'}
         />
       </div>
@@ -109,7 +107,6 @@ export function AuditFilterBar({
             className={styles.filterSelect}
             value={local.actorId ?? ''}
             onChange={(e) => onChange({ actorId: e.target.value || undefined })}
-            data-testid="audit-filter-actor"
           >
             <option value="">{STRINGS.audit.allActors}</option>
             {users.map((u) => (
@@ -126,7 +123,6 @@ export function AuditFilterBar({
             value={local.actorId ?? ''}
             onChange={(e) => onChange({ actorId: e.target.value || undefined })}
             placeholder="UUID"
-            data-testid="audit-filter-actor"
             aria-invalid={actorIdHasError ? 'true' : 'false'}
           />
         )}
@@ -141,7 +137,6 @@ export function AuditFilterBar({
           className={styles.filterSelect}
           value={local.action ?? ''}
           onChange={(e) => onChange({ action: e.target.value || undefined })}
-          data-testid="audit-filter-action"
         >
           <option value="">{STRINGS.audit.allActions}</option>
           {AUDIT_ACTION_KEYS.map((key) => (
@@ -162,7 +157,6 @@ export function AuditFilterBar({
           className={styles.filterInput}
           value={local.from ?? ''}
           onChange={(e) => onChange({ from: e.target.value || undefined })}
-          data-testid="audit-filter-from"
         />
       </div>
 
@@ -176,17 +170,11 @@ export function AuditFilterBar({
           className={styles.filterInput}
           value={local.to ?? ''}
           onChange={(e) => onChange({ to: e.target.value || undefined })}
-          data-testid="audit-filter-to"
         />
       </div>
 
       <div className={styles.filterActions}>
-        <button
-          type="button"
-          className={styles.clearButton}
-          onClick={onClear}
-          data-testid="audit-clear-filters"
-        >
+        <button type="button" className={styles.clearButton} onClick={onClear}>
           {STRINGS.ui.clearFilter}
         </button>
       </div>

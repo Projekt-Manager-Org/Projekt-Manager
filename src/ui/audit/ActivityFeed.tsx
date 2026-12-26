@@ -6,9 +6,8 @@
  * Responsibilities:
  *  - Instantiate a per-mount audit store (see `createAuditStore()`).
  *  - Trigger a fetch with the passed-in filter on mount and on filterKey change.
- *  - Render the empty state when the result set is empty — default
- *    "Keine Aktivität" (AC-627) or the caller-supplied override used by
- *    the global Aktivität view's recipient-scoped mode (AC-660).
+ *  - Say so when the list is empty — `Keine Aktivität` or the caller's
+ *    own text (AC-662) — and show the message of a failed load (AC-864).
  *  - Render rows in the requested layout.
  *  - Offer an "Ältere anzeigen" action when more rows remain.
  *
@@ -59,28 +58,17 @@ interface Props {
    * list). `table` is the column form used by the global Aktivität view
    * (ui/management.md §8.13 names columns: timestamp, actor, project,
    * entity, action, payload). `compact` is the single-line glanceable
-   * form used by the app-shell activity dock (ui/index.md §8.1.2,
-   * AC-639) — `Aktor · Gegenstand · Beschreibung` with the timestamp
+   * form used by the app-shell activity dock (ui/index.md §8.1.2)
+   * — `Aktor · Gegenstand · Beschreibung` with the timestamp
    * aligned right, no detail drawer.
    */
   layout?: 'list' | 'table' | 'compact';
   /**
-   * Override for the empty-state cell. Used by the global Aktivität view
-   * under recipient-scoped mode (AC-662) to say that the list covers only
-   * the user's notifications. When omitted the
-   * feed falls back to the default `"Keine Aktivität"` copy pinned by
-   * AC-627 — the per-project feed and the `Alles anzeigen` branch of the
-   * global view both rely on the default.
+   * Text of an empty list. The global Aktivität view overrides it under
+   * recipient-scoped mode (AC-662) to say that the list covers only the
+   * user's notifications.
    */
-  emptyState?: { testId: string; message: string };
-  /**
-   * Test-id for the "Ältere anzeigen" pager button. Optional — when
-   * omitted the button carries no test-id (the project-detail feed and
-   * the global Aktivität view do not target it). The app-shell activity
-   * dock sets `activity-dock-load-older` so its e2e contract can page
-   * older entries (AC-628) without changing the existing consumers.
-   */
-  loadOlderTestId?: string;
+  emptyMessage?: string;
 }
 
 /** Column count of the table layout — drives `colSpan` on empty/loader rows. */
@@ -92,11 +80,8 @@ export function ActivityFeed({
   testId,
   inline,
   layout = 'list',
-  emptyState,
-  loadOlderTestId,
+  emptyMessage = STRINGS.audit.emptyState,
 }: Props) {
-  const emptyTestId = emptyState?.testId ?? 'audit-empty-state';
-  const emptyMessage = emptyState?.message ?? STRINGS.audit.emptyState;
   // One store instance per mount. The empty dependency array is
   // intentional — we never want a remount-equivalent swap of the store
   // on a prop change. Filter changes flow through `fetchList` below.
@@ -132,11 +117,9 @@ export function ActivityFeed({
   });
 
   useEffect(() => {
-    // Subscribe to `audit_changed` (ADR-0025). The audit
-    // publisher dispatches per-row post-commit (ADR-0021), so a tx
-    // with N rows produces N frames — the store's `fetchSeq` guard
-    // collapses concurrent refetches into one rendered result, which
-    // is the correct trade-off for an unfiltered invalidation hint.
+    // Subscribe to `audit_changed` (ADR-0025): one frame per commit. The
+    // store's `fetchSeq` guard lets only the last of concurrent refetches
+    // render.
     const unsubscribe = onSseEvent(AUDIT_CHANGED, () => {
       void fetchList(filtersRef.current);
     });
@@ -172,11 +155,7 @@ export function ActivityFeed({
             )}
             {showEmpty && (
               <tr>
-                <td
-                  colSpan={TABLE_COLUMN_COUNT}
-                  className={tableStyles.emptyCell}
-                  data-testid={emptyTestId}
-                >
+                <td colSpan={TABLE_COLUMN_COUNT} className={tableStyles.emptyCell}>
                   {emptyMessage}
                 </td>
               </tr>
@@ -193,7 +172,6 @@ export function ActivityFeed({
               className={styles.loadMoreButton}
               onClick={() => void appendNextPage()}
               disabled={loadingMore}
-              data-testid={loadOlderTestId}
             >
               {STRINGS.audit.loadOlder}
             </button>
@@ -214,11 +192,7 @@ export function ActivityFeed({
     <div className={containerClass} data-testid={testId}>
       {error && <div className={styles.error}>{error}</div>}
       {showLoader && <div className={styles.loader}>{STRINGS.ui.loading}</div>}
-      {showEmpty && (
-        <div className={styles.emptyState} data-testid={emptyTestId}>
-          {emptyMessage}
-        </div>
-      )}
+      {showEmpty && <div className={styles.emptyState}>{emptyMessage}</div>}
       {entries.map((entry) => (
         <RowComponent key={entry.id} entry={entry} />
       ))}
@@ -229,7 +203,6 @@ export function ActivityFeed({
             className={styles.loadMoreButton}
             onClick={() => void appendNextPage()}
             disabled={loadingMore}
-            data-testid={loadOlderTestId}
           >
             {STRINGS.audit.loadOlder}
           </button>

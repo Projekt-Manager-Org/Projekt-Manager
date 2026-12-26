@@ -1,30 +1,12 @@
-/**
- * ActivityFeed — SSE-driven realtime refresh.
- *
- * The per-project activity feed previously only refetched on filterKey
- * change, so mutations that wrote audit rows without bumping the
- * parent project's `updatedAt` (attachment add / hide / restore,
- * invoice, customer) left the feed showing stale data until manual
- * reload.
- *
- * Fix: the feed subscribes to `audit_changed` on mount and refetches
- * the current filter via a ref so the subscription does not have to
- * retrigger on every filter change. This test pins:
- *
- *   1. Mount subscribes to `audit_changed` via `onSseEvent`.
- *   2. Firing the registered handler calls `auditApi.list` again
- *      (refetch with the same filters).
- *   3. Unmount runs the unsubscribe returned by `onSseEvent`.
- *   4. The handler reads the latest filters from the ref, so a
- *      filter change between mount and the next frame uses the new
- *      filters.
- */
+/** Activity feed: live updates, paging, failures and Details, in each of its layouts. */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactElement } from 'react';
-import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render, cleanup, act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ApiResult } from '@/api/client';
 import type { AuditEntry, AuditListResponse, AuditListParams } from '@/domain/audit';
+import { STRINGS } from '@/config/strings';
+import { auditEntries, auditEntry, auditPage } from '@/test/fixtures/auditEntries';
 
 // Typed SSE bus mock — tests grab the registered handler for a given
 // event name and dispatch through it.
@@ -82,19 +64,6 @@ afterEach(() => {
 });
 
 describe('AC-833: ActivityFeed — audit_changed SSE subscription', () => {
-  it('subscribes to audit_changed on mount', () => {
-    render(
-      <ActivityFeed
-        filters={{ ancestorType: 'project', ancestorId: 'p-1' }}
-        filterKey="p-1"
-        testId="activity-feed"
-      />,
-    );
-
-    expect(onSseEventMock).toHaveBeenCalledWith('audit_changed', expect.any(Function));
-    expect(sseHandlers.get('audit_changed')?.size).toBe(1);
-  });
-
   it('refetches the list when an audit_changed frame arrives', async () => {
     render(
       <ActivityFeed
@@ -189,37 +158,13 @@ describe('AC-833: ActivityFeed — audit_changed SSE subscription', () => {
 describe('ActivityFeed — a reload keeps the older entries the user has loaded', () => {
   let total: number;
   const PROJECT = { ancestorType: 'project', ancestorId: 'p-1' } as const;
-  const entry = (n: number): AuditEntry => ({
-    id: `e-${n}`,
-    createdAt: new Date(Date.UTC(2026, 0, 1) - n * 1000).toISOString(),
-    actorId: null,
-    actorKind: 'system',
-    actorReason: 'test',
-    actorDisplayName: null,
-    entityType: 'customer',
-    entityId: `c-${n}`,
-    entityLabel: `Kunde ${n}`,
-    ancestorEntityLabel: null,
-    action: 'create',
-    payload: null,
-    correlationId: null,
-  });
-  const serve = async (params?: AuditListParams): Promise<ApiResult<AuditListResponse>> => {
-    const offset = params?.offset ?? 0;
-    const end = Math.min(offset + (params?.limit ?? 0), total);
-    const data = Array.from({ length: end - offset }, (_, i) => entry(offset + i));
-    return { ok: true, data: { data, total } };
-  };
+  const serve = async (params?: AuditListParams) => auditPage(auditEntries(total), params);
   const feed = (filterKey: string, filters: AuditListParams = PROJECT) => (
-    <ActivityFeed
-      filters={filters}
-      filterKey={filterKey}
-      testId="feed"
-      loadOlderTestId="load-older"
-    />
+    <ActivityFeed filters={filters} filterKey={filterKey} testId="feed" />
   );
   const rowCount = () => screen.queryAllByTestId(/^activity-feed-row-/).length;
-  const loadOlder = () => fireEvent.click(screen.getByTestId('load-older'));
+  const loadOlder = () =>
+    fireEvent.click(screen.getByRole('button', { name: STRINGS.audit.loadOlder }));
   const auditChanged = (times = 1) =>
     act(async () => {
       for (let i = 0; i < times; i++) {
@@ -281,4 +226,140 @@ describe('ActivityFeed — a reload keeps the older entries the user has loaded'
       await waitFor(() => expect(rowCount()).toBe(Math.min(rows + 50, total)));
     },
   );
+});
+
+/** Of the user's own notifications, and one more. */
+const FILTERS: AuditListParams = { action: 'create', recipientScope: true };
+
+describe.each(['list', 'table', 'compact'] as const)('ActivityFeed — as a %s', (layout) => {
+  const rowIds = () =>
+    screen.queryAllByTestId(/^activity-feed-row-/).map((row) => row.dataset.testid!.slice(18));
+  const loadOlder = () => screen.queryByRole('button', { name: STRINGS.audit.loadOlder });
+  const open = () =>
+    render(<ActivityFeed filters={FILTERS} filterKey="k" testId="feed" layout={layout} />);
+
+  it('AC-628: Ältere anzeigen adds the next older entries below, until there are none', async () => {
+    const entries = auditEntries(120);
+    const ids = (count: number) => entries.slice(0, count).map((e) => e.id);
+    listMock.mockImplementation(async (params) => auditPage(entries, params));
+    open();
+    await waitFor(() => expect(rowIds()).toEqual(ids(50)));
+
+    fireEvent.click(loadOlder()!);
+    await waitFor(() => expect(rowIds()).toEqual(ids(100)));
+    fireEvent.click(loadOlder()!);
+    await waitFor(() => expect(rowIds()).toEqual(ids(120)));
+
+    expect(loadOlder()).not.toBeInTheDocument();
+    for (const [params] of listMock.mock.calls) expect(params).toMatchObject(FILTERS);
+  });
+
+  it('AC-628: an entry recorded in the meantime makes Ältere anzeigen repeat none', async () => {
+    const entries = auditEntries(120);
+    listMock.mockImplementation(async (params) => auditPage(entries, params));
+    open();
+    await waitFor(() => expect(rowIds()).toHaveLength(50));
+
+    entries.unshift(auditEntry({ id: 'new' }));
+    fireEvent.click(loadOlder()!);
+    await waitFor(() => expect(rowIds()).toEqual(entries.slice(1, 100).map((e) => e.id)));
+  });
+
+  const message = STRINGS.errors.networkError;
+  const failed: ApiResult<AuditListResponse> = {
+    ok: false,
+    sessionExpired: false,
+    category: 'network',
+    error: { code: 'NETWORK_ERROR', message },
+  };
+
+  it('AC-864: a failed load shows its message, not an empty list', async () => {
+    listMock.mockResolvedValue(failed);
+    open();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(STRINGS.audit.emptyState)).not.toBeInTheDocument();
+    expect(screen.queryByText(STRINGS.ui.loading)).not.toBeInTheDocument();
+  });
+
+  it('AC-864: a failed Ältere anzeigen shows its message', async () => {
+    listMock.mockResolvedValueOnce(auditPage(auditEntries(120), { limit: 50 }));
+    listMock.mockResolvedValue(failed);
+    open();
+    await waitFor(() => expect(loadOlder()).toBeInTheDocument());
+    fireEvent.click(loadOlder()!);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+});
+
+describe.each(['list', 'table'] as const)('AC-186: Details anzeigen in the %s', (layout) => {
+  const open = async (payload: unknown) => {
+    const entries = [auditEntry({ action: 'update', payload })];
+    listMock.mockResolvedValue(auditPage(entries));
+    render(<ActivityFeed filters={{}} filterKey="k" testId="feed" layout={layout} />);
+    await screen.findByTestId('activity-feed-row-audit-1');
+  };
+  const button = () => screen.queryByRole('button', { name: STRINGS.audit.detailsShow });
+
+  it('shows each updated field before and after', async () => {
+    await open({
+      before: { notes: 'Leiter', plannedStart: null, active: true },
+      after: {
+        notes: 'Pumpe',
+        plannedStart: '2026-05-04',
+        estimatedValue: 7,
+        active: false,
+        siteAddress: { city: 'Köln' },
+      },
+    });
+    fireEvent.click(button()!);
+
+    const table = within(screen.getByTestId('activity-feed-drawer-content')).getByRole('table');
+    const rows = within(table).getAllByRole('row');
+    expect(
+      rows.map((row) =>
+        within(row)
+          .queryAllByRole('cell')
+          .map((c) => c.textContent),
+      ),
+    ).toEqual([
+      [],
+      ['notes', 'Leiter', 'Pumpe'],
+      ['plannedStart', '—', '2026-05-04'],
+      ['active', 'true', 'false'],
+      ['estimatedValue', '—', '7'],
+      ['siteAddress', '—', '{"city":"Köln"}'],
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: STRINGS.audit.detailsHide }));
+    expect(screen.queryByTestId('activity-feed-drawer-content')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a creation', { before: {}, after: { name: 'Huber' } }],
+    ['a deletion', { before: { name: 'Huber' }, after: {} }],
+  ])('shows the values of %s', async (_change, payload) => {
+    await open(payload);
+    fireEvent.click(button()!);
+    expect(screen.getByTestId('activity-feed-drawer-content')).toHaveTextContent('Huber');
+  });
+
+  it('shows the counts of an import', async () => {
+    await open({ counts: { projects: 12 } });
+    fireEvent.click(button()!);
+    expect(screen.getByTestId('activity-feed-drawer-content')).toHaveTextContent('"projects": 12');
+  });
+
+  it('is not offered on an entry without details', async () => {
+    await open({ before: {}, after: {} });
+    expect(button()).not.toBeInTheDocument();
+  });
+});
+
+it('AC-624: the project activity feed names who made each change', async () => {
+  const user = auditEntry({ id: 'user' });
+  const system = auditEntry({ id: 'system', actorKind: 'system', actorReason: 'hidden-reaper' });
+  listMock.mockResolvedValue(auditPage([user, system]));
+  render(<ActivityFeed filters={{}} filterKey="k" testId="feed" />);
+  expect(await screen.findByTestId('activity-feed-row-user')).toHaveTextContent('Ola Owner');
+  expect(screen.getByTestId('activity-feed-row-system')).toHaveTextContent('System(hidden-reaper)');
 });

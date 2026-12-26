@@ -1,5 +1,6 @@
 /**
- * ProjectDetailPanel — what a date edit sends, and what a refused one shows.
+ * ProjectDetailPanel — what a date edit sends, what a refused one shows, and
+ * which activity it lists.
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
@@ -36,7 +37,7 @@ vi.mock('@/api/client', async (importActual) => {
 const { ProjectDetailPanel } = await import('@/ui/detail/ProjectDetailPanel');
 const { useAuthStore } = await import('@/state/authStore');
 const { useProjectStore } = await import('@/state/projectStore');
-const { projectApi } = await import('@/api/client');
+const { auditApi, projectApi } = await import('@/api/client');
 const updateDates = vi.mocked(projectApi.updateDates);
 
 const CUSTOMER: Customer = {
@@ -171,4 +172,13 @@ it.each([
 
   expect(updateDates).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(input).toHaveValue(stored));
+});
+
+it('AC-631: the panel asks for the activity of its project', async () => {
+  vi.mocked(auditApi.list).mockClear();
+  renderPanel();
+  const project = { ancestorType: 'project', ancestorId: 'p-42' };
+  await waitFor(() =>
+    expect(auditApi.list).toHaveBeenLastCalledWith(expect.objectContaining(project)),
+  );
 });

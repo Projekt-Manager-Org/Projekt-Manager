@@ -250,18 +250,18 @@ export async function mutateInTx<T>(
 
 /**
  * The named exceptions to ADR-0021's single write path: audited-table
- * writes that commit without an audit row, on purpose (AC-623 lists what
+ * writes that commit without an audit row, on purpose (AC-862 lists what
  * is not audited). `scripts/check-audit-mutations.sh` pins each to its
  * call site.
  */
 export type AuditExemption =
-  /** AC-623: an upload that never completes records no audit entry. */
+  /** AC-862: an upload that never completes records no audit entry. */
   | 'pending-upload'
-  /** AC-408, AC-623: the reaper removes those uploads, still unaudited. */
+  /** AC-408, AC-862: the reaper removes those uploads, still unaudited. */
   | 'orphan-reap'
-  /** AC-623: sign-ins are not audited. */
+  /** AC-862: sign-ins are not audited. */
   | 'last-login'
-  /** AC-659: a user's own theme or push mute is not audited. */
+  /** AC-862: a user's own theme or push mute is not audited. */
   | 'self-preference'
   /** ADR-0018, AC-332: a restore records one `data_import` row, not one per row. */
   | 'restore';

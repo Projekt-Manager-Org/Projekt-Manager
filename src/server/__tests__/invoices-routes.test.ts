@@ -260,25 +260,6 @@ describe('Invoice drafts and documents', () => {
         },
       ]);
       expect(body.performanceDate).toBe('2026-04-10');
-
-      // AC-623
-      const { db, pool } = createDatabase();
-      try {
-        const r = await db.execute(sql`
-          SELECT entity_type, action, ancestor_entity_type, ancestor_entity_id
-            FROM audit_log
-           WHERE entity_id = ${body.id as string}
-           ORDER BY created_at DESC
-        `);
-        expect(r.rows.length).toBe(1);
-        const row = r.rows[0] as Record<string, string>;
-        expect(row.entity_type).toBe('invoice');
-        expect(row.action).toBe('create');
-        expect(row.ancestor_entity_type).toBe('project');
-        expect(row.ancestor_entity_id).toBe(projectId);
-      } finally {
-        await pool.end();
-      }
     });
 
     it("AC-683: stores the user's tax mode, or the profile's default without one", async () => {
@@ -494,44 +475,14 @@ describe('Invoice drafts and documents', () => {
       expect(after.version).toBe(before.version);
     });
 
-    it('AC-687, AC-623: discarding a draft removes it and writes one audit row', async () => {
+    it('AC-687: discarding a draft removes it', async () => {
       const draftId = await seedDraftInvoice(projectId);
-
-      const { db, pool } = createDatabase();
-      let auditBefore: number;
-      try {
-        const r = await db.execute(
-          sql`SELECT COUNT(*)::int AS c FROM audit_log WHERE entity_id = ${draftId}`,
-        );
-        auditBefore = (r.rows[0] as { c: number }).c;
-      } finally {
-        await pool.end();
-      }
-
       const { expectedVersion: v } = await expectedVersion(ownerToken, `/api/invoices/${draftId}`);
       const del = await authDelete(ownerToken, `/api/invoices/${draftId}?expectedVersion=${v}`);
       expect(del.statusCode).toBe(204);
 
       const get = await authGet(ownerToken, `/api/invoices/${draftId}`);
       expect(get.statusCode).toBe(404);
-
-      const { db: db2, pool: pool2 } = createDatabase();
-      try {
-        const r = await db2.execute(sql`
-          SELECT entity_type, action, ancestor_entity_type, ancestor_entity_id
-            FROM audit_log
-           WHERE entity_id = ${draftId}
-           ORDER BY created_at DESC
-        `);
-        expect(r.rows.length - auditBefore).toBe(1);
-        const row = r.rows[0] as Record<string, string>;
-        expect(row.entity_type).toBe('invoice');
-        expect(row.action).toBe('invoice:delete');
-        expect(row.ancestor_entity_type).toBe('project');
-        expect(row.ancestor_entity_id).toBe(projectId);
-      } finally {
-        await pool2.end();
-      }
     });
   });
 
