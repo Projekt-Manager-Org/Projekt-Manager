@@ -36,11 +36,8 @@
 #                                  an AC nor an issue (`#<n>`) — an
 #                                  ARCHITECTURE.md rule as the reason is
 #                                  not detected
-#   test-lines.<layer>             lines of test files and helpers
-# Layers: e2e, server, component (src/ui, src/hooks), src-other, scripts,
-# other. Test files and helpers: `__tests__/`, `*.test.*`, `*.spec.*`,
-# `e2e/`, `src/test/` — not the vendored `src/test/en16931/`. Demo
-# recordings count as lines, not as a layer citing an AC.
+# Layers: e2e (without the demo recordings), server, component (src/ui,
+# src/hooks), src-other, other.
 #
 # Exit 0 = clean, 1 = findings, 2 = usage. $TRACEABILITY_ROOT overrides
 # the repo root (used by the self-test).
@@ -148,14 +145,13 @@ done < <(git ls-files -z | grep -zvxF "${exclude[@]}" |
 mapfile -d '' test_files < <(git ls-files -z | grep -zE '\.(test|spec)\.[cm]?[jt]sx?$' || true)
 names=""
 ((${#test_files[@]} > 0)) && names="$(node "$NAMES" "${test_files[@]}")"
-# Test layer of a path; the ratchet counts per layer.
+# Test layer of a path, for acs.cited-from-several-layers.
 layer_of() {
   case "$1" in
     e2e/*) echo e2e ;;
     src/server/*) echo server ;;
     src/ui/* | src/hooks/*) echo component ;;
     src/*) echo src-other ;;
-    scripts/*) echo scripts ;;
     *) echo other ;;
   esac
 }
@@ -195,9 +191,8 @@ done
 
 # --- Ratchet -------------------------------------------------------------
 declare -A count=()
-bump() { count[$1]=$((${count[$1]} + ${2:-1})); }
-for key in acs.crit acs.vis acs.infra acs.cited-from-several-layers test-files.citing-no-reason \
-  test-lines.{e2e,server,component,src-other,scripts,other}; do
+bump() { count[$1]=$((${count[$1]} + 1)); }
+for key in acs.crit acs.vis acs.infra acs.cited-from-several-layers test-files.citing-no-reason; do
   count[$key]=0
 done
 for id in "${!tier_of[@]}"; do
@@ -210,12 +205,6 @@ done
 for file in "${test_files[@]}"; do
   [[ -n "${citing_reason[$file]:-}" ]] || bump test-files.citing-no-reason
 done
-# `grep -c ''` counts lines, the last one without a newline too; `-I`
-# counts a binary fixture as 0.
-while IFS=: read -r file lines; do
-  bump "test-lines.$(layer_of "$file")" "$lines"
-done < <(git ls-files -z | grep -zE '(^|/)__tests__/|\.(test|spec)\.[cm]?[jt]sx?$|^e2e/|^src/test/' |
-  grep -zv '^src/test/en16931/' | xargs -0 -r grep -cHI '' || true)
 
 if $update; then
   mkdir -p "$(dirname "$BASE")"
@@ -263,7 +252,7 @@ if ((${#errors[@]} > 0)); then
   if $rose; then
     cat >&2 <<EOF
 A fix for a failure mode of an existing rule is a regression test citing its issue, not a new AC (T-NEED, S-NDET).
-A test covers what no other test covers (T-SSOT). If a rise is still right, say why in the PR.
+Each test fails on a bug that the rest of the suite lets through (T-SSOT). If a rise is still right, say why in the PR.
 EOF
   fi
   $ratchet && echo "Baseline: bash scripts/check-traceability.sh --update" >&2

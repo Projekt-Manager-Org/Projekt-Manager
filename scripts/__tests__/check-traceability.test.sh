@@ -282,12 +282,6 @@ acs.crit 1
 acs.infra 1
 acs.vis 2
 test-files.citing-no-reason 0
-test-lines.component 0
-test-lines.e2e 1
-test-lines.other 0
-test-lines.scripts 0
-test-lines.server 0
-test-lines.src-other 1
 EOF
 }
 d="$(stage)"
@@ -297,55 +291,36 @@ assert_case 0 "baseline matches the fixture" "$d"
 d="$(stage)"
 add_line "$d" src/server/__tests__/projects.test.ts "it('AC-1: stores', () => {});"
 add_line "$d" src/ui/__tests__/Board.test.tsx "it('renders', () => {});"
-add_line "$d" src/hooks/__tests__/useBoard.test.ts "it('loads', () => {});"
-for _ in 1 2 3 4 5; do add_line "$d" src/test/setup.ts "export {};"; done
-add_line "$d" src/test/en16931/rules.xsl "<xsl/>"
-add_line "$d" src/test/en16931/rules.xsl "<xsl/>"
-add_line "$d" scripts/__tests__/check.test.sh "# AC-1"
-add_line "$d" scripts/__tests__/check.test.sh "true"
 add_line "$d" eslint-rules/__tests__/rule.test.mjs "it('flags a raw write (#12)', () => {});"
-for _ in 1 2 3 4; do add_line "$d" eslint-rules/__tests__/rule.test.mjs "// fixture"; done
-add_line "$d" e2e/helpers/login.ts "export {};"
-add_line "$d" e2e/helpers/login.ts "export {};"
-add_line "$d" e2e/board/demo-01-intake.spec.ts "test('AC-2: intake', () => {});"
 add_line "$d" src/ui/__tests__/Card.test.tsx "it('AC-2: state', () => {});"
+# One layer: src/ui and src/hooks are both `component`.
+add_line "$d" "$SPEC" '- **AC-6** `[crit]`: The card opens.'
+add_line "$d" src/ui/__tests__/Card.test.tsx "it('AC-6: opens', () => {});"
+add_line "$d" src/hooks/__tests__/useCard.test.ts "it('AC-6: opens', () => {});"
 write_baseline "$d" <<'EOF'
 acs.cited-from-several-layers 2
-acs.crit 1
+acs.crit 2
 acs.infra 1
 acs.vis 2
-test-files.citing-no-reason 2
-test-lines.component 3
-test-lines.e2e 4
-test-lines.other 5
-test-lines.scripts 2
-test-lines.server 1
-test-lines.src-other 6
+test-files.citing-no-reason 1
 EOF
-assert_case 0 "each layer counted; an issue is a reason; vendored XSLT left out" "$d"
+assert_case 0 "ACs cited from two layers and a file without a reason counted; an issue is a reason" "$d"
 
 d="$(stage)"
 add_line "$d" e2e/board/demo-01-intake.spec.ts "test('AC-1: intake', () => {});"
 fixture_baseline "$d"
-sed -i 's/^test-lines.e2e 1$/test-lines.e2e 2/' "$d/$BASE"
 assert_case 0 "a demo recording is not a second layer" "$d"
-
-d="$(stage)"
-fixture_baseline "$d"
-add_line "$d" src/__tests__/project.test.ts "it('persists twice', () => {});"
-assert_case 1 "test lines above the baseline" "$d" "test-lines.src-other rose from 1 to 2"
 
 d="$(stage)"
 fixture_baseline "$d"
 add_line "$d" "$SPEC" '- **AC-6** `[crit]`: A fix restates a rule.'
 add_line "$d" src/__tests__/project.test.ts "it('AC-6: restated', () => {});"
-sed -i 's/^test-lines.src-other 1$/test-lines.src-other 2/' "$d/$BASE"
 assert_case 1 "a new AC states the rule" "$d" "regression test citing its issue, not a new AC"
 
 d="$(stage)"
 fixture_baseline "$d"
-sed -i 's/^test-lines.e2e 1$/test-lines.e2e 2/' "$d/$BASE"
-assert_case 1 "a count below the baseline" "$d" "test-lines.e2e fell from 2 to 1"
+sed -i 's/^acs.vis 2$/acs.vis 3/' "$d/$BASE"
+assert_case 1 "a count below the baseline" "$d" "acs.vis fell from 3 to 2"
 assert_case 1 "a count below the baseline names --update" "$d" "Baseline: bash scripts/check-traceability.sh --update"
 
 d="$(stage)"
@@ -362,7 +337,6 @@ printf 'acs.legacy 3\n' >>"$d/$BASE"
 assert_case 1 "baseline has an unknown count" "$d" "$BASE: unknown count 'acs.legacy'"
 
 d="$(stage)"
-add_line "$d" src/__tests__/project.test.ts "it('persists twice', () => {});"
 TRACEABILITY_ROOT="$d" bash "$CHECK" --update >/dev/null 2>&1
 assert_case 0 "--update writes a baseline the next run accepts" "$d"
 
