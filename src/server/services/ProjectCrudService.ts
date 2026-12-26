@@ -657,6 +657,7 @@ export class ProjectCrudService {
     correlationId?: string | null,
   ): Promise<ReturnType<typeof toProject>> {
     try {
+      const collected: AuditLogRow[] = [];
       const project = await this.db.transaction(async (tx) => {
         let restoredRow: Awaited<ReturnType<typeof restoreProjectRepo>> | null = null;
         const ctx = {
@@ -664,7 +665,7 @@ export class ProjectCrudService {
           actorId: userId,
           correlationId: correlationId ?? null,
         };
-        const { value } = await mutateInTx(tx, ctx, {
+        const { value, auditRow } = await mutateInTx(tx, ctx, {
           entityType: 'project',
           // Inverse of `archive` — the row flips back from deleted=true.
           // ADR-0017 §1 used to forbid the UI affordance; the read-only
@@ -688,11 +689,13 @@ export class ProjectCrudService {
             };
           },
         });
+        collected.push(auditRow);
         const restored = restoredRow ?? value;
         const workers = await fetchWorkersForProject(tx, id);
         const customer = await getCustomerRow(tx, restored.customerId);
         return toProject(restored, customer, workers);
       });
+      await dispatchAuditRows(collected);
       log.info({ projectId: id }, 'project_restored');
       emitProjectChanged();
       // Invoice reads carry `projectArchived`.
