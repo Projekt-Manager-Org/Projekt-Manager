@@ -23,6 +23,7 @@ import {
 } from '../services/AuditService.js';
 import { notFound, notPermitted, validationError } from '../errors.js';
 import { STRINGS } from '../../config/strings.js';
+import { AUDIT_LIST_MAX } from '../../config/auditPageSize.js';
 import { LIST_OFFSET_SCHEMA } from './list-offset.js';
 
 export function auditRoutes(db: Database) {
@@ -50,7 +51,7 @@ export function auditRoutes(db: Database) {
               // written during seed + fixture setup. Keeping the bound
               // at 1000 lets those tests exercise the scope predicates
               // end-to-end without touching pagination.
-              limit: { type: 'integer', minimum: 1, maximum: 1000 },
+              limit: { type: 'integer', minimum: 1, maximum: AUDIT_LIST_MAX },
               entityType: { type: 'string', enum: [...AUDIT_ENTITY_TYPES] },
               entityId: { type: 'string', format: 'uuid' },
               // Ancestor-scoped filter (see `auditLog` in schema.ts) — powers

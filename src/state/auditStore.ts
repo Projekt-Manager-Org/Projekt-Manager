@@ -21,7 +21,7 @@
 import { create } from 'zustand';
 import type { AuditEntry, AuditListParams } from '@/domain/audit';
 import { auditApi } from '@/api/client';
-import { AUDIT_PAGE_SIZE } from '@/config/auditPageSize';
+import { AUDIT_LIST_MAX, AUDIT_PAGE_SIZE } from '@/config/auditPageSize';
 import { handleSessionExpired } from './sessionExpired';
 
 interface AuditState {
@@ -37,8 +37,9 @@ interface AuditState {
   error: string | null;
 
   /**
-   * Replace `entries` with a fresh fetch. Resets pagination —
-   * callers that change filters should use this path, not append.
+   * Replace `entries` with a fresh fetch. New filters start at the first
+   * page; the same filters reload every page the user has asked for, up to
+   * `AUDIT_LIST_MAX` entries, so a live update keeps older ones (#1479).
    */
   fetchList: (filters?: AuditListParams) => Promise<void>;
 
@@ -79,6 +80,9 @@ export function createAuditStore() {
    */
   let fetchSeq = 0;
 
+  /** Entries the user has asked for under the current filters. */
+  let wanted = AUDIT_PAGE_SIZE;
+
   return create<AuditState>((set, get) => ({
     ...initialState,
 
@@ -88,9 +92,13 @@ export function createAuditStore() {
         ...(filters ?? get().filters),
         offset: 0,
       };
+      if (JSON.stringify(merged) !== JSON.stringify(get().filters)) {
+        wanted = merged.limit ?? AUDIT_PAGE_SIZE;
+      }
+      const limit = Math.min(wanted, AUDIT_LIST_MAX);
       const seq = ++fetchSeq;
-      set({ loading: true, error: null, filters: merged });
-      const result = await auditApi.list(merged);
+      set({ loading: true, loadingMore: false, error: null, filters: merged });
+      const result = await auditApi.list({ ...merged, limit });
       if (seq !== fetchSeq) return;
       if (!result.ok) {
         if (result.sessionExpired) {
@@ -119,6 +127,7 @@ export function createAuditStore() {
       // and we drop it — otherwise the older-page rows would land on
       // top of the new filter's result set.
       const seq = ++fetchSeq;
+      wanted = offset + limit;
       set({ loadingMore: true, error: null });
       const result = await auditApi.list({ ...filters, offset, limit });
       if (seq !== fetchSeq) return;
@@ -143,7 +152,10 @@ export function createAuditStore() {
       }));
     },
 
-    reset: () => set({ ...initialState, filters: { limit: AUDIT_PAGE_SIZE } }),
+    reset: () => {
+      wanted = AUDIT_PAGE_SIZE;
+      set({ ...initialState, filters: { limit: AUDIT_PAGE_SIZE } });
+    },
   }));
 }
 

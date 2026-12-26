@@ -16,3 +16,6 @@
 
 /** [C] — customer-configurable; see module docstring for rationale. */
 export const AUDIT_PAGE_SIZE = 50;
+
+/** Most entries one `GET /api/audit` request may ask for. */
+export const AUDIT_LIST_MAX = 1000;
