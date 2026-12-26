@@ -6,7 +6,7 @@
  * `services/PushDispatcher.ts`.
  */
 
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { TransactionalDatabase } from '../db/connection.js';
 import { pushSubscriptions } from '../db/schema.js';
 
@@ -71,17 +71,6 @@ export async function findPushSubscriptionIdByEndpoint(
     .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)))
     .limit(1);
   return row;
-}
-
-export async function countPushSubscriptionsByUserId(
-  db: TransactionalDatabase,
-  userId: string,
-): Promise<number> {
-  const [row] = await db
-    .select({ value: sql<number>`count(*)::int` })
-    .from(pushSubscriptions)
-    .where(eq(pushSubscriptions.userId, userId));
-  return row?.value ?? 0;
 }
 
 /** What a dispatch needs of every subscription the given users hold. */

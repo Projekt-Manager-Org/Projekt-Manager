@@ -113,7 +113,7 @@ export function PushSubscriptionControls() {
         // The browser refused the subscription (e.g. its push service is
         // unreachable) or returned one without keys. pushClient already
         // rolled back any partial state — surface an actionable error so
-        // the user can retry instead of seeing a silent no-op (AC-653).
+        // the user can retry instead of seeing a silent no-op (AC-755).
         setErrorMessage(STRINGS.push.subscribeFailed);
         return;
       }

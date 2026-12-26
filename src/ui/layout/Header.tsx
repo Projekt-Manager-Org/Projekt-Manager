@@ -259,9 +259,8 @@ export function Header() {
           <div className={styles.userMenu}>
             {/*
             Two tests hit this button:
-              - `user-menu-trigger` is the push-permission e2e contract
-                (e2e/push-permission.spec.ts), where the spec clicks the
-                menu trigger to reach the push affordances.
+              - `user-menu-trigger` is where the specs open the menu to
+                reach the push controls (e2e/notifications.spec.ts).
               - `user-indicator` is the legacy auth/kanban contract,
                 where specs assert the display name text and/or click
                 the element to open the menu.

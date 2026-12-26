@@ -119,11 +119,7 @@ export class WebPushDispatcher implements PushDispatcher {
   }
 }
 
-/**
- * Pure status → PushDispatchStatus mapping. Exported for unit tests
- * that want to pin the mapping without involving the transport.
- */
-export function mapStatus(statusCode: number | null): PushDispatchStatus {
+function mapStatus(statusCode: number | null): PushDispatchStatus {
   if (statusCode === null) return 'error';
   if (statusCode === 200 || statusCode === 201 || statusCode === 202) return 'ok';
   if (statusCode === 404 || statusCode === 410) return 'gone';

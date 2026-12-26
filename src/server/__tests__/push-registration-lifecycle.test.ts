@@ -1,18 +1,25 @@
 /**
- * Push registration lifecycle — which account events end a device's
- * registration and which leave it. Pins AC-654, AC-656, AC-676, AC-677,
- * AC-678 and the server side of AC-679 in §15.24.
+ * Push registration lifecycle — who can register a device, which account
+ * events end its registration and which leave it (verification.md §15.24).
  *
  * Each test creates its own users, so password changes and session
  * expiry do not touch the seeded accounts other tests log in with.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
-import { startApp, stopApp, login, authGet, authPost, authDelete } from '../../test/api-helpers.js';
+import {
+  startApp,
+  stopApp,
+  login,
+  authGet,
+  authPost,
+  authDelete,
+  getDb,
+} from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
-import { createDatabase } from '../db/connection.js';
+import { pushSubscriptions, sessions } from '../db/schema.js';
 import { deleteExpiredSessions } from '../repositories/session.js';
 
 const PASSWORD = 'SecurePass2026!';
@@ -60,28 +67,26 @@ function newEndpoint(label: string): string {
 
 /** Endpoints registered to `userId`, sorted. */
 async function endpointsOf(userId: string): Promise<string[]> {
-  const { db, pool } = createDatabase();
-  try {
-    const res = await db.execute(
-      sql`SELECT endpoint FROM push_subscriptions WHERE user_id = ${userId} ORDER BY endpoint`,
-    );
-    return (res.rows as { endpoint: string }[]).map((r) => r.endpoint);
-  } finally {
-    await pool.end();
-  }
+  const res = await getDb().execute(
+    sql`SELECT endpoint FROM push_subscriptions WHERE user_id = ${userId} ORDER BY endpoint`,
+  );
+  return (res.rows as { endpoint: string }[]).map((r) => r.endpoint);
+}
+
+async function registrationId(endpoint: string): Promise<string> {
+  const [row] = await getDb()
+    .select({ id: pushSubscriptions.id })
+    .from(pushSubscriptions)
+    .where(eq(pushSubscriptions.endpoint, endpoint));
+  return row!.id;
 }
 
 /** Every user holding `endpoint`. */
 async function holdersOf(endpoint: string): Promise<string[]> {
-  const { db, pool } = createDatabase();
-  try {
-    const res = await db.execute(
-      sql`SELECT user_id FROM push_subscriptions WHERE endpoint = ${endpoint}`,
-    );
-    return (res.rows as { user_id: string }[]).map((r) => r.user_id);
-  } finally {
-    await pool.end();
-  }
+  const res = await getDb().execute(
+    sql`SELECT user_id FROM push_subscriptions WHERE endpoint = ${endpoint}`,
+  );
+  return (res.rows as { user_id: string }[]).map((r) => r.user_id);
 }
 
 describe('AC-656: a device belongs to the user who registered it last', () => {
@@ -97,21 +102,62 @@ describe('AC-656: a device belongs to the user who registered it last', () => {
   });
 });
 
-describe("AC-654: no caller removes another user's device", () => {
-  it("unregistering another user's endpoint leaves it registered to them", async () => {
+describe("AC-654: no caller changes another user's registrations", () => {
+  it('a registration that names another user is refused', async () => {
+    const caller = await createUser();
+    const other = await createUser();
+    const endpoint = newEndpoint('named');
+
+    const res = await authPost(caller.token, '/api/push-subscriptions', {
+      endpoint,
+      keys: { p256dh: 'p', auth: 'a' },
+      userId: other.id,
+    });
+
+    expect(res.statusCode).toBe(422);
+    expect(await holdersOf(endpoint)).toEqual([]);
+  });
+
+  it.each([
+    ['address', async (endpoint: string) => `?endpoint=${encodeURIComponent(endpoint)}`],
+    ['id', async (endpoint: string) => `/${await registrationId(endpoint)}`],
+  ])("removing another user's device by its %s leaves it registered", async (_, target) => {
     const holder = await createUser();
     const caller = await createUser();
     const endpoint = newEndpoint('held');
     await register(holder.token, endpoint);
 
-    const res = await authDelete(
-      caller.token,
-      `/api/push-subscriptions?endpoint=${encodeURIComponent(endpoint)}`,
-    );
-    expect(res.statusCode).toBeLessThan(300);
+    const res = await authDelete(caller.token, `/api/push-subscriptions${await target(endpoint)}`);
+    expect(res.statusCode).toBe(204);
 
     expect(await holdersOf(endpoint)).toEqual([holder.id]);
   });
+});
+
+it('AC-674: the registration the client sends registers the device for the user', async () => {
+  const user = await createUser();
+  const endpoint = newEndpoint('client');
+
+  // The body `subscribeToPush` posts (PushSubscriptionControls.test.tsx pins it).
+  const res = await authPost(user.token, '/api/push-subscriptions', {
+    endpoint,
+    keys: { p256dh: '-_8', auth: 'AQ' },
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
+  });
+
+  expect(res.statusCode).toBe(201);
+  expect(await holdersOf(endpoint)).toEqual([user.id]);
+});
+
+it("AC-657: deleting a user removes their devices' registrations", async () => {
+  const user = await createUser();
+  const devices = [newEndpoint('phone'), newEndpoint('desktop')];
+  for (const device of devices) await register(user.token, device);
+
+  const res = await authDelete(ownerToken, `/api/users/${user.id}`);
+  expect(res.statusCode).toBeLessThan(300);
+
+  for (const device of devices) expect(await holdersOf(device)).toEqual([]);
 });
 
 describe('AC-676: a self-service password change removes the other devices', () => {
@@ -194,19 +240,13 @@ describe('AC-677: an expired session leaves the devices registered', () => {
     const endpoint = newEndpoint('expiry');
     await register(user.token, endpoint);
 
-    const { db, pool } = createDatabase();
-    try {
-      await db.execute(
-        sql`UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE user_id = ${user.id}`,
-      );
-      await deleteExpiredSessions(db);
-      const left = await db.execute(
-        sql`SELECT COUNT(*)::int AS c FROM sessions WHERE user_id = ${user.id}`,
-      );
-      expect((left.rows[0] as { c: number }).c).toBe(0);
-    } finally {
-      await pool.end();
-    }
+    const db = getDb();
+    await db.execute(
+      sql`UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE user_id = ${user.id}`,
+    );
+    expect((await authGet(user.token, '/api/auth/me')).statusCode).toBe(401);
+    await deleteExpiredSessions(db);
+    expect(await db.$count(sessions, eq(sessions.userId, user.id))).toBe(0);
 
     expect(await endpointsOf(user.id)).toEqual([endpoint]);
   });

@@ -1,15 +1,13 @@
 /**
  * Notification rule form — create + edit (`ui/management.md §8.14`).
  *
- * AC-199 conditional rendering lives here:
+ * A field the event class does not admit cannot be set (data-model.md §5.11, AC-860):
  *   - `Ziel-Status` is rendered only for transition events.
  *   - `Zugewiesene Mitarbeiter benachrichtigen` is disabled and forced
  *     `false` for non-project events (`backup.failed`,
  *     `disk.threshold_reached`).
  *
- * The event dropdown is a native `<select>` to match the Playwright
- * `selectOption()` contract in `e2e/notification-rules.spec.ts`. The
- * user picker lives in a sibling component (`NotificationRuleUserPicker`)
+ * The user picker lives in a sibling component (`NotificationRuleUserPicker`)
  * to keep this file under the C-SIZE guideline.
  *
  * Server-side validation is authoritative (AC-190). The form

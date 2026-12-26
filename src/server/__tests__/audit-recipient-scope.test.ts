@@ -17,7 +17,7 @@
  *
  * Fixture strategy: each describe block wipes `notification_rule` in
  * `beforeEach` and seeds only the rules the arm needs. This mirrors
- * `notification-publisher.test.ts` and is the reason the seed's default
+ * `notification-recipients.test.ts` and is the reason the seed's default
  * rule set does not bleed between arms (the seed rules would otherwise
  * match for seeded workers on every transition event).
  */

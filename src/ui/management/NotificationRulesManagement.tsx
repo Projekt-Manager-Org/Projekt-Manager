@@ -4,7 +4,7 @@
  * Owner-only surface (gated on `notifications:manage` per AC-75).
  * Lists every rule with a compact recipient summary, opens a single
  * form for create / edit, and deletes through the shared confirm
- * dialog (AC-199 form conditionals live in `NotificationRuleForm`).
+ * dialog.
  *
  * State flows through `notificationRuleStore` so the UI layer never
  * imports the API client directly (ARCHITECTURE.md § Architecture Overview +

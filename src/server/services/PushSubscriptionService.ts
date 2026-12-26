@@ -19,7 +19,6 @@
 
 import type { Database } from '../db/connection.js';
 import {
-  countPushSubscriptionsByUserId,
   deletePushSubscriptionByEndpoint,
   deletePushSubscriptionById,
   findPushSubscriptionIdByEndpoint,
@@ -97,24 +96,10 @@ export class PushSubscriptionService {
   }
 
   /**
-   * Prune a subscription the dispatcher reported permanently dead.
-   * Scoped to `userId` so the caller cannot cross user boundaries even
-   * if the subscription id originates from an untrusted source.
-   */
-  async prunePermanentlyDead(userId: string, subscriptionId: string): Promise<void> {
-    await deletePushSubscriptionById(this.db, userId, subscriptionId);
-  }
-
-  /**
    * Whether `endpoint` is registered to `userId` (AC-679). Self-scoped:
    * another user's endpoint answers `false`, same as an unknown one.
    */
   async isRegistered(userId: string, endpoint: string): Promise<boolean> {
     return (await findPushSubscriptionIdByEndpoint(this.db, userId, endpoint)) !== undefined;
-  }
-
-  /** Count the caller's subscriptions — used by tests for assertions. */
-  async countForUser(userId: string): Promise<number> {
-    return countPushSubscriptionsByUserId(this.db, userId);
   }
 }

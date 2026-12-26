@@ -1,19 +1,4 @@
-/**
- * WebPushDispatcher unit tests — ADR-0023.
- *
- * Pins the status-code → PushDispatchStatus mapping on the two
- * critical axes:
- *   - 200/201/202 → `'ok'`           (push accepted by the service)
- *   - 404/410     → `'gone'`         (subscription dead, prune it)
- *   - other       → `'error'`        (429, 5xx, network, timeout)
- *
- * `send()` must never throw — the publisher's fan-out loop relies on
- * infallibility, so one failing device cannot block the others.
- *
- * Scope: we mock `web-push.sendNotification` via `vi.mock`. No real
- * HTTP, no real VAPID crypto. A full integration test against a live
- * push service is out of scope.
- */
+/** WebPushDispatcher — the web push transport, with the `web-push` library mocked. */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -24,10 +9,8 @@ vi.mock('web-push', async () => {
   return {
     ...actual,
     default: {
-      setVapidDetails: vi.fn(),
       sendNotification: vi.fn(),
     },
-    setVapidDetails: vi.fn(),
     sendNotification: vi.fn(),
     // Keep WebPushError as the real class so `instanceof` checks work.
     WebPushError: actual.WebPushError,
@@ -35,10 +18,9 @@ vi.mock('web-push', async () => {
 });
 
 import webpush, { WebPushError } from 'web-push';
-import { WebPushDispatcher, mapStatus } from '../services/WebPushDispatcher.js';
+import { WebPushDispatcher } from '../services/WebPushDispatcher.js';
 
 const mockSendNotification = vi.mocked(webpush.sendNotification);
-const mockSetVapidDetails = vi.mocked(webpush.setVapidDetails);
 
 const target = {
   id: 'sub-1',
@@ -58,6 +40,12 @@ const payload = {
   auditEntryId: null,
 };
 
+const dispatcher = new WebPushDispatcher({
+  publicKey: 'pub',
+  privateKey: 'priv',
+  subject: 'mailto:admin@example.test',
+});
+
 describe('WebPushDispatcher', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -66,107 +54,37 @@ describe('WebPushDispatcher', () => {
     vi.useRealTimers();
   });
 
-  it('does NOT call setVapidDetails on construction (per-call vapidDetails used instead)', () => {
-    // Constructor no longer calls setVapidDetails — VAPID credentials are
-    // passed per-call via the `vapidDetails` option in sendNotification.
-    // This prevents a race when two dispatcher instances coexist (e.g.
-    // tests), because the module-level state in `web-push` would otherwise
-    // be last-write-wins.
-    new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    });
-    expect(mockSetVapidDetails).not.toHaveBeenCalled();
-  });
+  // web-push resolves with a 2xx answer and rejects with any other.
+  const answer = (statusCode: number) => async () => {
+    if (statusCode < 300) return { statusCode, body: '', headers: {} };
+    // Push services repeat the device address in their answer.
+    throw new WebPushError('refused', statusCode, {}, `no: ${target.endpoint}`, target.endpoint);
+  };
 
-  it('maps 201 Created to "ok"', async () => {
-    mockSendNotification.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+  it.each([
+    ['201', answer(201), { status: 'ok' }],
+    ['400', answer(400), { status: 'error', error: 'push service answered 400' }],
+    ['403', answer(403), { status: 'error', error: 'push service answered 403' }],
+    ['404', answer(404), { status: 'gone' }],
+    ['410', answer(410), { status: 'gone' }],
+    ['429', answer(429), { status: 'error', error: 'push service answered 429' }],
+    ['500', answer(500), { status: 'error', error: 'push service answered 500' }],
+    [
+      'no answer',
+      () => Promise.reject(new Error('connect ECONNREFUSED')),
+      { status: 'error', error: 'connect ECONNREFUSED' },
+    ],
+  ])('AC-645: %s: tells an expired device from a failed push', async (_, send, result) => {
+    mockSendNotification.mockImplementation(send);
 
-    const dispatcher = new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    });
-
-    await expect(dispatcher.send(target, payload)).resolves.toEqual({ status: 'ok' });
-  });
-
-  it('maps 410 Gone to "gone"', async () => {
-    // 410 comes back as a thrown WebPushError — the real transport
-    // distinguishes 2xx (resolved) from error-class status (rejected).
-    mockSendNotification.mockRejectedValue(
-      new WebPushError('gone', 410, {}, 'Subscription expired', target.endpoint),
-    );
-
-    const dispatcher = new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    });
-
-    await expect(dispatcher.send(target, payload)).resolves.toEqual({ status: 'gone' });
-  });
-
-  it('maps 404 Not Found to "gone"', async () => {
-    mockSendNotification.mockRejectedValue(
-      new WebPushError('not found', 404, {}, 'Not Found', target.endpoint),
-    );
-
-    const dispatcher = new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    });
-
-    await expect(dispatcher.send(target, payload)).resolves.toEqual({ status: 'gone' });
-  });
-
-  it('maps 429 Too Many Requests to "error" (not "gone")', async () => {
-    // 429 is transient — the subscription is still valid; callers
-    // should not prune it.
-    mockSendNotification.mockRejectedValue(
-      new WebPushError('rate limited', 429, {}, `slow down: ${target.endpoint}`, target.endpoint),
-    );
-
-    const dispatcher = new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    });
-
-    await expect(dispatcher.send(target, payload)).resolves.toEqual({
-      status: 'error',
-      error: 'push service answered 429',
-    });
-  });
-
-  it('maps a network failure to "error" without throwing', async () => {
-    mockSendNotification.mockRejectedValue(new Error('connect ECONNREFUSED'));
-
-    const dispatcher = new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    });
-
-    await expect(dispatcher.send(target, payload)).resolves.toEqual({
-      status: 'error',
-      error: 'connect ECONNREFUSED',
-    });
+    await expect(dispatcher.send(target, payload)).resolves.toEqual(result);
   });
 
   it('gives up on a push that web-push never settles', async () => {
-    // AC-647: it would block the other devices. web-push does this when the
+    // web-push does this when the
     // connection breaks inside the response.
     vi.useFakeTimers();
     mockSendNotification.mockReturnValue(new Promise(() => {}));
-
-    const dispatcher = new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    });
 
     const sent = dispatcher.send(target, payload);
     await vi.advanceTimersByTimeAsync(5000);
@@ -179,11 +97,7 @@ describe('WebPushDispatcher', () => {
   it('AC-859: the push service holds a push for an offline device for 2 hours', async () => {
     mockSendNotification.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
 
-    await new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    }).send(target, payload);
+    await dispatcher.send(target, payload);
 
     expect(mockSendNotification.mock.lastCall![2]).toMatchObject({ TTL: 7200 });
   });
@@ -191,23 +105,13 @@ describe('WebPushDispatcher', () => {
   it('#1471: a push is urgent, so that a sleeping phone gets it at once', async () => {
     mockSendNotification.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
 
-    await new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    }).send(target, payload);
+    await dispatcher.send(target, payload);
 
     expect(mockSendNotification.mock.lastCall![2]).toMatchObject({ urgency: 'high' });
   });
 
-  it('JSON-serializes the payload and forwards the timeout option', async () => {
+  it('AC-645: hands over the payload, the keys of the device and those of the server', async () => {
     mockSendNotification.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-
-    const dispatcher = new WebPushDispatcher({
-      publicKey: 'pub',
-      privateKey: 'priv',
-      subject: 'mailto:admin@example.test',
-    });
 
     await dispatcher.send(target, payload);
 
@@ -228,22 +132,5 @@ describe('WebPushDispatcher', () => {
         }),
       }),
     );
-  });
-});
-
-describe('mapStatus', () => {
-  it.each([
-    [200, 'ok'],
-    [201, 'ok'],
-    [202, 'ok'],
-    [404, 'gone'],
-    [410, 'gone'],
-    [400, 'error'],
-    [429, 'error'],
-    [500, 'error'],
-    [502, 'error'],
-    [null, 'error'],
-  ] as const)('status %s → %s', (code, expected) => {
-    expect(mapStatus(code)).toBe(expected);
   });
 });

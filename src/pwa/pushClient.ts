@@ -186,7 +186,7 @@ export async function subscribeToPush(): Promise<PushSubscribeOutcome> {
       applicationServerKey: urlBase64ToArrayBuffer(vapid),
     });
   } catch {
-    // The browser refused, e.g. its push service is unreachable (AC-653).
+    // The browser refused, e.g. its push service is unreachable (AC-755).
     return { ok: false, reason: 'subscribe-failed' };
   }
 
@@ -236,12 +236,11 @@ export async function subscribeToPush(): Promise<PushSubscribeOutcome> {
  * again) — spec ui/index.md §8.7.2 "Gerät abmelden" scope.
  *
  * Throws on server error so PushSubscriptionControls' handleUnsubscribe
- * can show the AC-673 error notification; sign-out (`authStore.logout`,
+ * can show an error message (AC-755); sign-out (`authStore.logout`,
  * AC-655) swallows it.
  * The browser-side subscription is revoked first so the browser stops
- * forwarding pushes even if the server call fails; the server row is
- * reconciled on the next successful unsubscribe (the DELETE is
- * idempotent) or by dispatch-time pruning.
+ * forwarding pushes even if the server call fails; the server drops its
+ * row when the next push finds the device gone.
  */
 export async function unsubscribeFromPush(): Promise<void> {
   const subscription = await getCurrentSubscription();

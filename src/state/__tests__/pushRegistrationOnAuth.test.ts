@@ -81,6 +81,7 @@ describe('AC-677: an expired session leaves this device registered', () => {
   it('does not unregister the device', () => {
     useAuthStore.getState().handleSessionExpired();
     expect(unsubscribeFromPushMock).not.toHaveBeenCalled();
+    expect(getCurrentSubscriptionMock).not.toHaveBeenCalled();
   });
 });
 

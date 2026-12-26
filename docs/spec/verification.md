@@ -395,25 +395,24 @@ Pushes:
 
 Devices:
 
-- **AC-201** `[vis]`: The system asks the browser for push permission only when the user activates `Push-Benachrichtigungen aktivieren`.
+- **AC-201** `[crit]`: The system asks the browser for push permission only when the user activates `Push-Benachrichtigungen aktivieren`.
 - **AC-674** `[crit]`: When a user activates `Push-Benachrichtigungen aktivieren` and the browser grants permission, the system registers the device for the user.
-- **AC-653** `[vis]`: If registering the device fails, the system shows a message naming the failure — e.g. `Anmeldung für Push-Benachrichtigungen fehlgeschlagen.` or `Push-Benachrichtigungen sind auf diesem Server nicht konfiguriert.` — and keeps offering `Push-Benachrichtigungen aktivieren`.
 - **AC-675** `[crit]`: When a user activates `Gerät abmelden`, the system stops pushing to that device; the user's other devices stay registered.
-- **AC-673** `[vis]`: If removing the device's registration fails, the system shows an error message and keeps offering `Gerät abmelden`.
-- **AC-654** `[crit]`: No caller can register or remove a device's registration on another user's behalf; registering a device another user holds moves it to the caller ([AC-656](#1524-notifications)).
+- **AC-861** `[crit]`: The user menu offers `Gerät abmelden` while the device is registered for the user, and `Push-Benachrichtigungen aktivieren` while it is not and the browser neither lacks nor blocks push.
+- **AC-654** `[crit]`: No caller can register or remove a device's registration on another user's behalf.
 - **AC-655** `[crit]`: When a user signs out on a device, the system stops pushing to that device.
 - **AC-677** `[crit]`: When a user's session expires, their devices stay registered.
 - **AC-676** `[crit]`: When a user changes their own password, the system removes the registrations of that user's other devices ([AC-549](#154-authentication)).
 - **AC-678** `[crit]`: When an owner resets a user's password, the system removes the registrations of all that user's devices ([AC-557](#1513-user-management)).
 - **AC-656** `[crit]`: A device receives the pushes of only the user who registered it last.
-- **AC-679** `[crit]`: When a user signs in on a device that is not registered for them, the system stops pushing to the device and offers `Push-Benachrichtigungen aktivieren`.
+- **AC-679** `[crit]`: When a user signs in on a device that is not registered for them, the system stops pushing to the device.
 - **AC-657** `[crit]`: When a user is deleted, the system removes their devices' registrations.
-- **AC-658** `[vis]`: The `Stummschalten` toggle shows and sets the user's push mute ([AC-195](#1524-notifications)), the same on every device they sign in on.
+- **AC-658** `[crit]`: The `Stummschalten` toggle shows and sets the user's push mute ([AC-195](#1524-notifications)), the same on every device they sign in on.
 - **AC-659** `[crit]`: When a user changes their own theme or push mute, the system records no audit entry ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)).
 
 Screens:
 
-- **AC-199** `[vis]`: The rule form offers `Ziel-Status` only for a status-move class, and `Zugewiesene Mitarbeiter benachrichtigen` only for a project class ([data-model.md §5.11](data-model.md#511-notification-rule)).
+- **AC-860** `[crit]`: The system shows a rule in the list and in the rule form as it is stored; when a user saves the form, it stores the rule as the form shows it, without a field the event class does not admit ([data-model.md §5.11](data-model.md#511-notification-rule)).
 - **AC-660** `[vis]`: While `Alles anzeigen` is off, the Aktivität view lists only the entries whose events, under the rules and assignments as they are now, have the user among their recipients ([AC-192](#1524-notifications)).
 - **AC-672** `[vis]`: While `Alles anzeigen` is on, the Aktivität view lists every entry disclosed to the user ([AC-625](#1523-audit-log)).
 - **AC-661** `[vis]`: When a user opens the Aktivität view, `Alles anzeigen` is off.
