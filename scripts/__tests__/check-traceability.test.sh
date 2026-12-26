@@ -293,9 +293,13 @@ add_line "$d" src/server/__tests__/projects.test.ts "it('AC-1: stores', () => {}
 add_line "$d" src/ui/__tests__/Board.test.tsx "it('renders', () => {});"
 add_line "$d" eslint-rules/__tests__/rule.test.mjs "it('flags a raw write (#12)', () => {});"
 add_line "$d" src/ui/__tests__/Card.test.tsx "it('AC-2: state', () => {});"
+# One layer: src/ui and src/hooks are both `component`.
+add_line "$d" "$SPEC" '- **AC-6** `[crit]`: The card opens.'
+add_line "$d" src/ui/__tests__/Card.test.tsx "it('AC-6: opens', () => {});"
+add_line "$d" src/hooks/__tests__/useCard.test.ts "it('AC-6: opens', () => {});"
 write_baseline "$d" <<'EOF'
 acs.cited-from-several-layers 2
-acs.crit 1
+acs.crit 2
 acs.infra 1
 acs.vis 2
 test-files.citing-no-reason 1

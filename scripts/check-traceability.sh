@@ -37,7 +37,7 @@
 #                                  ARCHITECTURE.md rule as the reason is
 #                                  not detected
 # Layers: e2e (without the demo recordings), server, component (src/ui,
-# src/hooks), src-other, scripts, other.
+# src/hooks), src-other, other.
 #
 # Exit 0 = clean, 1 = findings, 2 = usage. $TRACEABILITY_ROOT overrides
 # the repo root (used by the self-test).
@@ -145,14 +145,13 @@ done < <(git ls-files -z | grep -zvxF "${exclude[@]}" |
 mapfile -d '' test_files < <(git ls-files -z | grep -zE '\.(test|spec)\.[cm]?[jt]sx?$' || true)
 names=""
 ((${#test_files[@]} > 0)) && names="$(node "$NAMES" "${test_files[@]}")"
-# Test layer of a path; the ratchet counts per layer.
+# Test layer of a path, for acs.cited-from-several-layers.
 layer_of() {
   case "$1" in
     e2e/*) echo e2e ;;
     src/server/*) echo server ;;
     src/ui/* | src/hooks/*) echo component ;;
     src/*) echo src-other ;;
-    scripts/*) echo scripts ;;
     *) echo other ;;
   esac
 }
