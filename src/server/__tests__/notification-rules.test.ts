@@ -28,6 +28,7 @@ import {
   authPost,
   authPatch,
   authDelete,
+  createTestUserSession,
   getApp,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
@@ -228,6 +229,46 @@ describe('Notification-rule validation branches (AC-190)', () => {
     expect(res.statusCode).toBe(422);
     expect(res.json().code).toBe('VALIDATION_ERROR');
     expect(await ruleCount()).toBe(before);
+  });
+
+  describe('(e) a user must be active when added to the rule', () => {
+    const userRule = (userIds: string[], enabled = true) => ({
+      eventClass: 'project.archived',
+      recipientSpec: { roles: ['owner'], includeAssignedWorkers: false, userIds },
+      enabled,
+    });
+
+    it.each([
+      ['deactivated', (id: string) => authPost(ownerToken, `/api/users/${id}/deactivate`, {})],
+      ['deleted', (id: string) => authDelete(ownerToken, `/api/users/${id}`)],
+    ])('#1473: a rule naming a since %s user can still be edited', async (_, leave) => {
+      const { userId } = await createTestUserSession({ roles: ['worker'] });
+      const created = await authPost(ownerToken, '/api/notification-rules', userRule([userId]));
+      expect(created.statusCode).toBe(201);
+      expect((await leave(userId)).statusCode).toBeLessThan(300);
+
+      const url = `/api/notification-rules/${created.json().id}`;
+      const edited = await authPatch(ownerToken, url, userRule([userId], false));
+
+      expect(edited.statusCode).toBe(200);
+      expect((await authGet(ownerToken, url)).json()).toMatchObject(userRule([userId], false));
+    });
+
+    it('an edit adding a deactivated user is refused and changes nothing', async () => {
+      const { userId } = await createTestUserSession({ roles: ['worker'] });
+      expect((await authPost(ownerToken, `/api/users/${userId}/deactivate`, {})).statusCode).toBe(
+        200,
+      );
+      const created = await authPost(ownerToken, '/api/notification-rules', userRule([]));
+      expect(created.statusCode).toBe(201);
+
+      const url = `/api/notification-rules/${created.json().id}`;
+      const edited = await authPatch(ownerToken, url, userRule([userId], false));
+
+      expect(edited.statusCode).toBe(422);
+      expect(edited.json().code).toBe('VALIDATION_ERROR');
+      expect((await authGet(ownerToken, url)).json()).toMatchObject(userRule([]));
+    });
   });
 
   // (f) Empty recipientSpec
