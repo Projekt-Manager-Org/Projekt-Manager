@@ -8,8 +8,7 @@
  * paginate in this increment via "Ältere anzeigen".
  *
  * [C] customer-configurable per architecture.md §12.2 — the exact value
- * is a deployment concern (AC-628 pins the configurability, not the
- * number). Layer placement mirrors `auditRetention.ts` and
+ * is a deployment concern. Layer placement mirrors `auditRetention.ts` and
  * `backupThresholds.ts`: the config layer owns the default, the state
  * layer imports it, the UI never hard-codes a number.
  */

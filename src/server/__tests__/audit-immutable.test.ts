@@ -45,7 +45,7 @@ describe('AC-642: audit entries are immutable through the audit routes', () => {
     customerId = (custList.json().customers as { id: string }[])[0]!.id;
   });
 
-  // Seed data records no audit entries (AC-623) — each case gets a fresh
+  // Seed data records no audit entries — each case gets a fresh
   // one, so a write that slips through fails only its own case.
   beforeEach(async () => {
     const patch = await authPatch(ownerToken, `/api/customers/${customerId}`, {

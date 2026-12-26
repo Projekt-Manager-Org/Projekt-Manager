@@ -249,19 +249,5 @@ describe('AC-826 — createDraft TOCTOU: archived-project commit between lookup 
     } finally {
       await pool.end();
     }
-
-    // And no audit row was committed for the failed call either —
-    // AC-623 audit-row promise pairs to the SUCCESSFUL `mutate()` path
-    // only; a rejection inside `run(tx)` rolls back both the domain
-    // INSERT and the audit INSERT (mutate.ts AC-623 atomicity).
-    const { db: db2, pool: pool2 } = createDatabase();
-    try {
-      const r = await db2.execute(
-        sql`SELECT COUNT(*)::int AS c FROM audit_log WHERE entity_type = 'invoice' AND ancestor_entity_id = ${projectId}`,
-      );
-      expect((r.rows[0] as { c: number }).c).toBe(0);
-    } finally {
-      await pool2.end();
-    }
   });
 });

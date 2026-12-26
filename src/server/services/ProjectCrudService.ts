@@ -431,8 +431,8 @@ export class ProjectCrudService {
    * idempotent no-ops with no audit event. If the caller supplies
    * only `assignedWorkerIds` without touching other fields, NO
    * `update` audit row is emitted for the project itself; only the
-   * `project_worker` audit rows land. This matches the grain pinned
-   * in AC-623 (count(project_worker audit rows) == count of changes).
+   * `project_worker` audit rows land. One entry per change (AC-623):
+   * each assignment is one.
    */
   async updateProject(
     id: string,

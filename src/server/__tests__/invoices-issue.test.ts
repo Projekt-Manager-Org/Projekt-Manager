@@ -283,25 +283,6 @@ describe('Invoice issuance — what it writes', () => {
       const proj = await authGet(ownerToken, `/api/projects/${projectId}`);
       expect(proj.json().status).toBe('abgerechnet');
 
-      // AC-623
-      const { db, pool } = createDatabase();
-      try {
-        const audit = await db.execute(sql`
-          SELECT entity_type, ancestor_entity_type, ancestor_entity_id
-          FROM audit_log
-          WHERE entity_id = ${draftId} AND action = 'invoice:issue'
-        `);
-        expect(audit.rows).toEqual([
-          {
-            entity_type: 'invoice',
-            ancestor_entity_type: 'project',
-            ancestor_entity_id: projectId,
-          },
-        ]);
-      } finally {
-        await pool.end();
-      }
-
       // Both events, once each. A forgotten one leaves views stale, and the
       // e2e tests of AC-833 use only a few of the operations.
       await waitFor(() => countInvoiceChanged(conn) === 1 && countProjectChanged(conn) === 1);

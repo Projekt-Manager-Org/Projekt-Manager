@@ -305,6 +305,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-338 | retired | —                                                                                  |
 | AC-339 | retired | —                                                                                  |
 | AC-340 | retired | —                                                                                  |
+| AC-341 | retired | —                                                                                  |
 | AC-342 | retired | —                                                                                  |
 | AC-343 | retired | —                                                                                  |
 | AC-347 | retired | —                                                                                  |
@@ -325,6 +326,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-362 | retired | —                                                                                  |
 | AC-363 | retired | —                                                                                  |
 | AC-368 | infra   | the commands of `docs/ops/backup/recovery.md`, run against a throwaway stack       |
+| AC-371 | retired | —                                                                                  |
 | AC-372 | retired | —                                                                                  |
 | AC-373 | retired | —                                                                                  |
 | AC-374 | infra   | monthly binary-key drill — `docs/ops/binary-key/drills.md`                         |
@@ -343,6 +345,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-390 | retired | —                                                                                  |
 | AC-391 | retired | —                                                                                  |
 | AC-392 | retired | —                                                                                  |
+| AC-393 | retired | —                                                                                  |
 | AC-404 | retired | —                                                                                  |
 | AC-405 | retired | —                                                                                  |
 | AC-406 | retired | —                                                                                  |
@@ -350,6 +353,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-410 | retired | —                                                                                  |
 | AC-412 | retired | —                                                                                  |
 | AC-417 | retired | —                                                                                  |
+| AC-427 | retired | —                                                                                  |
 | AC-433 | retired | —                                                                                  |
 | AC-434 | retired | —                                                                                  |
 | AC-435 | retired | —                                                                                  |
@@ -411,8 +415,17 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-610 | retired | —                                                                                  |
 | AC-613 | retired | —                                                                                  |
 | AC-621 | retired | —                                                                                  |
+| AC-627 | retired | —                                                                                  |
+| AC-634 | retired | —                                                                                  |
+| AC-635 | retired | —                                                                                  |
+| AC-636 | retired | —                                                                                  |
+| AC-637 | retired | —                                                                                  |
 | AC-638 | retired | —                                                                                  |
+| AC-639 | retired | —                                                                                  |
 | AC-653 | retired | —                                                                                  |
+| AC-659 | retired | —                                                                                  |
+| AC-661 | retired | —                                                                                  |
+| AC-672 | retired | —                                                                                  |
 | AC-673 | retired | —                                                                                  |
 | AC-681 | retired | —                                                                                  |
 | AC-699 | retired | —                                                                                  |

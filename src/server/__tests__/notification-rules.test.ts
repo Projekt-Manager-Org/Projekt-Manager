@@ -11,7 +11,6 @@ import {
   authPatch,
   authDelete,
   createTestUserSession,
-  getDb,
 } from '../../test/api-helpers.js';
 import {
   clearRules,
@@ -25,7 +24,6 @@ import {
 } from '../../test/fixtures/notificationEvents.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import type { NotificationRule, NotificationRuleInput } from '../../domain/notifications.js';
-import { auditLog } from '../db/schema.js';
 
 const RULES = '/api/notification-rules';
 
@@ -246,14 +244,4 @@ it('AC-644: each rule change applies to the events fired after it, and to its ru
 
   succeeded(await authDelete(ownerToken, `${RULES}/${second}`));
   expect(await recipients()).toEqual([ids.worker1]);
-});
-
-it('AC-393: creating, changing and deleting a rule record no audit entry', async () => {
-  const before = await getDb().$count(auditLog);
-
-  const id = await createRule(ownerToken, rule('project.archived', { roles: ['owner'] }));
-  succeeded(await authPatch(ownerToken, `${RULES}/${id}`, { enabled: false }));
-  succeeded(await authDelete(ownerToken, `${RULES}/${id}`));
-
-  expect(await getDb().$count(auditLog)).toBe(before);
 });

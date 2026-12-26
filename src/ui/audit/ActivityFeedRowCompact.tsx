@@ -1,5 +1,5 @@
 /**
- * Single-line compact row for the activity dock (AC-639).
+ * Single-line compact row for the activity dock (ui/index.md §8.1.2).
  *
  * The dock is a glanceable strip docked at the bottom of the shell; it
  * is NOT a detail view. So a row collapses to one line:
@@ -11,14 +11,8 @@
  *     and recorded name (AC-641, `describeAuditSubject`).
  *   - Beschreibung: one-line German description (`describeAuditChange`).
  *
- * No drawer / no payload toggle — the detailed payload view lives on
- * the Aktivität page (ui/management.md §8.13). The dock-row drops the
- * `data-has-payload` data-attribute that the other layouts expose for
- * the same reason: there is no drawer to gate.
- *
- * E2E contract still pins (same as the list/table variants):
- *   - `data-action`     — the raw action string.
- *   - `data-created-at` — the ISO timestamp for newest-first checks.
+ * No drawer — the detailed payload view lives on the Aktivität page
+ * (ui/management.md §8.13).
  */
 
 import type { AuditEntry } from '@/domain/audit';
@@ -51,12 +45,7 @@ export function ActivityFeedRowCompact({ entry }: Props) {
   const subject = describeAuditSubject(entry);
 
   return (
-    <div
-      className={styles.row}
-      data-testid={`activity-feed-row-${entry.id}`}
-      data-action={entry.action}
-      data-created-at={entry.createdAt}
-    >
+    <div className={styles.row} data-testid={`activity-feed-row-${entry.id}`}>
       <span className={styles.body} title={`${actor.label} · ${subject} · ${description}`}>
         <span className={actor.isSystem ? styles.actorSystem : styles.actor}>{actor.label}</span>
         <span className={styles.separator} aria-hidden="true">

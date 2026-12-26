@@ -544,8 +544,7 @@ export async function insertProject(
  * Apply the project-level field update (title, siteAddress, estimatedValue, notes).
  * Does NOT handle worker reassignment — that is split out into a separate
  * `replaceProjectWorkers` call so each add/remove can produce its own
- * audit row (AC-623 "every mutation produces exactly one audit_log row",
- * applied at the project_worker grain).
+ * audit row (AC-623, applied at the project_worker grain).
  *
  * Returns null when the project does not exist or is soft-deleted. The
  * caller must set at least one of the updatable fields; passing an empty

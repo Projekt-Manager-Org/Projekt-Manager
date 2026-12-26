@@ -84,7 +84,7 @@ Shows the username and the status. Display name, roles and email can be edited (
 
 ## 8.13 Audit View
 
-The `Aktivität` view ([index.md §8.7.1](index.md#871-views)): a table of audit entries ([data-model.md §5.10](../data-model.md#510-audit-log-entity)). Behavior: [verification.md §15.23](../verification.md#1523-audit-log); its default, recipient-scoped mode and the `Alles anzeigen` toggle: [AC-660](../verification.md#1524-notifications), [AC-672](../verification.md#1524-notifications), [AC-661](../verification.md#1524-notifications), [AC-662](../verification.md#1524-notifications).
+The `Aktivität` view ([index.md §8.7.1](index.md#871-views)): a table of audit entries ([data-model.md §5.10](../data-model.md#510-audit-log-entity)). Behavior: [verification.md §15.23](../verification.md#1523-audit-log). It opens with `Alles anzeigen` off, listing the user's notifications ([AC-660](../verification.md#1524-notifications)); on, it lists every entry ([AC-863](../verification.md#1523-audit-log)). Empty: `Keine Aktivität`, or while `Alles anzeigen` is off `Keine Benachrichtigungen für Sie. Alles anzeigen für den vollständigen Aktivitätsverlauf.` ([AC-662](../verification.md#1524-notifications)).
 
 Columns, in order:
 

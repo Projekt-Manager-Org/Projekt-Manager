@@ -12,7 +12,7 @@
  *                 (and `wrappedThumbDek` for photos). Answers each
  *                 object's version-2 header (length + envelope) and
  *                 stores the size the object must have (header plus
- *                 ciphertext). No audit row (AC-623) — an upload
+ *                 ciphertext). No audit row (AC-862) — an upload
  *                 abandoned before complete leaves no `attachment:add`
  *                 row (the `pending-upload` audit exemption).
  *   sign        → presigned PUT(s) for the caller's own pending row,
@@ -26,7 +26,7 @@
  *                 (AC-796); flip to `status = 'ready'`, persist
  *                 version-ids (ADR-0022).
  *                 Writes the authoritative `attachment:add` audit row
- *                 via `mutate()` (AC-427) — the row co-commits with the
+ *                 via `mutate()` (AC-623) — the row co-commits with the
  *                 state flip.
  *   hide        → see ADR-0022 — DeleteObject (no versionId) writes a
  *                 delete marker; CAS `ready → hidden` + audit row
@@ -354,7 +354,7 @@ function attachmentAuditLabel(row: AttachmentRow): string {
  * callback when the `pending → ready` CAS loses its predicate (the row
  * was reaped or already flipped between the pre-check read and the
  * UPDATE). Throwing rolls back the audit insert (no `attachment:add` row
- * for a flip that did not happen — AC-427); the caller catches it and
+ * for a flip that did not happen — AC-623); the caller catches it and
  * disambiguates 404 (reaper race) vs 409 (racing client) via a re-read.
  * A dedicated class keeps it distinct from the genuine domain errors
  * `mutate()` may surface from inside `run`.
@@ -397,7 +397,7 @@ export class AttachmentService {
   /**
    * Init: validate inputs, ensure caller scope, wrap each supplied DEK
    * against the operator-loaded recipient, write a `pending` row (no
-   * audit row — AC-623; the `attachment:add` row is written at
+   * audit row — AC-862; the `attachment:add` row is written at
    * `complete`), answer each object's body header (ADR-0024 § Init
    * flow). The PUTs are signed by `signUpload` once the browser has
    * built the bodies.
@@ -509,7 +509,7 @@ export class AttachmentService {
     const originalKey = storageKey(projectId, attachmentId, 'orig');
     const thumbKey = hasThumbnail ? storageKey(projectId, attachmentId, 'thumb') : null;
 
-    // Init writes the `pending` row WITHOUT an audit row (AC-623). The
+    // Init writes the `pending` row WITHOUT an audit row (AC-862). The
     // authoritative `attachment:add` row is written at `complete` (the
     // `pending → ready` finalize) — an upload abandoned before complete
     // leaves no audit entry and never surfaces on the activity feed
@@ -598,7 +598,7 @@ export class AttachmentService {
     }
 
     // Signed once (AC-798): a second URL could store other bytes over
-    // the object `complete` verifies. A pending row is unaudited (AC-623).
+    // the object `complete` verifies. A pending row is unaudited (AC-862).
     const remainingSeconds = await this.db.transaction((tx) =>
       claimPendingUploadForSign(exemptFromAudit(tx, 'pending-upload'), ids, signDeadlineSeconds),
     );
@@ -653,7 +653,7 @@ export class AttachmentService {
    * Complete: HEAD-check both objects, assert size against the row's
    * persisted `ciphertextSizeBytes` + sentinel content-type, flip
    * `pending` → `ready` through `mutate()`. This finalize writes the
-   * single authoritative `attachment:add` audit row (AC-427) — the row
+   * single authoritative `attachment:add` audit row (AC-623) — the row
    * co-commits with the status flip inside the `mutate()` transaction.
    */
   async completeUpload(
@@ -662,7 +662,7 @@ export class AttachmentService {
     attachmentId: string,
     log: ServiceLogger,
     // Optional trailing arg: complete now writes the `attachment:add`
-    // audit row (AC-427), so it threads the request correlation id into
+    // audit row (AC-623), so it threads the request correlation id into
     // `mutate()` like the other audited methods. Defaults to null so an
     // in-process caller (e.g. the storage-usage abort test) can omit it.
     correlationId: string | null = null,
@@ -768,7 +768,7 @@ export class AttachmentService {
     }
 
     // Flip pending → ready through `mutate()` so the `attachment:add`
-    // audit row co-commits with the state change (AC-427). This is the
+    // audit row co-commits with the state change (AC-623). This is the
     // attachment's authoritative entry into the project — init writes no
     // audit row, so an abandoned upload leaves nothing on the feed. The
     // `markReady` CAS runs inside `mutate()`'s `run` callback; a racing

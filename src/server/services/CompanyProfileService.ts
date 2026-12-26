@@ -168,7 +168,7 @@ export class CompanyProfileService {
    * error shape the route emits when its pre-handler gate fires.
    *
    * `entityId` = the singleton row's UUID (Phase A seed). Ancestor
-   * pair null per AC-623.
+   * pair null: a top-level entity.
    */
   async upsert(
     caller: AuthUser,
@@ -245,8 +245,7 @@ export class CompanyProfileService {
             value: after,
             before: beforePayload,
             after: afterPayload,
-            // Ancestor pair null — top-level entity (AC-623, parity
-            // with customer / user).
+            // Ancestor pair null — top-level entity, like customer / user.
           };
         },
       },

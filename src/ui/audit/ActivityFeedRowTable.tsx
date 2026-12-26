@@ -3,16 +3,8 @@
  * view (ui/management.md §8.13 — prescriptive column list).
  *
  * Renders the same information as `ActivityFeedRow` but split across
- * `<td>` cells so the columns line up across rows. The drawer content
- * is rendered INSIDE the last `<td>` (the "Details" column) rather
- * than as a sibling `<tr>`: the row-scoped E2E locator
- * `row.getByTestId('activity-feed-drawer-content')` depends on the
- * content being a descendant of the main row, which rules out the
- * cleaner sibling-row form. CSS gives the open drawer enough width
- * via a negative right margin.
- *
- * E2E data-* contract (AC-626 / AC-182): `data-action`,
- * `data-has-payload`, `data-created-at`.
+ * `<td>` cells so the columns line up across rows. The drawer opens inside
+ * the last `<td>`; CSS gives it enough width via a negative right margin.
  */
 
 import { useState } from 'react';
@@ -62,13 +54,7 @@ export function ActivityFeedRowTable({ entry }: Props) {
   const actor = resolveActorLabel(entry);
 
   return (
-    <tr
-      className={tableStyles.row}
-      data-testid={`activity-feed-row-${entry.id}`}
-      data-action={entry.action}
-      data-has-payload={hasPayload ? 'true' : 'false'}
-      data-created-at={entry.createdAt}
-    >
+    <tr className={tableStyles.row} data-testid={`activity-feed-row-${entry.id}`}>
       <td className={tableStyles.timestamp}>{formatDateTimeDE(entry.createdAt)}</td>
       <td className={tableStyles.actor}>
         {actor.label}
@@ -78,9 +64,7 @@ export function ActivityFeedRowTable({ entry }: Props) {
           duplicated from `entityLabel` for project rows, em dash for
           rows without a project ancestor (customer, user,
           company_profile, data_import). */}
-      <td className={tableStyles.project} data-testid="audit-row-project">
-        {auditProjectSlot(entry)}
-      </td>
+      <td className={tableStyles.project}>{auditProjectSlot(entry)}</td>
       <td className={tableStyles.entity}>
         <div className={styles.entityLabel}>{AUDIT_ENTITY_TYPE_LABELS[entry.entityType]}</div>
         <div className={tableStyles.entityId}>{entry.entityLabel ?? entry.entityId}</div>
@@ -92,7 +76,6 @@ export function ActivityFeedRowTable({ entry }: Props) {
             <button
               type="button"
               className={styles.drawerToggle}
-              data-testid="activity-feed-drawer-toggle"
               onClick={() => setDrawerOpen((open) => !open)}
               aria-expanded={drawerOpen}
             >

@@ -140,9 +140,7 @@ export function createAuditStore() {
         return;
       }
       // Dedup by id — the server returns a stable order, but a concurrent
-      // write between pages could land the same id in both windows. The
-      // AC pins "appends older entries without collapsing", so a dup is
-      // a UX bug, not a crash.
+      // write between pages could land the same id in both windows.
       const knownIds = new Set(entries.map((e) => e.id));
       const fresh = result.data.data.filter((e) => !knownIds.has(e.id));
       set((s) => ({

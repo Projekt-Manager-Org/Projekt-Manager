@@ -8,14 +8,6 @@
  *   - German timestamp (`DD.MM.YYYY HH:mm`).
  *   - Disclosure drawer with the `{ before, after }` diff — rendered
  *     only when the API returned a non-null `payload`.
- *
- * E2E contract (AC-626 / AC-182):
- *   - `data-has-payload` — `"true"` iff the API returned a non-null
- *     payload.
- *   - `data-action`      — the raw action string (purge-visibility
- *     assertion in AC-182).
- *   - `data-created-at`  — the ISO timestamp for the newest-first
- *     check in AC-626.
  */
 
 import { useState } from 'react';
@@ -81,13 +73,7 @@ export function ActivityFeedRow({ entry }: Props) {
   const actor = resolveActorLabel(entry);
 
   return (
-    <div
-      className={styles.row}
-      data-testid={`activity-feed-row-${entry.id}`}
-      data-action={entry.action}
-      data-has-payload={hasPayload ? 'true' : 'false'}
-      data-created-at={entry.createdAt}
-    >
+    <div className={styles.row} data-testid={`activity-feed-row-${entry.id}`}>
       <div className={styles.headerLine}>
         <span className={styles.description}>{description}</span>
         <span className={styles.timestamp}>{formatDateTimeDE(entry.createdAt)}</span>
@@ -105,7 +91,6 @@ export function ActivityFeedRow({ entry }: Props) {
         <button
           type="button"
           className={styles.drawerToggle}
-          data-testid="activity-feed-drawer-toggle"
           onClick={() => setDrawerOpen((open) => !open)}
           aria-expanded={drawerOpen}
         >

@@ -347,7 +347,8 @@ The database backup the [kickoff](../project/kickoff.md#done-when-final-product)
 
 The record of changes to audited entities; design in [ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md). What an entry holds: [data-model.md §5.10](data-model.md#510-audit-log-entity). Surfaces: the project activity feed ([ui/workflow-views.md §8.4.1](ui/workflow-views.md#841-activity-feed)), the Aktivität view ([ui/management.md §8.13](ui/management.md#813-audit-view)) and the activity dock ([§15.32](#1532-activity-dock)).
 
-- **AC-623** `[crit]`: When a change to an audited entity takes effect, the system records exactly one audit entry for it; a change that does not take effect records none. Not recorded per entity: sign-ins and sessions ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)), self-preference changes ([AC-659](#1524-notifications)), uploads that never complete, entities removed with a purged project (its purge entry covers them) and a data import, which records one entry per job ([AC-332](#1514-data-exchange)).
+- **AC-623** `[crit]`: When a change to an audited entity takes effect, the system records exactly one audit entry for it, naming the entity and the action ([data-model.md §5.10](data-model.md#510-audit-log-entity)); a change that does not take effect records none.
+- **AC-862** `[crit]`: The system records no audit entry for ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)): sign-ins and sessions; a user's own theme and push mute; notification rules; `backup.failed` and `disk.threshold_reached` events; uploads that never complete; the entities removed with a purged project; the single records of a data import ([AC-332](#1514-data-exchange)).
 - **AC-624** `[crit]`: Each audit entry names who made the change: the signed-in user who made it, or the system with a non-empty reason for a change no user made directly — including the end of an export or import job ([AC-332](#1514-data-exchange)).
 - **AC-630** `[crit]`: When a change updates fields, its audit entry records each updated field's value before and after the change, except passwords and encryption keys ([AC-240](#1526-attachments)).
 - **AC-188** `[crit]`: An audit entry keeps the entity label it was recorded with; a later rename, deletion or purge of the entity leaves it unchanged.
@@ -357,13 +358,14 @@ The record of changes to audited entities; design in [ADR-0021](../adr/0021-audi
 - **AC-183** `[crit]`: If notifying about a recorded change fails, the change and its audit entry stay recorded, and the system writes an `audit-publisher-handler-error` line naming the entry to the operational log.
 - **AC-625** `[crit]`: The system discloses every audit entry to an owner, and every entry except those of [AC-182](#1523-audit-log) to any other caller holding `audit:read`.
 - **AC-182** `[crit]`: The system discloses an audit entry for a project purge, a user deletion or a change to a user's roles to no caller except an owner.
-- **AC-631** `[vis]`: The project activity feed shows the audit entries of the project and of its worker assignments, attachments and invoices.
-- **AC-626** `[vis]`: Every activity surface lists audit entries newest first.
-- **AC-627** `[vis]`: When an activity surface has no entry to show, the system shows `Keine Aktivität` — except the Aktivität view while `Alles anzeigen` is off ([AC-662](#1524-notifications)).
-- **AC-628** `[vis]`: When a user chooses `Ältere anzeigen`, the system appends the next older page **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) below the entries shown.
-- **AC-629** `[vis]`: When a user sets valid filters on the Aktivität view, the system shows only the entries matching all of them.
-- **AC-186** `[vis]`: The system offers `Details anzeigen` on an entry of the project activity feed or the Aktivität view exactly when the entry carries details ([data-model.md §5.10](data-model.md#510-audit-log-entity) `payload`); it opens in place, without leaving the view.
-- **AC-641** `[vis]`: The Aktivität view and the activity dock show for each entry what was changed: the project it belongs to or, without one, the entity's type and recorded name ([data-model.md §5.10](data-model.md#510-audit-log-entity)); an entry about a project's assignment, attachment or invoice says so.
+- **AC-631** `[crit]`: The project activity feed shows the audit entries of the project and of its worker assignments, attachments and invoices.
+- **AC-626** `[crit]`: Every activity surface lists audit entries newest first.
+- **AC-628** `[crit]`: When a user chooses `Ältere anzeigen`, the system adds the next older entries below those shown.
+- **AC-629** `[crit]`: When a user sets valid filters on the Aktivität view, the system shows only the entries matching all of them.
+- **AC-186** `[crit]`: When a user chooses `Details anzeigen` on an entry of the project activity feed or the Aktivität view, the system shows its details ([data-model.md §5.10](data-model.md#510-audit-log-entity) `payload`) — for an update, each updated field's value before and after.
+- **AC-641** `[crit]`: The Aktivität view and the activity dock show for each entry what was changed: the project it belongs to or, without one, the entity's type and recorded name ([data-model.md §5.10](data-model.md#510-audit-log-entity)); an entry about a project's assignment, attachment or invoice says so.
+- **AC-863** `[crit]`: The activity dock, and the Aktivität view while `Alles anzeigen` is on, list every entry disclosed to the user ([AC-625](#1523-audit-log)).
+- **AC-864** `[crit]`: If loading the entries of an activity surface fails, the system shows a German error message, not an empty list.
 
 ### 15.24 Notifications
 
@@ -376,7 +378,6 @@ Rules and recipients:
 - **AC-192** `[crit]`: The recipients of an event are the active users named by an enabled rule for its class — a rule whose `Ziel-Status`, if set, is the project's new status — each user once.
 - **AC-644** `[crit]`: When a rule change takes effect, the system applies it to every event fired afterwards.
 - **AC-203** `[crit]`: If a rule names a user who is deactivated or deleted, the system still pushes to the rule's other recipients and leaves the rule unchanged.
-- **AC-393** `[crit]`: When a rule is created, changed or deleted, the system records no audit entry ([ADR-0023](../adr/0023-notification-rules-db-stored-closed-event-catalog.md)).
 
 Pushes:
 
@@ -391,7 +392,6 @@ Pushes:
 - **AC-650** `[crit]`: A `backup.failed` push says what the backup badge says for its reason ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)).
 - **AC-651** `[crit]`: A `disk.threshold_reached` push reads `Speicher zu N% belegt.`, N being the fill percentage, rounded.
 - **AC-652** `[crit]`: When a user opens a push, the system opens the project's page for a project event, the Daten view for `disk.threshold_reached`, and the Kanban view for `backup.failed` ([ui/index.md §8.7.1](ui/index.md#871-views)).
-- **AC-371** `[crit]`: The system records no audit entry for a `backup.failed` or `disk.threshold_reached` event, so it shows on no activity surface ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)).
 
 Devices:
 
@@ -408,15 +408,12 @@ Devices:
 - **AC-679** `[crit]`: When a user signs in on a device that is not registered for them, the system stops pushing to the device.
 - **AC-657** `[crit]`: When a user is deleted, the system removes their devices' registrations.
 - **AC-658** `[crit]`: The `Stummschalten` toggle shows and sets the user's push mute ([AC-195](#1524-notifications)), the same on every device they sign in on.
-- **AC-659** `[crit]`: When a user changes their own theme or push mute, the system records no audit entry ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)).
 
 Screens:
 
 - **AC-860** `[crit]`: The system shows a rule in the list and in the rule form as it is stored; when a user saves the form, it stores the rule as the form shows it, without a field the event class does not admit ([data-model.md §5.11](data-model.md#511-notification-rule)).
-- **AC-660** `[vis]`: While `Alles anzeigen` is off, the Aktivität view lists only the entries whose events, under the rules and assignments as they are now, have the user among their recipients ([AC-192](#1524-notifications)).
-- **AC-672** `[vis]`: While `Alles anzeigen` is on, the Aktivität view lists every entry disclosed to the user ([AC-625](#1523-audit-log)).
-- **AC-661** `[vis]`: When a user opens the Aktivität view, `Alles anzeigen` is off.
-- **AC-662** `[vis]`: If the Aktivität view has no entry to show while `Alles anzeigen` is off, the system shows `Keine Benachrichtigungen für Sie. Alles anzeigen für den vollständigen Aktivitätsverlauf.`
+- **AC-660** `[crit]`: While `Alles anzeigen` is off, the Aktivität view lists only the entries whose events, under the rules and assignments as they are now, have the user among their recipients ([AC-192](#1524-notifications)).
+- **AC-662** `[crit]`: If the Aktivität view has no entry to show while `Alles anzeigen` is off, the system says that it lists only the user's notifications and that `Alles anzeigen` shows the full history.
 
 ### 15.26 Attachments
 
@@ -470,7 +467,6 @@ Papierkorb:
 
 Audit, project lifecycle, export:
 
-- **AC-427** `[crit]`: Each upload completion, hide, restore and hidden-reaper purge records exactly one audit entry with its action from the vocabulary ([data-model.md §5.10](data-model.md#510-audit-log-entity)), linked to the project.
 - **AC-240** `[crit]`: The audit log never contains any of an attachment's wrapped encryption keys ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
 - **AC-428** `[crit]`: When a project is purged, the system deletes its attachments and hides their stored objects ([ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md)).
 - **AC-429** `[crit]`: If hiding a stored object fails during a project purge, the system completes the purge anyway.
@@ -597,13 +593,7 @@ Fields: [data-model.md §5.17](data-model.md#517-company-profile-entity). Who ma
 
 The live audit feed in the app shell ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)).
 
-- **AC-637** `[vis]`: The activity dock lists the entries the Aktivität view lists while `Alles anzeigen` is on ([AC-672](#1524-notifications)).
-- **AC-634** `[vis]`: When a page loads, the system shows the activity dock collapsed.
-- **AC-635** `[vis]`: When a user switches views, the activity dock stays expanded or collapsed as it was.
-- **AC-636** `[vis]`: While the viewport is at most 768 px wide, the system shows no activity dock.
-- **AC-341** `[vis]`: While the Aktivität view is shown, the system shows no activity dock and `Alt+A` does nothing; leaving the view restores the dock as it was.
-- **AC-639** `[vis]`: The activity dock shows each entry on one line; a description that does not fit is cut off with an ellipsis.
-- **AC-640** `[vis]`: While the activity dock is shown, when a user presses `Alt+A` (`Option+A` on macOS) while focus is not in an editable field, the system expands or collapses the activity dock, and the keystroke has no other effect.
+- **AC-640** `[crit]`: When a user clicks the activity dock's header, or presses `Alt+A` (`Option+A` on macOS) while focus is not in an editable field, the system expands or collapses the dock.
 
 ### 15.33 Threshold Monitor
 

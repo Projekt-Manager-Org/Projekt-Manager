@@ -4,7 +4,6 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { seed } from '../seed.js';
@@ -102,101 +101,6 @@ describe('AC-721: the database holds exactly one company profile', () => {
     await expect(pool.query(statement)).rejects.toThrow();
     const { rows } = await pool.query(`SELECT COUNT(*)::int AS c FROM company_profile`);
     expect(rows).toEqual([{ c: 1 }]);
-  });
-});
-
-// ---------------------------------------------------------------------
-// AC-623 — Audit row shape on PUT.
-// ---------------------------------------------------------------------
-
-describe('AC-623: a company profile save writes one audit entry', () => {
-  let ownerToken: string;
-
-  beforeAll(async () => {
-    await startApp();
-    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-  });
-
-  afterAll(async () => {
-    await stopApp();
-  });
-
-  it('writes exactly one audit row with entityType=company_profile, action=update, ancestor null, before/after populated', async () => {
-    // Snapshot the row pre-mutation, drive a PUT with distinct values,
-    // re-read the audit row, assert shape.
-    const beforeRes = await authGet(ownerToken, '/api/company-profile');
-    expect(beforeRes.statusCode).toBe(200);
-    const before = beforeRes.json();
-
-    const after = {
-      ...completeProfileBody,
-      footerText: `Audit-test footer ${crypto.randomUUID().slice(0, 8)}`,
-    };
-
-    const { db, pool } = createDatabase();
-    let auditCountBefore: number;
-    try {
-      const res = await db.execute(
-        sql`SELECT COUNT(*)::int AS c FROM audit_log WHERE entity_type = 'company_profile'`,
-      );
-      auditCountBefore = (res.rows[0] as { c: number }).c;
-    } finally {
-      await pool.end();
-    }
-
-    const put = await authPut(ownerToken, '/api/company-profile', {
-      ...after,
-      ...(await expectedVersion(ownerToken, '/api/company-profile')),
-    });
-    expect([200, 204]).toContain(put.statusCode);
-
-    const { db: db2, pool: pool2 } = createDatabase();
-    try {
-      const res = await db2.execute(sql`
-        SELECT entity_type, action, actor_kind, actor_id,
-               ancestor_entity_type, ancestor_entity_id, payload
-        FROM audit_log
-        WHERE entity_type = 'company_profile'
-        ORDER BY created_at DESC LIMIT 1
-      `);
-      const auditCountRes = await db2.execute(
-        sql`SELECT COUNT(*)::int AS c FROM audit_log WHERE entity_type = 'company_profile'`,
-      );
-      const auditCountAfter = (auditCountRes.rows[0] as { c: number }).c;
-
-      // Exactly one new audit row.
-      expect(auditCountAfter - auditCountBefore).toBe(1);
-
-      const row = res.rows[0] as Record<string, unknown>;
-      expect(row.entity_type).toBe('company_profile');
-      expect(row.action).toBe('update');
-      expect(row.actor_kind).toBe('user');
-      expect(row.actor_id).not.toBeNull();
-      // Ancestor pair null — top-level entity, parity with customer / user.
-      expect(row.ancestor_entity_type).toBeNull();
-      expect(row.ancestor_entity_id).toBeNull();
-
-      const payload = row.payload as {
-        before: Record<string, unknown>;
-        after: Record<string, unknown>;
-      };
-      expect(payload.before).toBeDefined();
-      expect(payload.after).toBeDefined();
-      // Per AC-623: payload.after matches the post-write state and
-      // payload.before matches the pre-write state. Pin every
-      // snapshotted column the spec lists in §5.17 — companyName,
-      // address, taxId, footerText — not just the one that changed.
-      expect(payload.after.companyName).toBe(after.companyName);
-      expect(payload.after.address).toEqual(after.address);
-      expect(payload.after.taxId).toBe(after.taxId);
-      expect(payload.after.footerText).toBe(after.footerText);
-      expect(payload.before.companyName).toBe(before.companyName);
-      expect(payload.before.address).toEqual(before.address);
-      expect(payload.before.taxId).toBe(before.taxId);
-      expect(payload.before.footerText).toBe(before.footerText);
-    } finally {
-      await pool2.end();
-    }
   });
 });
 

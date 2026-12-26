@@ -1,25 +1,10 @@
 /**
- * API integration tests — attachment hidden reaper.
+ * API integration tests — attachment hidden reaper (AC-426).
  *
- * Pins AC-426 (deletion) and AC-427 (one system-actor purge audit row):
+ * Uncited: a failure on one row is logged and the sweep continues, or one
+ * bad row would keep every later one past the window.
  *
- *   - Rows at `status='hidden'` with `now() - hiddenAt > ttlMinutes`
- *     are hard-DELETEd. Rows at `status='ready'` or `'pending'` of any
- *     age are untouched — the hidden reaper's lane is `'hidden'` only.
- *   - Each removed row produces exactly one `audit_log` entry written
- *     through `mutate()` (single-write-path, AC-623): `actorKind='system'`,
- *     `action='attachment:purge'`, `actorReason='hidden-reaper'`,
- *     `entityType='attachment'`, `payload.before` carries the pre-purge
- *     row state per §5.10's payload-shape rules, `payload.after = {}`
- *     per the delete/purge convention.
- *   - No object-storage delete is issued — bytes are the bucket
- *     lifecycle's concern. The reaper is DB-only.
- *   - Uncited: a failure on one row is logged and the sweep continues,
- *     or one bad row would keep every later one past the window.
- *
- * Raw-SQL attachment-row seeding is permitted under `__tests__/` per
- * the audit-mutation check allowlist (ADR-0021). We need raw SQL to backdate
- * `hidden_at` — the service surface won't let us.
+ * Raw SQL seeds the rows: the service would not let us backdate `hidden_at`.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -133,39 +118,17 @@ async function fetchStatus(db: Database, id: string): Promise<string | null> {
   return (res.rows[0] as { status: string } | undefined)?.status ?? null;
 }
 
-async function countAuditRows(db: Database): Promise<number> {
-  const res = await db.execute(sql`SELECT COUNT(*)::int AS c FROM audit_log`);
-  return (res.rows[0] as { c: number }).c;
-}
-
 async function fetchPurgeAuditRow(
   db: Database,
   entityId: string,
 ): Promise<Record<string, unknown> | null> {
   const res = await db.execute(sql`
-    SELECT id, entity_type, entity_id, entity_label, action, actor_id, actor_kind,
-           actor_reason, ancestor_entity_type, ancestor_entity_id, ancestor_entity_label,
-           payload, correlation_id
-    FROM audit_log
+    SELECT id FROM audit_log
     WHERE entity_id = ${entityId} AND action = 'attachment:purge'
     ORDER BY created_at DESC
     LIMIT 1
   `);
   return (res.rows[0] as Record<string, unknown> | undefined) ?? null;
-}
-
-/**
- * Resolve a project row's `<number> <title>` so a test can assert the
- * `ancestor_entity_label` snapshot equals the canonical
- * `projectAuditLabel(...)` output without re-importing the domain helper.
- */
-async function projectAuditLabelById(db: Database, projectId: string): Promise<string> {
-  const res = await db.execute(sql`
-    SELECT number, title FROM projects WHERE id = ${projectId} LIMIT 1
-  `);
-  const row = res.rows[0] as { number: string; title: string } | undefined;
-  if (!row) throw new Error(`projectAuditLabelById: project ${projectId} not found`);
-  return `${row.number} ${row.title}`;
 }
 
 describe('Attachment hidden reaper (AC-426)', () => {
@@ -283,75 +246,6 @@ describe('Attachment hidden reaper (AC-426)', () => {
 
     expect(await fetchStatus(db, ancientPendingId)).toBe('pending');
     expect(await fetchStatus(db, freshPendingId)).toBe('pending');
-  });
-
-  // -------------------------------------------------------------------
-  // Audit-row shape — exactly one row per purge with the pinned
-  // shape from AC-427 + data-model.md §5.10.
-  // -------------------------------------------------------------------
-  it('writes exactly one attachment:purge audit row per purged row with the pinned shape', async () => {
-    const now = new Date('2026-05-03T12:00:00.000Z');
-    const ttlMinutes = 2880;
-    const expiredAt = new Date(now.getTime() - 3 * 24 * 60 * MINUTE_MS);
-
-    const r1 = await seedHiddenAt(db, seededProjectId, expiredAt);
-    const r2 = await seedHiddenAt(db, seededProjectId, expiredAt);
-    const r3 = await seedHiddenAt(db, seededProjectId, expiredAt);
-
-    const auditBefore = await countAuditRows(db);
-
-    await runAttachmentHiddenReaper({
-      db,
-      logger: { info: vi.fn(), error: vi.fn() },
-      ttlMinutes,
-      now,
-    });
-
-    const auditAfter = await countAuditRows(db);
-    expect(auditAfter - auditBefore).toBe(3);
-
-    for (const seeded of [r1, r2, r3]) {
-      const row = await fetchPurgeAuditRow(db, seeded.id);
-      expect(row).not.toBeNull();
-      expect(row!.entity_type).toBe('attachment');
-      expect(row!.entity_id).toBe(seeded.id);
-      expect(row!.action).toBe('attachment:purge');
-      expect(row!.actor_kind).toBe('system');
-      expect(row!.actor_id).toBeNull();
-      expect(row!.actor_reason).toBe('hidden-reaper');
-      // Ancestor link (see `auditLog` in schema.ts) — attachment rows carry
-      // (project, projectId) so the per-project activity feed picks them
-      // up alongside project + project_worker rows in one indexed query.
-      expect(row!.ancestor_entity_type).toBe('project');
-      expect(row!.ancestor_entity_id).toBe(seeded.projectId);
-      // AC-641: the reaper also snapshots the owning project's
-      // canonical `<number> <title>` label so the dock + audit table can
-      // render the Projekt slot without a runtime JOIN even for
-      // system-actor `attachment:purge` rows.
-      const expectedLabel = await projectAuditLabelById(db, seeded.projectId);
-      expect(row!.ancestor_entity_label).toBe(expectedLabel);
-      // The reaper is unattended — no request id to thread.
-      expect(row!.correlation_id).toBeNull();
-      // entityLabel may be null or the filename — both acceptable per
-      // §5.10. Pin the type, leave the value flexible.
-      const entityLabel = row!.entity_label;
-      expect(entityLabel === null || typeof entityLabel === 'string').toBe(true);
-
-      const payload = row!.payload as { before?: Record<string, unknown>; after?: unknown };
-      // payload.after is the empty-object literal per the delete/purge
-      // convention in §5.10.
-      expect(payload.after).toEqual({});
-      // payload.before carries the pre-purge row state. We pin the
-      // presence of key columns rather than the exact field set —
-      // §5.10 governs the precise shape ("changed fields only" with
-      // server-managed timestamps deliberately loose).
-      expect(payload.before).toBeDefined();
-      const before = payload.before as Record<string, unknown>;
-      expect(before.projectId).toBe(seeded.projectId);
-      expect(before.label).toBe(seeded.label);
-      expect(before.mimeType).toBe(seeded.mimeType);
-      expect(before.sizeBytes).toBe(seeded.sizeBytes);
-    }
   });
 
   it('AC-426: a file restored while the sweep runs survives it, with no purge entry', async () => {

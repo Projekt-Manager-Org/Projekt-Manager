@@ -219,7 +219,7 @@ describe('Attachment orphan reaper (AC-408)', () => {
   });
 
   // The audit-mutation check allowlists the reaper.
-  it('AC-623: does not produce an audit_log row for reaped rows', async () => {
+  it('AC-862: does not produce an audit_log row for reaped rows', async () => {
     const now = new Date();
     const ttlMinutes = 15;
 
