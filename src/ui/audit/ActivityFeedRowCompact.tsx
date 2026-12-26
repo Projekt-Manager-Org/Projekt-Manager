@@ -4,13 +4,12 @@
  * The dock is a glanceable strip docked at the bottom of the shell; it
  * is NOT a detail view. So a row collapses to one line:
  *
- *   <Aktor> · <Projekt> · <Beschreibung>           <DD.MM.YYYY HH:mm>
+ *   <Aktor> · <Gegenstand> · <Beschreibung>        <DD.MM.YYYY HH:mm>
  *
  *   - Aktor: user displayName or "System" with reason.
- *   - Projekt: parent project's label snapshot (`ancestorEntityLabel`,
- *     see data-model.md §5.10). Em dash for entries with no project
- *     ancestor (`customer`, `user`, `company_profile`, `data_import`).
- *   - Beschreibung: one-line German description from `describeAuditRow`.
+ *   - Gegenstand: the entry's project or, without one, the entity's type
+ *     and recorded name (AC-641, `describeAuditSubject`).
+ *   - Beschreibung: one-line German description (`describeAuditChange`).
  *
  * No drawer / no payload toggle — the detailed payload view lives on
  * the Aktivität page (ui/management.md §8.13). The dock-row drops the
@@ -23,8 +22,7 @@
  */
 
 import type { AuditEntry } from '@/domain/audit';
-import { auditProjectSlot } from '@/domain/audit';
-import { describeAuditRow } from '@/domain/auditRowDescription';
+import { describeAuditChange, describeAuditSubject } from '@/domain/auditRowDescription';
 import { formatDateTimeDE } from '@/domain/dateFormat';
 import { STRINGS } from '@/config/strings';
 import styles from './ActivityFeedRowCompact.module.css';
@@ -48,13 +46,9 @@ function resolveActorLabel(entry: AuditEntry): { label: string; isSystem: boolea
 }
 
 export function ActivityFeedRowCompact({ entry }: Props) {
-  const description = describeAuditRow({
-    action: entry.action,
-    payload: entry.payload,
-    entityType: entry.entityType,
-  });
+  const description = describeAuditChange(entry);
   const actor = resolveActorLabel(entry);
-  const project = auditProjectSlot(entry);
+  const subject = describeAuditSubject(entry);
 
   return (
     <div
@@ -63,12 +57,12 @@ export function ActivityFeedRowCompact({ entry }: Props) {
       data-action={entry.action}
       data-created-at={entry.createdAt}
     >
-      <span className={styles.body} title={`${actor.label} · ${project} · ${description}`}>
+      <span className={styles.body} title={`${actor.label} · ${subject} · ${description}`}>
         <span className={actor.isSystem ? styles.actorSystem : styles.actor}>{actor.label}</span>
         <span className={styles.separator} aria-hidden="true">
           ·
         </span>
-        <span className={styles.project}>{project}</span>
+        <span className={styles.subject}>{subject}</span>
         <span className={styles.separator} aria-hidden="true">
           ·
         </span>

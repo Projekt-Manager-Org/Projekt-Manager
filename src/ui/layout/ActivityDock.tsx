@@ -26,7 +26,7 @@
  *   dock surface is "everything the caller may read".
  *
  * - Single-line compact rows (AC-639): rows render as a single
- *   `Aktor · Projekt · Beschreibung` line with the timestamp aligned
+ *   `Aktor · Gegenstand · Beschreibung` line with the timestamp aligned
  *   right (see `ActivityFeedRowCompact`). No detail drawer — the
  *   detailed payload view lives on the Aktivität page.
  *

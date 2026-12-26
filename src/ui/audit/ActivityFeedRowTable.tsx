@@ -18,6 +18,7 @@
 import { useState } from 'react';
 import type { AuditEntry } from '@/domain/audit';
 import { auditProjectSlot } from '@/domain/audit';
+import { AUDIT_ENTITY_TYPE_LABELS } from '@/domain/auditRowDescription';
 import { formatDateTimeDE } from '@/domain/dateFormat';
 import { STRINGS } from '@/config/strings';
 import { labelForAuditAction } from '@/config/auditActionLabels';
@@ -27,27 +28,6 @@ import tableStyles from './AuditTable.module.css';
 
 interface Props {
   entry: AuditEntry;
-}
-
-function entityTypeLabel(entityType: AuditEntry['entityType']): string {
-  switch (entityType) {
-    case 'project':
-      return STRINGS.audit.entityProject;
-    case 'customer':
-      return STRINGS.audit.entityCustomer;
-    case 'user':
-      return STRINGS.audit.entityUser;
-    case 'project_worker':
-      return STRINGS.audit.entityProjectWorker;
-    case 'attachment':
-      return STRINGS.audit.entityAttachment;
-    case 'invoice':
-      return STRINGS.audit.entityInvoice;
-    case 'company_profile':
-      return STRINGS.audit.entityCompanyProfile;
-    case 'data_import':
-      return STRINGS.audit.entityDataImport;
-  }
 }
 
 function resolveActorLabel(entry: AuditEntry) {
@@ -97,13 +77,12 @@ export function ActivityFeedRowTable({ entry }: Props) {
       {/* AC-641: parent project's label snapshot for child entities,
           duplicated from `entityLabel` for project rows, em dash for
           rows without a project ancestor (customer, user,
-          company_profile, data_import). Shared with the dock's
-          compact row via `auditProjectSlot` (AC-641). */}
+          company_profile, data_import). */}
       <td className={tableStyles.project} data-testid="audit-row-project">
         {auditProjectSlot(entry)}
       </td>
       <td className={tableStyles.entity}>
-        <div className={styles.entityLabel}>{entityTypeLabel(entry.entityType)}</div>
+        <div className={styles.entityLabel}>{AUDIT_ENTITY_TYPE_LABELS[entry.entityType]}</div>
         <div className={tableStyles.entityId}>{entry.entityLabel ?? entry.entityId}</div>
       </td>
       <td className={tableStyles.action}>{labelForAuditAction(entry.action)}</td>

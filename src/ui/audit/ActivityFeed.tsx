@@ -60,14 +60,14 @@ interface Props {
    * (ui/management.md §8.13 names columns: timestamp, actor, project,
    * entity, action, payload). `compact` is the single-line glanceable
    * form used by the app-shell activity dock (ui/index.md §8.1.2,
-   * AC-639) — `Aktor · Projekt · Beschreibung` with the timestamp
+   * AC-639) — `Aktor · Gegenstand · Beschreibung` with the timestamp
    * aligned right, no detail drawer.
    */
   layout?: 'list' | 'table' | 'compact';
   /**
    * Override for the empty-state cell. Used by the global Aktivität view
-   * under recipient-scoped mode (AC-662) to distinguish "rules exist but
-   * none admit the caller" from "genuinely empty feed". When omitted the
+   * under recipient-scoped mode (AC-662) to say that the list covers only
+   * the user's notifications. When omitted the
    * feed falls back to the default `"Keine Aktivität"` copy pinned by
    * AC-627 — the per-project feed and the `Alles anzeigen` branch of the
    * global view both rely on the default.

@@ -17,7 +17,7 @@ import { STATE_CONFIG_MAP, type WorkflowState } from '@/config/stateConfig';
 import { labelForAuditAction } from '@/config/auditActionLabels';
 import { STRINGS } from '@/config/strings';
 import { isPayloadDiff } from './audit';
-import type { AuditEntityType } from './audit';
+import type { AuditEntityType, AuditEntry } from './audit';
 
 /**
  * Shape of the `payload.counts` map the server writes on the single
@@ -218,4 +218,40 @@ export function describeAuditRow(args: {
   // config-layer mapping. Unknown actions surface their raw string (see
   // `labelForAuditAction` docstring).
   return labelForAuditAction(action);
+}
+
+/** German name of each entity type, as every activity surface shows it. */
+export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
+  project: STRINGS.audit.entityProject,
+  customer: STRINGS.audit.entityCustomer,
+  user: STRINGS.audit.entityUser,
+  project_worker: STRINGS.audit.entityProjectWorker,
+  attachment: STRINGS.audit.entityAttachment,
+  invoice: STRINGS.audit.entityInvoice,
+  company_profile: STRINGS.audit.entityCompanyProfile,
+  data_import: STRINGS.audit.entityDataImport,
+};
+
+/**
+ * What a one-line entry is about (AC-641): its project or, without one, the
+ * entity's type and recorded name. A job's recorded name repeats its outcome,
+ * which the description already gives.
+ */
+export function describeAuditSubject(entry: AuditEntry): string {
+  if (entry.ancestorEntityLabel) return entry.ancestorEntityLabel;
+  const type = AUDIT_ENTITY_TYPE_LABELS[entry.entityType];
+  if (!entry.entityLabel || entry.entityType === 'data_import') return type;
+  return `${type} ${entry.entityLabel}`;
+}
+
+/**
+ * The description on a line without the entity type: it names an invoice or
+ * attachment itself, so that a new draft does not read like a new project
+ * (AC-641). An assignment's description always does.
+ */
+export function describeAuditChange(entry: AuditEntry): string {
+  const description = describeAuditRow(entry);
+  const type = AUDIT_ENTITY_TYPE_LABELS[entry.entityType];
+  const named = entry.entityType !== 'invoice' && entry.entityType !== 'attachment';
+  return named || description.startsWith(type) ? description : `${type}: ${description}`;
 }

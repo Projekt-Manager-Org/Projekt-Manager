@@ -34,21 +34,15 @@ import { usePermission } from '@/hooks/usePermission';
 import { useUserStore } from '@/state/userStore';
 import { STRINGS } from '@/config/strings';
 import type { AuditEntityType, AuditListParams } from '@/domain/audit';
+import { AUDIT_ENTITY_TYPE_LABELS } from '@/domain/auditRowDescription';
 import { ActivityFeed } from './ActivityFeed';
 import { AuditFilterBar, type LocalFilters } from './AuditFilterBar';
 import { AuditScopeToggle } from './AuditScopeToggle';
 import styles from './AuditManagement.module.css';
 
-const ENTITY_TYPE_OPTIONS: { value: AuditEntityType; label: string }[] = [
-  { value: 'project', label: STRINGS.audit.entityProject },
-  { value: 'customer', label: STRINGS.audit.entityCustomer },
-  { value: 'user', label: STRINGS.audit.entityUser },
-  { value: 'project_worker', label: STRINGS.audit.entityProjectWorker },
-  { value: 'attachment', label: STRINGS.audit.entityAttachment },
-  { value: 'invoice', label: STRINGS.audit.entityInvoice },
-  { value: 'company_profile', label: STRINGS.audit.entityCompanyProfile },
-  { value: 'data_import', label: STRINGS.audit.entityDataImport },
-];
+const ENTITY_TYPE_OPTIONS = (
+  Object.entries(AUDIT_ENTITY_TYPE_LABELS) as [AuditEntityType, string][]
+).map(([value, label]) => ({ value, label }));
 
 /**
  * RFC 4122 UUID-like shape check. Matches the canonical 8-4-4-4-12 hex
@@ -205,30 +199,15 @@ export function AuditManagement() {
     return null;
   }
 
-  // Empty-state copy selection:
-  //   - `Alles anzeigen` (showAll) → always `"Keine Aktivität"` (AC-627).
-  //   - Default recipient-scoped mode with NO user-applied filters → the
-  //     distinctive AC-662 literal so the user learns why the feed is
-  //     empty and what the toggle does.
-  //   - Default recipient-scoped mode WITH user-applied filters → fall
-  //     back to `"Keine Aktivität"`. AC-662's distinctive copy is for
-  //     "rules exist but none admit the caller"; when a filter is
-  //     narrowing the result set the user already has context, and the
-  //     recipient-scoping wording is misleading.
-  const hasUserFilters =
-    !!local.entityType ||
-    !!local.entityLabelQuery ||
-    !!local.actorId ||
-    !!local.action ||
-    !!local.from ||
-    !!local.to;
-  const emptyState =
-    showAll || hasUserFilters
-      ? undefined
-      : {
-          testId: 'activity-recipient-empty-state',
-          message: STRINGS.audit.emptyStateRecipient,
-        };
+  // While `Alles anzeigen` is off, an empty list says that it covers only the
+  // user's notifications (AC-662). A filter does not change that: many changes
+  // never notify anyone, and `Keine Aktivität` would deny them (#1481).
+  const emptyState = showAll
+    ? undefined
+    : {
+        testId: 'activity-recipient-empty-state',
+        message: STRINGS.audit.emptyStateRecipient,
+      };
 
   return (
     <div className={styles.container}>
