@@ -359,11 +359,11 @@ The record of changes to audited entities; design in [ADR-0021](../adr/0021-audi
 - **AC-182** `[crit]`: The system discloses an audit entry for a project purge, a user deletion or a change to a user's roles to no caller except an owner.
 - **AC-631** `[vis]`: The project activity feed shows the audit entries of the project and of its worker assignments, attachments and invoices.
 - **AC-626** `[vis]`: Every activity surface lists audit entries newest first.
-- **AC-627** `[vis]`: When an activity surface has no entry to show, the system shows `Keine Aktivität` — except the Aktivität view while `Alles anzeigen` is off and no filter is set ([AC-662](#1524-notifications)).
+- **AC-627** `[vis]`: When an activity surface has no entry to show, the system shows `Keine Aktivität` — except the Aktivität view while `Alles anzeigen` is off ([AC-662](#1524-notifications)).
 - **AC-628** `[vis]`: When a user chooses `Ältere anzeigen`, the system appends the next older page **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) below the entries shown.
 - **AC-629** `[vis]`: When a user sets valid filters on the Aktivität view, the system shows only the entries matching all of them.
 - **AC-186** `[vis]`: The system offers `Details anzeigen` on an entry of the project activity feed or the Aktivität view exactly when the entry carries details ([data-model.md §5.10](data-model.md#510-audit-log-entity) `payload`); it opens in place, without leaving the view.
-- **AC-641** `[vis]`: The Aktivität view and the activity dock show, for each entry, the project it belongs to ([data-model.md §5.10](data-model.md#510-audit-log-entity)), or `—` for an entry without one.
+- **AC-641** `[vis]`: The Aktivität view and the activity dock show for each entry what was changed: the project it belongs to or, without one, the entity's type and recorded name ([data-model.md §5.10](data-model.md#510-audit-log-entity)); an entry about a project's assignment, attachment or invoice says so.
 
 ### 15.24 Notifications
 
@@ -416,7 +416,7 @@ Screens:
 - **AC-660** `[vis]`: While `Alles anzeigen` is off, the Aktivität view lists only the entries whose events, under the rules and assignments as they are now, have the user among their recipients ([AC-192](#1524-notifications)).
 - **AC-672** `[vis]`: While `Alles anzeigen` is on, the Aktivität view lists every entry disclosed to the user ([AC-625](#1523-audit-log)).
 - **AC-661** `[vis]`: When a user opens the Aktivität view, `Alles anzeigen` is off.
-- **AC-662** `[vis]`: If the Aktivität view has no entry to show while `Alles anzeigen` is off and no filter is set, the system shows `Keine Benachrichtigungen für Sie. Alles anzeigen für den vollständigen Aktivitätsverlauf.`
+- **AC-662** `[vis]`: If the Aktivität view has no entry to show while `Alles anzeigen` is off, the system shows `Keine Benachrichtigungen für Sie. Alles anzeigen für den vollständigen Aktivitätsverlauf.`
 
 ### 15.26 Attachments
 

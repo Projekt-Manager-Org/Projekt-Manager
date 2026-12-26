@@ -743,13 +743,7 @@ export const STRINGS = {
    */
   audit: {
     emptyState: 'Keine Aktivität',
-    /**
-     * Recipient-scoped empty-state copy on the global Aktivität view
-     * (AC-662). Rendered when the default (recipient-scoped) mode is
-     * active and the filtered set is empty because rules exist but
-     * none admit the caller as recipient. The plain "Keine Aktivität"
-     * fallback applies only under "Alles anzeigen".
-     */
+    /** Empty Aktivität view while `Alles anzeigen` is off (AC-662). */
     emptyStateRecipient:
       'Keine Benachrichtigungen für Sie. Alles anzeigen für den vollständigen Aktivitätsverlauf.',
     /** Label on the "Alles anzeigen" toggle (AC-660, §8.13). */
@@ -785,7 +779,7 @@ export const STRINGS = {
     entityAttachment: 'Anhang',
     entityInvoice: 'Rechnung',
     entityCompanyProfile: 'Firmenprofil',
-    entityDataImport: 'Import',
+    entityDataImport: 'Export/Import',
     /**
      * Per-slot count labels for the `data_import` audit row. The
      * `describeAuditRow` helper composes a single line —

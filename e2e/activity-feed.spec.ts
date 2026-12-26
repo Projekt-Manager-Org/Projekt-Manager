@@ -14,14 +14,16 @@ import { clickView } from './nav-helpers';
 import { STRINGS } from '../src/config/strings';
 import { AUDIT_ACTION_LABELS } from '../src/config/auditActionLabels';
 import { AUDIT_PAGE_SIZE } from '../src/config/auditPageSize';
+import type { AuditEntityType } from '../src/domain/audit';
+import { AUDIT_ENTITY_TYPE_LABELS } from '../src/domain/auditRowDescription';
 import { SEED_USERS } from '../src/test/seedAssumptions';
 
 /**
  * E2E — Activity feed / global Aktivität view.
  *
  * Pins (docs/spec/verification.md §15.23):
- *   - AC-626, AC-627, AC-628 — project activity feed: newest first,
- *     "Ältere anzeigen", "Keine Aktivität". Owner only: role-invariant.
+ *   - AC-626, AC-628 — project activity feed: newest first,
+ *     "Ältere anzeigen". Owner only: role-invariant.
  *   - AC-186 — Details opens in place on entries with a recorded change;
  *     owner and office walks.
  *   - AC-625 — owner sees a project purge in the Aktivität view (positive
@@ -87,9 +89,9 @@ async function showAllActivity(page: Page): Promise<void> {
 }
 
 // ---------------------------------------------------------------
-// AC-626, AC-627, AC-628 — Project-detail activity feed
+// AC-626, AC-628 — Project-detail activity feed
 // ---------------------------------------------------------------
-test.describe('AC-626, AC-627, AC-628: project activity feed (newest first, paginated, empty state)', () => {
+test.describe('AC-626, AC-628: project activity feed (newest first, paginated)', () => {
   test.use({ storageState: STORAGE_STATES.owner });
 
   test('owner — newest-first, "Ältere anzeigen" appends older entries without collapsing current set', async ({
@@ -175,29 +177,6 @@ test.describe('AC-626, AC-627, AC-628: project activity feed (newest first, pagi
       expect(tid).not.toBeNull();
       expect(afterSet.has(tid), `row testid ${tid} was dropped after paginating`).toBe(true);
     }
-  });
-
-  test('empty-state renders "Keine Aktivität" on a filter that matches no rows', async ({
-    page,
-  }) => {
-    // A `from` date in the far future is guaranteed to match zero rows
-    // for any caller — the server AND-composes filters with the scope
-    // predicate, so even an owner with unscoped reads receives an
-    // empty page. This is the concrete "empty by construction" path
-    // the finding asks for; filter-UI-driven rather than URL-driven.
-    await page.goto('/');
-    await clickView(page, 'aktivitaet');
-    await page.getByTestId('audit-filter-from').fill('2099-01-01');
-
-    // The empty-state testid is rendered inside the list container
-    // (ActivityFeed.tsx). Scope the match explicitly to that container
-    // so a stray empty-state elsewhere in the DOM cannot satisfy the
-    // assertion. The exact German copy is pinned by
-    // ui/workflow-views.md §8.4.1 and ui/management.md §8.13.
-    const list = page.getByTestId('audit-list');
-    const emptyState = list.getByTestId('audit-empty-state');
-    await expect(emptyState).toBeVisible();
-    await expect(emptyState).toContainText('Keine Aktivität');
   });
 });
 
@@ -453,7 +432,7 @@ interface ApiAuditEntry {
   id: string;
   createdAt: string;
   actorId: string | null;
-  entityType: string;
+  entityType: AuditEntityType;
   entityId: string;
   entityLabel: string | null;
   action: string;
@@ -502,16 +481,16 @@ async function turnOnShowAll(page: Page): Promise<void> {
 }
 
 /**
- * A part of an activity dock row, which reads `Aktor · Projekt ·
+ * A part of an activity dock row, which reads `Aktor · Gegenstand ·
  * Beschreibung` (ui/index.md §8.1.2): the row's first child holds the
  * three parts and the two `·` separators between them.
  */
-function dockRowPart(row: Locator, part: 'project' | 'description'): Locator {
+function dockRowPart(row: Locator, part: 'subject' | 'description'): Locator {
   return row
     .locator(':scope > span')
     .first()
     .locator(':scope > span')
-    .nth(part === 'project' ? 2 : 4);
+    .nth(part === 'subject' ? 2 : 4);
 }
 
 /** Expands the activity dock, collapsed on page load (AC-634). */
@@ -774,7 +753,7 @@ test.describe('Activity screen', () => {
         await expectShown(byActor);
       });
 
-      await test.step("AC-641 the Aktivität view and the activity dock show each entry's project, or — for an entry without one", async () => {
+      await test.step("AC-641 the Aktivität view and the activity dock show each entry's project or, without one, the entity's type and name", async () => {
         const pLabel = projectLabel(project.id);
         const qLabel = projectLabel(neighbour.id);
         expect(pLabel).toContain(project.number);
@@ -807,10 +786,15 @@ test.describe('Activity screen', () => {
         await page.goto('/kanban');
         const dock = await expandDock(page);
         for (const e of universe) {
+          const project = expectedProject(e);
           await expect(
-            dockRowPart(dock.getByTestId(`activity-feed-row-${e.id}`), 'project'),
+            dockRowPart(dock.getByTestId(`activity-feed-row-${e.id}`), 'subject'),
             `${e.entityType} ${e.action}`,
-          ).toHaveText(expectedProject(e)!);
+          ).toHaveText(
+            project === '—'
+              ? `${AUDIT_ENTITY_TYPE_LABELS[e.entityType]} ${e.entityLabel}`
+              : project!,
+          );
         }
       });
 

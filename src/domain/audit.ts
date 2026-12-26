@@ -180,8 +180,7 @@ export const AUDIT_NO_PROJECT_LABEL = '—';
 
 /**
  * Display value for the project slot — `ancestorEntityLabel` when set,
- * em dash otherwise. AC-641: the dock row and the audit
- * table Projekt column share this; centralising avoids drift.
+ * em dash otherwise. For the Projekt column of the Aktivität view (AC-641).
  */
 export function auditProjectSlot(entry: Pick<AuditEntry, 'ancestorEntityLabel'>): string {
   return entry.ancestorEntityLabel ?? AUDIT_NO_PROJECT_LABEL;

@@ -20,7 +20,7 @@
 
 import { useState } from 'react';
 import type { AuditEntry } from '@/domain/audit';
-import { describeAuditRow } from '@/domain/auditRowDescription';
+import { AUDIT_ENTITY_TYPE_LABELS, describeAuditRow } from '@/domain/auditRowDescription';
 import { formatDateTimeDE } from '@/domain/dateFormat';
 import { STRINGS } from '@/config/strings';
 import { PayloadDrawer } from './PayloadDrawer';
@@ -28,27 +28,6 @@ import styles from './ActivityFeedRow.module.css';
 
 interface Props {
   entry: AuditEntry;
-}
-
-function entityTypeLabel(entityType: AuditEntry['entityType']): string {
-  switch (entityType) {
-    case 'project':
-      return STRINGS.audit.entityProject;
-    case 'customer':
-      return STRINGS.audit.entityCustomer;
-    case 'user':
-      return STRINGS.audit.entityUser;
-    case 'project_worker':
-      return STRINGS.audit.entityProjectWorker;
-    case 'attachment':
-      return STRINGS.audit.entityAttachment;
-    case 'invoice':
-      return STRINGS.audit.entityInvoice;
-    case 'company_profile':
-      return STRINGS.audit.entityCompanyProfile;
-    case 'data_import':
-      return STRINGS.audit.entityDataImport;
-  }
 }
 
 function resolveActorLabel(entry: AuditEntry) {
@@ -119,7 +98,7 @@ export function ActivityFeedRow({ entry }: Props) {
         </span>
         {actor.reason && <span className={styles.actorReason}>({actor.reason})</span>}
         <span className={styles.entity}>
-          <span className={styles.entityLabel}>{entityTypeLabel(entry.entityType)}</span>
+          <span className={styles.entityLabel}>{AUDIT_ENTITY_TYPE_LABELS[entry.entityType]}</span>
         </span>
       </div>
       {hasPayload && (

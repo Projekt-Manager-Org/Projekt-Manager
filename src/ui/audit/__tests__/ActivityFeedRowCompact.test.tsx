@@ -1,9 +1,9 @@
 /**
- * Activity dock compact row — AC-639 (one line), AC-641 (project slot).
+ * Activity dock compact row — AC-639 (one line), AC-641 (what was changed).
  *
  * The dock surfaces the live audit feed as a glanceable strip — one
  * line per row, no payload drawer. This unit suite pins the row's
- * Aktor · Projekt · Beschreibung wiring and the timestamp/data-attribute
+ * Aktor · Gegenstand · Beschreibung wiring and the timestamp/data-attribute
  * contract the e2e harness reads back (`data-action`, `data-created-at`,
  * `data-testid="activity-feed-row-<id>"`).
  *
@@ -40,14 +40,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe('ActivityFeedRowCompact — AC-639 single-line shape, AC-641 project slot', () => {
-  it('renders Aktor · Projekt · Beschreibung in one row with the actor display name', () => {
-    render(<ActivityFeedRowCompact entry={makeEntry()} />);
-    const row = screen.getByTestId('activity-feed-row-audit-1');
-    expect(row).toHaveTextContent('Ola Owner');
-    expect(row).toHaveTextContent('2026-001 Vorgang');
-  });
-
+describe('ActivityFeedRowCompact — AC-639 single-line shape, AC-641 what was changed', () => {
   it('falls back to a neutral "Benutzer" label when actorDisplayName is null', () => {
     render(<ActivityFeedRowCompact entry={makeEntry({ actorDisplayName: null })} />);
     expect(screen.getByTestId('activity-feed-row-audit-1')).toHaveTextContent('Benutzer');
@@ -85,34 +78,69 @@ describe('ActivityFeedRowCompact — AC-639 single-line shape, AC-641 project sl
     expect(row).not.toHaveTextContent('hidden-reaper');
   });
 
-  it('renders em dash in the project slot for a top-level entity (customer)', () => {
-    render(
-      <ActivityFeedRowCompact
-        entry={makeEntry({
-          entityType: 'customer',
-          entityLabel: 'Firma Weber',
-          ancestorEntityLabel: null,
-        })}
-      />,
-    );
-    expect(screen.getByTestId('activity-feed-row-audit-1')).toHaveTextContent('—');
-  });
-
-  it('renders the ancestor project label for a child entity (attachment)', () => {
-    render(
-      <ActivityFeedRowCompact
-        entry={makeEntry({
-          entityType: 'attachment',
-          entityId: 'att-77',
-          entityLabel: 'rechnung.pdf',
-          action: 'attachment:add',
-          ancestorEntityLabel: '2026-002 Weber Innenraum',
-        })}
-      />,
-    );
-    expect(screen.getByTestId('activity-feed-row-audit-1')).toHaveTextContent(
-      '2026-002 Weber Innenraum',
-    );
+  it.each<[string, Partial<AuditEntry>, string]>([
+    ['a project', {}, '2026-001 Vorgang·Erstellt'],
+    [
+      'an invoice draft',
+      { entityType: 'invoice', entityLabel: null },
+      '2026-001 Vorgang·Rechnung: Erstellt',
+    ],
+    [
+      'an issued invoice',
+      { entityType: 'invoice', entityLabel: '2026-0007', action: 'invoice:issue' },
+      '2026-001 Vorgang·Rechnung ausgestellt',
+    ],
+    [
+      'an attachment',
+      { entityType: 'attachment', entityLabel: 'plan.pdf', action: 'attachment:hide' },
+      '2026-001 Vorgang·Anhang: In Papierkorb verschoben',
+    ],
+    [
+      'an assignment',
+      {
+        entityType: 'project_worker',
+        payload: { before: {}, after: { displayName: 'Jan Nowak' } },
+      },
+      '2026-001 Vorgang·Mitarbeiter zugewiesen: Jan Nowak',
+    ],
+    [
+      'a customer',
+      { entityType: 'customer', entityLabel: 'Huber GmbH', ancestorEntityLabel: null },
+      'Kunde Huber GmbH·Erstellt',
+    ],
+    [
+      'a user',
+      {
+        entityType: 'user',
+        entityLabel: 'Jan Nowak',
+        ancestorEntityLabel: null,
+        action: 'password-reset',
+      },
+      'Benutzer Jan Nowak·Passwort zurückgesetzt',
+    ],
+    [
+      'a company profile without a name',
+      {
+        entityType: 'company_profile',
+        entityLabel: null,
+        ancestorEntityLabel: null,
+        action: 'update',
+      },
+      'Firmenprofil·Aktualisiert',
+    ],
+    [
+      'an export, whose recorded name is its outcome',
+      {
+        entityType: 'data_import',
+        entityLabel: 'Export erstellt',
+        ancestorEntityLabel: null,
+        action: 'export_built',
+      },
+      'Export/Import·Export erstellt',
+    ],
+  ])('#1482: the line says what was changed: %s', (_what, overrides, line) => {
+    render(<ActivityFeedRowCompact entry={makeEntry(overrides)} />);
+    expect(screen.getByTestId('activity-feed-row-audit-1')).toHaveTextContent(`Ola Owner·${line}`);
   });
 
   it('exposes data-action and data-created-at for the e2e contract', () => {
