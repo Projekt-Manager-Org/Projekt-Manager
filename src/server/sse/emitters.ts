@@ -55,13 +55,9 @@ export function emitInvoiceChanged(): void {
 }
 
 /**
- * Broadcast `audit_changed`. Fired post-commit per audit-log row
- * (ADR-0021 — the audit publisher dispatches once per committed row,
- * after the originating tx commits, so a rollback leaks no event).
- * One frame per row is deliberate: the ActivityFeed's client-side
- * `fetchSeq` guard collapses concurrent refetches, so a transaction
- * that writes N rows lands N invalidation hints and exactly one
- * refetch.
+ * Broadcast `audit_changed`, once per commit that wrote audit rows
+ * (ADR-0021 — the audit publisher dispatches after the originating tx
+ * commits, so a rollback leaks no event).
  */
 export function emitAuditChanged(): void {
   broadcast(AUDIT_CHANGED);

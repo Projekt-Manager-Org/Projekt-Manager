@@ -20,10 +20,7 @@
  */
 
 import type { Database } from '../db/connection.js';
-import {
-  deletePushSubscriptionById,
-  findPushTargetsByUserIds,
-} from '../repositories/pushSubscription.js';
+import { deletePushSubscriptionById } from '../repositories/pushSubscription.js';
 import { formatErrorChain } from '../format-error-chain.js';
 
 export interface PushSubscriptionTarget {
@@ -78,48 +75,29 @@ export const noopPushDispatcher: PushDispatcher = {
 };
 
 /**
- * Resolve every subscription row owned by the given user ids, then ask
- * the dispatcher to deliver the payload. Dead subscriptions (410/404)
- * are pruned in place.
- *
- * Returns the per-subscription results; the publisher logs the failed ones.
+ * Deliver the payload to every device at once, then prune the dead ones
+ * (410/404). Returns the per-device results; the publisher logs the failed ones.
  */
-export async function dispatchToSubscriptions(
+export async function deliverToDevices(
   db: Database,
   dispatcher: PushDispatcher,
-  userIds: string[],
+  devices: readonly PushSubscriptionTarget[],
   payload: PushPayload,
 ): Promise<PushDispatchResult[]> {
-  if (userIds.length === 0) return [];
-
-  const rows = await findPushTargetsByUserIds(db, userIds);
-
-  const results: PushDispatchResult[] = [];
-  const deadIds: string[] = [];
-
-  for (const row of rows) {
-    try {
-      const result = await dispatcher.send(row, payload);
-      results.push({ subscriptionId: row.id, ...result });
-      if (result.status === 'gone') deadIds.push(row.id);
-    } catch (err) {
-      const message = formatErrorChain(err);
-      results.push({ subscriptionId: row.id, status: 'error', error: message });
-    }
-  }
-
-  // Prune dead subscriptions. This is housekeeping — a self-scope
-  // delete keyed by (id, userId) so a caller cannot prune another
-  // user's row even if a dispatcher mis-reports a 410.
-  if (deadIds.length > 0) {
-    await db.transaction(async (tx) => {
-      for (const id of deadIds) {
-        // userId check is redundant here (the row was just read), but
-        // keeps the self-scope invariant explicit.
-        const row = rows.find((r) => r.id === id);
-        if (!row) continue;
-        await deletePushSubscriptionById(tx, row.userId, id);
+  const results = await Promise.all(
+    devices.map(async (device): Promise<PushDispatchResult> => {
+      try {
+        return { subscriptionId: device.id, ...(await dispatcher.send(device, payload)) };
+      } catch (err) {
+        return { subscriptionId: device.id, status: 'error', error: formatErrorChain(err) };
       }
+    }),
+  );
+
+  const dead = devices.filter((_, i) => results[i]!.status === 'gone');
+  if (dead.length > 0) {
+    await db.transaction(async (tx) => {
+      for (const device of dead) await deletePushSubscriptionById(tx, device.userId, device.id);
     });
   }
 

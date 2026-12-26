@@ -19,6 +19,7 @@ import {
   authPost,
   authPatch,
   authDelete,
+  createTestUserSession,
   seedProjectStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
@@ -175,5 +176,23 @@ describe('AC-643: each project change fires one event of its class', () => {
       expect(res.statusCode).toBe(200);
     });
     expect(removed).toEqual(only('project.assignment_changed'));
+  });
+
+  it('a save that swaps a worker for two others fires one project.assignment_changed', async () => {
+    const id = await createProject('beauftragt');
+    const workerIds: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      workerIds.push((await createTestUserSession({ roles: ['worker'] })).userId);
+    }
+    const [before, ...after] = workerIds;
+    const assign = (assignedWorkerIds: string[]) =>
+      authPatch(officeToken, `/api/projects/${id}`, { assignedWorkerIds });
+    expect((await assign([before!])).statusCode).toBe(200);
+
+    const counts = await eventsFiredBy(async () => {
+      expect((await assign(after)).statusCode).toBe(200);
+    });
+
+    expect(counts).toEqual(only('project.assignment_changed'));
   });
 });

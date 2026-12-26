@@ -11,12 +11,21 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 
-import { startApp, stopApp, login, authPost, authDelete } from '../../test/api-helpers.js';
+import {
+  startApp,
+  stopApp,
+  login,
+  authGet,
+  authPost,
+  authDelete,
+  getApp,
+} from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
 import {
   publishSystemEvent,
   registerNotificationPublisher,
+  whenPushesSent,
 } from '../services/notification-publisher.js';
 import { composePushPayload } from '../services/pushPayloadComposer.js';
 import type { PushDispatcher } from '../services/PushDispatcher.js';
@@ -32,13 +41,16 @@ let officeId: string;
 /** Endpoints the transport was asked to push to, in order. */
 const attempted: string[] = [];
 /** When set, decides the outcome for each push; otherwise every push succeeds. */
-let outcome: ((callIndex: number) => 'ok' | 'error' | 'throw') | null = null;
+let outcome: ((callIndex: number) => 'ok' | 'gone' | 'error' | 'throw') | null = null;
+/** When set, no push is answered before it settles. */
+let answered: Promise<void> | null = null;
 const logLines: string[] = [];
 
 const recordingDispatcher: PushDispatcher = {
   async send(target) {
     attempted.push(target.endpoint);
     const result = outcome?.(attempted.length - 1) ?? 'ok';
+    await answered;
     if (result === 'throw') throw new Error('push service unreachable');
     return result === 'error' ? { status: result, error: 'push refused' } : { status: result };
   },
@@ -70,6 +82,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   attempted.length = 0;
   outcome = null;
+  answered = null;
   logLines.length = 0;
   await conn.db.execute(sql`DELETE FROM push_subscriptions`);
 });
@@ -132,6 +145,7 @@ describe('a failed push is logged (ARCHITECTURE.md, Errors)', () => {
     logLines.length = 0;
 
     await publishSystemEvent({ eventClass: 'backup.failed', payload: { reason: 'backup-stale' } });
+    await whenPushesSent();
 
     expect(logLines).toHaveLength(1);
     expect(JSON.parse(logLines[0]!)).toMatchObject({
@@ -147,6 +161,22 @@ describe('a failed push is logged (ARCHITECTURE.md, Errors)', () => {
   });
 });
 
+describe('an expired device is removed, not logged (ARCHITECTURE.md, Errors)', () => {
+  it('keeps the devices whose push succeeded or failed for now', async () => {
+    await registerDevices(ownerToken, 'expired', 'busy', 'phone');
+    const answers = ['gone', 'error', 'ok'] as const;
+    outcome = (i) => answers[i]!;
+    logLines.length = 0;
+
+    await publishSystemEvent({ eventClass: 'backup.failed', payload: { reason: 'backup-stale' } });
+    await whenPushesSent();
+
+    const { rows } = await conn.db.execute(sql`SELECT endpoint FROM push_subscriptions`);
+    expect(rows.map((r) => r.endpoint).sort()).toEqual(attempted.slice(1).sort());
+    expect(logLines).toHaveLength(1); // the 'error' push
+  });
+});
+
 describe('AC-675: unregistering a device stops pushes to it, not to the others', () => {
   it("pushes only the user's remaining device", async () => {
     const [removed, kept] = await registerDevices(ownerToken, 'old-phone', 'tablet');
@@ -159,5 +189,40 @@ describe('AC-675: unregistering a device stops pushes to it, not to the others',
     await publishSystemEvent({ eventClass: 'backup.failed', payload: { reason: 'backup-stale' } });
 
     expect(attempted).toEqual([kept]);
+  });
+});
+
+// Last: it closes the app.
+describe('#1472: a push service that does not answer', () => {
+  it('holds up neither the change nor the other devices, and a shutdown waits for it', async () => {
+    const devices = await registerDevices(ownerToken, 'silent', 'phone');
+    const rule = await authPost(ownerToken, '/api/notification-rules', {
+      eventClass: 'project.transition_forward',
+      recipientSpec: { roles: [], includeAssignedWorkers: false, userIds: [ownerId] },
+      enabled: true,
+    });
+    expect(rule.statusCode).toBe(201);
+    const { data: projects } = (await authGet(officeToken, '/api/projects?limit=200')).json() as {
+      data: { id: string; status: string }[];
+    };
+    const { id } = projects.find((p) => p.status === 'beauftragt')!;
+    let answer!: () => void;
+    answered = new Promise((resolve) => (answer = resolve));
+
+    const moved = await authPost(officeToken, `/api/projects/${id}/transition/forward`, {
+      expectedStatus: 'beauftragt',
+    });
+
+    expect(moved.statusCode).toBe(200);
+    expect([...attempted].sort()).toEqual(devices);
+
+    let closed = false;
+    const closing = getApp()
+      .close()
+      .then(() => (closed = true));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(closed).toBe(false);
+    answer();
+    await closing;
   });
 });
