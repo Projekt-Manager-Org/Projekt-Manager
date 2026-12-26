@@ -233,7 +233,7 @@ A rule names an event class and who receives a push when an event of it fires. T
 | `stateFilter`            | `Ziel-Status`: the status a project moved to; empty = any                | Status-move classes only; a workflow state ([index.md §3](index.md#3-workflow-states)) |
 | `roles`                  | Recipients: the users holding any of these roles                         | Roles of the role set ([index.md §4.2](index.md#42-roles))                             |
 | `includeAssignedWorkers` | Recipients: the workers assigned to the event's project after the change | Project classes only                                                                   |
-| `userIds`                | Recipients: these users                                                  | Active users                                                                           |
+| `userIds`                | Recipients: these users                                                  | Each an active user when added to the rule                                             |
 | `enabled`                | Only an enabled rule fires                                               | —                                                                                      |
 
 A rule names at least one recipient: a role, the assigned workers, or a user. Rules may overlap; a user is still a recipient once ([AC-192](verification.md#1524-notifications)).

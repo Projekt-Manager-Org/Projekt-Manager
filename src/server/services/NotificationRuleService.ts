@@ -88,7 +88,11 @@ export class NotificationRuleService {
         recipientSpec: input.recipientSpec ?? prior.recipientSpec,
         enabled: input.enabled ?? prior.enabled,
       };
-      const validated = await validateRuleInput(tx, merged);
+      const validated = await validateRuleInput(
+        tx,
+        merged,
+        toRuleResponse(prior).recipientSpec.userIds,
+      );
 
       const updated = await updateRuleRepo(tx, id, actorId, {
         eventClass: validated.eventClass,

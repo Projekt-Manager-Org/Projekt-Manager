@@ -52,11 +52,13 @@ function isRecipientSpecEmpty(spec: NotificationRecipientSpec): boolean {
 
 /**
  * Validate a rule payload against AC-190. Each rejected branch raises
- * `validationError()` with a focused message.
+ * `validationError()` with a focused message. `storedUserIds` are the users
+ * the rule already names; they are not checked again.
  */
 export async function validateRuleInput(
   db: TransactionalDatabase,
   raw: RuleInput,
+  storedUserIds: readonly string[] = [],
 ): Promise<ValidatedRuleInput> {
   // (a) eventClass must be in the closed catalog.
   const eventClass = raw.eventClass;
@@ -124,17 +126,14 @@ export async function validateRuleInput(
     }
   }
 
-  // (e) every userId must reference an ACTIVE UserAccount row. A
-  // missing id OR a row with active=false fails the payload; the
-  // validator rejects with 422 VALIDATION_ERROR and does not persist.
-  // Dispatch-time resilience (user deactivated/deleted AFTER rule
-  // creation — AC-203) is handled at the publisher's
-  // resolution step, not here.
-  if (userIds.length > 0) {
-    const rows = await findActiveUserIds(db, userIds);
+  // (e) every newly added user must exist and be active. One deactivated or
+  // deleted later stays in the rule and is skipped at dispatch (AC-203).
+  const stored = new Set(storedUserIds);
+  const addedUserIds = userIds.filter((id) => !stored.has(id));
+  if (addedUserIds.length > 0) {
+    const rows = await findActiveUserIds(db, addedUserIds);
     const active = new Set(rows.map((r) => r.id));
-    const missingOrInactive = userIds.filter((u) => !active.has(u));
-    if (missingOrInactive.length > 0) {
+    if (addedUserIds.some((id) => !active.has(id))) {
       throw validationError(STRINGS.notifications.invalidUserId);
     }
   }
