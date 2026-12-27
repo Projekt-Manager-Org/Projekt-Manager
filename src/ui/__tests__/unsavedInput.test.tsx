@@ -233,6 +233,23 @@ describe('AC-877: discarding', () => {
     noQuestion();
   });
 
+  it('a draft by going back to another project does not take the form there', async () => {
+    stubServer();
+    const router = openAs('office', '/projects/geplant');
+    await screen.findByText('P-geplant');
+    await act(async () => void router.navigate('/projects/faellig'));
+    await click('invoice-draft-edit');
+    const line = await screen.findByTestId('invoice-line-description-input');
+    await userEvent.type(line, 'Streichen');
+
+    await goBack(router);
+    await question();
+    await click('confirm-ok');
+
+    await screen.findByText('P-geplant');
+    expect(screen.queryByTestId('invoice-form')).not.toBeInTheDocument();
+  });
+
   it('a Storno by going back to another invoice does not take the dialog there', async () => {
     const other = { ...ISSUED, id: 'other', number: 'RE-2026-0002' };
     stubServer({ answers: { '/api/invoices/other': other } });
@@ -252,7 +269,7 @@ describe('AC-877: discarding', () => {
   });
 });
 
-describe('AC-877: values reloaded after a stale save are the ones to compare with', () => {
+describe('AC-877, AC-379: after a stale save, the values now stored are the ones to compare with', () => {
   it('customer', async () => {
     stubServer({
       answers: { '/api/customers/c-1': { ...CUSTOMER, name: 'Kunde AG', version: 2 } },
@@ -263,10 +280,15 @@ describe('AC-877: values reloaded after a stale save are the ones to compare wit
     const name = screen.getByTestId('customer-name-input');
     await userEvent.type(name, ' neu');
     await click('customer-save');
-    await waitFor(() => expect(name).toHaveValue('Kunde AG'));
+    await screen.findByText('Gespeichert: Kunde AG');
 
     await userEvent.keyboard('{Escape}');
+    await question();
+    await click('confirm-cancel');
+    expect(name).toHaveValue('Kunde GmbH neu');
 
+    fireEvent.change(name, { target: { value: 'Kunde AG' } });
+    await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(name).not.toBeInTheDocument());
   });
 
@@ -277,16 +299,24 @@ describe('AC-877: values reloaded after a stale save are the ones to compare wit
     const form = await screen.findByTestId('invoice-form');
     await userEvent.type(screen.getByTestId('invoice-line-description-input'), 'Streichen');
     await userEvent.type(screen.getByTestId('invoice-line-unit-price-input'), '10');
-    const reloaded = { ...DRAFT, performanceDate: '2026-04-11', version: 2 };
+    const line = { description: 'Fegen', quantity: 1, unit: '', unitPrice: 20, taxRate: 19 };
+    const reloaded = { ...DRAFT, lines: [line], version: 2 };
     stubServer({
       answers: { '/api/invoices': { data: [reloaded], total: 1 } },
       write: stale,
     });
     await click('invoice-form-save');
-    await screen.findByDisplayValue('2026-04-11');
+    await screen.findByTestId('invoice-stored-lines');
 
     await userEvent.keyboard('{Escape}');
+    await question();
+    await click('confirm-cancel');
 
+    const enter = (testId: string, value: string) =>
+      fireEvent.change(screen.getByTestId(testId), { target: { value } });
+    enter('invoice-line-description-input', 'Fegen');
+    enter('invoice-line-unit-price-input', '20');
+    await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(form).not.toBeInTheDocument());
   });
 });

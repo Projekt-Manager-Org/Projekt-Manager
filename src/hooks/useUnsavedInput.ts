@@ -1,23 +1,26 @@
 /**
  * Asks before a form's input is dropped (AC-877). `values` is everything the
- * user can change in the form; it is unsaved while it differs from what the
- * form opened with.
+ * user can change in the form; it is unsaved while it differs from `stored`.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmDiscard, holdInput } from '@/state/unsavedInput';
 
 interface Options {
+  /** What is stored now; without it, what the form opened with. */
+  stored?: unknown;
   saving?: boolean;
   /** For a dialog that a view change does not unmount: closes it. */
   onDiscard?: () => void;
 }
 
-export function useUnsavedInput(values: unknown, { saving = false, onDiscard }: Options = {}) {
+export function useUnsavedInput(
+  values: unknown,
+  { stored, saving = false, onDiscard }: Options = {},
+) {
   const current = JSON.stringify(values);
-  const [original, setOriginal] = useState<string | null>(current);
-  if (original === null) setOriginal(current);
-  const unsaved = original !== null && current !== original;
+  const [opened] = useState(current);
+  const unsaved = current !== (stored === undefined ? opened : JSON.stringify(stored));
 
   const onDiscardRef = useRef(onDiscard);
   useEffect(() => {
@@ -43,8 +46,5 @@ export function useUnsavedInput(values: unknown, { saving = false, onDiscard }: 
     [unsaved],
   );
 
-  /** The form shows newly loaded values: they are the original from now on. */
-  const rebase = useCallback(() => setOriginal(null), []);
-
-  return { askFirst, rebase };
+  return { askFirst };
 }

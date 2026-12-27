@@ -646,7 +646,12 @@ export function ProjectDetailPage() {
         </>
       )}
 
-      <InvoiceSection projectId={project.id} projectStatus={project.status} archived={isArchived} />
+      <InvoiceSection
+        key={project.id}
+        projectId={project.id}
+        projectStatus={project.status}
+        archived={isArchived}
+      />
 
       <section
         aria-label={STRINGS.attachments.activity}

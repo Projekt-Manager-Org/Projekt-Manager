@@ -27,6 +27,7 @@
 
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { STRINGS } from '@/config/strings';
+import { useFormValues, type StoredHint as Hint } from '@/hooks/useFormValues';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { useAuthStore } from '@/state/authStore';
@@ -35,6 +36,7 @@ import {
   type CompanyProfileSavePayload,
 } from '@/state/companyProfileStore';
 import { TAX_MODES, labelForTaxMode, type CompanyProfile, type TaxMode } from '@/domain/invoice';
+import { StoredHint } from '@/ui/common/StoredHint';
 import styles from './CompanyProfileSection.module.css';
 
 interface FormValues {
@@ -135,15 +137,10 @@ export function CompanyProfileSection() {
   // Drop the stale save-error on unmount so navigating away and
   // returning to Firmendaten does not resurrect last attempt's red
   // banner. The error lives in the Zustand store (cross-mount) so it is
-  // cleared explicitly — here, not in the form: the form re-mounts on
-  // every refetch, and a stale-write refetch must keep its message.
+  // cleared explicitly.
   useEffect(() => () => clearSaveError(), [clearSaveError]);
 
-  // Mount the form only once the server snapshot has arrived. The
-  // `key={data.version}` re-mounts the form when the server returns a
-  // new snapshot — after a save or a stale-write refetch — so `useState`
-  // initializers re-run against the new data (and the edit's start
-  // version, AC-379) without a setState-in-effect.
+  // Mount the form only once the server snapshot has arrived.
   //
   // Until then, surface the fetch error explicitly. The form is the only
   // place `saveError` is rendered, so a failed initial GET would
@@ -176,7 +173,7 @@ export function CompanyProfileSection() {
     );
   }
 
-  return <CompanyProfileForm key={data.version} profile={data} />;
+  return <CompanyProfileForm profile={data} />;
 }
 
 function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
@@ -186,9 +183,12 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
 
   const isOwner = (authUser?.roles ?? []).includes('owner');
 
-  const [values, setValues] = useState<FormValues>(() => profileToFormValues(profile));
+  const { values, stored, setValue, storedHint } = useFormValues(
+    profileToFormValues(profile),
+    profile.version,
+  );
   const { inFlight, run } = useInFlight();
-  useUnsavedInput(values, { saving: inFlight });
+  useUnsavedInput(values, { stored, saving: inFlight });
   // Show validation errors after a submit attempt — keeps the form
   // quiet on first paint while still surfacing field-level guidance
   // the moment the owner tries to save with an incomplete row. The server
@@ -196,10 +196,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
   const [showErrors, setShowErrors] = useState(false);
 
   const setField = (key: keyof FormValues) => {
-    return (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-      const value = e.target.value;
-      setValues((prev) => ({ ...prev, [key]: value }));
-    };
+    return (e: ChangeEvent<HTMLInputElement>) => setValue(key, e.target.value);
   };
 
   const firstInvalid = firstInvalidFieldKey(values);
@@ -218,6 +215,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
       (node as HTMLInputElement | null)?.focus();
       return;
     }
+    setShowErrors(false);
 
     const payload: CompanyProfileSavePayload = {
       companyName: values.companyName.trim(),
@@ -266,6 +264,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
             readOnly={readOnly}
             helperText={f.key === 'accentColor' ? STRINGS.companyProfile.accentColorHelper : null}
             inlineError={showErrors ? fieldError(f, values) : null}
+            storedHint={storedHint(f.key)}
           />
         ))}
 
@@ -277,7 +276,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
             id="company-profile-defaultTaxMode"
             className={styles.select}
             value={values.defaultTaxMode}
-            onChange={setField('defaultTaxMode')}
+            onChange={(e) => setValue('defaultTaxMode', e.target.value as TaxMode)}
             disabled={readOnly}
             data-testid="company-profile-defaultTaxMode-select"
           >
@@ -302,6 +301,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
           readOnly={readOnly}
           helperText={STRINGS.companyProfile.footerTextHelper}
           inlineError={null}
+          storedHint={storedHint('footerText')}
         />
 
         {saveError && (
@@ -338,6 +338,8 @@ interface LabeledInputProps {
   /** Always-visible explanatory text below the input. */
   helperText?: string | null;
   inlineError: string | null;
+  /** What another user stored instead of the entry (AC-379). */
+  storedHint: Hint | undefined;
 }
 
 function LabeledInput(props: LabeledInputProps) {
@@ -347,11 +349,12 @@ function LabeledInput(props: LabeledInputProps) {
   const helperId = `company-profile-${props.fieldKey}-helper`;
   const errorId = `company-profile-${props.fieldKey}-error-msg`;
   const invalid = props.inlineError !== null;
-  // Pair helper + error with the input via aria-describedby so screen
-  // readers announce the guidance alongside the field.
+  // Pair helper, error and stored value with the input via aria-describedby
+  // so screen readers announce the guidance alongside the field.
   const describedBy =
-    [props.helperText ? helperId : null, invalid ? errorId : null].filter(Boolean).join(' ') ||
-    undefined;
+    [props.helperText ? helperId : null, invalid ? errorId : null, props.storedHint?.id]
+      .filter(Boolean)
+      .join(' ') || undefined;
   return (
     <div className={`${styles.field} ${props.full ? styles.fieldFull : ''}`}>
       <label className={styles.label} htmlFor={id}>
@@ -379,6 +382,7 @@ function LabeledInput(props: LabeledInputProps) {
           {props.inlineError}
         </p>
       )}
+      <StoredHint hint={props.storedHint} />
     </div>
   );
 }

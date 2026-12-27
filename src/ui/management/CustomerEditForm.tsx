@@ -3,10 +3,11 @@
  * initialized from the passed-in customer.
  */
 
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useCustomerStore } from '@/state/customerStore';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useFormValues } from '@/hooks/useFormValues';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
@@ -14,6 +15,7 @@ import type { Customer, CustomerSummary } from '@/domain/types';
 import { readAddressDraft } from '@/domain/address';
 import { LockFieldset } from '../common/LockFieldset';
 import { CustomerFields } from './CustomerCreateForm';
+import { CustomerField } from './CustomerField';
 import styles from './Management.module.css';
 
 interface Props {
@@ -25,47 +27,36 @@ interface Props {
   onClose: () => void;
   /** Optional hook fired after a successful save, before close. */
   onSaved?: () => void;
-  /** Optional hook fired after a stale write reset the form to the refetched customer. */
+  /** Optional hook fired after a stale write loaded the customer again. */
   onConflict?: () => void;
 }
 
+/** The fields of the form. */
+const valuesOf = ({ name, phone, email, address, ustId, notes }: Customer | CustomerSummary) => ({
+  name,
+  phone: phone ?? '',
+  email: email ?? '',
+  street: address?.street ?? '',
+  zip: address?.zip ?? '',
+  city: address?.city ?? '',
+  ustId: ustId ?? '',
+  notes: notes ?? '',
+});
+
 export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Props) {
-  const fieldId = useId();
   const updateCustomer = useCustomerStore((s) => s.updateCustomer);
   const error = useCustomerStore((s) => s.error);
   const canWrite = usePermission('customer:write');
 
-  const [name, setName] = useState(customer.name);
-  const [phone, setPhone] = useState(customer.phone ?? '');
-  const [email, setEmail] = useState(customer.email ?? '');
-  const [street, setStreet] = useState(customer.address?.street ?? '');
-  const [zip, setZip] = useState(customer.address?.zip ?? '');
-  const [city, setCity] = useState(customer.address?.city ?? '');
-  const [ustId, setUstId] = useState(customer.ustId ?? '');
-  const [notes, setNotes] = useState(customer.notes ?? '');
+  // The customer as the form opened, whose version the save sends; replaced
+  // only by the refetch after a stale write (AC-379).
+  const [loaded, setLoaded] = useState(customer);
+  const { values, stored, setValue, storedHint } = useFormValues(valuesOf(loaded), loaded.version);
+  const { name, phone, email, street, zip, city, ustId, notes } = values;
   const [addressError, setAddressError] = useState<string | null>(null);
   const { inFlight, run, whenIdle } = useInFlight();
-  // The version the form opened at — the edit's start version
-  // (AC-379); replaced only by the refetch after a stale write.
-  const [startVersion, setStartVersion] = useState(customer.version);
 
-  const { askFirst, rebase } = useUnsavedInput(
-    [name, phone, email, street, zip, city, ustId, notes],
-    { saving: inFlight },
-  );
-
-  const resetTo = (fresh: Customer) => {
-    setName(fresh.name);
-    setPhone(fresh.phone ?? '');
-    setEmail(fresh.email ?? '');
-    setStreet(fresh.address?.street ?? '');
-    setZip(fresh.address?.zip ?? '');
-    setCity(fresh.address?.city ?? '');
-    setUstId(fresh.ustId ?? '');
-    setNotes(fresh.notes ?? '');
-    setStartVersion(fresh.version);
-    rebase();
-  };
+  const { askFirst } = useUnsavedInput(values, { stored, saving: inFlight });
 
   const handleUpdate = async () => {
     if (!name.trim()) return;
@@ -78,7 +69,7 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
     setAddressError(null);
 
     const outcome = await run(() =>
-      updateCustomer(customer.id, startVersion, {
+      updateCustomer(loaded.id, loaded.version, {
         name: name.trim(),
         phone: phone.trim() || null,
         email: email.trim() || null,
@@ -92,7 +83,7 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
       onSaved?.();
       onClose();
     } else if (outcome?.status === 'conflict') {
-      resetTo(outcome.customer);
+      setLoaded(outcome.customer);
       onConflict?.();
     }
   };
@@ -116,37 +107,33 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
             {STRINGS.entities.customer} {canWrite ? STRINGS.ui.edit : STRINGS.ui.viewDetails}
           </h2>
 
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${fieldId}-name`}>
-              {STRINGS.ui.name} *
-            </label>
-            <input
-              id={`${fieldId}-name`}
-              className={styles.formInput}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={!canWrite}
-              data-testid="customer-name-input"
-              autoFocus
-            />
-          </div>
+          <CustomerField
+            label={`${STRINGS.ui.name} *`}
+            value={name}
+            onChange={(v) => setValue('name', v)}
+            storedHint={storedHint('name')}
+            disabled={!canWrite}
+            testId="customer-name-input"
+            autoFocus
+          />
 
           <CustomerFields
             street={street}
-            setStreet={setStreet}
+            setStreet={(v) => setValue('street', v)}
             zip={zip}
-            setZip={setZip}
+            setZip={(v) => setValue('zip', v)}
             city={city}
-            setCity={setCity}
+            setCity={(v) => setValue('city', v)}
             phone={phone}
-            setPhone={setPhone}
+            setPhone={(v) => setValue('phone', v)}
             email={email}
-            setEmail={setEmail}
+            setEmail={(v) => setValue('email', v)}
             ustId={ustId}
-            setUstId={setUstId}
+            setUstId={(v) => setValue('ustId', v)}
             notes={notes}
-            setNotes={setNotes}
+            setNotes={(v) => setValue('notes', v)}
             addressError={addressError}
+            storedHint={storedHint}
             disabled={!canWrite}
           />
 

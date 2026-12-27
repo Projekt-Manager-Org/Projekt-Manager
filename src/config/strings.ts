@@ -41,10 +41,13 @@ export const STRINGS = {
     uploadLengthRequired: 'Der Header „Upload-Length" fehlt oder ist keine gültige Bytezahl.',
     uploadOffsetRequired: 'Der Header „Upload-Offset" fehlt oder ist keine gültige Bytezahl.',
     idempotencyConflict: 'Diese Anfrage-ID wurde bereits mit abweichenden Daten verwendet.',
-    // Stale-write recovery (AC-379): the client refetches
-    // before surfacing this, so "geladen" is true when the user reads it.
+    // A stale write (AC-375): the client refetches before surfacing this, so
+    // "geladen" is true when the user reads it. A form shows the next one.
     versionConflict:
       'Inzwischen geändert. Die aktuelle Fassung wurde geladen – bitte erneut versuchen.',
+    /** A form keeps the user's entries (AC-379). */
+    changedMeanwhile:
+      'Inzwischen geändert – Ihre Eingaben sind noch nicht gespeichert. Bitte prüfen und erneut speichern.',
     schemaVersionMismatch:
       'Die Datenformat-Version der Datei passt nicht zur aktuellen Version des Systems.',
     targetNotEmpty:
@@ -291,6 +294,8 @@ export const STRINGS = {
     notSaved: 'Nicht gespeichert',
     saving: 'Wird gespeichert…',
     saveAgain: 'Erneut speichern',
+    /** What is stored in a form field the user changed too (AC-379). */
+    storedInstead: (value: string) => `Gespeichert: ${value || '(leer)'}`,
     crashed: 'Es ist ein Fehler aufgetreten.',
     reload: 'Neu laden',
     clearFilter: 'Filter aufheben',
@@ -620,6 +625,7 @@ export const STRINGS = {
     formLineTaxRate: 'MwSt %',
     formLineTotal: 'Position (€ netto)',
     formAddLine: '+ Position hinzufügen',
+    formStoredLines: 'Gespeicherte Positionen:',
     formRemoveLine: 'Entfernen',
     formTaxMode: 'Steuermodus',
     formPerformanceDate: 'Leistungsdatum',

@@ -278,6 +278,11 @@
   border-collapse: collapse;
 }
 
+.storedLines {
+  margin: 2px 0 0;
+  padding-left: 18px;
+}
+
 .lineTableScroll {
   overflow-x: auto;
 }

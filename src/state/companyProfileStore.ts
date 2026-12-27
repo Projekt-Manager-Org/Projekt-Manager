@@ -102,12 +102,12 @@ export const useCompanyProfileStore = create<CompanyProfileState>((set, get) => 
       }
       if (result.error.code === 'VERSION_CONFLICT') {
         await get().fetch();
-        // A failed refetch reloaded nothing — the stale-write message would say it did.
+        // The form shows no current values: the message would ask to check them.
         if (get().fetchError) {
           set({ saveError: STRINGS.errors.mutationFailed });
           return { status: 'error' };
         }
-        set({ saveError: result.error.message });
+        set({ saveError: STRINGS.errors.changedMeanwhile });
         return { status: 'conflict' };
       }
       const missingFields = extractMissingFields(result.details);

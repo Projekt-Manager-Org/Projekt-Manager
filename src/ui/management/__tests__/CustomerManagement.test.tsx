@@ -734,62 +734,149 @@ describe('AC-533: CustomerManagement — archived-project count fails to load', 
 });
 
 describe('CustomerManagement — stale write', () => {
-  it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
-    const stored = {
-      id: 'c-1',
-      name: 'Ada',
-      phone: null,
-      email: null,
-      address: null,
-      ustId: 'DE111111111',
-      notes: 'Alt',
-      version: 1,
-    } as Customer;
-    customerListMock.mockResolvedValue(ok({ customers: [stored], total: 1 }));
-    vi.mocked(customerApi.update).mockResolvedValue({
-      ok: false,
-      error: { code: 'VERSION_CONFLICT', message: 'Veraltet' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-    const fresh = {
-      ...stored,
-      name: 'Ada Neu',
-      phone: '0222-3333',
-      email: 'neu@example.de',
-      address: { street: 'Neue Str. 2', zip: '50667', city: 'Köln' },
-      ustId: 'DE222222222',
-      notes: 'Neu',
-      version: 2,
-    };
-    customerGetMock.mockResolvedValue(ok(fresh));
+  const STALE: ApiResult<never> = {
+    ok: false,
+    error: { code: 'VERSION_CONFLICT', message: 'Veraltet' },
+    category: 'server_error',
+    sessionExpired: false,
+  };
+  /** Another user changed every field but the notes. */
+  const THEIRS: Customer = {
+    ...ADA,
+    name: 'Ada Neu',
+    phone: '0222-3333',
+    email: 'neu@example.de',
+    address: { street: 'Neue Str. 2', zip: '10115', city: 'Berlin' },
+    ustId: null,
+    version: 4,
+  };
+  const values = () =>
+    [
+      ...screen
+        .getByTestId('customer-save')
+        .closest('form')!
+        .querySelectorAll<HTMLInputElement>('input, textarea'),
+    ].map((input) => input.value);
+  const enter = (input: HTMLElement, value: string) =>
+    fireEvent.change(input, { target: { value } });
+  const save = () => userEvent.click(screen.getByTestId('customer-save'));
+  const sent = () => vi.mocked(customerApi.update).mock.calls;
 
-    render(<CustomerManagement />);
-    await userEvent.click(await screen.findByText('Ada'));
+  it('AC-379: keeps what the user changed, shows what else changed, and sends nothing more', async () => {
+    await openEdit('Ada');
+    const phone = screen.getByLabelText(STRINGS.ui.phone);
+    const ustId = screen.getByTestId('customer-ustid-input');
+    const notes = screen.getByTestId('customer-notes-input');
+    enter(phone, '0333-4444');
+    enter(ustId, 'DE999999999');
+    enter(notes, 'Meine Notiz');
     // A live refresh behind the open form brings the other user's change.
-    customerListMock.mockResolvedValue(ok({ customers: [fresh], total: 1 }));
+    stored = [THEIRS, BERTA];
     await act(async () => useCustomerStore.getState().fetchCustomers());
-    await userEvent.click(screen.getByTestId('customer-save'));
+    vi.mocked(customerApi.update).mockResolvedValueOnce(STALE);
+    customerGetMock.mockResolvedValue(ok(THEIRS));
 
-    await waitFor(() =>
-      expect(screen.getByTestId('customer-ustid-input')).toHaveValue('DE222222222'),
-    );
-    const fields = screen.getByTestId('customer-save').closest('form')!;
-    const values = [...fields.querySelectorAll<HTMLInputElement>('input, textarea')].map(
-      (field) => field.value,
-    );
-    expect(values.sort()).toEqual(
-      [fresh.name, fresh.phone, fresh.email, ...Object.values(fresh.address)]
-        .concat(fresh.ustId, fresh.notes)
-        .sort(),
-    );
-    expect(screen.getByText('Veraltet')).toBeInTheDocument();
-    const sentVersions = () =>
-      vi.mocked(customerApi.update).mock.calls.map(([, version]) => version);
-    expect(sentVersions()).toEqual([1]);
+    await save();
 
-    await userEvent.click(screen.getByTestId('customer-save'));
-    await waitFor(() => expect(sentVersions()).toEqual([1, 2]));
+    expect(
+      await screen.findByText(
+        'Inzwischen geändert – Ihre Eingaben sind noch nicht gespeichert. Bitte prüfen und erneut speichern.',
+      ),
+    ).toBeInTheDocument();
+    const { street, zip, city } = THEIRS.address!;
+    expect(values()).toEqual([
+      'Ada Neu',
+      street,
+      zip,
+      city,
+      '0333-4444',
+      THEIRS.email,
+      'DE999999999',
+      'Meine Notiz',
+    ]);
+    expect(phone).toHaveAccessibleDescription('Gespeichert: 0222-3333');
+    expect(ustId).toHaveAccessibleDescription('Gespeichert: (leer)');
+    expect(screen.getAllByText(/^Gespeichert:/)).toHaveLength(2);
+    expect(sent()).toHaveLength(1);
+
+    await save();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual([
+      'c-1',
+      4,
+      {
+        name: 'Ada Neu',
+        phone: '0333-4444',
+        email: THEIRS.email,
+        address: THEIRS.address,
+        ustId: 'DE999999999',
+        notes: 'Meine Notiz',
+      },
+    ]);
+  });
+
+  it.each([
+    { stored: THEIRS.address, hint: 'Gespeichert: Neue Str. 2, 10115 Berlin' },
+    { stored: null, hint: 'Gespeichert: (leer)' },
+    { stored: ADA.address, hint: '' },
+  ])('AC-379: a changed address stays whole: "$hint"', async ({ stored: address, hint }) => {
+    await openEdit('Ada');
+    const field = (key: string) => screen.getByTestId(`customer-${key}-input`);
+    enter(field('street'), 'Meine Str. 3');
+    vi.mocked(customerApi.update).mockResolvedValueOnce(STALE);
+    customerGetMock.mockResolvedValue(ok({ ...THEIRS, address }));
+
+    await save();
+
+    await screen.findByText(/^Inzwischen geändert/);
+    const mine = { ...ADA.address!, street: 'Meine Str. 3' };
+    for (const key of ['street', 'zip', 'city'] as const) {
+      expect(field(key)).toHaveValue(mine[key]);
+      expect(field(key)).toHaveAccessibleDescription(hint);
+    }
+    expect(screen.queryAllByText(/^Gespeichert:/)).toHaveLength(hint ? 1 : 0);
+  });
+
+  it('AC-379: a second stale save keeps the entry made after the first', async () => {
+    await openEdit('Ada');
+    const phone = screen.getByLabelText(STRINGS.ui.phone);
+    enter(phone, '0333-4444');
+    vi.mocked(customerApi.update).mockResolvedValue(STALE);
+    customerGetMock.mockResolvedValueOnce(ok(THEIRS));
+    await save();
+    await screen.findByText('Gespeichert: 0222-3333');
+    // Back to what the form opened with: an entry against their change.
+    enter(phone, ADA.phone!);
+    customerGetMock.mockResolvedValueOnce(ok({ ...THEIRS, phone: '0555-6666', version: 5 }));
+
+    await save();
+
+    await screen.findByText('Gespeichert: 0555-6666');
+    expect(phone).toHaveValue(ADA.phone);
+
+    // The next change is to another field.
+    const email = 'neu@example.com';
+    customerGetMock.mockResolvedValueOnce(ok({ ...THEIRS, phone: '0555-6666', email, version: 6 }));
+    await save();
+    await screen.findByDisplayValue(email);
+    expect(phone).toHaveAccessibleDescription('Gespeichert: 0555-6666');
+
+    enter(phone, '0555-6666');
+    expect(phone).not.toHaveAccessibleDescription();
+  });
+
+  it('AC-379: if the current values cannot be loaded, the entries stay', async () => {
+    await openEdit('Ada');
+    const phone = screen.getByLabelText(STRINGS.ui.phone);
+    enter(phone, '0333-4444');
+    vi.mocked(customerApi.update).mockResolvedValue(STALE);
+    customerGetMock.mockResolvedValue(failed('Laden fehlgeschlagen'));
+
+    await save();
+
+    expect(await screen.findByText(STRINGS.errors.mutationFailed)).toBeInTheDocument();
+    expect(phone).toHaveValue('0333-4444');
+    expect(phone).not.toHaveAccessibleDescription();
   });
 });
 
