@@ -15,9 +15,10 @@
  *
  * These tests assert that what the setup file WRITES is exactly what the
  * sweeper MATCHES. They read `process.env` as the running fork left it — no
- * app, no database. Two more guards for the storage namespace (#481): the
- * sweeper cannot silently skip, and the prefix reaches every storage client
- * (a source scan pins a single env → config mapping).
+ * app, no database. Three more guards for the storage namespace: the sweeper
+ * cannot silently skip (#481), it never lists the whole bucket (#1520, against
+ * the storage emulator), and the prefix reaches every storage client (#481, a
+ * source scan pins a single env → config mapping).
  *
  * The Playwright config carries a fifth copy of the staging convention (it
  * must not import project `.ts` files, by its own stated convention), so that
@@ -25,17 +26,20 @@
  * call-site pin in `env.test.ts`.
  */
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 
 import { getEnv } from '../config/env.js';
+import { createStorageClientFromEnv } from '../storage/fromEnv.js';
+import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 import {
   TEST_BINARY_IDENTITY_PATTERN,
   TEST_DB_PREFIX,
-  TEST_KEY_PREFIX_PATTERN,
+  TEST_STORAGE_MARKER_PATTERN,
   TEST_TAKEOUT_DIR_PATTERN,
   sweepOrphanStoragePrefixes,
 } from '../../test/integration-globalsetup.js';
@@ -56,9 +60,12 @@ describe('per-fork isolation — setup writes what globalsetup reaps', () => {
     expect(match?.[1]).toBe(PID);
   });
 
-  it('STORAGE_KEY_PREFIX matches the bucket sweep pattern', () => {
-    const match = TEST_KEY_PREFIX_PATTERN.exec(process.env.STORAGE_KEY_PREFIX!);
-    expect(match?.[1]).toBe(PID);
+  it('STORAGE_KEY_PREFIX is the one the bucket sweep clears for the marker of this fork', () => {
+    expect(process.env.STORAGE_KEY_PREFIX).toBe(`test-${PID}/`);
+    const markers = readdirSync(os.tmpdir()).filter(
+      (name) => TEST_STORAGE_MARKER_PATTERN.exec(name)?.[1] === PID,
+    );
+    expect(markers).toHaveLength(1);
   });
 
   it('TAKEOUT_STAGING_DIR matches the staging sweep pattern', () => {
@@ -90,6 +97,32 @@ describe('bucket sweep cannot silently skip (#481)', () => {
     // silently strands every dead fork's prefix.
     await expect(sweepOrphanStoragePrefixes({})).rejects.toThrow(/STORAGE_ENDPOINT/);
   });
+});
+
+describe('bucket sweep looks only at the prefixes of ended runs (#1520)', () => {
+  it('clears a prefix once its marker names a dead process, and never searches the bucket', async () => {
+    const deadPid = spawnSync('true').pid;
+    const storageOf = (pid: number | string) =>
+      createStorageClientFromEnv({ ...getEnv(), STORAGE_KEY_PREFIX: `test-${pid}/` });
+    const ended = storageOf(deadPid);
+    const running = storageOf(PID);
+    for (const storage of [ended, running]) {
+      await storage.upload('sweep/a', Buffer.from('x'), 'text/plain', TEST_OBJECT_ENVELOPE);
+    }
+
+    // Unmarked: finding it would take a listing of the whole bucket.
+    await sweepOrphanStoragePrefixes(process.env);
+    expect(await ended.listObjects('sweep/')).toEqual(['sweep/a']);
+
+    const marker = path.join(os.tmpdir(), `projekt-manager-storage-prefix-${deadPid}`);
+    writeFileSync(marker, '');
+    await sweepOrphanStoragePrefixes(process.env);
+
+    expect(await ended.listObjects('sweep/')).toEqual([]);
+    expect(existsSync(marker)).toBe(false);
+    expect(await running.listObjects('sweep/')).toEqual(['sweep/a']);
+    // The sweep also clears the files of every other ended fork of this run.
+  }, 30_000);
 });
 
 describe('env → storage config mapping has a single owner (#481)', () => {

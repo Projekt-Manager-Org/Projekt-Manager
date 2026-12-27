@@ -68,7 +68,8 @@
  *    bare logical keys.
  *
  *    Dead-PID prefix cleanup lives in `integration-globalsetup.ts` for
- *    the same `process.exit()` reason as the DB cleanup. Live forks are
+ *    the same `process.exit()` reason as the DB cleanup. It finds the
+ *    prefix through a marker file in the temp root. Live forks are
  *    untouched.
  *
  * 4. Per-fork takeout staging directory (TAKEOUT_STAGING_DIR)
@@ -189,6 +190,8 @@ process.env.STORAGE_BUCKET = process.env.STORAGE_BUCKET_TEST ?? 'projekt-manager
 // Shape matches the STORAGE_KEY_PREFIX schema in `config/env.ts`
 // (`^[a-z0-9][a-z0-9_-]*\/$`).
 process.env.STORAGE_KEY_PREFIX = `test-${process.pid}/`;
+// Tells the sweep which prefix to clear once this process has ended.
+writeFileSync(path.join(os.tmpdir(), `projekt-manager-storage-prefix-${process.pid}`), '');
 
 // ---------------------------------------------------------------------
 // 4. Per-fork takeout staging directory

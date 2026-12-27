@@ -36,8 +36,10 @@ echo "$$ $(date +%H:%M) $(pwd -P)" >"$slot"
 
 # assert-dev-stack.mjs lets dev:server start in a worktree only with this.
 export WORKTREE_DEV_SLOT=1
-# The integration suite clears both once the process has ended.
+# The integration suite clears both once the process has ended; it finds the
+# prefix through the marker file.
 export STORAGE_KEY_PREFIX="test-$$/"
+: >"${TMPDIR:-/tmp}/projekt-manager-storage-prefix-$$"
 export TAKEOUT_STAGING_DIR="${TMPDIR:-/tmp}/projekt-manager-takeout-test-$$"
 node --env-file-if-exists=.env scripts/assert-dev-stack.mjs
 node --env-file-if-exists=.env scripts/recreate-db.mjs
