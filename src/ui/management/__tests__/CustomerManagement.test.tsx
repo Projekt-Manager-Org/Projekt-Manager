@@ -394,12 +394,17 @@ describe('CustomerManagement — delete confirmation', () => {
     return message;
   };
 
-  it('AC-534: warns about the archived projects and names their count', async () => {
-    const message = await opensConfirmWith(2);
-    expect(message).toBe(STRINGS.customers.deleteWithArchived(2));
-    // The customer is "Ada", so this digit can only be the count.
-    expect(message).toContain('2');
-  });
+  it.each([
+    [1, '1 archiviertes Projekt wird '],
+    [2, '2 archivierte Projekte werden '],
+  ])(
+    'AC-534, #1497: names the customer and warns about its %d archived projects',
+    async (count, warning) => {
+      const message = await opensConfirmWith(count);
+      expect(message).toContain('Ada');
+      expect(message).toContain(warning);
+    },
+  );
 
   it('AC-535: without archived projects, names the customer', async () => {
     expect(await opensConfirmWith(0)).toBe(STRINGS.ui.deleteConfirm('Ada'));

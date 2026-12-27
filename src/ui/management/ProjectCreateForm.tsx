@@ -4,7 +4,7 @@
  * onClose when the user cancels or a successful/conflict create lands.
  */
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
@@ -24,6 +24,7 @@ interface Props {
 export function ProjectCreateForm({ onClose }: Props) {
   const fieldId = useId();
   const customers = useProjectManagementStore((s) => s.customers);
+  const fetchCustomers = useProjectManagementStore((s) => s.fetchCustomers);
   const createProject = useProjectManagementStore((s) => s.createProject);
   const error = useProjectManagementStore((s) => s.error);
   const clearError = useProjectManagementStore((s) => s.clearError);
@@ -46,6 +47,11 @@ export function ProjectCreateForm({ onClose }: Props) {
   const siteAddressRef = useRef<SiteAddressGroupHandle | null>(null);
 
   const numberPreflight = useProjectNumberPreflight();
+
+  // On each opening: a customer may have been created since the last one.
+  useEffect(() => {
+    void fetchCustomers();
+  }, [fetchCustomers]);
 
   const handleCreate = async () => {
     if (!number.trim() || !title.trim() || !customerId) return;

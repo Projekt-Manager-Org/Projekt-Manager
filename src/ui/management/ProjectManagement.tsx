@@ -35,7 +35,6 @@ export function ProjectManagement() {
   const sortBy = useProjectManagementStore((s) => s.sortBy);
   const sortDir = useProjectManagementStore((s) => s.sortDir);
   const fetchProjects = useProjectManagementStore((s) => s.fetchProjects);
-  const fetchCustomers = useProjectManagementStore((s) => s.fetchCustomers);
   const setShowArchived = useProjectManagementStore((s) => s.setShowArchived);
   const setSearch = useProjectManagementStore((s) => s.setSearch);
   const setSort = useProjectManagementStore((s) => s.setSort);
@@ -51,8 +50,7 @@ export function ProjectManagement() {
     // An action error left from another view has no context on the list.
     clearError();
     fetchProjects();
-    fetchCustomers();
-  }, [clearError, fetchProjects, fetchCustomers]);
+  }, [clearError, fetchProjects]);
 
   // Debounced search — skip initial render (fetchProjects above handles it).
   const prevSearch = useRef(search);

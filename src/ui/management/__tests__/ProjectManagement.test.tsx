@@ -234,6 +234,19 @@ describe('ProjectManagement — customer field of the create form', () => {
   });
 });
 
+it('#1497: the create form offers a customer created after the view was opened', async () => {
+  renderWithRouter(<ProjectManagement />);
+  await waitFor(() => expect(projectListMock).toHaveBeenCalled());
+  customerListMock.mockResolvedValue(
+    ok({ customers: [{ id: 'c-new', name: 'Neue Firma' } as Customer], total: 1 }),
+  );
+
+  await userEvent.click(screen.getByTestId('project-create-button'));
+  await userEvent.click(within(screen.getByTestId('project-customer-select')).getByRole('textbox'));
+
+  expect(await screen.findByText('Neue Firma')).toBeInTheDocument();
+});
+
 describe('ProjectManagement — open customer list of the create form', () => {
   it('Escape closes the list and keeps the form with its input (AC-856, #1457)', async () => {
     await openFilledCreateForm();

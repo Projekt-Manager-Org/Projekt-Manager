@@ -76,7 +76,7 @@ export function CustomerManagement() {
     const archivedCount = detail.archivedProjectCount;
     const message =
       archivedCount > 0
-        ? STRINGS.customers.deleteWithArchived(archivedCount)
+        ? STRINGS.customers.deleteWithArchived(customer.name, archivedCount)
         : STRINGS.ui.deleteConfirm(customer.name);
     const confirmed = await requestConfirm(message);
     if (!confirmed) return;
