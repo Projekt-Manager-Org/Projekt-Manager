@@ -10,6 +10,7 @@ import type {
   TxHandle,
 } from '../db/connection.js';
 import { users } from '../db/schema.js';
+import { inGermanOrder } from './germanOrder.js';
 import type { ThemePreference } from '../../config/themeStorage.js';
 
 export type UserRow = typeof users.$inferSelect;
@@ -66,7 +67,7 @@ export async function listAssignableWorkers(
     .select({ userId: users.id, displayName: users.displayName })
     .from(users)
     .where(isAssignableWorker)
-    .orderBy(asc(users.displayName));
+    .orderBy(asc(inGermanOrder(users.displayName)));
   return rows;
 }
 
@@ -133,7 +134,10 @@ export async function listUsers(
   db: Database,
   opts: { offset?: number; limit?: number } = {},
 ): Promise<{ users: ReturnType<typeof toUserResponse>[]; total: number }> {
-  const baseQuery = db.select().from(users).orderBy(asc(users.username));
+  const baseQuery = db
+    .select()
+    .from(users)
+    .orderBy(asc(inGermanOrder(users.username)));
   const paginatedQuery =
     opts.limit !== undefined ? baseQuery.limit(opts.limit).offset(opts.offset ?? 0) : baseQuery;
 
