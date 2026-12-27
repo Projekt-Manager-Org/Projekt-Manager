@@ -28,7 +28,7 @@
  * and letting it render its summary made the restore usable exactly once per
  * deployment.
  *
- * Mid-wipe re-auth (AC-597) needs NO code here: the restore wipes `users`, the
+ * Mid-wipe re-auth (AC-597) needs NO code here: the restore ends every session, the
  * store's SSE-driven refetch 401s → `handleSessionExpired` routes to login;
  * after re-login DatenView's resume probe re-attaches.
  *

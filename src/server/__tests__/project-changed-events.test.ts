@@ -805,8 +805,8 @@ describe('every project mutation emits project_changed once, post-commit', () =>
         expect(countProjectChanged(conn)).toBe(1);
       } finally {
         bus.unsubscribe(conn);
-        // Issue #230: override wipes users → sessions cascade → the
-        // operator's token is invalidated. Re-seed and re-login so the
+        // Issue #230: override replaces the users and ends every session,
+        // the operator's too (AC-597). Re-seed and re-login so the
         // sibling empty-target test below (which calls `authPost`) does
         // not 401. Pre-#230 this wasn't needed because override only
         // touched customers/projects/etc.

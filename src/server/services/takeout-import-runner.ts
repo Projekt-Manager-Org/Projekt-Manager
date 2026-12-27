@@ -41,7 +41,7 @@
  *     already proved operator intent), `confirmationPhrase` = the canonical
  *     phrase, `writeAuditRow:false` (the job owns the single terminal row),
  *     `caller:null` (no import token — the job re-encrypts server-side under
- *     its own loaded identity). The TRUNCATE cascades into `sessions`,
+ *     its own loaded identity). The wipe empties `sessions`,
  *     dropping the operator's cookie mid-job (AC-597) — by design; the
  *     operator re-authenticates and re-attaches via `GET /api/import-jobs`.
  *   PASS 2 — ATTACHMENT RE-ENCRYPT + INSERT: stream once more, buffering one
@@ -368,8 +368,8 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
     );
 
     // RESTORE — business rows via the shared override transaction. This
-    // TRUNCATEs the importable set + users (→ sessions CASCADE, AC-597) and
-    // re-inserts with IDs preserved. writeAuditRow:false → the job owns the
+    // replaces the importable set with IDs preserved and ends every session
+    // (AC-597). writeAuditRow:false → the job owns the
     // terminal row; caller:null → no import token minted.
     const importSvc = new ImportService(db, storage);
     await importSvc.import(
