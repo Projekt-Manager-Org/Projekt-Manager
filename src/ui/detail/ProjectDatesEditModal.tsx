@@ -15,6 +15,7 @@ import type { Project } from '@/domain/types';
 import { useProjectStore } from '@/state/projectStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { LockFieldset } from '@/ui/common/LockFieldset';
 import managementStyles from '@/ui/management/Management.module.css';
 import { dateInputValue } from './dateInputValue';
@@ -64,7 +65,12 @@ export function ProjectDatesEditModal({ project, onClose }: Props) {
     clearMutationError();
   };
 
-  const close = whenIdle(onClose);
+  const { askFirst } = useUnsavedInput([start, end], {
+    saving: inFlight,
+    // The side panel holds this dialog, and it stays on a view change.
+    onDiscard: onClose,
+  });
+  const close = whenIdle(askFirst(onClose));
 
   useEscapeKey(close);
 

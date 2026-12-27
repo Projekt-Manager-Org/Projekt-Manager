@@ -84,6 +84,7 @@ const { InvoiceSection } = await import('@/ui/detail/invoice/InvoiceSection');
 const { ConfirmDialog } = await import('@/ui/common/ConfirmDialog');
 const { invoicesApi } = await import('@/api/client');
 const { useAuthStore } = await import('@/state/authStore');
+const { useConfirmStore } = await import('@/state/confirmStore');
 const { useCompanyProfileStore } = await import('@/state/companyProfileStore');
 const { useInvoiceStore } = await import('@/state/invoiceStore');
 const { useProjectStore } = await import('@/state/projectStore');
@@ -931,7 +932,13 @@ describe('InvoiceSection — Storno reason', () => {
     );
 
   it.each([
-    { how: 'Escape (AC-856)', close: () => userEvent.keyboard('{Escape}') },
+    {
+      how: 'Escape (AC-877)',
+      close: async () => {
+        await userEvent.keyboard('{Escape}');
+        await act(async () => useConfirmStore.getState().resolve(true));
+      },
+    },
     {
       how: 'a completed Storno (#1153)',
       close: () => userEvent.click(screen.getByTestId('invoice-cancel-confirm')),

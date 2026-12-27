@@ -6,7 +6,17 @@
 import type { RouteObject } from 'react-router';
 import { App } from './App';
 import { CrashPage } from './ui/common/CrashPage';
+import { LeaveGuard } from './ui/common/LeaveGuard';
 
 export const APP_ROUTES: RouteObject[] = [
-  { path: '*', element: <App />, errorElement: <CrashPage /> },
+  {
+    path: '*',
+    element: (
+      <>
+        <LeaveGuard />
+        <App />
+      </>
+    ),
+    errorElement: <CrashPage />,
+  },
 ];

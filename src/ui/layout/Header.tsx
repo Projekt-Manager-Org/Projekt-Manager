@@ -1,6 +1,7 @@
 import { useState, useLayoutEffect, useRef } from 'react';
 import { useAuthStore } from '@/state/authStore';
 import { useUIStore } from '@/state/uiStore';
+import { confirmLeave } from '@/state/unsavedInput';
 import { useBackupStatusRefresh } from '@/hooks/useBackupStatusRefresh';
 import { usePermission } from '@/hooks/usePermission';
 import { useExtractionConfigured } from '@/hooks/useExtractionConfigured';
@@ -126,6 +127,7 @@ export function Header() {
 
   const handleLogout = async () => {
     setDropdownOpen(false);
+    if (!(await confirmLeave())) return;
     await logout();
   };
 

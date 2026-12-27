@@ -19,6 +19,7 @@ import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { useProjectStore } from '@/state/projectStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
 import { STRINGS } from '@/config/strings';
 import type { ExtractedAddress } from '@/state/extractionActions';
@@ -102,7 +103,15 @@ export function EmailExtractModal({ onClose }: Props) {
   const fetchCustomers = useCustomerStore((s) => s.fetchCustomers);
   const fetchMgmtProjects = useProjectManagementStore((s) => s.fetchProjects);
 
-  const safeClose = extracted ? whenIdle(onClose) : onClose;
+  // The review step cannot be reached without an e-mail text, so the text alone
+  // tells whether something would be lost.
+  const { askFirst } = useUnsavedInput(emailText, {
+    saving: inFlight && extracted,
+    // The header holds this dialog, and it stays on a view change.
+    onDiscard: onClose,
+  });
+  const askedClose = askFirst(onClose);
+  const safeClose = extracted ? whenIdle(askedClose) : askedClose;
 
   useEscapeKey(safeClose);
 

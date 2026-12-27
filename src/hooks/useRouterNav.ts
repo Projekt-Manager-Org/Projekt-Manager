@@ -13,6 +13,7 @@
 import { useInRouterContext, useNavigate, useLocation } from 'react-router';
 import { useUIStore } from '@/state/uiStore';
 import { viewFromPath, pathFromView, type RouteView } from '@/config/routes';
+import { hasUnsavedInput } from '@/state/unsavedInput';
 import type { ViewMode } from '@/domain/types';
 
 /**
@@ -59,8 +60,9 @@ function useRouterNavWithRouter() {
     navigateTo: (path: string) => {
       navigate(path);
       // Also sync the store so components reading activeView stay correct
-      // before the URL→store sync effect fires.
-      setView(viewFromPath(path));
+      // before the URL→store sync effect fires. Not while `LeaveGuard` holds
+      // the navigation back.
+      if (!hasUnsavedInput()) setView(viewFromPath(path));
     },
     pathname: location.pathname,
   };

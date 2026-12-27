@@ -41,6 +41,7 @@ import {
 } from '@/domain/invoice';
 import { formatCurrencyDE } from '@/domain/dateFormat';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { LockFieldset } from '@/ui/common/LockFieldset';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import { useCompanyProfileStore } from '@/state/companyProfileStore';
@@ -226,7 +227,17 @@ export function InvoiceDraftForm({
   // Same hook the cancel dialog uses so the two surfaces match.
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstFieldRef = useRef<HTMLInputElement>(null);
-  const close = whenIdle(onClose);
+  const { askFirst, rebase } = useUnsavedInput(
+    [
+      recipient,
+      lines,
+      // Picking the default in a new draft leaves the form as it opened.
+      isNewDraft && chosenTaxMode === defaultTaxMode ? null : (chosenTaxMode ?? null),
+      performanceDate,
+    ],
+    { saving: inFlight },
+  );
+  const close = whenIdle(askFirst(onClose));
   const onOpenedFocus = useCallback(() => firstFieldRef.current?.focus(), []);
   useDialogA11y({ isOpen: true, dialogRef, onOpenedFocus, onEscape: close });
 
@@ -318,6 +329,7 @@ export function InvoiceDraftForm({
       setTaxMode(fresh.taxMode);
       setPerformanceDate(dateInputValue(fresh.performanceDate ?? defaultPerformanceDate));
       savedDraftRef.current = { id: fresh.id, version: fresh.version };
+      rebase();
     }
     setErrorMessage(outcome.errorMessage);
   };

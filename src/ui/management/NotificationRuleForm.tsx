@@ -32,6 +32,7 @@ import { STATE_CONFIGS } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { useNotificationRuleStore } from '@/state/notificationRuleStore';
 import { useUserStore } from '@/state/userStore';
 import { LockFieldset } from '../common/LockFieldset';
@@ -88,7 +89,18 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
   const isTransition = TRANSITION_EVENT_CLASSES.has(eventClass);
   const isProjectScoped = PROJECT_SCOPED_EVENT_CLASSES.has(eventClass);
 
-  const close = whenIdle(onClose);
+  const { askFirst } = useUnsavedInput(
+    [
+      eventClass,
+      stateFilter,
+      [...selectedRoles].sort(),
+      includeAssignedWorkers,
+      [...userIds].sort(),
+      enabled,
+    ],
+    { saving: inFlight },
+  );
+  const close = whenIdle(askFirst(onClose));
 
   useEscapeKey(close);
 

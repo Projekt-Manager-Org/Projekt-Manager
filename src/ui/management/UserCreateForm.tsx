@@ -7,6 +7,7 @@ import { useId, useState } from 'react';
 import { useUserStore } from '@/state/userStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import { LockFieldset } from '../common/LockFieldset';
 import styles from './Management.module.css';
@@ -61,7 +62,11 @@ export function UserCreateForm({ onClose }: Props) {
     if (ok) onClose();
   };
 
-  const close = whenIdle(onClose);
+  const { askFirst } = useUnsavedInput(
+    [username, displayName, email, password, passwordConfirm, [...selectedRoles].sort()],
+    { saving: inFlight },
+  );
+  const close = whenIdle(askFirst(onClose));
 
   useEscapeKey(close);
 

@@ -122,7 +122,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-869** `[crit]`: When a user clicks a column header of the customer list, the system sorts the list by that column.
 - **AC-526** `[crit]`: When a user clicks a customer row, the system opens that customer's edit form.
 - **AC-527** `[crit]`: While a user types a name in the customer create form, the system lists existing customers whose name contains the text, ignoring letter case.
-- **AC-528** `[crit]`: When a user picks a customer listed in the create form, the system closes the form and opens that customer's edit form.
+- **AC-528** `[crit]`: Unless [AC-877](#1515-navigation-and-interaction) asks first, when a user picks a customer listed in the create form, the system closes the form and opens that customer's edit form.
 - **AC-865** `[crit]`: When a user saves a new customer in the create form or the email intake review form and an existing customer has the same name, ignoring letter case and surrounding whitespace, the system creates the customer only after the user confirms.
 - **AC-870** `[crit]`: The Create Project form offers every existing customer.
 - **AC-530** `[crit]`: When a user deletes a customer with no active project and no issued or cancelled invoice, the system removes it.
@@ -244,9 +244,12 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-755** `[crit]`: If a user's sign-in or change fails, the system shows a German error message.
 - **AC-821** `[crit]`: The system shows and reads a decimal number in an input field in German notation: a comma is the decimal separator; dots that group the whole part in threes are thousands separators (`12.500`); otherwise a single dot is the decimal separator (`12.50`, `0.125`). A trailing `€` is ignored. Any other text is not a number and is not stored.
 - **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
-- **AC-856** `[crit]`: Unless [AC-757](#1515-navigation-and-interaction) keeps it open, when the user presses Escape, the system closes only the topmost open suggestion list, filter popover, dialog or side panel; when the user presses a close or cancel button, it closes only that button's dialog or side panel, with anything open on top of it. It stores no input that was not submitted, except in a field that saves when the user leaves it: pressing the button leaves it.
+- **AC-856** `[crit]`: Unless [AC-757](#1515-navigation-and-interaction) keeps it open or [AC-877](#1515-navigation-and-interaction) asks first, when the user presses Escape, the system closes only the topmost open suggestion list, filter popover, dialog or side panel; when the user presses a close or cancel button, it closes only that button's dialog or side panel, with anything open on top of it. It stores no input that was not submitted, except in a field that saves when the user leaves it: pressing the button leaves it.
 - **AC-857** `[crit]`: While a dialog is open, the user can reach all its content and every button, also on a phone screen in either orientation.
 - **AC-858** `[crit]`: If the user clicks outside a dialog that takes input, the system keeps it open with its input.
+- **AC-877** `[crit]`: If pressing Escape, a close or cancel button, going back in the browser, switching the view, signing out or picking a listed customer in the create form would drop unsaved input of a form or dialog, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and drops the input only when the user confirms; otherwise the form, its input and the view stay. Input is unsaved while it differs from what the form opened with or last loaded; input being saved, only once the save has failed; the confirmation phrase of an import, never; the name alone does not count when picking a customer.
+- **AC-878** `[crit]`: When the user goes back in the browser, switches the view or signs out while typing in a field that saves when the user leaves it, the system saves the input without asking.
+- **AC-879** `[crit]`: If the user reloads or closes the page while a form, dialog or field that saves when the user leaves it holds input that is not saved yet, the browser asks before the input is lost; otherwise it does not ask.
 
 ### 15.17 Data Integrity
 

@@ -405,6 +405,49 @@ describe('the matches in the create form', () => {
     expect(screen.getByTestId('customer-save')).toBeInTheDocument();
     expect(field.name()).toHaveValue('Adalbert');
   });
+
+  describe('AC-877: picking one asks first if another field is filled', () => {
+    const pick = async () => userEvent.click(await screen.findByTestId('customer-match-c-2'));
+    const answer = (discard: boolean) =>
+      act(async () => useConfirmStore.getState().resolve(discard));
+    const others = () =>
+      [
+        ...screen
+          .getByTestId('customer-submit')
+          .closest('form')!
+          .querySelectorAll<HTMLInputElement>('input, textarea'),
+      ].filter((input) => input !== field.name());
+
+    it('every field but the name', async () => {
+      await openCreate();
+      await userEvent.type(field.name(), 'Ada');
+      expect(others()).toHaveLength(7);
+
+      for (const input of others()) {
+        fireEvent.change(input, { target: { value: 'x' } });
+        await userEvent.click(field.name());
+        await pick();
+        expect(useConfirmStore.getState().message).toBe(STRINGS.ui.discardInputConfirm);
+        await answer(false);
+        expect(field.name()).toHaveValue('Ada');
+        expect(input).toHaveValue('x');
+        fireEvent.change(input, { target: { value: '' } });
+      }
+    });
+
+    it('confirming opens that customer', async () => {
+      await openCreate();
+      await userEvent.type(field.name(), 'Ada');
+      fireEvent.change(others()[0]!, { target: { value: 'x' } });
+      await userEvent.click(field.name());
+      await pick();
+
+      await answer(true);
+
+      expect(screen.getByTestId('customer-save')).toBeInTheDocument();
+      expect(field.name()).toHaveValue('Adalbert');
+    });
+  });
 });
 
 describe('AC-865: CustomerManagement — a second customer of the same name', () => {

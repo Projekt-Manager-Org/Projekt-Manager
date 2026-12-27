@@ -21,6 +21,7 @@ import type { Address } from '@/domain/types';
 import { useProjectStore } from '@/state/projectStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { LockFieldset } from '@/ui/common/LockFieldset';
 import { SiteAddressGroup, type SiteAddressGroupHandle } from '@/ui/management/SiteAddressGroup';
 import managementStyles from '@/ui/management/Management.module.css';
@@ -43,6 +44,7 @@ export function SiteAddressEditModal({ projectId, initial, customerAddress, onCl
   const updateProject = useProjectStore((s) => s.updateProject);
 
   const handleRef = useRef<SiteAddressGroupHandle | null>(null);
+  const [changed, setChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { inFlight, run, whenIdle } = useInFlight();
 
@@ -65,7 +67,8 @@ export function SiteAddressEditModal({ projectId, initial, customerAddress, onCl
     clearMutationError();
   };
 
-  const close = whenIdle(onClose);
+  const { askFirst } = useUnsavedInput(changed, { saving: inFlight });
+  const close = whenIdle(askFirst(onClose));
 
   useEscapeKey(close);
 
@@ -85,6 +88,7 @@ export function SiteAddressEditModal({ projectId, initial, customerAddress, onCl
             initial={initial}
             customerAddress={customerAddress}
             handleRef={handleRef}
+            onChanged={setChanged}
           />
 
           {error && (

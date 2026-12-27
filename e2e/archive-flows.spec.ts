@@ -144,8 +144,6 @@ test.describe('Archive flows', () => {
     await page.getByTestId('project-title-input').focus();
     await expect(taken).toContainText(firstProjectNumber);
     await expect(free).toHaveCount(0);
-
-    await page.keyboard.press('Escape');
   });
 
   // ---------------------------------------------------------------

@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { LockFieldset } from '../common/LockFieldset';
@@ -32,6 +33,7 @@ export function ProjectCreateForm({ onClose }: Props) {
   const [number, setNumber] = useState('');
   const [title, setTitle] = useState('');
   const [customerId, setCustomerId] = useState('');
+  const [siteAddressChanged, setSiteAddressChanged] = useState(false);
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const { inFlight, run, whenIdle } = useInFlight();
   // Surfaces the AC-485 all-or-none Baustelle validation. Cleared on
@@ -81,11 +83,16 @@ export function ProjectCreateForm({ onClose }: Props) {
     }
   };
 
-  const close = whenIdle(() => {
-    // Cancelling dismisses a failed attempt; the list must not show it.
-    clearError();
-    onClose();
+  const { askFirst } = useUnsavedInput([number, title, customerId, siteAddressChanged], {
+    saving: inFlight,
   });
+  const close = whenIdle(
+    askFirst(() => {
+      // Cancelling dismisses a failed attempt; the list must not show it.
+      clearError();
+      onClose();
+    }),
+  );
 
   useEscapeKey(close);
 
@@ -179,6 +186,7 @@ export function ProjectCreateForm({ onClose }: Props) {
             initial={null}
             customerAddress={customers.find((c) => c.id === customerId)?.address ?? null}
             handleRef={siteAddressRef}
+            onChanged={setSiteAddressChanged}
           />
           {siteAddressError && (
             <div

@@ -23,13 +23,18 @@ export function ConfirmDialog() {
   const confirmLabel = useConfirmStore((s) => s.confirmLabel);
   const cancelLabel = useConfirmStore((s) => s.cancelLabel);
   const details = useConfirmStore((s) => s.details);
+  const focusCancel = useConfirmStore((s) => s.focusCancel);
   const resolve = useConfirmStore((s) => s.resolve);
 
   const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
 
   const onEscape = useCallback(() => resolve(false), [resolve]);
-  const onOpenedFocus = useCallback(() => confirmBtnRef.current?.focus(), []);
+  const onOpenedFocus = useCallback(
+    () => (focusCancel ? cancelBtnRef : confirmBtnRef).current?.focus(),
+    [focusCancel],
+  );
 
   useDialogA11y({ isOpen, dialogRef, onOpenedFocus, onEscape });
 
@@ -55,6 +60,7 @@ export function ConfirmDialog() {
         {details}
         <div className={styles.actions}>
           <button
+            ref={cancelBtnRef}
             type="button"
             className={`${styles.button} ${styles.cancel}`}
             onClick={() => resolve(false)}

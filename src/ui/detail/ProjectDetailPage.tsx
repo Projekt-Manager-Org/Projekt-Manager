@@ -19,6 +19,7 @@ import { useAttachmentStore } from '@/state/attachmentStore';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useToastStore } from '@/state/toastStore';
+import { useFieldSavedWhenLeft } from '@/hooks/useFieldSavedWhenLeft';
 import { usePermission } from '@/hooks/usePermission';
 import { ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
 import { formatDateRange } from '@/domain/dateFormat';
@@ -724,10 +725,12 @@ function InlineTitle({
       return;
     }
     // A failed save shows the stored value again (AC-754).
-    void onCommit(normalized).then((saved) => {
+    return onCommit(normalized).then((saved) => {
       if (!saved) setDraft(stored.current);
+      return saved;
     });
   };
+  const { onBlur } = useFieldSavedWhenLeft(ref, draft !== value, commit);
 
   return (
     <textarea
@@ -736,7 +739,7 @@ function InlineTitle({
       rows={1}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onBlur={onBlur}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           // Titles are single-line — Enter commits rather than inserting
@@ -785,24 +788,28 @@ function InlineNumberField({
       // Not a number: a failed change (AC-754, AC-755).
       setDraft(lastSeen);
       onUnreadable();
-      return;
+      return Promise.resolve(false);
     }
     if (parsed === initial) {
       setDraft(lastSeen);
       return;
     }
     // A failed save shows the stored value again (AC-754).
-    void onCommit(parsed).then((saved) => {
+    return onCommit(parsed).then((saved) => {
       if (!saved) setDraft(stored.current);
+      return saved;
     });
   };
+  const ref = useRef<HTMLInputElement>(null);
+  const { onBlur } = useFieldSavedWhenLeft(ref, draft.trim() !== lastSeen, commit);
 
   return (
     <input
+      ref={ref}
       className={styles.valueInput}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onBlur={onBlur}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -846,17 +853,21 @@ function InlineTextareaField({
     const normalized = trimmed || null;
     if ((normalized ?? '') === (initial ?? '')) return;
     // A failed save shows the stored value again (AC-754).
-    void onCommit(normalized).then((saved) => {
+    return onCommit(normalized).then((saved) => {
       if (!saved) setDraft(stored.current);
+      return saved;
     });
   };
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const { onBlur } = useFieldSavedWhenLeft(ref, draft.trim() !== initialText, commit);
 
   return (
     <textarea
+      ref={ref}
       className={styles.notesInput}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onBlur={onBlur}
       readOnly={readOnly}
       data-testid={testId}
       aria-label={STRINGS.ui.notes}
