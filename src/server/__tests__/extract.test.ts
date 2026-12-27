@@ -39,7 +39,7 @@ function mockUpstreamSuccess(): void {
           message: {
             content: JSON.stringify({
               customer: { name: 'Erika Muster', street: 'Ring 2', zip: '50667', city: 'Köln' },
-              project: { title: 'Bad sanieren', description: null, siteAddress: null },
+              project: { title: 'Bad sanieren', siteAddress: null },
             }),
           },
         },
@@ -112,7 +112,6 @@ describe('POST /api/extract', () => {
                 },
                 project: {
                   title: 'Fassadenanstrich',
-                  description: null,
                 },
               }),
             },
@@ -134,7 +133,6 @@ describe('POST /api/extract', () => {
     expect(body.customer.zip).toBe('12345');
     expect(body.customer.city).toBe('Berlin');
     expect(body.project.title).toBe('Fassadenanstrich');
-    expect(body.project.description).toBeNull();
     // Single-address email: project.siteAddress falls back to null even
     // when the upstream omits the field entirely.
     expect(body.project.siteAddress).toBeNull();
@@ -159,7 +157,6 @@ describe('POST /api/extract', () => {
                 },
                 project: {
                   title: 'Treppenhaus streichen',
-                  description: null,
                   siteAddress: {
                     street: 'Goethestr. 18',
                     zip: '51103',

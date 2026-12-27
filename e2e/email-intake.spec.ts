@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
 import { STRINGS } from '../src/config/strings';
 import type { ExtractionResult } from '../src/api/client';
-import type { Address } from '../src/domain/types';
 
 /**
  * Email intake Review step — the project number's free / taken verdict
@@ -26,7 +25,6 @@ const ALL_FOUND: ExtractionResult = {
   },
   project: {
     title: 'Dachrinne erneuern',
-    description: 'Die Rinne ist undicht.',
     siteAddress: { street: 'Gartenweg 12', zip: '51063', city: 'Köln' },
   },
 };
@@ -44,13 +42,13 @@ const SOME_FOUND: ExtractionResult = {
     zip: '50667',
     city: 'Köln',
   },
-  project: { title: null, description: 'Die Rinne ist undicht.', siteAddress: null },
+  project: { title: null, siteAddress: null },
 };
 
 /** An extraction that found nothing. */
 const NOTHING_FOUND: ExtractionResult = {
   customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
-  project: { title: null, description: null, siteAddress: null },
+  project: { title: null, siteAddress: null },
 };
 
 test('AC-815: the review form checks the number it would save', async ({ page }) => {
@@ -69,7 +67,7 @@ test('AC-815: the review form checks the number it would save', async ({ page })
           zip: null,
           city: null,
         },
-        project: { title: 'Dachrinne erneuern', description: null, siteAddress: null },
+        project: { title: 'Dachrinne erneuern', siteAddress: null },
       },
     }),
   );
@@ -169,11 +167,13 @@ test('walks the email intake ACs', async ({ page }) => {
     // No extraction finds a number.
     await expect(page.getByTestId('extract-project-number')).toHaveValue('');
     await expect(page.getByTestId('extract-project-title')).toHaveValue(project.title ?? '');
-    const site: Address | null = project.siteAddress;
+    const site = project.siteAddress;
     if (site) {
       await expect(toggle).not.toBeChecked();
       for (const field of ['street', 'zip', 'city'] as const) {
-        await expect(page.getByTestId(`project-site-${field}-input`)).toHaveValue(site[field]);
+        await expect(page.getByTestId(`project-site-${field}-input`)).toHaveValue(
+          site[field] ?? '',
+        );
       }
     } else {
       // No own Baustelle found: the site is the customer's address.

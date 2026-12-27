@@ -629,12 +629,6 @@ test.describe('Management flows', () => {
     const dropdown = page.getByTestId('customer-match-dropdown');
     const listed = dropdown.locator('[data-testid^="customer-match-"]');
     const submit = page.getByTestId('customer-submit');
-    const creates: string[] = [];
-    page.on('request', (r) => {
-      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/customers') {
-        creates.push(r.url());
-      }
-    });
 
     await page.getByTestId('view-toggle-kunden').click();
     await expect(page.getByTestId('customer-table')).toBeVisible();
@@ -661,63 +655,6 @@ test.describe('Management flows', () => {
       await expect(page.getByTestId('customer-city-input')).toHaveValue(alpha.address!.city);
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('customer-save')).toHaveCount(0);
-    });
-
-    await test.step('AC-529 a failed name search lists nothing, shows no error, and the form keeps working', async () => {
-      await page.getByTestId('customer-create-button').click();
-      await nameInput.fill(`Kunde ${token}`);
-      await expect(listed.first()).toBeVisible();
-
-      let failures = 0;
-      const isSearch = (url: URL) =>
-        url.pathname === '/api/customers' && url.searchParams.has('search');
-      await page.route(isSearch, (route) => {
-        failures++;
-        return route.fulfill({
-          status: 500,
-          json: { code: 'SERVER_ERROR', message: STRINGS.errors.serverError },
-        });
-      });
-      try {
-        const name = `Kunde ${token} Neu`;
-        await nameInput.fill(name);
-        await expect.poll(() => failures, 'the search failed').toBeGreaterThan(0);
-        await expect(dropdown).toHaveCount(0);
-        await expect(page.getByText(STRINGS.errors.serverError)).toHaveCount(0);
-        await submit.click();
-        await expect(submit).toHaveCount(0);
-        const stored = (await allCustomers(page)).filter((c) => c.name === name);
-        expect(stored).toHaveLength(1);
-      } finally {
-        await page.unroute(isSearch);
-      }
-    });
-
-    await test.step('AC-536 a listed name is created only after "Trotzdem erstellen"; cancelling creates nothing', async () => {
-      const sameName = async () =>
-        (await allCustomers(page)).filter(
-          (c) => c.name.trim().toLowerCase() === alpha.name.toLowerCase(),
-        ).length;
-      expect(await sameName()).toBe(1);
-      const dialog = page.getByTestId('confirm-dialog');
-
-      await page.getByTestId('customer-create-button').click();
-      await nameInput.fill(`  ${alpha.name.toUpperCase()}  `);
-      await expect(dropdown.getByTestId(`customer-match-${alpha.id}`)).toBeVisible();
-      const createsBefore = creates.length;
-      await nameInput.press('Enter');
-      await expect(dialog).toBeVisible();
-      await dialog.getByTestId('confirm-cancel').click();
-      await expect(dialog).toHaveCount(0);
-      await expect(submit).toBeEnabled();
-      expect(creates.slice(createsBefore)).toEqual([]);
-      expect(await sameName()).toBe(1);
-
-      await nameInput.press('Enter');
-      await expect(dialog.getByTestId('confirm-ok')).toHaveText('Trotzdem erstellen');
-      await dialog.getByTestId('confirm-ok').click();
-      await expect(submit).toHaveCount(0);
-      expect(await sameName()).toBe(2);
     });
   });
 });

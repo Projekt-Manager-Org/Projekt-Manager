@@ -148,7 +148,6 @@ describe('ExtractionService', () => {
       expect(result.customer.zip).toBeNull();
       expect(result.customer.city).toBeNull();
       expect(result.project.title).toBeNull();
-      expect(result.project.description).toBeNull();
       expect(result.project.siteAddress).toBeNull();
     });
 
@@ -182,30 +181,29 @@ describe('ExtractionService', () => {
       });
     });
 
-    it('collapses a partial siteAddress (missing field) to null', async () => {
+    it.each([
+      ['a missing part', { street: 'Goethestr. 18', zip: null, city: 'Köln' }],
+      ['a part that is no text', { street: 'Goethestr. 18', zip: 51103, city: 'Köln' }],
+      ['a blank part', { street: 'Goethestr. 18', zip: ' ', city: 'Köln' }],
+    ])('AC-732: returns the found parts of a siteAddress with %s', async (_, siteAddress) => {
       globalThis.fetch = mockFetchResponse(
-        JSON.stringify({
-          customer: { name: 'Test' },
-          project: {
-            title: 'X',
-            siteAddress: { street: 'Goethestr. 18', zip: null, city: 'Köln' },
-          },
-        }),
+        JSON.stringify({ customer: { name: 'Test' }, project: { title: 'X', siteAddress } }),
       );
 
       const result = await service.extract('test email', mockLog);
 
-      expect(result.project.siteAddress).toBeNull();
+      expect(result.project.siteAddress).toEqual({
+        street: 'Goethestr. 18',
+        zip: null,
+        city: 'Köln',
+      });
     });
 
-    it('collapses a non-string siteAddress field to null', async () => {
+    it('AC-732: returns no siteAddress when none of its parts was found', async () => {
       globalThis.fetch = mockFetchResponse(
         JSON.stringify({
           customer: { name: 'Test' },
-          project: {
-            title: 'X',
-            siteAddress: { street: 'Goethestr. 18', zip: 51103, city: 'Köln' },
-          },
+          project: { title: 'X', siteAddress: { street: null, zip: '', city: null } },
         }),
       );
 

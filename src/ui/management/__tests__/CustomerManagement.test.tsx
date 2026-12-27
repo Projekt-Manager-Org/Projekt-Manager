@@ -230,6 +230,73 @@ describe('CustomerManagement — name autocomplete', () => {
   });
 });
 
+describe('AC-865: CustomerManagement — a second customer of the same name', () => {
+  const STORED = 'Müller GmbH';
+  const message = (name: string) => STRINGS.customers.duplicateNameConfirm(name);
+
+  /** Types `name` and submits at once: no list of matches has loaded yet. */
+  async function submit(name: string): Promise<void> {
+    customerListMock.mockImplementation(async (...args: unknown[]) =>
+      (args[0] as { search?: string } | undefined)?.search
+        ? ok({ customers: [{ id: 'c-1', name: STORED } as Customer], total: 1 })
+        : emptyList(),
+    );
+    customerCreateMock.mockResolvedValue(ok({ id: 'srv-1', name } as Customer));
+    render(<CustomerManagement />);
+    await userEvent.click(screen.getByTestId('customer-create-button'));
+    fireEvent.change(screen.getByTestId('customer-name-input'), { target: { value: name } });
+    fireEvent.submit(screen.getByTestId('customer-submit').closest('form')!);
+  }
+
+  it.each([STORED, 'MÜLLER gmbh', `  ${STORED} `])(
+    'asks before creating "%s" and creates it once confirmed',
+    async (name) => {
+      await submit(name);
+      await waitFor(() => expect(useConfirmStore.getState().isOpen).toBe(true));
+      expect(useConfirmStore.getState().message).toBe(message(name.trim()));
+      expect(customerCreateMock).not.toHaveBeenCalled();
+
+      await act(async () => useConfirmStore.getState().resolve(true));
+
+      await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
+    },
+  );
+
+  it('creates nothing and keeps the form when the user declines', async () => {
+    await submit(STORED);
+    await waitFor(() => expect(useConfirmStore.getState().isOpen).toBe(true));
+
+    await act(async () => useConfirmStore.getState().resolve(false));
+
+    expect(customerCreateMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('customer-name-input')).toHaveValue(STORED);
+    expect(screen.getByTestId('customer-submit')).toBeEnabled();
+  });
+
+  it('does not ask for a name that only contains a stored one', async () => {
+    await submit(`${STORED} Süd`);
+
+    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
+    expect(useConfirmStore.getState().isOpen).toBe(false);
+  });
+
+  it('creates nothing and shows the error when the stored names cannot be read', async () => {
+    render(<CustomerManagement />);
+    await userEvent.click(screen.getByTestId('customer-create-button'));
+    customerListMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+      category: 'network',
+      sessionExpired: false,
+    });
+    fireEvent.change(screen.getByTestId('customer-name-input'), { target: { value: STORED } });
+    fireEvent.submit(screen.getByTestId('customer-submit').closest('form')!);
+
+    expect(await screen.findByText('Netzwerkfehler')).toBeInTheDocument();
+    expect(customerCreateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('CustomerManagement — open name matches', () => {
   it('Escape closes the list and keeps the form with its input (AC-856, #1457)', async () => {
     customerListMock.mockResolvedValue(

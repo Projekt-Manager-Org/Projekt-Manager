@@ -182,6 +182,7 @@ export const STRINGS = {
     /** All-or-none validation message for the Baustelle group — fires
      *  when the toggle is OFF and at least one but not all three of
      *  street / zip / city carry a non-whitespace value. AC-485. */
+    titleRequired: 'Projekttitel ist erforderlich.',
     siteAddressPartial:
       'Bitte alle drei Felder ausfüllen oder „Identisch mit Kundenadresse“ aktivieren.',
   },

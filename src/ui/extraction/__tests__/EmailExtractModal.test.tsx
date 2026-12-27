@@ -11,7 +11,8 @@
  * Also covers AC-521: extraction often yields only part of an address, and
  * AC-735: each save path (new customer, selected customer, no title).
  * AC-757: the review form is locked while its save is in flight.
- * AC-856: its cancel button closes it.
+ * AC-856: its cancel button closes it, and a running extraction does not hold it open.
+ * AC-865, AC-866: an existing customer, selected or of the same name.
  * AC-811: a retried save carries the ids of the first try.
  * #1017: an empty number field saves the generated number it shows.
  * #1357: a late customer-match response for replaced text is dropped.
@@ -71,6 +72,7 @@ vi.mock('@/api/client', () => ({
 
 const { EmailExtractModal } = await import('@/ui/extraction/EmailExtractModal');
 const { useAuthStore } = await import('@/state/authStore');
+const { useConfirmStore } = await import('@/state/confirmStore');
 
 function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
@@ -111,7 +113,7 @@ describe('AC-736: EmailExtractModal — two-step save resilience', () => {
           zip: null,
           city: null,
         },
-        project: { title: 'Dachsanierung', description: null, siteAddress: null },
+        project: { title: 'Dachsanierung', siteAddress: null },
       }),
     );
     customerCreateMock.mockResolvedValueOnce(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer));
@@ -174,7 +176,7 @@ it('AC-811: EmailExtractModal — a retried save sends the same ids, so nothing 
         zip: null,
         city: null,
       },
-      project: { title: 'Dachsanierung', description: null, siteAddress: null },
+      project: { title: 'Dachsanierung', siteAddress: null },
     }),
   );
   // Both creates lose their first response.
@@ -218,7 +220,7 @@ describe('AC-757: EmailExtractModal — the review form is locked while its save
           zip: null,
           city: null,
         },
-        project: { title: 'Dachsanierung', description: null, siteAddress: null },
+        project: { title: 'Dachsanierung', siteAddress: null },
       }),
     );
     const create = deferred<CustomerCreateResult>();
@@ -242,7 +244,7 @@ it('AC-856: EmailExtractModal — the cancel button of the review form closes it
   extractMock.mockResolvedValue(
     ok({
       customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
-      project: { title: null, description: null, siteAddress: null },
+      project: { title: null, siteAddress: null },
     }),
   );
   const onClose = vi.fn();
@@ -269,7 +271,7 @@ describe('AC-732: EmailExtractModal — review form pre-fill', () => {
           zip: null,
           city: null,
         },
-        project: { title: 'Dachsanierung', description: null, siteAddress: null },
+        project: { title: 'Dachsanierung', siteAddress: null },
       }),
     );
 
@@ -298,7 +300,7 @@ describe('EmailExtractModal — partial customer address', () => {
           zip: null,
           city: 'Köln',
         },
-        project: { title: 'Dachsanierung', description: null, siteAddress: null },
+        project: { title: 'Dachsanierung', siteAddress: null },
       }),
     );
 
@@ -316,7 +318,9 @@ describe('EmailExtractModal — partial customer address', () => {
 describe('EmailExtractModal — Baustelle', () => {
   const SITE = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
 
-  async function reachReview(): Promise<void> {
+  async function reachReview(
+    siteAddress: ExtractionResult['project']['siteAddress'] = SITE,
+  ): Promise<void> {
     extractMock.mockResolvedValue(
       ok({
         customer: {
@@ -327,7 +331,7 @@ describe('EmailExtractModal — Baustelle', () => {
           zip: '10115',
           city: 'Berlin',
         },
-        project: { title: 'Dachsanierung', description: null, siteAddress: SITE },
+        project: { title: 'Dachsanierung', siteAddress },
       }),
     );
     customerCreateMock.mockResolvedValue(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer));
@@ -359,6 +363,15 @@ describe('EmailExtractModal — Baustelle', () => {
     ]);
   });
 
+  it('AC-732: shows a Baustelle found without its zip, not the customer address', async () => {
+    await reachReview({ ...SITE, zip: null });
+
+    expect(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle)).not.toBeChecked();
+    expect(screen.getByTestId('project-site-street-input')).toHaveValue(SITE.street);
+    expect(screen.getByTestId('project-site-zip-input')).toHaveValue('');
+    expect(screen.getByTestId('project-site-city-input')).toHaveValue(SITE.city);
+  });
+
   it('AC-485: names a partial site address and creates neither customer nor project', async () => {
     await reachReview();
     await userEvent.clear(screen.getByTestId('project-site-city-input'));
@@ -384,7 +397,7 @@ describe('EmailExtractModal — project number', () => {
           zip: null,
           city: null,
         },
-        project: { title: 'Dachsanierung', description: null, siteAddress: null },
+        project: { title: 'Dachsanierung', siteAddress: null },
       }),
     );
     render(<EmailExtractModal onClose={() => {}} />);
@@ -423,7 +436,7 @@ describe('AC-735: EmailExtractModal — save paths', () => {
         zip: null,
         city: null,
       },
-      project: { title, description: null, siteAddress: null },
+      project: { title, siteAddress: null },
     });
 
   async function extract(onClose: () => void): Promise<void> {
@@ -491,12 +504,195 @@ describe('AC-735: EmailExtractModal — save paths', () => {
   });
 });
 
+describe('EmailExtractModal — an existing customer', () => {
+  const STORED = { id: 'cust-old', name: 'Neue Firma' } as Customer;
+
+  /** Extracts an email from the stored customer; `title` is the project's. */
+  async function reachReview(title: string | null): Promise<() => void> {
+    extractMock.mockResolvedValue(
+      ok({
+        customer: {
+          name: 'NEUE Firma',
+          phone: null,
+          email: null,
+          street: null,
+          zip: null,
+          city: null,
+        },
+        project: { title, siteAddress: null },
+      }),
+    );
+    customerListMock.mockResolvedValue(ok({ customers: [STORED], total: 1 }));
+    customerCreateMock.mockResolvedValue(ok({ id: 'cust-new', name: 'NEUE Firma' } as Customer));
+    projectCreateMock.mockResolvedValue(ok({ id: 'proj-1' } as Project));
+    const onClose = vi.fn();
+    render(<EmailExtractModal onClose={onClose} />);
+    await userEvent.type(screen.getByTestId('extract-email-input'), 'Anfrage per E-Mail.');
+    await userEvent.click(screen.getByTestId('extract-submit'));
+    await screen.findByTestId('extract-save');
+    return onClose;
+  }
+
+  async function selectStored(): Promise<void> {
+    await waitFor(() => expect(customerListMock).toHaveBeenCalled());
+    await userEvent.click(screen.getByTestId('extract-customer-search'));
+    await userEvent.click(await screen.findByText(STORED.name));
+  }
+
+  it('AC-865: asks before creating a second customer of the same name', async () => {
+    const onClose = await reachReview('Dachsanierung');
+
+    await userEvent.click(screen.getByTestId('extract-save'));
+    await waitFor(() => expect(useConfirmStore.getState().isOpen).toBe(true));
+    expect(useConfirmStore.getState().message).toBe(
+      STRINGS.customers.duplicateNameConfirm('NEUE Firma'),
+    );
+    await act(async () => useConfirmStore.getState().resolve(false));
+    expect(customerCreateMock).not.toHaveBeenCalled();
+    expect(projectCreateMock).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId('extract-save'));
+    await waitFor(() => expect(useConfirmStore.getState().isOpen).toBe(true));
+    await act(async () => useConfirmStore.getState().resolve(true));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(customerCreateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-865: creates nothing and shows the error when the stored names cannot be read', async () => {
+    await reachReview('Dachsanierung');
+    customerListMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+      category: 'network',
+      sessionExpired: false,
+    });
+
+    await userEvent.click(screen.getByTestId('extract-save'));
+
+    expect(await screen.findByText('Netzwerkfehler')).toBeInTheDocument();
+    expect(customerCreateMock).not.toHaveBeenCalled();
+    expect(projectCreateMock).not.toHaveBeenCalled();
+  });
+
+  it('AC-866: a selected customer without a title keeps the form open and names the title', async () => {
+    const onClose = await reachReview(null);
+    await selectStored();
+
+    await userEvent.click(screen.getByTestId('extract-save'));
+
+    expect(await screen.findByText(STRINGS.projects.titleRequired)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+it('AC-736: EmailExtractModal — after a failed project the stored customer can be kept without one', async () => {
+  extractMock.mockResolvedValue(
+    ok({
+      customer: {
+        name: 'Neue Firma',
+        phone: null,
+        email: null,
+        street: null,
+        zip: null,
+        city: null,
+      },
+      project: { title: 'Dachsanierung', siteAddress: null },
+    }),
+  );
+  customerCreateMock.mockImplementation(async (...args: unknown[]) =>
+    ok({ id: (args[0] as { id: string }).id, name: 'Neue Firma' } as Customer),
+  );
+  projectCreateMock.mockResolvedValue({
+    ok: false,
+    error: { code: 'SERVER_ERROR', message: 'Fehlgeschlagen' },
+    category: 'server_error',
+    sessionExpired: false,
+  });
+  const onClose = vi.fn();
+  render(<EmailExtractModal onClose={onClose} />);
+  await userEvent.type(screen.getByTestId('extract-email-input'), 'Anfrage per E-Mail.');
+  await userEvent.click(screen.getByTestId('extract-submit'));
+  await userEvent.click(await screen.findByTestId('extract-save'));
+  await screen.findByText('Fehlgeschlagen');
+
+  await userEvent.clear(screen.getByTestId('extract-project-title'));
+  await userEvent.click(screen.getByTestId('extract-save'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(customerCreateMock).toHaveBeenCalledTimes(1);
+});
+
+it('#1496: EmailExtractModal — a retry does not take the customer its lost first try created for another one', async () => {
+  extractMock.mockResolvedValue(
+    ok({
+      customer: {
+        name: 'Neue Firma',
+        phone: null,
+        email: null,
+        street: null,
+        zip: null,
+        city: null,
+      },
+      project: { title: null, siteAddress: null },
+    }),
+  );
+  // The server stores the customer, but its first answer is lost.
+  customerCreateMock.mockImplementationOnce(async (...args: unknown[]) => {
+    const { id } = args[0] as { id: string };
+    customerListMock.mockResolvedValue(
+      ok({ customers: [{ id, name: 'Neue Firma' } as Customer], total: 1 }),
+    );
+    return {
+      ok: false,
+      error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+      category: 'network',
+      sessionExpired: false,
+    };
+  });
+  customerCreateMock.mockResolvedValueOnce(ok({ id: 'cust-1', name: 'Neue Firma' } as Customer));
+  const onClose = vi.fn();
+  render(<EmailExtractModal onClose={onClose} />);
+  await userEvent.type(screen.getByTestId('extract-email-input'), 'Anfrage per E-Mail.');
+  await userEvent.click(screen.getByTestId('extract-submit'));
+  await userEvent.click(await screen.findByTestId('extract-save'));
+  await screen.findByText('Netzwerkfehler');
+
+  await userEvent.click(screen.getByTestId('extract-save'));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(useConfirmStore.getState().isOpen).toBe(false);
+});
+
+it.each([
+  [
+    'the cancel button',
+    () => userEvent.click(screen.getByRole('button', { name: STRINGS.ui.cancel })),
+  ],
+  ['Escape', () => userEvent.keyboard('{Escape}')],
+])(
+  'AC-856: EmailExtractModal — %s closes the dialog while the extraction runs',
+  async (_, close) => {
+    extractMock.mockReturnValue(deferred<ExtractResult>().promise);
+    const onClose = vi.fn();
+    render(<EmailExtractModal onClose={onClose} />);
+    await userEvent.type(screen.getByTestId('extract-email-input'), 'Anfrage per E-Mail.');
+    await userEvent.click(screen.getByTestId('extract-submit'));
+    expect(screen.getByTestId('extract-submit')).toBeDisabled();
+    expect(screen.getByTestId('extract-email-input')).toBeDisabled();
+
+    await close();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  },
+);
+
 describe('#1357: EmailExtractModal — customer match', () => {
   it('a late response for replaced text does not replace the offered customers', async () => {
     extractMock.mockResolvedValue(
       ok({
         customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
-        project: { title: null, description: null, siteAddress: null },
+        project: { title: null, siteAddress: null },
       }),
     );
     const found = (name: string) => ok({ customers: [{ id: name, name } as Customer], total: 1 });
@@ -536,7 +732,7 @@ describe('#1456: EmailExtractModal — customer search', () => {
           zip: null,
           city: null,
         },
-        project: { title: null, description: null, siteAddress: null },
+        project: { title: null, siteAddress: null },
       }),
     );
     render(<EmailExtractModal onClose={() => {}} />);
@@ -554,7 +750,7 @@ describe('AC-856, #1457: EmailExtractModal — open customer list', () => {
     extractMock.mockResolvedValue(
       ok({
         customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
-        project: { title: null, description: null, siteAddress: null },
+        project: { title: null, siteAddress: null },
       }),
     );
     customerListMock.mockResolvedValue(

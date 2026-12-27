@@ -2,18 +2,17 @@
  * Create form for a new customer. Owns its own field state plus the
  * duplicate-name autocomplete and idempotent-UUID machinery.
  *
- * On exact-name match, soft-confirms before submit — legitimate
- * duplicates are allowed, but the user must opt in.
+ * A second customer of the same name is allowed, but the user must
+ * confirm it (AC-865, `confirmNewCustomerName`).
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useCustomerStore } from '@/state/customerStore';
-import { useConfirmStore } from '@/state/confirmStore';
+import { confirmNewCustomerName } from '@/state/duplicateCustomer';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
 import { STRINGS } from '@/config/strings';
 import type { Customer } from '@/domain/types';
-import { normalizeName } from '@/domain/nameNormalize';
 import { readAddressDraft } from '@/domain/address';
 import { LockFieldset } from '../common/LockFieldset';
 import { MenuBackdrop } from '../common/MenuBackdrop';
@@ -31,7 +30,6 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
   const searchCustomers = useCustomerStore((s) => s.searchCustomers);
   const createCustomer = useCustomerStore((s) => s.createCustomer);
   const error = useCustomerStore((s) => s.error);
-  const requestConfirm = useConfirmStore((s) => s.request);
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -42,6 +40,7 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
   const [ustId, setUstId] = useState('');
   const [notes, setNotes] = useState('');
   const [addressError, setAddressError] = useState<string | null>(null);
+  const [nameCheckError, setNameCheckError] = useState<string | null>(null);
   const { inFlight, run, whenIdle } = useInFlight();
 
   // Client-supplied UUID for idempotent create. Stable across re-renders
@@ -72,11 +71,6 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
 
   // Suppress stale matches and dropdown when the name field is empty —
   // derivation instead of resetting state synchronously in an effect.
-  const exactMatch = useMemo(() => {
-    const key = normalizeName(name);
-    if (!key) return null;
-    return matches.find((c) => normalizeName(c.name) === key) ?? null;
-  }, [matches, name]);
   const effectiveMatches = name.trim() ? matches : [];
   // Picking a match closes this form — not while its create is in flight.
   const effectiveDropdownOpen = matchDropdownOpen && effectiveMatches.length > 0 && !inFlight;
@@ -90,18 +84,16 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
       return;
     }
     setAddressError(null);
+    setNameCheckError(null);
 
     // The lock spans the duplicate-name confirmation: the confirm store
     // does not block the form behind it, and a second confirmation would
     // preempt the first (resolving it `false`), discarding that submit.
     await run(async () => {
-      // Soft-confirm on an exact case-insensitive duplicate — legitimate
-      // duplicates are allowed but the user must opt in.
-      if (exactMatch) {
-        const proceed = await requestConfirm(STRINGS.customers.duplicateNameConfirm(name.trim()), {
-          confirmLabel: STRINGS.ui.createAnyway,
-        });
-        if (!proceed) return;
+      const check = await confirmNewCustomerName(name, createIdRef.current);
+      if (!check.proceed) {
+        setNameCheckError(check.error);
+        return;
       }
 
       const outcome = await createCustomer({
@@ -215,7 +207,9 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
             addressError={addressError}
           />
 
-          {error && <div className={styles.error}>{error}</div>}
+          {(nameCheckError ?? error) && (
+            <div className={styles.error}>{nameCheckError ?? error}</div>
+          )}
 
           <div className={styles.formActions}>
             <button type="button" className={styles.cancelButton} onClick={close}>

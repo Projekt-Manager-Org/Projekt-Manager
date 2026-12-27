@@ -23,14 +23,11 @@ export interface ExtractionResult {
   };
   project: {
     title: string | null;
-    description: string | null;
     // Baustellen-/Leistungsadresse, distinct from the customer's
-    // Rechnungsadresse (data-model.md §5.1). Strict shape — either all
-    // three fields are non-empty strings or the value is null. The LLM
-    // may return a partial object; the service collapses partials to
-    // null so callers can treat null as "site = customer address" by
-    // the fallback rule without re-validating field counts.
-    siteAddress: { street: string; zip: string; city: string } | null;
+    // Rechnungsadresse (data-model.md §5.1). `null` when the email names
+    // none: the site is then the customer's address. A part the email
+    // lacks is null, for the user to complete (AC-485).
+    siteAddress: { street: string | null; zip: string | null; city: string | null } | null;
   };
 }
 
@@ -53,7 +50,6 @@ Antworte ausschließlich mit validem JSON im folgenden Format, ohne Erklärungen
   },
   "project": {
     "title": "Kurzer Projekttitel oder null",
-    "description": "Kurze Projektbeschreibung oder null",
     "siteAddress": null
   }
 }
@@ -64,7 +60,7 @@ Regeln:
 - Der Projekttitel soll kurz und beschreibend sein (z.B. "Fassadenanstrich Einfamilienhaus").
 - Kundenname: bevorzuge den Firmennamen, falls vorhanden, sonst den Personennamen.
 - Wenn die E-Mail nur eine einzige Adresse enthält, gehört sie zu "customer" und project.siteAddress bleibt null.
-- Setze project.siteAddress nur dann auf ein Objekt { "street", "zip", "city" }, wenn die E-Mail eine zweite, klar abweichende Baustellenadresse nennt (typisch: Hausverwaltung, Vermieter, Bauträger). Alle drei Felder müssen befüllt sein; sonst project.siteAddress = null.`;
+- Setze project.siteAddress nur dann auf ein Objekt { "street", "zip", "city" }, wenn die E-Mail eine zweite, klar abweichende Baustellenadresse nennt (typisch: Hausverwaltung, Vermieter, Bauträger). Felder, die dort fehlen, sind null.`;
 
 /**
  * Validate and clamp an LLM-extracted field: must be a string or null,
@@ -145,22 +141,14 @@ export class ExtractionService {
           ? (parsed.project as Record<string, unknown>)
           : {};
 
-      // siteAddress is all-or-none: a partial object (e.g. only street)
-      // collapses to null. The LLM is instructed to emit a full triple
-      // or null, but enforcing the rule here means callers do not need
-      // to revalidate, and an over-eager model that leaks "street only"
-      // does not propagate a malformed shape downstream.
       const rawSite =
         typeof project.siteAddress === 'object' && project.siteAddress !== null
           ? (project.siteAddress as Record<string, unknown>)
           : null;
-      const siteStreet = rawSite ? clampStr(rawSite.street, ADDRESS_MAX.street) : null;
-      const siteZip = rawSite ? clampStr(rawSite.zip, ADDRESS_MAX.zip) : null;
-      const siteCity = rawSite ? clampStr(rawSite.city, ADDRESS_MAX.city) : null;
-      const siteAddress =
-        siteStreet && siteZip && siteCity
-          ? { street: siteStreet, zip: siteZip, city: siteCity }
-          : null;
+      const sitePart = (part: keyof typeof ADDRESS_MAX) =>
+        clampStr(rawSite?.[part], ADDRESS_MAX[part])?.trim() || null;
+      const site = { street: sitePart('street'), zip: sitePart('zip'), city: sitePart('city') };
+      const siteAddress = site.street || site.zip || site.city ? site : null;
 
       log.info({}, 'extraction_completed');
       return {
@@ -174,7 +162,6 @@ export class ExtractionService {
         },
         project: {
           title: clampStr(project.title, 500),
-          description: clampStr(project.description, 10000),
           siteAddress,
         },
       };

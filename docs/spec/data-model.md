@@ -57,7 +57,7 @@ A person or company the projects are for. Only `name` is required. Behavior: [ve
 | Field                    | Constraint                                                                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | `id`                     | UUID                                                                                                                           |
-| `name`                   | Not blank, at most 255 characters; not unique ([AC-536](verification.md#1511-customer-management))                             |
+| `name`                   | Not blank, at most 255 characters; not unique ([AC-865](verification.md#1511-customer-management))                             |
 | `phone`                  | Free text, at most 100 characters                                                                                              |
 | `email`                  | Free text, at most 255 characters                                                                                              |
 | `ustId`                  | USt-IdNr., at most 50 characters; a reverse-charge invoice needs it on its recipient ([AC-697](verification.md#1530-invoices)) |

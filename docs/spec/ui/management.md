@@ -43,12 +43,12 @@ A table of customers. Behavior: [verification.md §15.11](../verification.md#151
 
 A form with:
 
-- **Name** — no save is offered while it is blank; with the list of existing customers matching it ([AC-527](../verification.md#1511-customer-management), [AC-528](../verification.md#1511-customer-management), [AC-529](../verification.md#1511-customer-management)).
+- **Name** — no save is offered while it is blank; with the list of existing customers matching it ([AC-527](../verification.md#1511-customer-management), [AC-528](../verification.md#1511-customer-management)).
 - **Street, zip, city**.
 - **Phone, email**.
 - **USt-IdNr., notes** ([AC-522](../verification.md#1511-customer-management)).
 
-Fields: [data-model.md §5.6](../data-model.md#56-customer-entity). Behavior: [AC-762](../verification.md#1517-data-integrity), [AC-518](../verification.md#1511-customer-management), [AC-539](../verification.md#1511-customer-management), [AC-520](../verification.md#1511-customer-management), [AC-537](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-536](../verification.md#1511-customer-management).
+Fields: [data-model.md §5.6](../data-model.md#56-customer-entity). Behavior: [AC-762](../verification.md#1517-data-integrity), [AC-518](../verification.md#1511-customer-management), [AC-539](../verification.md#1511-customer-management), [AC-520](../verification.md#1511-customer-management), [AC-537](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-865](../verification.md#1511-customer-management).
 
 ### 8.9.3 Edit Customer
 
