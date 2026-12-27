@@ -1,17 +1,17 @@
 /**
- * <App /> with the real stores and API client, for component tests that need a
- * whole view; only `fetch` is stubbed. Records are written by hand.
+ * <App /> with the real routes, stores and API client, for component tests that
+ * need a whole view; only `fetch` is stubbed. Records are written by hand.
  */
 
 import { vi } from 'vitest';
 import { render } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import type { AuthUser } from '@/api/client';
 import type { Customer, Project, User } from '@/domain/types';
 import type { Invoice } from '@/domain/invoice';
 import type { NotificationRule } from '@/domain/notifications';
 import type { Role } from '@/config/permissions';
-import { App } from '@/App';
+import { APP_ROUTES } from '@/router';
 import { useAuthStore } from '@/state/authStore';
 
 const AT = '2026-04-10T00:00:00Z';
@@ -193,9 +193,5 @@ export function stubServer({
 export function openAs(role: Role, path: string): void {
   signedIn = { ...user('u-me'), roles: [role], pushMuted: false };
   useAuthStore.setState({ authUser: null, authError: null, sessionChecked: false });
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <App />
-    </MemoryRouter>,
-  );
+  render(<RouterProvider router={createMemoryRouter(APP_ROUTES, { initialEntries: [path] })} />);
 }

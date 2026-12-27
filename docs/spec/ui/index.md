@@ -64,6 +64,8 @@ The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `A
 - **Footer** (desktop only): footer brand line **[C]**, and, for `data:export` holders, the storage badge: `Daten:` with the visible total; hovering it shows both totals ([daten.md §8.11.3](daten.md#8113-speichernutzung)).
 - **Activity dock**: a collapsible panel directly above the Footer, for callers holding `audit:read`; absent on phones and on the Aktivität view. Header button `Aktivität (Alt+A)` ([AC-640](../verification.md#1532-activity-dock)). It lists audit entries ([AC-863](../verification.md#1523-audit-log)) one per line — `Aktor · Projekt · Beschreibung`, or without a project `Aktor · Kunde Huber GmbH · Beschreibung` ([AC-641](../verification.md#1523-audit-log)), the time at the right, as in the activity feed ([workflow-views.md §8.4.1](workflow-views.md#841-activity-feed)) — with no `Details anzeigen`; then `Ältere anzeigen`.
 
+If the app crashes, a page with `Es ist ein Fehler aufgetreten.` and `Neu laden` replaces it.
+
 ---
 
 ## 8.7 Navigation

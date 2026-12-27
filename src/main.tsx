@@ -1,10 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-// Root import on purpose: `react-router/dom` holds only RouterProvider /
-// HydratedRouter (RSC, framework SSR); the v8 changelog wrongly implies
-// BrowserRouter lives there.
-import { BrowserRouter } from 'react-router';
-import { App } from './App';
+import { createBrowserRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { APP_ROUTES } from './router';
 import { applyBranding } from './styles/applyBranding';
 import { startThemeRuntime } from './styles/themeRuntime';
 import { initDebugConsole } from './initDebugConsole';
@@ -30,8 +28,6 @@ if ('serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <RouterProvider router={createBrowserRouter(APP_ROUTES)} />
   </StrictMode>,
 );

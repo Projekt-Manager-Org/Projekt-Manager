@@ -281,6 +281,8 @@ export const STRINGS = {
     confirm: 'Bestätigen',
     ok: 'OK',
     cancel: 'Abbrechen',
+    crashed: 'Es ist ein Fehler aufgetreten.',
+    reload: 'Neu laden',
     clearFilter: 'Filter aufheben',
     close: 'Schließen',
     closeError: 'Fehlermeldung schließen',

@@ -1,7 +1,7 @@
 /**
  * Safe navigation hook — works with and without a React Router context.
  *
- * In production the app is wrapped in BrowserRouter (main.tsx) so useNavigate
+ * In production the app runs in a data router (main.tsx) so useNavigate
  * and useLocation are available. In unit tests that render <App /> directly
  * (no router), the hook falls back to the Zustand UI store.
  *
@@ -35,7 +35,7 @@ export { viewFromPath, pathFromView };
  * to the Zustand UI store when rendered without a router (unit tests).
  *
  * The eslint-disable below is safe: useInRouterContext() returns a
- * constant per mount — a component is either inside a <BrowserRouter>
+ * constant per mount — a component is either inside a router
  * or not for its entire lifetime, so the hook call order never changes.
  */
 export function useRouterNav() {
@@ -49,7 +49,7 @@ export function useRouterNav() {
   return useRouterNavWithStore();
 }
 
-/** Router path — only called when a BrowserRouter context is present. */
+/** Router path — only called when a router context is present. */
 function useRouterNavWithRouter() {
   const navigate = useNavigate();
   const location = useLocation();
