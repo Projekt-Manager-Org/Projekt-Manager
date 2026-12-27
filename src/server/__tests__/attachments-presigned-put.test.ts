@@ -47,7 +47,7 @@ function storage() {
 }
 
 async function seededProjectId(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   const p = (res.json().data as { id: string; number: string }[]).find(
     (row) => row.number === `${year}-007`,
   );

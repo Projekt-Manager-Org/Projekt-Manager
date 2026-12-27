@@ -19,6 +19,7 @@ import {
   authPut,
   expectedVersion,
   getDb,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { BRANDING } from '../../config/brandingConfig.js';
@@ -28,11 +29,6 @@ import type { AuthUser } from '../middleware/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
-
-interface Project {
-  id: string;
-  status: string;
-}
 
 const completeProfileBody = {
   companyName: 'Maler Berger GmbH',
@@ -49,10 +45,10 @@ async function rechnungFaelligProjectId(
   ownerToken: string,
   skipIds: Set<string> = new Set(),
 ): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-  const rows = (res.json().data as Project[]).filter((p) => !skipIds.has(p.id));
-  if (rows.length === 0) throw new Error('seed missing project in rechnung_faellig');
-  return rows[0]!.id;
+  const ids = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+  const id = ids.find((candidate) => !skipIds.has(candidate));
+  if (!id) throw new Error('seed missing project in rechnung_faellig');
+  return id;
 }
 
 async function createDraft(ownerToken: string, projectId: string): Promise<string> {

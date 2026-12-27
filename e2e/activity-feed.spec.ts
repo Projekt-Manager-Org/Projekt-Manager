@@ -63,7 +63,7 @@ test('AC-833: a change by another user appears in every open activity surface wi
   const office = await browser.newContext({ storageState: STORAGE_STATES.office });
   try {
     const { data } = await json<{ data: { customerId: string }[] }>(
-      page.request.get('/api/projects?limit=1'),
+      page.request.get('/api/projects'),
     );
     const createProject = (suffix: string) =>
       json<Project>(
@@ -79,7 +79,7 @@ test('AC-833: a change by another user appears in every open activity surface wi
     const other = await createProject('Q');
 
     const { users } = await json<{ users: { id: string; roles: string[] }[] }>(
-      page.request.get('/api/users?limit=200'),
+      page.request.get('/api/users'),
     );
     const worker = users.find(({ roles }) => roles.includes('worker'))!.id;
     let assignedWorkerIds: string[] = [];

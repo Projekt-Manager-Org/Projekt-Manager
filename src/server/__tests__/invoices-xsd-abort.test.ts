@@ -22,10 +22,10 @@ import {
   startApp,
   stopApp,
   login,
-  authGet,
   authPost,
   authPut,
   expectedVersion,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
@@ -98,8 +98,7 @@ function countEvents(conn: SubscribedFake): number {
 // ---------------------------------------------------------------------
 
 async function rechnungFaelligProjectIds(ownerToken: string): Promise<string[]> {
-  const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-  const ids = (res.json().data as { id: string }[]).map((p) => p.id);
+  const ids = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
   if (ids.length < 2) throw new Error('seed needs two projects in rechnung_faellig');
   return ids;
 }

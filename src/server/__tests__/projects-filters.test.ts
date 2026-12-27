@@ -31,7 +31,7 @@ describe('Project List Filters', () => {
     beforeAll(async () => {
       // Resolve seeded user ids by username so assertions are anchored
       // to the seed contract (SEED_USERS) rather than fragile uuids.
-      const usersRes = await authGet(token, '/api/users?limit=200');
+      const usersRes = await authGet(token, '/api/users');
       const users = usersRes.json().users as { id: string; username: string }[];
       const worker1Id = users.find((u) => u.username === SEED_USERS.worker1.username)!.id;
       worker2Id = users.find((u) => u.username === SEED_USERS.worker2.username)!.id;
@@ -66,10 +66,7 @@ describe('Project List Filters', () => {
       // Filter by worker2 only — the "both" fixture is assigned to
       // worker1 (the caller) as well, so scope allows it through; the
       // w2-only fixture is NOT assigned to worker1 and must NOT appear.
-      const res = await authGet(
-        workerToken,
-        `/api/projects?assignedWorkerIds=${worker2Id}&limit=200`,
-      );
+      const res = await authGet(workerToken, `/api/projects?assignedWorkerIds=${worker2Id}`);
       expect(res.statusCode).toBe(200);
       const ids = (res.json().data as { id: string }[]).map((p) => p.id);
       expect(ids).toContain(projectAssignedToBoth);

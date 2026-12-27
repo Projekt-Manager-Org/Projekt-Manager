@@ -39,7 +39,7 @@ import { getEnv } from '../config/env.js';
 const year = new Date().getFullYear();
 
 async function seededProjectIds(token: string): Promise<{ id: string; number: string }[]> {
-  const res = await authGet(token, '/api/projects?limit=200');
+  const res = await authGet(token, '/api/projects');
   return res.json().data as { id: string; number: string }[];
 }
 

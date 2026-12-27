@@ -41,7 +41,7 @@ describe('AC-642: audit entries are immutable through the audit routes', () => {
     // one start.ts mounts, so a missing route answers as in production.
     await startApp({ beforeReady: installNotFoundHandler });
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-    const custList = await authGet(ownerToken, '/api/customers?limit=1');
+    const custList = await authGet(ownerToken, '/api/customers');
     customerId = (custList.json().customers as { id: string }[])[0]!.id;
   });
 

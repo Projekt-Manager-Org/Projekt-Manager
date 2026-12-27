@@ -29,7 +29,7 @@ let draftId: string;
 let issuedId: string;
 
 test.beforeAll(async ({ request }) => {
-  const { data } = await (await request.get('/api/projects?limit=200')).json();
+  const { data } = await (await request.get('/api/projects')).json();
   projectId = data.find((p: { status: string }) => p.status === 'rechnung_faellig').id;
   const res = await request.post('/api/invoices', {
     data: { projectId, lines: LINES, taxMode: 'standard', performanceDate: '2026-04-10' },

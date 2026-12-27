@@ -27,6 +27,7 @@ import {
   authPatch,
   authDelete,
   expectedVersion,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
@@ -103,8 +104,7 @@ describe('AC-826: invoice changes on an archived project', () => {
       throw new Error(`company profile ${profile.statusCode} ${profile.body}`);
     }
 
-    const list = await authGet(token, '/api/projects?status=rechnung_faellig&limit=200');
-    const ids = (list.json().data as Project[]).filter((p) => !p.deleted).map((p) => p.id);
+    const ids = await projectIdsInStatus(token, 'rechnung_faellig');
     if (ids.length < 2) throw new Error('seed needs two projects in rechnung_faellig');
     [draftProjectId, issuedProjectId] = ids as [string, string];
 
@@ -121,7 +121,7 @@ describe('AC-826: invoice changes on an archived project', () => {
     if (issued.statusCode !== 200) throw new Error(`issue ${issued.statusCode} ${issued.body}`);
     issuedId = issued.json().id as string;
 
-    const all = await authGet(token, '/api/projects?limit=200');
+    const all = await authGet(token, '/api/projects');
     const active = (all.json().data as Project[]).find(
       (p) => !p.deleted && p.id !== draftProjectId && p.id !== issuedProjectId,
     );

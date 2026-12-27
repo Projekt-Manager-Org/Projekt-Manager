@@ -97,7 +97,7 @@ describe('Project Restore (undo archive)', () => {
     expect(stored.status).toBe(STATE_KEYS[1]);
 
     // The active list now includes it (default filter excludes archived).
-    const listRes = await authGet(ownerToken, '/api/projects?limit=200');
+    const listRes = await authGet(ownerToken, '/api/projects');
     const items = listRes.json().data;
     expect(items.find((p: { id: string }) => p.id === projectId)).toBeTruthy();
   });

@@ -42,7 +42,15 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { eq, sql } from 'drizzle-orm';
-import { startApp, stopApp, getDb, login, authGet, authPost } from '../../test/api-helpers.js';
+import {
+  startApp,
+  stopApp,
+  getDb,
+  login,
+  authGet,
+  authPost,
+  projectIdsInStatus,
+} from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
 import { freshDekMaterial } from '../../test/fixtures/presignedPut.js';
@@ -200,11 +208,10 @@ describe('sync restore: objects are rebuilt from their rows', () => {
   }
 
   async function issueInvoice() {
-    const pr = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-    const project = (pr.json() as { data: { id: string }[] }).data[0];
-    if (!project) throw new Error('seed missing a project in rechnung_faellig');
+    const [projectId] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+    if (!projectId) throw new Error('seed missing a project in rechnung_faellig');
     const draft = await authPost(ownerToken, '/api/invoices', {
-      projectId: project.id,
+      projectId,
       lines: [
         {
           description: 'Anstrich Fassade',
@@ -237,7 +244,7 @@ describe('sync restore: objects are rebuilt from their rows', () => {
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-    const res = await authGet(ownerToken, '/api/projects?limit=200');
+    const res = await authGet(ownerToken, '/api/projects');
     const project = (res.json().data as { id: string; number: string }[]).find(
       (row) => row.number === `${year}-007`,
     );

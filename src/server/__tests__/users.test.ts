@@ -131,7 +131,7 @@ describe('User Management Operations', () => {
     const hash = (stored.rows[0] as { password_hash: string }).password_hash;
     const answers = [
       created,
-      await authGet(ownerToken, '/api/users?limit=200'),
+      await authGet(ownerToken, '/api/users'),
       await authGet(ownerToken, url),
       await authPatch(ownerToken, url, { displayName: 'Hash Test 2' }),
       await authPost(ownerToken, `${url}/deactivate`),
@@ -253,7 +253,7 @@ describe('User Management Operations', () => {
     };
 
     async function listUsernames(): Promise<string[]> {
-      const list = await authGet(ownerToken, '/api/users?limit=200');
+      const list = await authGet(ownerToken, '/api/users');
       return list.json().users.map((u: { username: string }) => u.username);
     }
 
