@@ -37,6 +37,8 @@ interface ConfirmState {
   cancelLabel: string;
   /** Optional content below the message — e.g. what the action acts on. */
   details: ReactNode;
+  /** The cancel button gets the initial focus instead of the confirm button. */
+  focusCancel: boolean;
   resolver: ((answer: boolean) => void) | null;
 
   request: (
@@ -46,6 +48,7 @@ interface ConfirmState {
       confirmLabel?: string;
       cancelLabel?: string;
       details?: ReactNode;
+      focusCancel?: boolean;
     },
   ) => Promise<boolean>;
   resolve: (answer: boolean) => void;
@@ -58,6 +61,7 @@ export const useConfirmStore = create<ConfirmState>((set, get) => ({
   confirmLabel: STRINGS.ui.ok,
   cancelLabel: STRINGS.ui.cancel,
   details: null,
+  focusCancel: false,
   resolver: null,
 
   request: (message, options = {}) => {
@@ -75,6 +79,7 @@ export const useConfirmStore = create<ConfirmState>((set, get) => ({
         confirmLabel: options.confirmLabel ?? STRINGS.ui.ok,
         cancelLabel: options.cancelLabel ?? STRINGS.ui.cancel,
         details: options.details ?? null,
+        focusCancel: options.focusCancel ?? false,
         resolver: resolve,
       });
     });

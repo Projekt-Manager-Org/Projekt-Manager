@@ -1,22 +1,22 @@
 /**
- * <App /> with the real stores and API client, for component tests that need a
- * whole view; only `fetch` is stubbed. Records are written by hand.
+ * <App /> with the real routes, stores and API client, for component tests that
+ * need a whole view; only `fetch` is stubbed. Records are written by hand.
  */
 
 import { vi } from 'vitest';
 import { render } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import type { AuthUser } from '@/api/client';
 import type { Customer, Project, User } from '@/domain/types';
 import type { Invoice } from '@/domain/invoice';
 import type { NotificationRule } from '@/domain/notifications';
 import type { Role } from '@/config/permissions';
-import { App } from '@/App';
+import { APP_ROUTES } from '@/router';
 import { useAuthStore } from '@/state/authStore';
 
 const AT = '2026-04-10T00:00:00Z';
 const STAMPS = { createdAt: AT, updatedAt: AT, createdBy: null, updatedBy: null };
-const ADDRESS = { street: 'Hauptstr. 1', zip: '10115', city: 'Berlin' };
+export const ADDRESS = { street: 'Hauptstr. 1', zip: '10115', city: 'Berlin' };
 
 export const CUSTOMER: Customer = {
   ...STAMPS,
@@ -48,7 +48,7 @@ const project = (id: string, overrides: Partial<Project>): Project => ({
   deleted: false,
   ...overrides,
 });
-const PROJECTS = [
+export const PROJECTS = [
   project('geplant', {}),
   project('faellig', { status: 'rechnung_faellig' }),
   project('archiviert', { deleted: true }),
@@ -76,14 +76,15 @@ const invoice = (overrides: Partial<Invoice>): Invoice =>
     version: 1,
     ...overrides,
   }) as Invoice;
-const ISSUED = invoice({
+export const ISSUED = invoice({
   id: 'issued',
   number: 'RE-2026-0001',
   status: 'issued',
   issueDate: '2026-04-10',
   renderedPdfBinaryDescriptorId: 'pdf-1',
 });
-const INVOICES = [invoice({}), ISSUED];
+export const DRAFT = invoice({});
+const INVOICES = [DRAFT, ISSUED];
 
 const user = (id: string, overrides: Partial<User> = {}): User => ({
   ...STAMPS,
@@ -111,7 +112,7 @@ const RULE: NotificationRule = {
   enabled: true,
 };
 
-const PROFILE = {
+export const PROFILE = {
   id: 'cp-1',
   companyName: 'Muster GmbH',
   address: ADDRESS,
@@ -167,7 +168,10 @@ let signedIn: AuthUser;
 export function stubServer({
   answers = {},
   write,
-}: { answers?: Record<string, unknown>; write?: () => Response } = {}): string[] {
+}: {
+  answers?: Record<string, unknown>;
+  write?: () => Response | Promise<Response>;
+} = {}): string[] {
   const all: Record<string, unknown> = { ...ANSWERS, ...answers };
   const changes: string[] = [];
   vi.stubGlobal(
@@ -189,13 +193,19 @@ export function stubServer({
   return changes;
 }
 
-/** A page load: the session check signs the user in. */
-export function openAs(role: Role, path: string): void {
+/**
+ * A page load: the session check signs the user in. `before` is the page the
+ * browser's Back leads to: `router.navigate(-1)`.
+ */
+export function openAs(role: Role, path: string, before: string[] = []) {
   signedIn = { ...user('u-me'), roles: [role], pushMuted: false };
   useAuthStore.setState({ authUser: null, authError: null, sessionChecked: false });
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <App />
-    </MemoryRouter>,
-  );
+  const router = createMemoryRouter(APP_ROUTES, { initialEntries: [...before, path] });
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+/** Whether the browser would ask before a reload: a listener refuses the event. */
+export function reloadAsks(): boolean {
+  return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 }

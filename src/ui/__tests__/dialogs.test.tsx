@@ -1,24 +1,26 @@
 /**
- * What the dialogs and the project side panel share: closing (AC-856), a click
- * outside (AC-858), and the message of a failed save (AC-755).
+ * What the dialogs and the project side panel share: closing (AC-856), the
+ * question before unsaved input is dropped (AC-877), a click outside (AC-858),
+ * and the message of a failed save (AC-755).
  *
  * <App /> with the real stores and API client; only `fetch` is stubbed. A new
  * dialog needs its line here. Elsewhere: only the topmost closes
  * (`useEscapeKey.test.tsx`), the suggestion lists (each form's own test), the
  * open photo and PDF (`attachmentLists.test.tsx`), the second step of the
  * e-mail intake (`EmailExtractModal.test.tsx`),
- * the lock while saving (AC-757, each dialog's own test).
+ * the lock while saving (AC-757, each dialog's own test), unsaved input
+ * outside a dialog (`unsavedInput.test.tsx`).
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Role } from '@/config/permissions';
 import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import { STRINGS } from '@/config/strings';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useUIStore } from '@/state/uiStore';
-import { CUSTOMER, openAs, stubServer } from '@/test/stubbedApp';
+import { ADDRESS, CUSTOMER, openAs, PROJECTS, reloadAsks, stubServer } from '@/test/stubbedApp';
 
 const click = async (testId: string) => userEvent.click((await screen.findAllByTestId(testId))[0]!);
 const clickCell = async (name: string) =>
@@ -38,6 +40,8 @@ interface Dialog {
   submit?: () => Promise<void>;
   /** The test ID of an element of the dialog beneath, which stays open. */
   beneath?: string;
+  /** Its input is not content (AC-877). */
+  neverAsks?: boolean;
 }
 
 const openUser = () => clickCell('Name aktiv');
@@ -128,6 +132,8 @@ const DIALOGS: Dialog[] = [
       // The match list opens a moment later and would take the next Escape.
       await screen.findByTestId('customer-match-dropdown');
       await userEvent.keyboard('{Escape}');
+      // Nor may it open again, once the name gets the focus back.
+      await userEvent.tab();
     },
     submit: () => click('customer-submit'),
   },
@@ -155,12 +161,10 @@ const DIALOGS: Dialog[] = [
     dialog: 'site address form',
     role: 'office',
     path: '/projects/geplant',
-    open: async () => {
-      await click('project-detail-site-address-edit');
-      await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
-    },
+    open: () => click('project-detail-site-address-edit'),
     inside: 'project-site-street-input',
     fill: async () => {
+      await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
       await type('project-site-street-input', 'Neuer Weg 1');
       await type('project-site-zip-input', '50667');
       await type('project-site-city-input', 'Köln');
@@ -267,6 +271,7 @@ const DIALOGS: Dialog[] = [
       await type('import-job-phrase-input', RESTORE_CONFIRMATION_PHRASE);
     },
     submit: () => click('import-job-start'),
+    neverAsks: true,
   },
   {
     dialog: 'project side panel',
@@ -288,6 +293,12 @@ const boxOf = (inside: HTMLElement) =>
   inside.closest<HTMLElement>('[role="dialog"]') ??
   inside.closest<HTMLElement>('fieldset:not(fieldset fieldset)')!;
 
+/** What the user entered in the dialog. */
+const valuesOf = (box: HTMLElement) =>
+  [...box.querySelectorAll<HTMLInputElement>('input, select, textarea')].map((field) =>
+    field.type === 'checkbox' ? field.checked : field.value,
+  );
+
 async function show({ role, path, open, inside }: Dialog): Promise<HTMLElement> {
   openAs(role, path);
   await open();
@@ -305,20 +316,179 @@ function closeButton(element: HTMLElement): HTMLElement {
   throw new Error('no close or cancel button');
 }
 
-describe.each([
+const WAYS_TO_CLOSE = [
   { how: 'Escape', close: async () => userEvent.keyboard('{Escape}') },
   { how: 'its button', close: async (el: HTMLElement) => userEvent.click(closeButton(el)) },
-])('AC-856: $how closes a dialog and stores nothing', ({ close }) => {
-  it.each(DIALOGS)('$dialog', async (row) => {
+];
+
+describe.each(WAYS_TO_CLOSE)(
+  'AC-856: $how closes a dialog without unsaved input at once and stores nothing',
+  ({ close }) => {
+    it.each(DIALOGS)('$dialog', async (row) => {
+      const changes = stubServer();
+      const inside = await show(row);
+      if (row.neverAsks) await row.fill!();
+
+      await close(inside);
+
+      await waitFor(() => expect(inside).not.toBeInTheDocument());
+      if (row.beneath) expect(screen.getByTestId(row.beneath)).toBeInTheDocument();
+      expect(changes).toEqual([]);
+    });
+  },
+);
+
+const ASKING = DIALOGS.filter((row) => row.fill && !row.neverAsks);
+const question = () => screen.findByText(STRINGS.ui.discardInputConfirm);
+const noQuestion = () =>
+  expect(screen.queryByText(STRINGS.ui.discardInputConfirm)).not.toBeInTheDocument();
+const keepEditing = () => userEvent.click(screen.getByText(STRINGS.ui.keepEditing));
+const discard = () =>
+  userEvent.click(within(screen.getByTestId('confirm-dialog')).getByText(STRINGS.ui.discardInput));
+
+describe.each(WAYS_TO_CLOSE)('AC-877: $how asks before it drops unsaved input', ({ close }) => {
+  it.each(ASKING)('$dialog', async (row) => {
     const changes = stubServer();
     const inside = await show(row);
-    await row.fill?.();
+    await row.fill!();
+    const entered = valuesOf(boxOf(inside));
 
     await close(inside);
+    await question();
+    expect(screen.getByRole('button', { name: STRINGS.ui.keepEditing })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+
+    noQuestion();
+    expect(inside).toBeInTheDocument();
+    expect(valuesOf(boxOf(inside))).toEqual(entered);
+
+    await close(inside);
+    await question();
+    await discard();
 
     await waitFor(() => expect(inside).not.toBeInTheDocument());
     if (row.beneath) expect(screen.getByTestId(row.beneath)).toBeInTheDocument();
     expect(changes).toEqual([]);
+  });
+});
+
+describe('AC-877: going back in the browser asks before it drops unsaved input', () => {
+  it.each(ASKING)('$dialog', async (row) => {
+    stubServer();
+    const before = row.role === 'worker' ? '/projects/geplant' : '/calendar';
+    const router = openAs(row.role, row.path, [before]);
+    const path = () => router.state.location.pathname;
+    await row.open();
+    const inside = await screen.findByTestId(row.inside);
+    await row.fill!();
+    const entered = valuesOf(boxOf(inside));
+
+    act(() => void router.navigate(-1));
+    await question();
+    await keepEditing();
+
+    expect(path()).toBe(row.path);
+    expect(inside).toBeInTheDocument();
+    expect(valuesOf(boxOf(inside))).toEqual(entered);
+
+    act(() => void router.navigate(-1));
+    await question();
+    await discard();
+
+    await waitFor(() => expect(path()).toBe(before));
+    await waitFor(() => expect(inside).not.toBeInTheDocument());
+    noQuestion();
+  });
+});
+
+describe('AC-877: every field counts, until it is put back to its original value', () => {
+  // Searches for a person to add; the added person counts.
+  const SEARCH = 'notification-rule-user-search';
+
+  it.each(ASKING)('$dialog', async (row) => {
+    stubServer();
+    const inside = await show(row);
+    const fields = [
+      ...(inside.closest('form') ?? boxOf(inside)).querySelectorAll<HTMLInputElement>(
+        'input:enabled:not([readonly]), select, textarea',
+      ),
+    ].filter((field) => field.dataset.testid !== SEARCH);
+    expect(fields).not.toEqual([]);
+
+    for (const field of fields) {
+      const { value } = field;
+      const other =
+        field instanceof HTMLSelectElement
+          ? [...(field as HTMLSelectElement).options].find((o) => o.value !== value)!.value
+          : field.type === 'date'
+            ? '2026-06-01'
+            : `${value}7`;
+      const set = (next: string) =>
+        field.type === 'checkbox'
+          ? fireEvent.click(field)
+          : fireEvent.change(field, { target: { value: next } });
+
+      set(other);
+      expect(reloadAsks()).toBe(true);
+      set(value);
+      expect(reloadAsks()).toBe(false);
+    }
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(inside).not.toBeInTheDocument());
+  });
+
+  it('project create form, customer', async () => {
+    stubServer();
+    await show(DIALOGS.find((row) => row.dialog === 'project create form')!);
+
+    await userEvent.click(screen.getByLabelText(`${STRINGS.ui.customer} *`));
+    await userEvent.click(
+      within(screen.getByTestId('project-customer-options')).getByText(CUSTOMER.name),
+    );
+
+    expect(reloadAsks()).toBe(true);
+  });
+
+  it('project create form, site address', async () => {
+    stubServer();
+    await show(DIALOGS.find((row) => row.dialog === 'project create form')!);
+
+    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
+    expect(reloadAsks()).toBe(true);
+    await userEvent.click(screen.getByLabelText(STRINGS.projects.siteAddressIdenticalToggle));
+    expect(reloadAsks()).toBe(false);
+  });
+
+  it('site address form, stored address', async () => {
+    const project = { ...PROJECTS[0]!, siteAddress: ADDRESS };
+    stubServer({
+      answers: {
+        '/api/projects': { data: [project], total: 1 },
+        [`/api/projects/${project.id}`]: project,
+      },
+    });
+    await show(DIALOGS.find((row) => row.dialog === 'site address form')!);
+
+    for (const part of ['street', 'zip', 'city'] as const) {
+      const input = screen.getByTestId(`project-site-${part}-input`);
+      fireEvent.change(input, { target: { value: 'anders' } });
+      expect(reloadAsks()).toBe(true);
+      fireEvent.change(input, { target: { value: ADDRESS[part] } });
+      expect(reloadAsks()).toBe(false);
+    }
+  });
+
+  it('notification rule form, person', async () => {
+    stubServer();
+    await show(DIALOGS.find((row) => row.dialog === 'notification rule form')!);
+
+    await type(SEARCH, 'aktiv');
+    expect(reloadAsks()).toBe(false);
+    await click('notification-rule-user-suggestion-aktiv');
+    expect(reloadAsks()).toBe(true);
+    await click('notification-rule-user-chip-remove-aktiv');
+    expect(reloadAsks()).toBe(false);
   });
 });
 
@@ -334,7 +504,7 @@ it('AC-856: Escape closes the worker filter', async () => {
 });
 
 // The close button saves such a field, because the user leaves it.
-describe('AC-856: Escape stores nothing typed into a field that saves when left', () => {
+describe('AC-877: Escape asks before it drops the text of a field that saves when left', () => {
   it.each([
     { dialog: 'user panel', field: 'user-panel-displayname-input', value: 'Tippfehler' },
     { dialog: 'user panel', field: 'user-email-input', value: 'neu@firma.de' },
@@ -346,6 +516,15 @@ describe('AC-856: Escape stores nothing typed into a field that saves when left'
     fireEvent.change(input, { target: { value } });
 
     await userEvent.keyboard('{Escape}');
+    await question();
+    await keepEditing();
+    expect(input).toHaveValue(value);
+    expect(input).toHaveFocus();
+    expect(changes).toEqual([]);
+
+    await userEvent.keyboard('{Escape}');
+    await question();
+    await discard();
 
     await waitFor(() => expect(input).not.toBeInTheDocument());
     expect(changes).toEqual([]);
@@ -393,13 +572,9 @@ describe('AC-858: a click outside a dialog that takes input keeps it open with i
     stubServer();
     const inside = await show(row);
     const form = boxOf(inside);
-    const values = () =>
-      [...form.querySelectorAll<HTMLInputElement>('input, select, textarea')].map((field) =>
-        field.type === 'checkbox' ? field.checked : field.value,
-      );
-    const untouched = values();
+    const untouched = valuesOf(form);
     await row.fill!();
-    const entered = values();
+    const entered = valuesOf(form);
     expect(entered).not.toEqual(untouched);
 
     // Some forms have a panel between them and the overlay: click each.
@@ -408,7 +583,7 @@ describe('AC-858: a click outside a dialog that takes input keeps it open with i
     }
 
     expect(inside).toBeInTheDocument();
-    expect(values()).toEqual(entered);
+    expect(valuesOf(form)).toEqual(entered);
   });
 });
 

@@ -8,6 +8,7 @@ import { useCustomerStore } from '@/state/customerStore';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import type { Customer, CustomerSummary } from '@/domain/types';
 import { readAddressDraft } from '@/domain/address';
@@ -48,6 +49,11 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
   // (AC-379); replaced only by the refetch after a stale write.
   const [startVersion, setStartVersion] = useState(customer.version);
 
+  const { askFirst, rebase } = useUnsavedInput(
+    [name, phone, email, street, zip, city, ustId, notes],
+    { saving: inFlight },
+  );
+
   const resetTo = (fresh: Customer) => {
     setName(fresh.name);
     setPhone(fresh.phone ?? '');
@@ -58,6 +64,7 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
     setUstId(fresh.ustId ?? '');
     setNotes(fresh.notes ?? '');
     setStartVersion(fresh.version);
+    rebase();
   };
 
   const handleUpdate = async () => {
@@ -90,7 +97,7 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
     }
   };
 
-  const close = whenIdle(onClose);
+  const close = whenIdle(askFirst(onClose));
 
   useEscapeKey(close);
 

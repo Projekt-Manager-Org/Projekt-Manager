@@ -28,6 +28,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { STRINGS } from '@/config/strings';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { useAuthStore } from '@/state/authStore';
 import {
   useCompanyProfileStore,
@@ -187,6 +188,7 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
 
   const [values, setValues] = useState<FormValues>(() => profileToFormValues(profile));
   const { inFlight, run } = useInFlight();
+  useUnsavedInput(values, { saving: inFlight });
   // Show validation errors after a submit attempt — keeps the form
   // quiet on first paint while still surfacing field-level guidance
   // the moment the owner tries to save with an incomplete row. The server

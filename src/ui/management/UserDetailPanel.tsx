@@ -3,13 +3,18 @@
  * reset password, deactivate, reactivate, delete.
  */
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useAuthStore } from '@/state/authStore';
+import { useProjectStore } from '@/state/projectStore';
+import { useUIStore } from '@/state/uiStore';
 import { useUserStore } from '@/state/userStore';
 import { useConfirmStore } from '@/state/confirmStore';
+import { confirmDiscard } from '@/state/unsavedInput';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { useFieldSavedWhenLeft } from '@/hooks/useFieldSavedWhenLeft';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import { hasPermission } from '@/config/permissions';
 import type { User } from '@/domain/types';
@@ -52,6 +57,17 @@ export function UserDetailPanel({ user, onClose }: Props) {
   const [savingRoles, setSavingRoles] = useState(false);
   const isSelf = user.id === authUser?.id;
 
+  const saveUser = async (change: Parameters<typeof updateUser>[1]) => {
+    const ok = await updateUser(user.id, change);
+    const { error: message } = useUserStore.getState();
+    // Only this view shows the store's message; the banner shows everywhere.
+    if (!ok && message && useUIStore.getState().activeView !== 'benutzer') {
+      useProjectStore.getState().reportMutationError(message);
+      clearError();
+    }
+    return ok;
+  };
+
   const saveDisplayName = () => {
     const trimmed = nameDraft.trim();
     if (!trimmed) {
@@ -59,10 +75,28 @@ export function UserDetailPanel({ user, onClose }: Props) {
       return;
     }
     if (trimmed === user.displayName) return;
-    void updateUser(user.id, { displayName: trimmed }).then((ok) => {
+    return saveUser({ displayName: trimmed }).then((ok) => {
       if (!ok) setNameDraft(user.displayName);
+      return ok;
     });
   };
+  const nameRef = useRef<HTMLInputElement>(null);
+  const nameField = useFieldSavedWhenLeft(
+    nameRef,
+    nameDraft.trim() !== user.displayName,
+    saveDisplayName,
+  );
+
+  const nextEmail = emailDraft.trim() || null;
+  const saveEmail = () => {
+    if (nextEmail === user.email) return;
+    return saveUser({ email: nextEmail }).then((ok) => {
+      if (!ok) setEmailDraft(user.email ?? '');
+      return ok;
+    });
+  };
+  const emailRef = useRef<HTMLInputElement>(null);
+  const emailField = useFieldSavedWhenLeft(emailRef, nextEmail !== user.email, saveEmail);
 
   const nextRoles = (role: string) =>
     rolesDraft.includes(role) ? rolesDraft.filter((r) => r !== role) : [...rolesDraft, role];
@@ -77,14 +111,24 @@ export function UserDetailPanel({ user, onClose }: Props) {
     const next = nextRoles(role);
     setRolesDraft(next);
     setSavingRoles(true);
-    const ok = await updateUser(user.id, { roles: next });
+    const ok = await saveUser({ roles: next });
     setSavingRoles(false);
     if (!ok) setRolesDraft(user.roles);
   };
 
   const resetPwMatch = resetPw === resetPwConfirm;
 
-  const close = whenIdle(onClose);
+  const { askFirst } = useUnsavedInput([resetPw, resetPwConfirm], { saving: inFlight });
+  const close = whenIdle(() => {
+    // Escape does not leave the field, so closing would drop the text.
+    if (!nameField.isTyping() && !emailField.isTyping()) {
+      askFirst(onClose)();
+      return;
+    }
+    void confirmDiscard().then((discard) => {
+      if (discard) onClose();
+    });
+  });
 
   useEscapeKey(close);
 
@@ -138,11 +182,13 @@ export function UserDetailPanel({ user, onClose }: Props) {
     clearError();
   };
 
-  const cancelResetForm = whenIdle(() => {
-    setResetOpen(false);
-    setResetPw('');
-    setResetPwConfirm('');
-  });
+  const cancelResetForm = whenIdle(
+    askFirst(() => {
+      setResetOpen(false);
+      setResetPw('');
+      setResetPwConfirm('');
+    }),
+  );
 
   // The reset is a dialog on top of the panel: Escape closes it first (AC-856).
   useEscapeKey(cancelResetForm, resetOpen);
@@ -165,10 +211,11 @@ export function UserDetailPanel({ user, onClose }: Props) {
             {canManage ? (
               <input
                 id={`${fieldId}-displayName`}
+                ref={nameRef}
                 className={styles.formInput}
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
-                onBlur={saveDisplayName}
+                onBlur={nameField.onBlur}
                 data-testid="user-panel-displayname-input"
               />
             ) : (
@@ -205,18 +252,12 @@ export function UserDetailPanel({ user, onClose }: Props) {
             {canManage ? (
               <input
                 id={`${fieldId}-email`}
+                ref={emailRef}
                 className={styles.formInput}
                 type="email"
                 value={emailDraft}
                 onChange={(e) => setEmailDraft(e.target.value)}
-                onBlur={() => {
-                  const trimmed = emailDraft.trim();
-                  const next = trimmed ? trimmed : null;
-                  if (next === (user.email ?? null)) return;
-                  void updateUser(user.id, { email: next }).then((ok) => {
-                    if (!ok) setEmailDraft(user.email ?? '');
-                  });
-                }}
+                onBlur={emailField.onBlur}
                 data-testid="user-email-input"
                 autoComplete="email"
               />

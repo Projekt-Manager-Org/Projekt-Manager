@@ -488,6 +488,7 @@ describe('a save that fails', () => {
 
 describe('closing the dialog', () => {
   const cancel = () => userEvent.click(screen.getByRole('button', { name: STRINGS.ui.cancel }));
+  const discard = () => act(async () => useConfirmStore.getState().resolve(true));
 
   it('AC-757: is not possible while a save is in flight', async () => {
     const create = deferred<ApiResult<Customer>>();
@@ -504,20 +505,24 @@ describe('closing the dialog', () => {
   it.each([
     ['the cancel button', cancel],
     ['Escape', () => userEvent.keyboard('{Escape}')],
-  ])('AC-856: %s closes it while an extraction runs', async (_, close) => {
+  ])('AC-877: %s asks and closes it while an extraction runs', async (_, close) => {
     extractMock.mockReturnValue(deferred<ApiResult<ExtractionResult>>().promise);
     const onClose = await startExtraction();
     expect(screen.getByTestId('extract-submit')).toBeDisabled();
     expect(screen.getByTestId('extract-email-input')).toBeDisabled();
 
     await close();
+    expect(onClose).not.toHaveBeenCalled();
+    await discard();
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('AC-856, AC-739: the cancel button of the review form closes it and stores nothing', async () => {
+  it('AC-877, AC-739: the cancel button of the review form asks, closes it and stores nothing', async () => {
     const onClose = await review(FOUND);
     await cancel();
+    expect(onClose).not.toHaveBeenCalled();
+    await discard();
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect([customers, projects]).toEqual([[], []]);

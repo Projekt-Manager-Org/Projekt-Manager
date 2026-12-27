@@ -14,6 +14,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { LockFieldset } from '@/ui/common/LockFieldset';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import styles from './InvoiceSection.module.css';
@@ -33,10 +34,15 @@ export function InvoiceCancelDialog({ submitting, errorMessage, onConfirm, onClo
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const onEscape = useCallback(() => {
-    if (submitting) return;
-    onClose();
-  }, [submitting, onClose]);
+  const { askFirst } = useUnsavedInput(reason, {
+    saving: submitting,
+    // Going back to another invoice keeps the view, and this dialog, mounted.
+    onDiscard: onClose,
+  });
+  const close = askFirst(onClose);
+  const onEscape = () => {
+    if (!submitting) close();
+  };
 
   const onOpenedFocus = useCallback(() => textareaRef.current?.focus(), []);
 
@@ -86,7 +92,7 @@ export function InvoiceCancelDialog({ submitting, errorMessage, onConfirm, onClo
             </div>
           )}
           <div className={styles.formActions}>
-            <button type="button" className={styles.secondaryButton} onClick={onClose}>
+            <button type="button" className={styles.secondaryButton} onClick={close}>
               {STRINGS.ui.cancel}
             </button>
             <button

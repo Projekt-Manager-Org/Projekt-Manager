@@ -9,8 +9,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useCustomerStore } from '@/state/customerStore';
 import { confirmNewCustomerName } from '@/state/duplicateCustomer';
+import { confirmDiscard } from '@/state/unsavedInput';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import type { Customer } from '@/domain/types';
 import { readAddressDraft } from '@/domain/address';
@@ -115,7 +117,17 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
     });
   };
 
-  const close = whenIdle(onClose);
+  const { askFirst } = useUnsavedInput([name, phone, email, street, zip, city, ustId, notes], {
+    saving: inFlight,
+  });
+  const close = whenIdle(askFirst(onClose));
+
+  const pickMatch = async (customer: Customer) => {
+    // A name alone was typed to find the customer (AC-877).
+    const moreThanName = [phone, email, street, zip, city, ustId, notes].some((v) => v !== '');
+    if (moreThanName && !(await confirmDiscard())) return;
+    onSelectExisting(customer);
+  };
   useEscapeKey(close);
   useEscapeKey(() => setMatchDropdownOpen(false), effectiveDropdownOpen);
 
@@ -174,7 +186,7 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
                           // Prevent the input's blur from firing before click.
                           e.preventDefault();
                         }}
-                        onClick={() => onSelectExisting(c)}
+                        onClick={() => void pickMatch(c)}
                         data-testid={`customer-match-${c.id}`}
                       >
                         {c.name}

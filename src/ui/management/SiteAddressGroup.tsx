@@ -21,7 +21,7 @@
  *           anything.
  */
 
-import { useImperativeHandle, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useState, type Ref } from 'react';
 import { STRINGS } from '@/config/strings';
 import type { Address } from '@/domain/types';
 import styles from './Management.module.css';
@@ -71,9 +71,11 @@ interface Props {
   customerAddress?: Address | null;
   /** Imperative handle so parent reads the draft at submit time. */
   handleRef?: Ref<SiteAddressGroupHandle>;
+  /** Told whether the draft differs from the one the group opened with. */
+  onChanged?: (changed: boolean) => void;
 }
 
-export function SiteAddressGroup({ initial, customerAddress = null, handleRef }: Props) {
+export function SiteAddressGroup({ initial, customerAddress = null, handleRef, onChanged }: Props) {
   // Initial toggle state derives from the seed: null ↔ ON.
   const [identical, setIdentical] = useState<boolean>(initial === null);
   // Inputs always carry the most recent typed value, even when the
@@ -82,6 +84,11 @@ export function SiteAddressGroup({ initial, customerAddress = null, handleRef }:
   const [street, setStreet] = useState<string>(initial?.street ?? '');
   const [zip, setZip] = useState<string>(initial?.zip ?? '');
   const [city, setCity] = useState<string>(initial?.city ?? '');
+
+  const draft = JSON.stringify([identical, street, zip, city]);
+  const [openedWith] = useState(draft);
+  const changed = draft !== openedWith;
+  useEffect(() => onChanged?.(changed), [onChanged, changed]);
 
   useImperativeHandle(
     handleRef,

@@ -31,6 +31,7 @@ vi.mock('@/api/client', () => ({
 const { UserDetailPanel } = await import('@/ui/management/UserDetailPanel');
 const { useAuthStore } = await import('@/state/authStore');
 const { useConfirmStore } = await import('@/state/confirmStore');
+const { useUIStore } = await import('@/state/uiStore');
 
 const target: User = {
   id: 'u-2',
@@ -51,6 +52,7 @@ beforeEach(() => {
   resetPasswordMock.mockReset();
   updateMock.mockReset();
   getMock.mockReset();
+  useUIStore.setState({ activeView: 'benutzer' });
   useAuthStore.setState({
     authUser: {
       id: 'u-1',
@@ -146,7 +148,6 @@ describe('UserDetailPanel', () => {
     render(<UserDetailPanel user={target} onClose={onClose} />);
 
     await user.click(screen.getByTestId('user-reset-pw-button'));
-    await user.type(screen.getByTestId('user-reset-pw-input'), 'halb');
     await user.keyboard('{Escape}');
 
     expect(onClose).not.toHaveBeenCalled();

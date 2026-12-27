@@ -9,6 +9,7 @@ import { useId, useState } from 'react';
 import { changePassword } from '@/state/authStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
+import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { LockFieldset } from '@/ui/common/LockFieldset';
 import { STRINGS } from '@/config/strings';
 import styles from '../management/Management.module.css';
@@ -30,7 +31,12 @@ export function PasswordChangeModal({ onClose }: Props) {
   const canSubmit =
     currentPassword.trim() && newPassword.trim() && confirmPassword.trim() && passwordsMatch;
 
-  const safeClose = whenIdle(onClose);
+  const { askFirst } = useUnsavedInput([currentPassword, newPassword, confirmPassword], {
+    saving: inFlight,
+    // The header holds this dialog, and it stays on a view change.
+    onDiscard: onClose,
+  });
+  const safeClose = whenIdle(askFirst(onClose));
 
   useEscapeKey(safeClose);
 
@@ -45,6 +51,9 @@ export function PasswordChangeModal({ onClose }: Props) {
       return;
     }
 
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
     setSuccess(true);
   };
 
