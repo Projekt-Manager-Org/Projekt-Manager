@@ -1,6 +1,6 @@
 # Binary Attachment Key — Rotation
 
-Rotate the binary `age` keypair: a new key becomes active, the old one is retired but stays in the **keyring** ([ADR-0024 §Decision "Key rotation"](../../adr/0024-binary-attachment-e2e-encryption.md#decision)). New wraps use only the active key; everything written before keeps opening in the app. Nothing is re-uploaded.
+Rotate the binary `age` keypair: a new key becomes active, the old one is retired but stays in the **keyring** ([ADR-0024 §Decision "Key rotation"](../../adr/0024-client-side-encryption-of-binary-attachments.md#decision)). New wraps use only the active key; everything written before keeps opening in the app. Nothing is re-uploaded.
 
 Trigger it on:
 

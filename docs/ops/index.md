@@ -44,7 +44,7 @@ A password field holds one line — keep the text in the entry's notes field. If
 
 The system's line: the identity is operator-held — never on the VPS disk, in CI, git, chat or a plain cloud drive, and no identity file persists on the workstation. The rest is the operating company's call, recommended but not enforced: how the password manager keeps and backs up its vault, how many off-system copies and where ([Betriebsverantwortung §4](../compliance/betriebsverantwortung.md#4-empfehlungen-an-den-betreiber)). Without an off-system copy, losing the password-manager entry is losing the identity. Keep the label → location map outside the password manager too — it is needed exactly when the password manager is gone.
 
-Plaintext secrets — identities, decrypted `secrets.env` — are handled on the operator workstation; only encrypted secret files travel (over SSH). The live VPS is inside the trusted domain: compromise there loses everything anyway ([ADR-0024 §Threat model](../adr/0024-binary-attachment-e2e-encryption.md#decision)). On the workstation, tmpfs can still be swapped to disk — encrypted swap or disk is the operating company's call.
+Plaintext secrets — identities, decrypted `secrets.env` — are handled on the operator workstation; only encrypted secret files travel (over SSH). The live VPS is inside the trusted domain: compromise there loses everything anyway ([ADR-0024 § Trust model](../adr/0024-client-side-encryption-of-binary-attachments.md#trust-model)). On the workstation, tmpfs can still be swapped to disk — encrypted swap or disk is the operating company's call.
 
 ### Working file
 

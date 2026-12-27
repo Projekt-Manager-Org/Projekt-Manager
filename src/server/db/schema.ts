@@ -553,7 +553,7 @@ export const attachments = pgTable(
      * backs the per-file cap and rides the export envelope (ADR-0024 /
      * data-model.md §5.13).
      *
-     * Nullable here so legacy pre-e2e tests that raw-INSERT attachment
+     * Nullable here so legacy pre-encryption tests that raw-INSERT attachment
      * rows without ciphertext metadata still typecheck under Phase 1A;
      * Phase 2D wires the init flow to populate this column unconditionally
      * and the production upload-init path requires a non-null value at write

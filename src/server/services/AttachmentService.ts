@@ -715,10 +715,10 @@ export class AttachmentService {
       if (row.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes) {
         throw conflict(STRINGS.errors.invalidInput);
       }
-      // Sentinel content-type — under e2e the storage object is
+      // Sentinel content-type — the storage object is
       // ciphertext under the fixed `application/octet-stream` type.
       // Anything else means the uploader sent a different MIME (e.g.
-      // image/jpeg from a pre-e2e client) — refuse the flip.
+      // image/jpeg in plaintext) — refuse the flip.
       if (head.contentType !== CIPHERTEXT_CONTENT_TYPE) {
         throw conflict(STRINGS.errors.invalidInput);
       }
@@ -746,8 +746,8 @@ export class AttachmentService {
         ) {
           throw conflict(STRINGS.errors.invalidInput);
         }
-        // Sentinel content-type — no `startsWith('image/')` carve-out
-        // under e2e. Both blobs are opaque ciphertext under the fixed
+        // Sentinel content-type — no `startsWith('image/')` carve-out.
+        // Both blobs are opaque ciphertext under the fixed
         // type (ADR-0024 §"Complete() flow rework").
         if (thumbHead.contentType !== CIPHERTEXT_CONTENT_TYPE) {
           throw conflict(STRINGS.errors.invalidInput);

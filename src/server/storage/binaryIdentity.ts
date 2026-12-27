@@ -205,8 +205,8 @@ export function evaluateBinaryIdentity(snapshot: BinaryIdentitySnapshot): Binary
  * crash-restart cadence (~10-15s/iteration) the immediate-throw
  * version produced when paired with `restart: unless-stopped`. The
  * loop+restart combo killed the deploy script's `docker exec`'d
- * `load-binary-key` mid-`read` (regression observed 2026-05-03 in
- * the 148-binary-e2e deploy).
+ * `load-binary-key` mid-`read` (regression observed in
+ * the 2026-05-03 deploy).
  */
 export const DEFAULT_WAIT_TIMEOUT_MS = 5 * 60 * 1000;
 

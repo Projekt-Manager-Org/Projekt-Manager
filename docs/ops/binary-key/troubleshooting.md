@@ -18,7 +18,7 @@ Symptoms that appear during or right after [setup.md §4](setup.md#4-first-deplo
 
 ## App refuses to start
 
-The boot probe is the most common failure surface — by design ([ADR-0024 §Decision "Boot probe"](../../adr/0024-binary-attachment-e2e-encryption.md#decision)). The probe waits up to 5 minutes for the identity file to appear before giving up; during that window the container is **alive but not serving** (no listener on `:3000`). Past the 5-minute timeout the app exits 1, docker restarts the container per `restart: unless-stopped`, and the wait window starts over — slow restart loop, ~5 min per cycle.
+The boot probe is the most common failure surface — by design ([ADR-0024 §Decision "Boot probe"](../../adr/0024-client-side-encryption-of-binary-attachments.md#decision)). The probe waits up to 5 minutes for the identity file to appear before giving up; during that window the container is **alive but not serving** (no listener on `:3000`). Past the 5-minute timeout the app exits 1, docker restarts the container per `restart: unless-stopped`, and the wait window starts over — slow restart loop, ~5 min per cycle.
 
 ```bash
 docker logs projekt-manager-app-1 --tail=50

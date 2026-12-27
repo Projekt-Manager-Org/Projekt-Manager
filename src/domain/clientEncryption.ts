@@ -1,5 +1,5 @@
 /**
- * Browser-side AES-256-GCM helpers for binary attachment e2e encryption
+ * Browser-side AES-256-GCM helpers for binary attachment encryption
  * (ADR-0024 §Encryption, §DEK provenance).
  *
  * Contract pinned by `__tests__/clientEncryption.test.ts`:

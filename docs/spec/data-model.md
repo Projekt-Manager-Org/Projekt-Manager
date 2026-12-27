@@ -256,7 +256,7 @@ A device a user registered for their pushes. A user may register several devices
 
 ### 5.13 Attachment
 
-A file attached to a project. Its content lives encrypted in object storage ([ADR-0018](../adr/0018-data-persistence-and-recovery-layered-strategy.md) Layer 3, [ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)). Behavior: [verification.md §15.26](verification.md#1526-attachments).
+A file attached to a project. Its content lives encrypted in object storage ([ADR-0018](../adr/0018-data-persistence-and-recovery-layered-strategy.md) Layer 3, [ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)). Behavior: [verification.md §15.26](verification.md#1526-attachments).
 
 | Field                                             | Constraint                                                                                                                                            |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

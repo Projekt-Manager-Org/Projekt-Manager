@@ -1,6 +1,6 @@
 # Binary Attachment Key — Load (after every reboot)
 
-The binary keyring — the active identity plus every retired one ([rotation.md](rotation.md)) — lives in tmpfs (`/run/binary-key/identity`) and is wiped on every VPS reboot, container recreate, or kernel-level memory reset. The `app` boot probe refuses to start the container until the identity is loaded — there is no degraded mode, no "uploads-yes-downloads-no" path, no fallback to plaintext ([ADR-0024 §Decision "Boot probe"](../../adr/0024-binary-attachment-e2e-encryption.md#decision)). Operator-absence ⇒ application down.
+The binary keyring — the active identity plus every retired one ([rotation.md](rotation.md)) — lives in tmpfs (`/run/binary-key/identity`) and is wiped on every VPS reboot, container recreate, or kernel-level memory reset. The `app` boot probe refuses to start the container until the identity is loaded — there is no degraded mode, no "uploads-yes-downloads-no" path, no fallback to plaintext ([ADR-0024 §Decision "Boot probe"](../../adr/0024-client-side-encryption-of-binary-attachments.md#decision)). Operator-absence ⇒ application down.
 
 Concept map: [overview.md](overview.md). Backup identity sibling procedure: [docs/ops/backup/drills.md § Loading the backup key](../backup/drills.md#loading-the-backup-key-on-the-vps).
 

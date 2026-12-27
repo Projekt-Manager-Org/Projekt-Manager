@@ -15,7 +15,7 @@ Forces:
 - **Restore must be continuously verified.** A restore that has never succeeded on this data shape cannot be relied on under pressure.
 - **Compose is the source of truth** for deployment ([ADR-0012](0012-manual-pull-based-deploy-over-wireguard.md)). A host-managed scheduler splits that across two surfaces.
 - **No human at every backup.** A live operator per run defeats the schedule.
-- **Operator custody is the one trusted enclave** for long-lived decrypt material — VPS and CI are not. How the operator keeps it is the operating company's call ([Key custody](../ops/index.md#key-custody)).
+- **Long-lived decrypt material is stored only in operator custody.** The VPS holds it in RAM at most ([ADR-0024 § Trust model](0024-client-side-encryption-of-binary-attachments.md#trust-model)), CI never. How the operator keeps it is the operating company's call ([Key custody](../ops/index.md#key-custody)).
 - **Scope is snapshots, not the backup concept.** Kickoff commits to automated DB backups at regular intervals ([§Done when](../project/kickoff.md#done-when-final-product)); a backup concept beyond that is out of scope ([§Not Doing](../project/kickoff.md#not-doing)). Copies, long-term retention and restore tests on them are the operating company's ([Betriebsverantwortung](../compliance/betriebsverantwortung.md)).
 
 ## Decision
@@ -46,11 +46,11 @@ Trigger from a systemd timer on the VPS instead of cron-in-container. Ruled out:
 
 ### Passphrase-based age encryption
 
-age's passphrase mode instead of asymmetric. Ruled out: passphrase-based age needs interactive input every backup — defeats automation. Asymmetric allows unattended encryption (public recipient in env) and keeps the private identity entirely off the server.
+age's passphrase mode instead of asymmetric. Ruled out: passphrase-based age needs interactive input every backup — defeats automation. Asymmetric allows unattended encryption (public recipient in env) and keeps the private identity off the server's disk.
 
 ### Automated CI-based drill
 
-Full restore drill from CI on a schedule. Ruled out: CI would need persistent decrypt-key access, which becomes the whole-history compromise vector — the exact threat encryption is meant to mitigate. Operator-loaded tmpfs isolates the decrypt path to a trusted enclave.
+Full restore drill from CI on a schedule. Ruled out: CI would need persistent decrypt-key access, which becomes the whole-history compromise vector — the exact threat encryption is meant to mitigate. Operator-loaded tmpfs keeps the key in the VPS's RAM, which is trusted already.
 
 ### Dumping the full DB via app-level export instead of pg_dump
 
@@ -66,7 +66,7 @@ Classic grandfather-father-son: promote a daily to weekly on Sundays and monthly
 
 - Off-site encrypted full-state backups exist for the first time, covering what Layer 1 cannot (users, sessions, schema, audit FKs).
 - Every backup is immediately verified via Tier 1 — a corrupt dump fails the run before upload. Tier 1 reads source and restore from the same pages, so source storage corruption is caught by page checksums instead ([AC-366](../spec/verification.md#1522-backup-and-recovery)).
-- Tier 2 proves the encrypted round-trip continuously whenever the operator is engaged, without a standing decrypt key on the server.
+- Tier 2 proves the encrypted round-trip continuously whenever the operator is engaged, without a decrypt key on the server's disk.
 - Within the lock window no credential, the master key included, can delete or overwrite a stored version.
 - Restore runs from the operator workstation with only the envelope file and the private identity — no VPS required.
 - The compose-owned `backup` service keeps the deployment topology consistent with [ADR-0012](0012-manual-pull-based-deploy-over-wireguard.md).
@@ -90,7 +90,7 @@ Classic grandfather-father-son: promote a daily to weekly on Sundays and monthly
 | Dep                  | Status                                                                          | Notes                                                                                                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Backblaze B2 (SaaS)  | see [ADR-0022](0022-binary-storage-b2-compliance-object-lock.md)                | Same account as the binaries. Exit ramp: any S3-compatible provider with versioning and Compliance Object Lock.                                                                                                                                 |
-| `age`                | see [ADR-0012](0012-manual-pull-based-deploy-over-wireguard.md) lifecycle entry | Same upstream, independent identity from binaries ([ADR-0024](0024-binary-attachment-e2e-encryption.md)).                                                                                                                                       |
+| `age`                | see [ADR-0012](0012-manual-pull-based-deploy-over-wireguard.md) lifecycle entry | Same upstream, independent identity from binaries ([ADR-0024](0024-client-side-encryption-of-binary-attachments.md)).                                                                                                                           |
 | `@aws-sdk/client-s3` | 3.1047.0 (2026-05-14), Apache-2.0, AWS very active                              | S3 client driving B2's S3 API. [deps.dev](https://deps.dev/npm/%40aws-sdk%2Fclient-s3)                                                                                                                                                          |
 | `croner`             | 10.0.1 (2026-02-01), MIT, `hexagon/croner` active                               | In-process cron scheduler (`backup-runner.ts`). Adopted in #199 to replace `dcron`; `protect: true` provides intra-process serialisation only — trade-off documented in the 2026-05-18 amendment below. [deps.dev](https://deps.dev/npm/croner) |
 

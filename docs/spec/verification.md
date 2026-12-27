@@ -420,11 +420,11 @@ Upload:
 - **AC-397** `[crit]`: When a user uploads a file to a project, the system records one attachment with its file name, type, size, label, uploader and upload time.
 - **AC-398** `[crit]`: If an upload violates an attachment field constraint ([data-model.md §5.13](data-model.md#513-attachment)), the system rejects it as a validation error and records nothing.
 - **AC-399** `[crit]`: If an upload's stored object differs from what the system issued or the client declared — storage key, size, content digest or object metadata — object storage rejects it.
-- **AC-400** `[crit]`: The system persists each of an attachment's encryption keys only wrapped for the active binary recipient, never for a retired one ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
-- **AC-401** `[crit]`: Object storage receives attachment content only encrypted, each object with its own encryption key ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+- **AC-400** `[crit]`: The system persists each of an attachment's encryption keys only wrapped for the active binary recipient, never for a retired one ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
+- **AC-401** `[crit]`: Object storage receives attachment content only encrypted, each object with its own encryption key ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-402** `[crit]`: If, at completion, a declared object is missing from storage or differs from the size the system issued for it, the system rejects the completion as a conflict and the upload stays incomplete.
-- **AC-798** `[crit]`: If permission to store an upload's content is requested for anything other than the user's own incomplete upload, a second time for it, or less than a minute before the orphan-reaper TTL **[C]**, the system rejects the request as not found and grants nothing ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
-- **AC-796** `[crit]`: If, at completion, a stored object does not carry its own wrapped encryption key, the system rejects the completion as a conflict and the upload stays incomplete ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+- **AC-798** `[crit]`: If permission to store an upload's content is requested for anything other than the user's own incomplete upload, a second time for it, or less than a minute before the orphan-reaper TTL **[C]**, the system rejects the request as not found and grants nothing ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
+- **AC-796** `[crit]`: If, at completion, a stored object does not carry its own wrapped encryption key, the system rejects the completion as a conflict and the upload stays incomplete ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-403** `[crit]`: If a completed upload is completed again, the system rejects it as a conflict and changes nothing.
 - **AC-829** `[crit]`: When a user uploads a photo over the per-file size cap **[C]**, the system shrinks it to fit, its longest edge at least half the configured maximum **[C]**, or half its own if that is smaller.
 - **AC-830** `[crit]`: When a user uploads a JPEG photo, the system keeps its EXIF metadata, GPS position included.
@@ -443,7 +443,7 @@ Access and download:
 - **AC-414** `[crit]`: If a bulk-download request includes an attachment that is incomplete, hidden or of another project, the system rejects the whole request as a validation error.
 - **AC-415** `[crit]`: If a bulk-download request exceeds a bulk-download cap **[C]** — file count or summed size — the system rejects the whole request as a validation error.
 - **AC-416** `[crit]`: When a user views or downloads an attachment, the system delivers its content as stored at upload, a download under its file name.
-- **AC-418** `[crit]`: If stored content was altered, the system refuses to deliver it ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+- **AC-418** `[crit]`: If stored content was altered, the system refuses to deliver it ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-804** `[crit]`: When a user downloads a project's attachments as ZIP — all, or a selection — the system delivers one archive of their content as stored at upload, whatever their number and summed size, except as [AC-801](#1526-attachments).
 - **AC-805** `[crit]`: If a ZIP download holds files whose names differ at most in letter case, the archive keeps each file under a name distinct ignoring letter case.
 - **AC-806** `[crit]`: If a ZIP download fails for a reason other than missing stored content ([AC-801](#1526-attachments)), the system ends it as a failed download, never as a complete archive, and shows a German error message.
@@ -463,7 +463,7 @@ Papierkorb:
 
 Audit, project lifecycle, export:
 
-- **AC-240** `[crit]`: The audit log never contains any of an attachment's wrapped encryption keys ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+- **AC-240** `[crit]`: The audit log never contains any of an attachment's wrapped encryption keys ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-428** `[crit]`: When a project is purged, the system deletes its attachments and hides their stored objects ([ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md)).
 - **AC-429** `[crit]`: If hiding a stored object fails during a project purge, the system completes the purge anyway.
 - **AC-430** `[crit]`: When a project is archived, its attachments stay unchanged.
@@ -474,18 +474,18 @@ Storage safety and recovery:
 
 - **AC-236** `[crit]`: If the bucket is not exactly the [ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md) shape — versioning on; Compliance lock with default retention `R` ≥ 1 day **[C]**; exactly one lifecycle rule, bucket-wide, whose only action deletes hidden versions after `L` days **[C]**; `R ≤ L` — the system refuses to start.
 - **AC-237** `[crit]`: If the storage credential can destroy object versions, or the provider's answer doesn't prove it can't, the system refuses to start ([ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md)).
-- **AC-438** `[crit]`: If the binary keyring is absent, unreadable, malformed, or its identities don't match the configured recipients — the active one plus each listed retired one, none missing, none extra — the system refuses to start and logs which check failed ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+- **AC-438** `[crit]`: If the binary keyring is absent, unreadable, malformed, or its identities don't match the configured recipients — the active one plus each listed retired one, none missing, none extra — the system refuses to start and logs which check failed ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-802** `[crit]`: When the system starts, before serving, it moves to the Papierkorb every complete, non-hidden attachment whose stored content is hidden and still restorable, as hidden since that content was hidden.
 - **AC-803** `[crit]`: If the system cannot check or move the attachments of [AC-802](#1526-attachments) at start, the system refuses to start and logs why.
-- **AC-797** `[crit]`: If the active binary recipient, or the backup public recipient when set, is not a post-quantum public key, the system refuses to start ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md), [ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
-- **AC-439** `[crit]`: Every object the system writes outside the deploy-probe namespace ([data-model.md §5.13](data-model.md#513-attachment)) decrypts with the binary keyring alone, without its database row ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
-- **AC-440** `[crit]`: Every rendered invoice PDF object names its invoice number, readable without the database ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+- **AC-797** `[crit]`: If the active binary recipient, or the backup public recipient when set, is not a post-quantum public key, the system refuses to start ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md), [ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
+- **AC-439** `[crit]`: Every object the system writes outside the deploy-probe namespace ([data-model.md §5.13](data-model.md#513-attachment)) decrypts with the binary keyring alone, without its database row ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
+- **AC-440** `[crit]`: Every rendered invoice PDF object names its invoice number, readable without the database ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-441** `[crit]`: When the operator runs the recovery tool with only the binary keyring, storage credentials and a cutoff time — no database — it writes the plaintext of every object version written since the cutoff outside the deploy-probe namespace, hidden versions and objects no attachment refers to included, and reads no older version.
 - **AC-442** `[crit]`: When given an object key, the recovery tool processes only that key's versions, still bounded by the cutoff.
 - **AC-443** `[crit]`: The recovery tool's index lists every version it processed with its object key, version id, write time and outcome, plus the invoice number when the object names one.
 - **AC-444** `[crit]`: If a version does not decrypt and authenticate with the binary keyring alone, the recovery tool lists it as failed, writes no plaintext for it, continues, and exits non-zero.
-- **AC-445** `[infra]`: The binary keyring is never persisted to disk on the VPS; it is loaded only into tmpfs ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
-- **AC-517** `[crit]`: After a key rotation, every attachment written under a listed retired key still opens and downloads, singly and in a ZIP selection, and is included in the full-account export; every invoice PDF written under one still downloads and is included in the invoice bulk export and the full-account export ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+- **AC-445** `[infra]`: The binary keyring is never persisted to disk on the VPS; it is loaded only into tmpfs ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
+- **AC-517** `[crit]`: After a key rotation, every attachment written under a listed retired key still opens and downloads, singly and in a ZIP selection, and is included in the full-account export; every invoice PDF written under one still downloads and is included in the invoice bulk export and the full-account export ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-374** `[infra]`: The recovery tool runs with a dedicated read-only storage credential — list and read, no write or hide.
 
 ### 15.27 Configuration and Feature Manifest

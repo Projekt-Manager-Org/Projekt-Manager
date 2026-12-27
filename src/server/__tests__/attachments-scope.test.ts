@@ -241,7 +241,7 @@ describe('Attachment scope (AC-767)', () => {
       async (_label, getToken) => {
         // Out-of-scope for a scoped worker, but the unscoped roles must
         // still see it (attachment:read is unscoped for
-        // owner/office/bookkeeper, api.md §14.3). Under e2e the
+        // owner/office/bookkeeper, api.md §14.3). The
         // returned shape carries `dekMaterial` so the SW can decrypt;
         // pin the field's presence on the unscoped path so a regression
         // that exposed the URL but stripped the DEK on a role split

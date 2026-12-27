@@ -162,7 +162,7 @@ Layer 1 (optional):
 Layer 2 (required — without them the app refuses to start, [AC-774](../spec/verification.md#1522-backup-and-recovery)):
 
 - `BACKUP_STORAGE_SECRET_KEY` -- the backup storage key's `applicationKey`. Its `keyId` (`BACKUP_STORAGE_ACCESS_KEY`) and the bucket (`BACKUP_STORAGE_BUCKET`) are in plain `.env`.
-- `BACKUP_AGE_RECIPIENT` -- PUBLIC recipient only, for backup encryption at rest. The matching age identity is operator-held ([Key custody](index.md#key-custody)), never on the VPS.
+- `BACKUP_AGE_RECIPIENT` -- PUBLIC recipient only, for backup encryption at rest. The matching age identity is operator-held ([Key custody](index.md#key-custody)), never on the VPS disk.
 
 Binary attachments (required — ADR-0024):
 
