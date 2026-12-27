@@ -15,6 +15,7 @@ import {
   authPost,
   authPatch,
   authDelete,
+  createTestUserSession,
 } from '../../test/api-helpers.js';
 import { binaryInitBody } from '../../test/fixtures/attachmentInit.js';
 import { initAttachment, uploadAttachment } from '../../test/fixtures/attachmentUpload.js';
@@ -78,14 +79,14 @@ beforeEach(() => {
 
 afterAll(stopApp);
 
-/** The events `change` fires: their class and the seed users they are for. */
+/** The events `change` fires: their class and who they are for, a user without a seed name by id. */
 async function fired(change: () => Promise<unknown>) {
   const events = await eventsOf(change);
+  const nameOf = (userId: string) =>
+    Object.entries(ids).find(([, id]) => id === userId)?.[0] ?? userId;
   return events.map(({ ruleMatches, recipients }) => ({
     classes: ruleMatches.map((id) => classOfRule.get(id)),
-    recipients: Object.entries(ids)
-      .filter(([, id]) => recipients.includes(id))
-      .map(([user]) => user),
+    recipients: recipients.map(nameOf).sort(),
   }));
 }
 
@@ -215,6 +216,27 @@ describe('AC-192, AC-643, AC-648, AC-649, AC-652: a change of a project in Beauf
       { title: 'Mitarbeiter-Zuweisung geändert', body: label, url: `/projects/${id}` },
     ]);
   });
+});
+
+it('AC-643, #1486: deleting a user fires one event for each project they leave, but none for an archived one', async () => {
+  const { userId } = await createTestUserSession({ roles: ['worker'] });
+  await createProject(ownerToken, 'beauftragt', [userId, ids.worker1]);
+  await createProject(ownerToken, 'beauftragt', [userId, ids.worker2]);
+  const archived = await createProject(ownerToken, 'beauftragt', [userId, ids.worker1]);
+  succeeded(await authDelete(ownerToken, path(archived.id)));
+
+  const events = await fired(async () =>
+    succeeded(await authDelete(ownerToken, `/api/users/${userId}`)),
+  );
+
+  const classes = ['project.assignment_changed'];
+  expect(events).toHaveLength(2);
+  expect(events).toEqual(
+    expect.arrayContaining([
+      { classes, recipients: ['owner', 'worker1'] },
+      { classes, recipients: ['owner', 'worker2'] },
+    ]),
+  );
 });
 
 describe('AC-643: nothing fires without the change', () => {

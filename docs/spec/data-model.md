@@ -248,6 +248,8 @@ A rule names at least one recipient: a role, the assigned workers, or a user. Ru
 | `backup.failed`               | `Backup-Warnung`                 | The backup badge is amber or red([AC-663](verification.md#1533-threshold-monitor))           | no            |
 | `disk.threshold_reached`      | `Speichergrenze erreicht`        | Stored data reaches the storage warn band ([AC-667](verification.md#1533-threshold-monitor)) | no            |
 
+Deleting a user fires `project.assignment_changed` for each project they were assigned to, except archived ones.
+
 ### 5.12 Push Subscription
 
 A device a user registered for their pushes. A user may register several devices; a device belongs to one user at a time ([AC-656](verification.md#1524-notifications)). Behavior: [verification.md §15.24](verification.md#1524-notifications).

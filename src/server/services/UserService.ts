@@ -29,6 +29,7 @@ import {
   countIssuedOrCancelledForUser,
   lockInvoicesReferencingUser,
 } from '../repositories/invoice-read.js';
+import { lockAssignmentsOfUser } from '../repositories/project-read.js';
 import { deleteSessionsByUserId } from '../repositories/session.js';
 import { deletePushSubscriptionsByUserId } from '../repositories/pushSubscription.js';
 import { hashPassword } from '../password.js';
@@ -43,7 +44,9 @@ import {
   userHasInvoices,
 } from '../errors.js';
 import type { ServiceLogger } from './Logger.js';
-import { mutate } from './mutate.js';
+import type { AuditLogRow } from './audit-publisher.js';
+import { dispatchAuditRows, mutate, mutateInTx } from './mutate.js';
+import { endAssignment } from './projectAssignment.js';
 import { emitProjectChanged } from '../sse/emitters.js';
 
 export class UserService {
@@ -277,29 +280,37 @@ export class UserService {
   }
 
   async deleteUser(id: string, actorId: string, log: ServiceLogger, correlationId?: string | null) {
-    await mutate(
-      this.db,
-      { actorKind: 'user', actorId, correlationId: correlationId ?? null },
-      {
+    const ctx = { actorKind: 'user' as const, actorId, correlationId: correlationId ?? null };
+    // Without the entries of archived projects: those fire no event (data-model.md §5.11).
+    const toDispatch: AuditLogRow[] = [];
+
+    await this.db.transaction(async (tx) => {
+      // AC-560: issued / cancelled invoices are frozen (§6.14), so
+      // the FK's SET NULL on their author columns must not run.
+      // Invoices first, then the user: see the lock helpers.
+      await lockInvoicesReferencingUser(tx, id);
+      const prior = await getUserRowForDelete(tx, id);
+      if (!prior) throw notFound(STRINGS.entities.user);
+      // AC-558, compared on the stored id like AC-68 above.
+      if (prior.id === actorId) throw validationError(STRINGS.users.cannotDeleteSelf);
+
+      const invoiceCount = await countIssuedOrCancelledForUser(tx, id);
+      if (invoiceCount > 0) throw userHasInvoices({ invoiceCount });
+
+      // The FK's cascade would end the assignments without an entry (AC-623).
+      for (const project of await lockAssignmentsOfUser(tx, id)) {
+        const auditRow = await endAssignment(tx, ctx, project, id);
+        if (!project.deleted) toDispatch.push(auditRow);
+      }
+
+      const { auditRow } = await mutateInTx(tx, ctx, {
         entityType: 'user',
         action: 'delete',
-        run: async (tx) => {
-          // AC-560: issued / cancelled invoices are frozen (§6.14), so
-          // the FK's SET NULL on their author columns must not run.
-          // Invoices first, then the user: see the lock helpers.
-          await lockInvoicesReferencingUser(tx, id);
-          const prior = await getUserRowForDelete(tx, id);
-          if (!prior) throw notFound(STRINGS.entities.user);
-          // AC-558, compared on the stored id like AC-68 above.
-          if (prior.id === actorId) throw validationError(STRINGS.users.cannotDeleteSelf);
-
-          const invoiceCount = await countIssuedOrCancelledForUser(tx, id);
-          if (invoiceCount > 0) throw userHasInvoices({ invoiceCount });
-
+        run: async (innerTx) => {
           // sessions FK has ON DELETE CASCADE, but explicit cleanup is
           // kept for order-independence and to make intent clear.
-          await deleteSessionsByUserId(tx, id);
-          const deleted = await deleteUserRepo(tx, id);
+          await deleteSessionsByUserId(innerTx, id);
+          const deleted = await deleteUserRepo(innerTx, id);
           if (!deleted) throw notFound(STRINGS.entities.user);
 
           return {
@@ -316,10 +327,12 @@ export class UserService {
             after: {},
           };
         },
-      },
-    );
+      });
+      toDispatch.push(auditRow);
+    });
 
-    // Post-commit: the FK cascade dropped the user's worker assignments (AC-559, AC-833).
+    await dispatchAuditRows(toDispatch);
+    // Project reads carry the assigned workers (AC-559, AC-833).
     emitProjectChanged();
     log.info({ userId: id, actorId }, 'user_deleted');
   }

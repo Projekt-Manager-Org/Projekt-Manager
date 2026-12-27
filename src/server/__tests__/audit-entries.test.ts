@@ -404,11 +404,19 @@ const CHANGES: Record<string, () => Promise<Change>> = {
       leaves: [{ ...ofUser('password-change', id, {}, {}), by: { user: USER.displayName } }],
     };
   },
-  'user deleted': async () => {
+  'user deleted, with their assignments (#1486)': async () => {
     const { id } = await user();
+    const worker = { id, displayName: USER.displayName };
+    const project = await createProject(owner, 'anfrage', [id, ids.worker1]);
+    const archived = await createProject(owner, 'anfrage', [id]);
+    succeeded(await authDelete(owner, `/api/projects/${archived.id}`));
     return {
       run: () => authDelete(owner, `/api/users/${id}`),
-      leaves: [ofUser('delete', id, some({ displayName: USER.displayName }), {})],
+      leaves: [
+        ofUser('delete', id, some({ displayName: USER.displayName }), {}),
+        assignment('delete', project, worker),
+        assignment('delete', archived, worker),
+      ],
     };
   },
   'upload completed': async () => {
@@ -664,9 +672,16 @@ function ofProject(
   };
 }
 
-function assignment(action: 'create' | 'delete', project: { id: string; label: string }): Expected {
-  const { displayName } = SEED_USERS.worker1;
-  const recorded = { projectId: project.id, userId: ids.worker1, displayName };
+function assignment(
+  action: 'create' | 'delete',
+  project: { id: string; label: string },
+  worker: { id: string; displayName: string } = {
+    id: ids.worker1,
+    displayName: SEED_USERS.worker1.displayName,
+  },
+): Expected {
+  const { id: userId, displayName } = worker;
+  const recorded = { projectId: project.id, userId, displayName };
   return {
     entityType: 'project_worker',
     action,
@@ -693,8 +708,9 @@ function ofInvoice(
   return { entityType: 'invoice', action, id, name, project, before, after };
 }
 
-const byText = (a: { entityType: string; action: string }, b: typeof a) =>
-  `${a.entityType} ${a.action}`.localeCompare(`${b.entityType} ${b.action}`);
+const text = (e: { entityType: string; action: string; project: string | null }) =>
+  `${e.entityType} ${e.action} ${e.project}`;
+const byText = (a: Parameters<typeof text>[0], b: typeof a) => text(a).localeCompare(text(b));
 
 describe('AC-623, AC-624, AC-630, AC-631: one entry per change, with who, what, before and after', () => {
   it.each(Object.keys(CHANGES))('%s', async (name) => {
