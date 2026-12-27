@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { STATE_CONFIG_MAP } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
@@ -8,7 +8,8 @@ import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useProjectStore } from '@/state/projectStore';
 import { ActivityFeed } from '@/ui/audit/ActivityFeed';
-import { dateInputValue } from './dateInputValue';
+import { ProjectDatesButton } from './ProjectDatesButton';
+import { ProjectDatesEditModal } from './ProjectDatesEditModal';
 import { SiteAddressLine } from './SiteAddressLine';
 import styles from './ProjectDetailPanel.module.css';
 
@@ -18,8 +19,6 @@ interface ProjectDetailPanelProps {
 }
 
 export function ProjectDetailPanel({ project, onClose }: ProjectDetailPanelProps) {
-  const fieldId = useId();
-  const updateDates = useProjectStore((s) => s.updateDates);
   const projects = useProjectStore((s) => s.projects);
   const navigate = useNavigate();
 
@@ -34,51 +33,7 @@ export function ProjectDetailPanel({ project, onClose }: ProjectDetailPanelProps
   const canUpdateDates = usePermission('project:dates');
   const canReadAudit = usePermission('audit:read');
 
-  // Local draft for date inputs. Native `<input type="date">` emits
-  // onChange with value="" mid-edit (segmented input goes through a
-  // transient invalid state). Committing each onChange to the store
-  // destroys the other date when the "clear start → clear end" rule
-  // trips on a transient empty. We mirror the store value locally,
-  // commit on blur, and let the server see only the user's final
-  // intent.
-  //
-  // Sync uses React's "adjust state during render" pattern — driven by
-  // prop-change comparison with the last observed server value — so
-  // the draft stays in sync with the store without the cascading-render
-  // penalty of `useEffect` + `setState` (react-hooks/set-state-in-effect).
-  const [startDraft, setStartDraft] = useState(dateInputValue(currentProject.plannedStart));
-  const [endDraft, setEndDraft] = useState(dateInputValue(currentProject.plannedEnd));
-  const [lastStart, setLastStart] = useState(currentProject.plannedStart);
-  const [lastEnd, setLastEnd] = useState(currentProject.plannedEnd);
-  if (currentProject.plannedStart !== lastStart) {
-    setLastStart(currentProject.plannedStart);
-    setStartDraft(dateInputValue(currentProject.plannedStart));
-  }
-  if (currentProject.plannedEnd !== lastEnd) {
-    setLastEnd(currentProject.plannedEnd);
-    setEndDraft(dateInputValue(currentProject.plannedEnd));
-  }
-
-  const commitStart = () => {
-    const storeValue = dateInputValue(currentProject.plannedStart);
-    if (startDraft === storeValue) return;
-    if (!startDraft && currentProject.plannedEnd) {
-      // Explicit clear of start while end exists → clear both
-      // (AC-7, AC-482). The intermediate-empty case is
-      // excluded by the blur gate: by the time blur fires the user has
-      // left the field, so an empty value reflects a deliberate clear.
-      updateDates(currentProject.id, null, null);
-      setEndDraft('');
-    } else {
-      updateDates(currentProject.id, startDraft || null, undefined);
-    }
-  };
-
-  const commitEnd = () => {
-    const storeValue = dateInputValue(currentProject.plannedEnd);
-    if (endDraft === storeValue) return;
-    updateDates(currentProject.id, undefined, endDraft || null);
-  };
+  const [datesModalOpen, setDatesModalOpen] = useState(false);
 
   const handleOpenDetailPage = () => {
     onClose();
@@ -159,36 +114,11 @@ export function ProjectDetailPanel({ project, onClose }: ProjectDetailPanelProps
           {canUpdateDates && (
             <div className={styles.section}>
               <div className={styles.sectionLabel}>{STRINGS.ui.dates}</div>
-              <div className={styles.dateInputs}>
-                <div className={styles.dateField}>
-                  <label className={styles.dateLabel} htmlFor={`${fieldId}-dateStart`}>
-                    {STRINGS.ui.dateStart}
-                  </label>
-                  <input
-                    id={`${fieldId}-dateStart`}
-                    type="date"
-                    className={styles.dateInput}
-                    value={startDraft}
-                    onChange={(e) => setStartDraft(e.target.value)}
-                    onBlur={commitStart}
-                    data-testid="detail-date-start"
-                  />
-                </div>
-                <div className={styles.dateField}>
-                  <label className={styles.dateLabel} htmlFor={`${fieldId}-dateEnd`}>
-                    {STRINGS.ui.dateEnd}
-                  </label>
-                  <input
-                    id={`${fieldId}-dateEnd`}
-                    type="date"
-                    className={styles.dateInput}
-                    value={endDraft}
-                    onChange={(e) => setEndDraft(e.target.value)}
-                    onBlur={commitEnd}
-                    data-testid="detail-date-end"
-                  />
-                </div>
-              </div>
+              <ProjectDatesButton
+                project={currentProject}
+                onClick={() => setDatesModalOpen(true)}
+                testId="detail-dates-edit"
+              />
             </div>
           )}
 
@@ -253,6 +183,14 @@ export function ProjectDetailPanel({ project, onClose }: ProjectDetailPanelProps
             </div>
           )}
         </div>
+
+        {/* Inside the panel: its stacking context puts the dialog above it. */}
+        {datesModalOpen && (
+          <ProjectDatesEditModal
+            project={currentProject}
+            onClose={() => setDatesModalOpen(false)}
+          />
+        )}
       </div>
     </>
   );

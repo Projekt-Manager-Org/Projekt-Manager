@@ -3,9 +3,8 @@
  * `/projects/:id`. Primary surface for project work: core fields are
  * editable in place, attachments, activity feed.
  *
- * Edits commit on blur / enter — no modal save dialog. Each field owns
- * a local draft so transient invalid states (e.g. `<input type="date">`
- * emitting empty mid-edit) don't clobber unrelated fields.
+ * Title, value and notes commit on blur / enter, each with a local draft.
+ * Customer, Baustelle and dates open a dialog with its own save.
  *
  * Out-of-scope workers land here via the server returning
  * NOT_PERMITTED — the page renders the not-permitted surface.
@@ -22,7 +21,7 @@ import { useConfirmStore } from '@/state/confirmStore';
 import { useToastStore } from '@/state/toastStore';
 import { usePermission } from '@/hooks/usePermission';
 import { ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
-import { formatCalendarDateDE } from '@/domain/dateFormat';
+import { formatDateRange } from '@/domain/dateFormat';
 import { buildProjectBundleFilename } from '@/domain/filename';
 import { ActivityFeed } from '@/ui/audit/ActivityFeed';
 import { NotPermittedView } from '@/ui/common/NotPermittedView';
@@ -33,9 +32,10 @@ import { BinaryList } from './BinaryList';
 import { Papierkorb } from './Papierkorb';
 import { AssignedWorkerEditor } from './AssignedWorkerEditor';
 import { UploadCta } from './UploadCta';
-import { dateInputValue } from './dateInputValue';
 import { SiteAddressLine } from './SiteAddressLine';
 import { SiteAddressEditModal } from './SiteAddressEditModal';
+import { ProjectDatesButton } from './ProjectDatesButton';
+import { ProjectDatesEditModal } from './ProjectDatesEditModal';
 import { InvoiceSection } from './invoice/InvoiceSection';
 import styles from './ProjectDetail.module.css';
 
@@ -94,7 +94,6 @@ export function ProjectDetailPage() {
   const canEditCustomer = usePermission('customer:write');
 
   const fetchProject = useProjectStore((s) => s.fetchProject);
-  const updateDates = useProjectStore((s) => s.updateDates);
   const updateProject = useProjectStore((s) => s.updateProject);
   const storeProject = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
 
@@ -115,13 +114,13 @@ export function ProjectDetailPage() {
   // — same level of persistence as the gallery / list scroll position.
   const [attachmentTab, setAttachmentTab] = useState<'attachments' | 'papierkorb'>('attachments');
 
-  // Modal-open flags for the inline-edit affordances on the Kunde and
-  // Baustelle cards. Both modals own their own form state and submit
-  // lifecycle (see CustomerEditForm + SiteAddressEditModal); the page
-  // just holds the open/closed bit. Replaces the old inline Baustelle
-  // edit panel — see ui/project-detail.md §8.15.2.
+  // Modal-open flags for the Kunde and Baustelle cards and the Termine
+  // button. The modals own their form state and submit lifecycle (see
+  // CustomerEditForm, SiteAddressEditModal, ProjectDatesEditModal); the
+  // page just holds the open/closed bit.
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [siteAddressModalOpen, setSiteAddressModalOpen] = useState(false);
+  const [datesModalOpen, setDatesModalOpen] = useState(false);
 
   // Eagerly fetch the Papierkorb count for owner / office so the tab
   // badge is accurate on first render. Workers don't have the
@@ -512,42 +511,19 @@ export function ProjectDetailPage() {
             <SiteAddressLine project={project} variant="page" />
           )}
           <div className={styles.coreField}>
-            <span className={styles.coreLabel}>{STRINGS.ui.dateStart}</span>
+            <span className={styles.coreLabel}>{STRINGS.ui.dates}</span>
             {canUpdateDates && !isArchived ? (
-              <DateField
-                initial={project.plannedStart}
-                otherDate={project.plannedEnd}
-                role="start"
-                testId="project-detail-start"
-                onCommit={(start) => {
-                  if (!start && project.plannedEnd) {
-                    updateDates(project.id, null, null);
-                  } else {
-                    updateDates(project.id, start, undefined);
-                  }
-                }}
+              <ProjectDatesButton
+                project={project}
+                onClick={() => setDatesModalOpen(true)}
+                testId="project-detail-dates-edit"
               />
             ) : (
               <span className={styles.coreValue}>
-                {project.plannedStart ? formatCalendarDateDE(project.plannedStart) : '—'}
-              </span>
-            )}
-          </div>
-          <div className={styles.coreField}>
-            <span className={styles.coreLabel}>{STRINGS.ui.dateEnd}</span>
-            {canUpdateDates && !isArchived ? (
-              <DateField
-                initial={project.plannedEnd}
-                otherDate={project.plannedStart}
-                role="end"
-                testId="project-detail-end"
-                onCommit={(end) => {
-                  updateDates(project.id, undefined, end);
-                }}
-              />
-            ) : (
-              <span className={styles.coreValue}>
-                {project.plannedEnd ? formatCalendarDateDE(project.plannedEnd) : '—'}
+                {formatDateRange(
+                  project.plannedStart ?? undefined,
+                  project.plannedEnd ?? undefined,
+                )}
               </span>
             )}
           </div>
@@ -596,6 +572,10 @@ export function ProjectDetailPage() {
           customerAddress={project.customer?.address ?? null}
           onClose={() => setSiteAddressModalOpen(false)}
         />
+      )}
+
+      {datesModalOpen && (
+        <ProjectDatesEditModal project={project} onClose={() => setDatesModalOpen(false)} />
       )}
 
       <AssignedWorkerEditor projectId={project.id} archived={isArchived} />
@@ -768,52 +748,6 @@ function InlineTitle({
       readOnly={readOnly}
       data-testid="project-title-edit"
       aria-label={STRINGS.ui.title}
-    />
-  );
-}
-
-/**
- * Editable date field. Save-on-blur; an empty onBlur value is a
- * deliberate clear (intermediate `<input type="date">` empties during
- * typing never reach blur, so they don't trigger a commit). The
- * `otherDate` prop is currently only used to seed the commit decision
- * in the parent.
- */
-function DateField({
-  initial,
-  otherDate: _otherDate,
-  role,
-  testId,
-  onCommit,
-}: {
-  initial: string | null;
-  otherDate: string | null;
-  role: 'start' | 'end';
-  testId: string;
-  onCommit: (value: string | null) => void;
-}) {
-  const initialValue = dateInputValue(initial);
-  const [draft, setDraft] = useState(initialValue);
-  const [lastSeen, setLastSeen] = useState(initial);
-  if (initial !== lastSeen) {
-    setLastSeen(initial);
-    setDraft(dateInputValue(initial));
-  }
-
-  const commit = () => {
-    if (draft === dateInputValue(initial)) return;
-    onCommit(draft || null);
-  };
-
-  return (
-    <input
-      type="date"
-      className={styles.dateInput}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      data-testid={testId}
-      aria-label={role === 'start' ? STRINGS.ui.dateStart : STRINGS.ui.dateEnd}
     />
   );
 }
