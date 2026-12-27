@@ -8,7 +8,7 @@ import { STRINGS } from '../src/config/strings';
  * Covers customer CRUD, project CRUD, user management.
  *
  * Tests run serially because each step depends on the previous:
- *   18. Create customer → 19. Create project referencing that customer →
+ *   18. Create and edit customer → 19. Create project referencing that customer →
  *   20. Verify in Kanban → 21. Search and open project → 22. Create user →
  *   23. Deactivate user → 24. Reactivate user
  *
@@ -19,16 +19,9 @@ import { STRINGS } from '../src/config/strings';
 
 test.describe.configure({ mode: 'serial' });
 
-interface ApiAddress {
-  street: string;
-  zip: string;
-  city: string;
-}
-
 interface ApiCustomer {
   id: string;
   name: string;
-  address: ApiAddress | null;
 }
 
 interface ApiProject {
@@ -49,10 +42,6 @@ async function apiGet<T>(page: Page, url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-async function allCustomers(page: Page): Promise<ApiCustomer[]> {
-  return (await apiGet<{ customers: ApiCustomer[] }>(page, '/api/customers')).customers;
-}
-
 test.describe('Management flows', () => {
   /** Customer name created in step 18, referenced in step 19. */
   const testCustomerName = 'E2E Testkunde GmbH';
@@ -71,134 +60,48 @@ test.describe('Management flows', () => {
   });
 
   // ---------------------------------------------------------------
-  // Step 18: Create customer
-  // AC-518
+  // Step 18: Create and edit a customer
+  // What the app sends reaches the database: the component tests mock the
+  // API client, the integration tests skip it.
   // ---------------------------------------------------------------
-  test('step 18: navigate to Customer view and create a customer', async ({ page }) => {
-    // Navigate to the Customer Management view
-    await page.getByTestId('view-toggle-kunden').click();
-    await expect(page.getByTestId('customer-table')).toBeVisible();
-
-    // Open create form
-    await page.getByTestId('customer-create-button').click();
-
-    // Fill required + optional fields
-    await page.getByTestId('customer-name-input').fill(testCustomerName);
-    await page.getByTestId('customer-street-input').fill('Industriestr. 42');
-    await page.getByTestId('customer-zip-input').fill('50667');
-    await page.getByTestId('customer-city-input').fill('Köln');
-
-    await test.step('AC-539 the customer list shows the created customer', async () => {
-      await page.getByTestId('customer-submit').click();
-      await expect(page.getByTestId('customer-table').getByText(testCustomerName)).toBeVisible();
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // AC-526, AC-519: a row opens the edit form; saving stores the values,
-  // an emptied field as empty. Net-zero: the address goes and comes back.
-  // ---------------------------------------------------------------
-  test('AC-526, AC-519: edit a customer from its row, emptying and refilling the address', async ({
+  test('AC-867, AC-868: step 18: a customer created and edited in the app is stored', async ({
     page,
   }) => {
-    await page.getByTestId('view-toggle-kunden').click();
-    await expect(page.getByTestId('customer-table')).toBeVisible();
-    const row = page.getByRole('row', { name: new RegExp(testCustomerName) });
-    await expect(row).toContainText('Köln');
+    const entered = {
+      name: testCustomerName,
+      phone: '0221 4711',
+      email: 'info@e2e-testkunde.de',
+      address: { street: 'Industriestr. 42', zip: '50667', city: 'Köln' },
+      ustId: 'DE811907980',
+      notes: 'Zufahrt über den Hof',
+    };
+    const stored = async () =>
+      (await apiGet<{ customers: ApiCustomer[] }>(page, '/api/customers')).customers.filter(
+        (c) => c.name === testCustomerName,
+      );
 
-    await page.getByText(testCustomerName).click();
-    await expect(page.getByTestId('customer-name-input')).toHaveValue(testCustomerName);
+    await page.getByTestId('view-toggle-kunden').click();
+    await page.getByTestId('customer-create-button').click();
+    await page.getByTestId('customer-name-input').fill(entered.name);
+    await page.getByLabel(STRINGS.ui.phone, { exact: true }).fill(entered.phone);
+    await page.getByLabel(STRINGS.ui.email, { exact: true }).fill(entered.email);
+    await page.getByTestId('customer-street-input').fill(entered.address.street);
+    await page.getByTestId('customer-zip-input').fill(entered.address.zip);
+    await page.getByTestId('customer-city-input').fill(entered.address.city);
+    await page.getByTestId('customer-ustid-input').fill(entered.ustId);
+    await page.getByTestId('customer-notes-input').fill(entered.notes);
+    await page.getByTestId('customer-submit').click();
+    const row = page.getByRole('row', { name: new RegExp(testCustomerName) });
+    await expect(row).toBeVisible();
+    expect(await stored()).toEqual([expect.objectContaining(entered)]);
+
+    await row.click();
     await page.getByTestId('customer-street-input').fill('');
     await page.getByTestId('customer-zip-input').fill('');
     await page.getByTestId('customer-city-input').fill('');
     await page.getByTestId('customer-save').click();
     await expect(page.getByTestId('customer-save')).toBeHidden();
-    await expect(row).not.toContainText('Köln');
-
-    await page.reload();
-    await page.getByTestId('view-toggle-kunden').click();
-    await expect(row).toBeVisible();
-    await expect(row).not.toContainText('Köln');
-
-    await page.getByText(testCustomerName).click();
-    await page.getByTestId('customer-street-input').fill('Industriestr. 42');
-    await page.getByTestId('customer-zip-input').fill('50667');
-    await page.getByTestId('customer-city-input').fill('Köln');
-    await page.getByTestId('customer-save').click();
-    await expect(page.getByTestId('customer-save')).toBeHidden();
-    await expect(row).toContainText('Köln');
-  });
-
-  // ---------------------------------------------------------------
-  // AC-85: no page load between creating the customer and its project.
-  // ---------------------------------------------------------------
-  test('AC-85: create a project for a new customer without a page reload', async ({ page }) => {
-    const stamp = Date.now();
-    const name = `E2E Ohne Reload ${stamp}`;
-    const number = `E2E-${stamp % 1_000_000_000}`;
-    await page.evaluate(() => {
-      (window as unknown as { __sameDocument: boolean }).__sameDocument = true;
-    });
-
-    await page.getByTestId('view-toggle-kunden').click();
-    await page.getByTestId('customer-create-button').click();
-    await page.getByTestId('customer-name-input').fill(name);
-    await page.getByTestId('customer-submit').click();
-    await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
-
-    await page.getByTestId('view-toggle-projekte').click();
-    await page.getByTestId('project-create-button').click();
-    await page.getByTestId('project-number-input').fill(number);
-    await page.getByTestId('project-title-input').fill('Ohne Reload');
-    await page.getByTestId('project-customer-select').click();
-    await page.getByText(name).click();
-    await page.getByTestId('project-submit').click();
-    await expect(page.getByText(number)).toBeVisible();
-
-    const sameDocument = await page.evaluate(
-      () => (window as unknown as { __sameDocument?: boolean }).__sameDocument,
-    );
-    expect(sameDocument).toBe(true);
-  });
-
-  // ---------------------------------------------------------------
-  // AC-524, AC-525: the customer list searches and sorts.
-  // ---------------------------------------------------------------
-  test('AC-524, AC-525: search narrows the customer list; a header click reverses it', async ({
-    page,
-  }) => {
-    await page.getByTestId('view-toggle-kunden').click();
-    const rows = page.getByTestId('customer-table').locator('tbody tr');
-    await expect(rows.first()).toBeVisible();
-    const firstBySortedName = await rows.first().locator('td').first().innerText();
-    expect(await rows.count()).toBeGreaterThan(1);
-
-    await page.getByTestId('customer-sort-name').click();
-    await expect(rows.first().locator('td').first()).not.toHaveText(firstBySortedName);
-
-    await page.getByTestId('customer-search').fill(testCustomerName.toLowerCase());
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText(testCustomerName);
-    await page.getByTestId('customer-search').fill('');
-  });
-
-  // ---------------------------------------------------------------
-  // AC-535, AC-530: a customer without archived projects is confirmed by
-  // name and removed. Net-zero: the customer exists only for this test.
-  // ---------------------------------------------------------------
-  test('AC-535, AC-530: delete a customer without archived projects', async ({ page }) => {
-    const name = `E2E Zum Loeschen ${Date.now()}`;
-    await page.getByTestId('view-toggle-kunden').click();
-    await page.getByTestId('customer-create-button').click();
-    await page.getByTestId('customer-name-input').fill(name);
-    await page.getByTestId('customer-submit').click();
-    const row = page.getByRole('row', { name: new RegExp(name) });
-    await expect(row).toBeVisible();
-
-    await row.getByRole('button', { name: STRINGS.ui.delete }).click();
-    await expect(page.getByTestId('confirm-dialog')).toContainText(name);
-    await page.getByTestId('confirm-ok').click();
-    await expect(row).toHaveCount(0);
+    expect(await stored()).toEqual([expect.objectContaining({ ...entered, address: null })]);
   });
 
   // ---------------------------------------------------------------
@@ -607,54 +510,6 @@ test.describe('Management flows', () => {
           )
           .toBe(true);
       }
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // The customer create form, on customers created here; the API is the
-  // oracle for what is stored.
-  // ---------------------------------------------------------------
-  test('walks the customer create form ACs', async ({ page }) => {
-    const stamp = Date.now() % 1_000_000_000;
-    const token = `Qx${stamp}`;
-    const alpha = await apiPost<ApiCustomer>(page, '/api/customers', {
-      name: `Kunde ${token} Alpha`,
-      address: { street: 'Domplatz 1', zip: '50667', city: 'Köln' },
-    });
-    await apiPost(page, '/api/customers', { name: `Kunde ${token} Beta` });
-    // A near miss the list must leave out.
-    await apiPost(page, '/api/customers', { name: `Kunde Qy${stamp} Gamma` });
-
-    const nameInput = page.getByTestId('customer-name-input');
-    const dropdown = page.getByTestId('customer-match-dropdown');
-    const listed = dropdown.locator('[data-testid^="customer-match-"]');
-    const submit = page.getByTestId('customer-submit');
-
-    await page.getByTestId('view-toggle-kunden').click();
-    await expect(page.getByTestId('customer-table')).toBeVisible();
-
-    await test.step('AC-527 the create form lists the customers whose name contains the typed text, in any case', async () => {
-      const typed = `qX${stamp}`;
-      const expected = (await allCustomers(page)).filter((c) =>
-        c.name.toLowerCase().includes(typed.toLowerCase()),
-      );
-      expect(expected.length, 'customers matching the text').toBeGreaterThan(0);
-      await page.getByTestId('customer-create-button').click();
-      await nameInput.fill(typed);
-      await expect(listed).toHaveCount(expected.length);
-      for (const c of expected)
-        await expect(dropdown.getByTestId(`customer-match-${c.id}`)).toBeVisible();
-    });
-
-    await test.step("AC-528 picking a listed customer closes the create form and opens that customer's edit form", async () => {
-      await dropdown.getByTestId(`customer-match-${alpha.id}`).click();
-      await expect(submit).toHaveCount(0);
-      await expect(page.getByTestId('customer-save')).toBeVisible();
-      await expect(nameInput).toHaveValue(alpha.name);
-      await expect(page.getByTestId('customer-street-input')).toHaveValue(alpha.address!.street);
-      await expect(page.getByTestId('customer-city-input')).toHaveValue(alpha.address!.city);
-      await page.keyboard.press('Escape');
-      await expect(page.getByTestId('customer-save')).toHaveCount(0);
     });
   });
 });

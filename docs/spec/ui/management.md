@@ -21,7 +21,7 @@ A form with:
 
 - **Number** — free text, with its free / taken verdict ([AC-815](../verification.md#1512-projects)).
 - **Title**.
-- **Customer** — one of the existing customers.
+- **Customer** — one of the existing customers ([AC-870](../verification.md#1511-customer-management)).
 - **Baustelle** — the toggle `Identisch mit Kundenadresse` over street, zip and city ([AC-483](../verification.md#1512-projects), [AC-484](../verification.md#1512-projects), [AC-485](../verification.md#1512-projects), [AC-816](../verification.md#1512-projects)).
 
 Behavior: [AC-475](../verification.md#1512-projects), [AC-476](../verification.md#1512-projects), [AC-762](../verification.md#1517-data-integrity).
@@ -35,7 +35,7 @@ A table of customers. Behavior: [verification.md §15.11](../verification.md#151
 ### 8.9.1 List
 
 - **Columns** — name, phone, email, city; an action for a caller who may delete.
-- **Order** — by name. Every column sorts ([AC-525](../verification.md#1511-customer-management)), empty values last; name, email and city in German alphabetical order.
+- **Order** — by name. Every column sorts ([AC-869](../verification.md#1511-customer-management)), empty values last; name, email and city in German alphabetical order. A failed load shows its error ([AC-872](../verification.md#1511-customer-management)).
 - **Toolbar** — `Erstellen` (§8.9.2), search ([AC-524](../verification.md#1511-customer-management)).
 - **Row** — opens the edit form (§8.9.3, [AC-526](../verification.md#1511-customer-management)). `Löschen` per §8.9.5.
 
@@ -46,17 +46,17 @@ A form with:
 - **Name** — no save is offered while it is blank; with the list of existing customers matching it ([AC-527](../verification.md#1511-customer-management), [AC-528](../verification.md#1511-customer-management)).
 - **Street, zip, city**.
 - **Phone, email**.
-- **USt-IdNr., notes** ([AC-522](../verification.md#1511-customer-management)).
+- **USt-IdNr., notes**.
 
-Fields: [data-model.md §5.6](../data-model.md#56-customer-entity). Behavior: [AC-762](../verification.md#1517-data-integrity), [AC-518](../verification.md#1511-customer-management), [AC-539](../verification.md#1511-customer-management), [AC-520](../verification.md#1511-customer-management), [AC-537](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-865](../verification.md#1511-customer-management).
+Fields: [data-model.md §5.6](../data-model.md#56-customer-entity). Behavior: [AC-762](../verification.md#1517-data-integrity), [AC-867](../verification.md#1511-customer-management), [AC-539](../verification.md#1511-customer-management), [AC-520](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-865](../verification.md#1511-customer-management).
 
 ### 8.9.3 Edit Customer
 
-The same fields with the customer's values, reached from a row or the Project Detail Page. Without `customer:write` every field is read-only and no save is offered. Behavior: [AC-519](../verification.md#1511-customer-management), [AC-520](../verification.md#1511-customer-management), [AC-537](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-543](../verification.md#1530-invoices), [AC-688](../verification.md#1530-invoices).
+The same fields with the customer's values, reached from a row or the Project Detail Page. Without `customer:write` every field is read-only and no save is offered. Behavior: [AC-868](../verification.md#1511-customer-management), [AC-520](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-543](../verification.md#1530-invoices), [AC-688](../verification.md#1530-invoices).
 
 ### 8.9.5 Delete Customer
 
-`Löschen` on a row, for a caller who may delete. A confirmation names the customer and warns about its archived projects ([AC-534](../verification.md#1511-customer-management), [AC-535](../verification.md#1511-customer-management), [AC-533](../verification.md#1511-customer-management)). Behavior: [AC-530](../verification.md#1511-customer-management), [AC-531](../verification.md#1511-customer-management), [AC-99](../verification.md#1517-data-integrity), [AC-92](../verification.md#1511-customer-management), [AC-532](../verification.md#1511-customer-management).
+`Löschen` on a row, for a caller who may delete. A confirmation names the customer and warns about its archived projects ([AC-534](../verification.md#1511-customer-management), [AC-871](../verification.md#1511-customer-management), [AC-533](../verification.md#1511-customer-management)). Behavior: [AC-530](../verification.md#1511-customer-management), [AC-531](../verification.md#1511-customer-management), [AC-99](../verification.md#1517-data-integrity), [AC-92](../verification.md#1511-customer-management), [AC-532](../verification.md#1511-customer-management).
 
 ---
 

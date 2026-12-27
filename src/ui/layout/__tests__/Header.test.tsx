@@ -1,19 +1,16 @@
 /**
- * Header — the views it offers each role (AC-75) and the email intake entry
- * (AC-734). `src/config/__tests__/routes.test.ts` checks the route table
- * against ui/index.md §8.7.1; this file checks that the Header shows it.
+ * Header — the views it offers each role (AC-75).
+ * `src/config/__tests__/routes.test.ts` checks the route table against
+ * ui/index.md §8.7.1; this file checks that the Header shows it. The email
+ * intake entry is in `src/ui/__tests__/offeredControls.test.tsx` (AC-852).
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import { fireEvent } from '@testing-library/react';
+import { it, expect, beforeEach, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { AuthUser } from '@/api/client';
 
-// The extraction status is server state (AC-734); each test sets the answer.
 vi.mock('@/state/extractionActions', () => ({
-  fetchExtractionConfigured: vi.fn(),
+  fetchExtractionConfigured: async () => true,
 }));
-const { fetchExtractionConfigured } = await import('@/state/extractionActions');
-const mockFetchExtractionConfigured = vi.mocked(fetchExtractionConfigured);
 
 const { useAuthStore } = await import('@/state/authStore');
 const { Header } = await import('@/ui/layout/Header');
@@ -57,8 +54,6 @@ const MATRIX: Record<string, readonly string[]> = {
 const ROLES_WITH_ADMIN_MENU = new Set(['owner', 'office']);
 
 beforeEach(() => {
-  mockFetchExtractionConfigured.mockReset();
-  mockFetchExtractionConfigured.mockResolvedValue(true);
   useAuthStore.setState({
     authUser: null,
     authError: null,
@@ -82,23 +77,3 @@ it.each(Object.entries(MATRIX))(
     expect(offered).toEqual(views);
   },
 );
-
-describe('Header — email intake entry (AC-734)', () => {
-  it('AC-734: shows the email intake entry to a customer:write holder while extraction is configured', async () => {
-    setAuthUser(['office']);
-    render(<Header />);
-
-    expect(await screen.findByTestId('extract-button')).toBeInTheDocument();
-  });
-
-  it('AC-734: shows no email intake entry while extraction is not configured', async () => {
-    mockFetchExtractionConfigured.mockResolvedValue(false);
-    setAuthUser(['office']);
-    render(<Header />);
-
-    await waitFor(() => expect(mockFetchExtractionConfigured).toHaveBeenCalled());
-    // Let the resolved status commit before asserting the absence.
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByTestId('extract-button')).not.toBeInTheDocument();
-  });
-});

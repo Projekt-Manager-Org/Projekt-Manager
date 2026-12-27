@@ -19,7 +19,7 @@ export async function extractFromEmail(text: string) {
   return result;
 }
 
-/** Whether the server can extract (AC-734). Any failure reads as "not
+/** Whether the server can extract. Any failure reads as "not
  * configured": hiding the entry beats offering one that cannot work. */
 export async function fetchExtractionConfigured(): Promise<boolean> {
   const result = await extractApi.status();

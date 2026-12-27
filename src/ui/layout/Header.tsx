@@ -91,7 +91,7 @@ export function Header() {
   // the guard in `App.tsx` consults the same table. Extractor visibility
   // is an action affordance (not a nav concern), so it stays permission-
   // driven via `usePermission`, and shown only while the server can
-  // extract (AC-734).
+  // extract.
   const visibleRoutes = authUser ? visibleRoutesForUser(authUser) : [];
   const canExtract = useExtractionConfigured(usePermission('customer:write'));
 

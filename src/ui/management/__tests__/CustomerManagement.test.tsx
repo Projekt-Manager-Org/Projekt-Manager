@@ -1,22 +1,13 @@
 /**
- * Component tests for CustomerManagement covering the new behavior
- * introduced with the idempotent create / autocomplete work:
+ * The customer view: list, create form, edit form and delete.
  *
- *   - UUID is stable across re-renders of the same form instance.
- *   - UUID is regenerated across open→close→open cycles.
- *   - Name autocomplete debounces and dedupes rapid keystrokes.
- *   - Clicking a dropdown match closes the create form and opens the
- *     edit form for that customer.
- *   - IDEMPOTENCY_CONFLICT closes the form and surfaces the message (AC-762).
- *
- * The API client is stubbed at module boundary; the real stores run
- * so their observable behavior (`createCustomer` returning an outcome,
- * `searchCustomers` delegating to the API) is exercised end-to-end
- * within the component tree.
+ * The API client is replaced by a small server that keeps its customers in
+ * `stored`; the real stores run. What the server itself does with a request
+ * is tested in src/server/__tests__/customers.test.ts.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult } from '@/api/client';
 import type { Customer } from '@/domain/types';
@@ -25,10 +16,12 @@ import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 type CustomerCreateResult = ApiResult<Customer>;
 type CustomerListResult = ApiResult<{ customers: Customer[]; total: number }>;
+type ListParams = { search?: string; sortBy?: string; sortDir?: string };
 
-const customerCreateMock = vi.fn<() => Promise<CustomerCreateResult>>();
-const customerListMock = vi.fn<() => Promise<CustomerListResult>>();
-const customerGetMock = vi.fn<() => Promise<ApiResult<Customer>>>();
+const customerCreateMock = vi.fn<(body?: unknown) => Promise<CustomerCreateResult>>();
+const customerListMock = vi.fn<(params?: ListParams) => Promise<CustomerListResult>>();
+const customerGetMock = vi.fn<(id?: string) => Promise<ApiResult<Customer>>>();
+const customerDeleteMock = vi.fn<(id?: string) => Promise<ApiResult<null>>>();
 
 vi.mock('@/api/client', () => ({
   customerApi: {
@@ -38,7 +31,8 @@ vi.mock('@/api/client', () => ({
       customerCreateMock(...(args as Parameters<typeof customerCreateMock>)),
     get: (...args: unknown[]) => customerGetMock(...(args as Parameters<typeof customerGetMock>)),
     update: vi.fn(),
-    delete: vi.fn(),
+    delete: (...args: unknown[]) =>
+      customerDeleteMock(...(args as Parameters<typeof customerDeleteMock>)),
   },
   projectApi: {
     list: vi.fn(),
@@ -55,6 +49,7 @@ vi.mock('@/api/client', () => ({
     logout: vi.fn(),
   },
   userApi: { list: vi.fn() },
+  storageUsageApi: { getGlobal: vi.fn(async () => failed('')) },
 }));
 
 const { CustomerManagement } = await import('@/ui/management/CustomerManagement');
@@ -80,12 +75,66 @@ function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
 }
 
+function failed(message: string): ApiResult<never> {
+  return {
+    ok: false,
+    error: { code: 'SERVER_ERROR', message },
+    category: 'server_error',
+    sessionExpired: false,
+  };
+}
+
+/** No value occurs twice, so none can stand in for another. */
+const ADA: Customer = {
+  id: 'c-1',
+  name: 'Ada',
+  phone: '0221-1111',
+  email: 'ada@example.de',
+  address: { street: 'Hauptstr. 1', zip: '50667', city: 'Köln' },
+  ustId: 'DE123456789',
+  notes: 'Kontakt über Empfehlung',
+  version: 3,
+  createdAt: '2026-03-30T00:00:00Z',
+  updatedAt: '2026-03-30T00:00:00Z',
+  createdBy: null,
+  updatedBy: null,
+};
+const BERTA: Customer = {
+  ...ADA,
+  id: 'c-2',
+  name: 'Berta',
+  phone: '0221-2222',
+  email: 'berta@example.de',
+};
+
+let stored: Customer[];
+
 beforeEach(() => {
-  customerCreateMock.mockReset();
-  customerListMock.mockReset();
-  customerListMock.mockResolvedValue(emptyList());
+  stored = [ADA, BERTA];
+  customerListMock.mockReset().mockImplementation(async (params) => {
+    const customers = stored.filter((c) =>
+      c.name.toLowerCase().includes(params?.search?.toLowerCase() ?? ''),
+    );
+    return ok({ customers, total: customers.length });
+  });
+  customerCreateMock.mockReset().mockImplementation(async (body) => {
+    const created = { ...ADA, ...(body as Partial<Customer>), version: 1 };
+    stored = [...stored, created];
+    return ok(created);
+  });
+  vi.mocked(customerApi.update)
+    .mockReset()
+    .mockImplementation(async (id, version, body) => {
+      stored = stored.map((c) =>
+        c.id === id ? ({ ...c, ...body, version: version + 1 } as Customer) : c,
+      );
+      return ok(stored.find((c) => c.id === id)!);
+    });
+  customerDeleteMock.mockReset().mockImplementation(async (id) => {
+    stored = stored.filter((c) => c.id !== id);
+    return ok(null);
+  });
   customerGetMock.mockReset();
-  vi.mocked(customerApi.update).mockReset();
   useAuthStore.setState({
     authUser: {
       id: 'u-1',
@@ -110,132 +159,251 @@ beforeEach(() => {
   });
 });
 
-describe('CustomerManagement — create form UUID lifecycle', () => {
-  it('keeps the same id across re-renders and retries of one form instance', async () => {
-    customerCreateMock
-      .mockResolvedValueOnce({
-        ok: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Fehler' },
-        category: 'validation',
-        sessionExpired: false,
-      })
-      .mockResolvedValueOnce(ok({ id: 'srv-1', name: 'Ada' } as Customer));
+/** The text of every list row, cell by cell. */
+const rows = () =>
+  within(screen.getByTestId('customer-table'))
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) =>
+      within(row)
+        .getAllByRole('cell')
+        .slice(0, 4)
+        .map((cell) => cell.textContent),
+    );
 
-    const { rerender } = render(<CustomerManagement />);
+async function openCreate(): Promise<void> {
+  render(<CustomerManagement />);
+  await userEvent.click(screen.getByTestId('customer-create-button'));
+}
 
-    await userEvent.click(screen.getByTestId('customer-create-button'));
-    const nameInput = screen.getByTestId('customer-name-input');
-    await userEvent.type(nameInput, 'Ada');
+async function openEdit(name: string): Promise<void> {
+  render(<CustomerManagement />);
+  await userEvent.click(await screen.findByText(name));
+}
 
-    const submit = screen.getByTestId('customer-submit');
+const field = {
+  name: () => screen.getByTestId('customer-name-input'),
+  phone: () => screen.getByLabelText(STRINGS.ui.phone),
+  email: () => screen.getByLabelText(STRINGS.ui.email),
+  street: () => screen.getByTestId('customer-street-input'),
+  zip: () => screen.getByTestId('customer-zip-input'),
+  city: () => screen.getByTestId('customer-city-input'),
+  ustId: () => screen.getByTestId('customer-ustid-input'),
+  notes: () => screen.getByTestId('customer-notes-input'),
+};
+type Field = keyof typeof field;
 
-    // First submission — validation error keeps the form open.
-    await userEvent.click(submit);
+async function enter(values: Partial<Record<Field, string>>): Promise<void> {
+  for (const [name, value] of Object.entries(values)) {
+    await userEvent.clear(field[name as Field]());
+    if (value) await userEvent.type(field[name as Field](), value);
+  }
+}
+
+const formShows = () =>
+  Object.fromEntries(
+    (Object.keys(field) as Field[]).map((name) => [
+      name,
+      (field[name]() as HTMLInputElement).value,
+    ]),
+  );
+
+describe('AC-867: the create form', () => {
+  const ENTERED = {
+    name: 'Neu',
+    phone: '0170-3333',
+    email: 'neu@example.de',
+    street: 'Ring 7',
+    zip: '51103',
+    city: 'Bonn',
+    ustId: 'DE999888777',
+    notes: 'Hinterhof',
+  };
+
+  it('sends every value entered', async () => {
+    await openCreate();
+    await enter(ENTERED);
+    await userEvent.click(screen.getByTestId('customer-submit'));
+
     await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
-
-    // Force an external re-render between attempts. If the implementation
-    // regresses and pulls the UUID into a render-time expression instead
-    // of a stable state slot, the second submit would carry a different
-    // id — this assertion would catch that. (`useState(crypto.randomUUID())`
-    // would also survive this check because its initializer runs once, so
-    // the test intentionally exercises both mechanisms as equivalent.)
-    rerender(<CustomerManagement />);
-
-    await userEvent.click(submit);
-    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(2));
-
-    const calls = customerCreateMock.mock.calls as unknown as Array<[{ id: string }]>;
-    const firstId = calls[0][0].id;
-    const secondId = calls[1][0].id;
-    expect(firstId).toBeTruthy();
-    expect(firstId).toBe(secondId);
+    const { street, zip, city, ...rest } = ENTERED;
+    expect(customerCreateMock).toHaveBeenCalledWith({
+      ...rest,
+      address: { street, zip, city },
+      id: expect.any(String),
+    });
   });
 
-  it('regenerates the id across open → close → open cycles', async () => {
-    customerCreateMock.mockResolvedValue(ok({ id: 'srv-1', name: 'Ada' } as Customer));
-
-    render(<CustomerManagement />);
-
-    // First cycle.
-    await userEvent.click(screen.getByTestId('customer-create-button'));
-    await userEvent.type(screen.getByTestId('customer-name-input'), 'Ada');
+  // An address part of only whitespace counts as empty (data-model.md §5.6).
+  it('sends what is not entered as empty', async () => {
+    await openCreate();
+    await enter({ name: 'Neu', street: '   ' });
     await userEvent.click(screen.getByTestId('customer-submit'));
+
     await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
-
-    // Second cycle — fresh open.
-    await userEvent.click(screen.getByTestId('customer-create-button'));
-    await userEvent.type(screen.getByTestId('customer-name-input'), 'Bert');
-    await userEvent.click(screen.getByTestId('customer-submit'));
-    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(2));
-
-    const calls = customerCreateMock.mock.calls as unknown as Array<[{ id: string }]>;
-    const firstId = calls[0][0].id;
-    const secondId = calls[1][0].id;
-    expect(firstId).not.toBe(secondId);
+    expect(customerCreateMock).toHaveBeenCalledWith({
+      id: expect.any(String),
+      name: 'Neu',
+      phone: null,
+      email: null,
+      address: null,
+      ustId: null,
+      notes: null,
+    });
   });
 });
 
-describe('CustomerManagement — name autocomplete', () => {
-  it('debounces rapid keystrokes into a single API call', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      render(<CustomerManagement />);
+it('AC-811: a retried create sends the same id, the next form a new one', async () => {
+  customerCreateMock.mockResolvedValueOnce(failed('Netzwerkfehler'));
+  await openCreate();
+  await enter({ name: 'Neu' });
+  await userEvent.click(screen.getByTestId('customer-submit'));
+  await screen.findByText('Netzwerkfehler');
+  await userEvent.click(screen.getByTestId('customer-submit'));
+  await waitFor(() => expect(screen.queryByTestId('customer-submit')).not.toBeInTheDocument());
 
-      // Initial fetchCustomers on mount — one call with undefined search.
-      await waitFor(() => expect(customerListMock).toHaveBeenCalled());
-      customerListMock.mockClear();
-      customerListMock.mockResolvedValue(
-        ok({ customers: [{ id: 'c-1', name: 'Ada' } as Customer], total: 1 }),
-      );
+  await userEvent.click(screen.getByTestId('customer-create-button'));
+  await enter({ name: 'Anders' });
+  await userEvent.click(screen.getByTestId('customer-submit'));
 
-      // We need to drive the form via the real UI, but with fake timers
-      // userEvent deadlocks on waitForNextUpdate. Fall back to fireEvent.
-      fireEvent.click(screen.getByTestId('customer-create-button'));
-      const nameInput = screen.getByTestId('customer-name-input');
-      fireEvent.change(nameInput, { target: { value: 'A' } });
-      fireEvent.change(nameInput, { target: { value: 'Ad' } });
-      fireEvent.change(nameInput, { target: { value: 'Ada' } });
+  await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(3));
+  const [first, retry, next] = customerCreateMock.mock.calls.map(
+    ([body]) => (body as { id: string }).id,
+  );
+  expect(retry).toBe(first);
+  expect(next).not.toBe(first);
+});
 
-      // Before the debounce window expires, no call.
-      expect(customerListMock).not.toHaveBeenCalled();
+describe('AC-539: the list after a create', () => {
+  async function createNeu(): Promise<void> {
+    await userEvent.click(screen.getByTestId('customer-create-button'));
+    await enter({ name: 'Neu' });
+    await userEvent.click(screen.getByTestId('customer-submit'));
+    await waitFor(() => expect(screen.queryByTestId('customer-submit')).not.toBeInTheDocument());
+  }
+  const names = () => rows().map(([name]) => name);
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(400);
-      });
+  it('shows the new customer', async () => {
+    render(<CustomerManagement />);
+    await createNeu();
 
-      // Exactly one call went out, for the final value.
-      expect(customerListMock).toHaveBeenCalledTimes(1);
-      expect(customerListMock).toHaveBeenCalledWith({ search: 'Ada' });
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(names()).toEqual(['Ada', 'Berta', 'Neu']);
   });
 
-  it('clicking a match closes create and opens edit for that customer', async () => {
-    customerListMock.mockResolvedValue(
-      ok({
-        customers: [{ id: 'c-1', name: 'Ada Lovelace', phone: '123' } as Customer],
-        total: 1,
-      }),
-    );
-
+  it('keeps to the active search', async () => {
     render(<CustomerManagement />);
+    await userEvent.type(screen.getByTestId('customer-search'), 'Ada');
+    await waitFor(() => expect(names()).toEqual(['Ada']));
+    await createNeu();
 
-    await userEvent.click(screen.getByTestId('customer-create-button'));
-    await userEvent.type(screen.getByTestId('customer-name-input'), 'Ada');
+    expect(names()).toEqual(['Ada']);
+  });
+});
 
-    const match = await screen.findByTestId('customer-match-c-1');
-    await userEvent.click(match);
+describe('AC-868: the edit form', () => {
+  const { id, version, name, phone, email, address, ustId, notes } = ADA;
+  const VALUES = { name, phone, email, address, ustId, notes };
 
-    // Edit form: the save button is visible; the submit (create) button
-    // is not. The name input is prefilled with the match's name.
-    await waitFor(() => {
-      expect(screen.queryByTestId('customer-submit')).not.toBeInTheDocument();
-      expect(screen.getByTestId('customer-save')).toBeInTheDocument();
-    });
-    expect((screen.getByTestId('customer-name-input') as HTMLInputElement).value).toBe(
-      'Ada Lovelace',
-    );
+  it('opens with every stored value', async () => {
+    await openEdit('Ada');
+
+    expect(formShows()).toEqual({ name, phone, email, ...address, ustId, notes });
+  });
+
+  it.each<[string, Partial<Record<Field, string>>, Partial<Customer>]>([
+    ['nothing changed', {}, {}],
+    ['a new name', { name: 'Ada Neu' }, { name: 'Ada Neu' }],
+    ['a new phone', { phone: '0170-3' }, { phone: '0170-3' }],
+    ['a new email', { email: 'neu@x.de' }, { email: 'neu@x.de' }],
+    [
+      'a new address',
+      { street: 'Ring 7', zip: '51103', city: 'Bonn' },
+      { address: { street: 'Ring 7', zip: '51103', city: 'Bonn' } },
+    ],
+    ['a new USt-IdNr.', { ustId: 'DE1' }, { ustId: 'DE1' }],
+    ['new notes', { notes: 'Zahlt spät' }, { notes: 'Zahlt spät' }],
+    ['an emptied phone', { phone: '' }, { phone: null }],
+    ['an emptied email', { email: '' }, { email: null }],
+    ['an emptied address', { street: '', zip: '', city: '' }, { address: null }],
+    ['an emptied USt-IdNr.', { ustId: '' }, { ustId: null }],
+    ['emptied notes', { notes: '' }, { notes: null }],
+  ])('sends %s and every other value', async (_, entered, change) => {
+    await openEdit('Ada');
+    await enter(entered);
+    await userEvent.click(screen.getByTestId('customer-save'));
+
+    await waitFor(() => expect(customerApi.update).toHaveBeenCalledTimes(1));
+    expect(customerApi.update).toHaveBeenCalledWith(id, version, { ...VALUES, ...change });
+  });
+
+  it('closes after the save, and the list shows the new values', async () => {
+    await openEdit('Ada');
+    await enter({ name: 'Ada Neu', phone: '0170-3', city: 'Bonn' });
+    await userEvent.click(screen.getByTestId('customer-save'));
+
+    await waitFor(() => expect(screen.queryByTestId('customer-save')).not.toBeInTheDocument());
+    expect(rows()[0]).toEqual(['Ada Neu', '0170-3', 'ada@example.de', 'Bonn']);
+  });
+});
+
+describe('AC-521: a partial address is named and not sent', () => {
+  it('in the create form', async () => {
+    await openCreate();
+    await enter({ name: 'Neu', city: 'Köln' });
+    await userEvent.click(screen.getByTestId('customer-submit'));
+
+    expect(await screen.findByText(STRINGS.customers.addressPartial)).toBeInTheDocument();
+    expect(customerCreateMock).not.toHaveBeenCalled();
+  });
+
+  it('in the edit form', async () => {
+    await openEdit('Ada');
+    await enter({ zip: '' });
+    await userEvent.click(screen.getByTestId('customer-save'));
+
+    expect(await screen.findByText(STRINGS.customers.addressPartial)).toBeInTheDocument();
+    expect(customerApi.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('the matches in the create form', () => {
+  const offered = () =>
+    [...screen.getByTestId('customer-match-dropdown').children].map((option) => option.textContent);
+
+  beforeEach(() => {
+    stored = [ADA, { ...BERTA, name: 'Adalbert' }, { ...BERTA, id: 'c-3', name: 'Chris' }];
+  });
+
+  it('AC-527: are the customers whose name contains the text, in any case', async () => {
+    await openCreate();
+    await userEvent.type(field.name(), 'aDA');
+
+    await screen.findByTestId('customer-match-dropdown');
+    expect(offered()).toEqual(['Ada — 0221-1111', 'Adalbert — 0221-2222']);
+  });
+
+  it('AC-527: are not replaced by a late answer for an earlier text', async () => {
+    await openCreate();
+    const late = deferred<CustomerListResult>();
+    customerListMock.mockImplementationOnce(() => late.promise);
+    await userEvent.type(field.name(), 'Ada');
+    await waitFor(() => expect(customerListMock).toHaveBeenLastCalledWith({ search: 'Ada' }));
+    await enter({ name: 'Chris' });
+    await screen.findByTestId('customer-match-dropdown');
+
+    await act(async () => late.resolve(ok({ customers: [ADA], total: 1 })));
+
+    expect(offered()).toEqual(['Chris — 0221-2222']);
+  });
+
+  it("AC-528: picking one closes the form and opens that customer's edit form", async () => {
+    await openCreate();
+    await userEvent.type(field.name(), 'Ada');
+    await userEvent.click(await screen.findByTestId('customer-match-c-2'));
+
+    expect(screen.queryByTestId('customer-submit')).not.toBeInTheDocument();
+    expect(screen.getByTestId('customer-save')).toBeInTheDocument();
+    expect(field.name()).toHaveValue('Adalbert');
   });
 });
 
@@ -307,8 +475,8 @@ describe('AC-865: CustomerManagement — a second customer of the same name', ()
     expect(screen.getByTestId('customer-submit')).toBeEnabled();
   });
 
-  it('does not ask for a name that only contains a stored one', async () => {
-    await submit(`${STORED} Süd`);
+  it('does not ask for a name that is only part of a stored one', async () => {
+    await submit('Müller');
 
     await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
     expect(useConfirmStore.getState().isOpen).toBe(false);
@@ -382,128 +550,121 @@ describe('AC-757: CustomerManagement — a dialog is locked while its save is in
   });
 });
 
-describe('AC-524: CustomerManagement — list search', () => {
-  it('debounces typing in the toolbar search and refetches with the search param', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      render(<CustomerManagement />);
+describe('the customer list', () => {
+  it('AC-524: shows only the customers the search text matches', async () => {
+    render(<CustomerManagement />);
+    await screen.findByText('Ada');
 
-      // Mount fetch goes out with the default sort baseline.
-      await waitFor(() => expect(customerListMock).toHaveBeenCalled());
-      customerListMock.mockClear();
-      customerListMock.mockResolvedValue(ok({ customers: [], total: 0 }));
+    // A trailing space is no part of the search.
+    await userEvent.type(screen.getByTestId('customer-search'), 'bert ');
 
-      const searchInput = screen.getByTestId('customer-search');
-      fireEvent.change(searchInput, { target: { value: 'M' } });
-      fireEvent.change(searchInput, { target: { value: 'Mu' } });
-      fireEvent.change(searchInput, { target: { value: 'Mue' } });
+    await waitFor(() => expect(rows().map(([name]) => name)).toEqual(['Berta']));
+  });
 
-      // No fetch before the debounce window expires.
-      expect(customerListMock).not.toHaveBeenCalled();
+  it('AC-524: a late answer for an earlier text does not replace the list', async () => {
+    render(<CustomerManagement />);
+    await screen.findByText('Ada');
+    const late = deferred<CustomerListResult>();
+    customerListMock.mockImplementationOnce(() => late.promise);
+    const calls = customerListMock.mock.calls.length;
+    await userEvent.type(screen.getByTestId('customer-search'), 'Ad');
+    await waitFor(() => expect(customerListMock).toHaveBeenCalledTimes(calls + 1));
+    await userEvent.clear(screen.getByTestId('customer-search'));
+    await userEvent.type(screen.getByTestId('customer-search'), 'Berta');
+    await waitFor(() => expect(rows().map(([name]) => name)).toEqual(['Berta']));
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(400);
-      });
+    await act(async () => late.resolve(ok({ customers: [ADA], total: 1 })));
 
-      // One coalesced call carrying the final value plus the active sort.
-      expect(customerListMock).toHaveBeenCalledTimes(1);
-      expect(customerListMock).toHaveBeenCalledWith({
-        search: 'Mue',
-        sortBy: 'name',
-        sortDir: 'asc',
-      });
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(rows().map(([name]) => name)).toEqual(['Berta']);
+  });
+
+  it.each([
+    [STRINGS.ui.name, 'name', 'city'],
+    [STRINGS.ui.phone, 'phone', 'name'],
+    [STRINGS.ui.email, 'email', 'name'],
+    [STRINGS.ui.city, 'city', 'name'],
+  ] as const)('AC-869: a click on %s sorts by that column', async (header, sortBy, before) => {
+    useCustomerStore.setState({ sortBy: before });
+    render(<CustomerManagement />);
+    await screen.findByText('Ada');
+    customerListMock.mockResolvedValue(ok({ customers: [BERTA, ADA], total: 2 }));
+
+    const cell = screen.getByRole('columnheader', { name: new RegExp(header) });
+    await userEvent.click(within(cell).getByRole('button'));
+
+    await waitFor(() => expect(rows().map(([name]) => name)).toEqual(['Berta', 'Ada']));
+    expect(customerListMock).toHaveBeenLastCalledWith({ sortBy, sortDir: 'asc' });
+  });
+
+  it("AC-526: a click on a row opens that customer's edit form", async () => {
+    await openEdit('Berta');
+
+    expect(screen.getByTestId('customer-save')).toBeInTheDocument();
+    expect(field.name()).toHaveValue('Berta');
+  });
+
+  it('AC-872: a failed load shows the error, not an empty list', async () => {
+    customerListMock.mockResolvedValue(failed('Laden fehlgeschlagen'));
+    render(<CustomerManagement />);
+
+    expect(await screen.findByText('Laden fehlgeschlagen')).toBeInTheDocument();
+    expect(screen.queryByText(STRINGS.ui.noResults)).not.toBeInTheDocument();
   });
 });
 
-describe('AC-525: CustomerManagement — sortable headers', () => {
-  it('clicking a header refetches with that column ascending', async () => {
-    render(<CustomerManagement />);
-
-    await waitFor(() => expect(customerListMock).toHaveBeenCalled());
-    customerListMock.mockClear();
-    customerListMock.mockResolvedValue(ok({ customers: [], total: 0 }));
-
-    await userEvent.click(screen.getByTestId('customer-sort-phone'));
-
-    await waitFor(() => expect(customerListMock).toHaveBeenCalledTimes(1));
-    expect(customerListMock).toHaveBeenCalledWith({ sortBy: 'phone', sortDir: 'asc' });
-  });
-
-  it('second click on the active header flips direction to descending', async () => {
-    render(<CustomerManagement />);
-
-    await waitFor(() => expect(customerListMock).toHaveBeenCalled());
-    customerListMock.mockClear();
-    customerListMock.mockResolvedValue(ok({ customers: [], total: 0 }));
-
-    // First click: switch to phone ASC.
-    await userEvent.click(screen.getByTestId('customer-sort-phone'));
-    await waitFor(() => expect(customerListMock).toHaveBeenCalledTimes(1));
-
-    // Second click on the same header: flip to DESC.
-    await userEvent.click(screen.getByTestId('customer-sort-phone'));
-    await waitFor(() => expect(customerListMock).toHaveBeenCalledTimes(2));
-    expect(customerListMock).toHaveBeenLastCalledWith({ sortBy: 'phone', sortDir: 'desc' });
-  });
-
-  it('clicking a different header resets direction to ascending', async () => {
-    render(<CustomerManagement />);
-
-    await waitFor(() => expect(customerListMock).toHaveBeenCalled());
-    customerListMock.mockClear();
-    customerListMock.mockResolvedValue(ok({ customers: [], total: 0 }));
-
-    // Activate phone DESC first.
-    await userEvent.click(screen.getByTestId('customer-sort-phone'));
-    await userEvent.click(screen.getByTestId('customer-sort-phone'));
-    await waitFor(() => expect(customerListMock).toHaveBeenCalledTimes(2));
-
-    // Now switch to email — must come back as ASC, not inherit DESC.
-    await userEvent.click(screen.getByTestId('customer-sort-email'));
-    await waitFor(() => expect(customerListMock).toHaveBeenCalledTimes(3));
-    expect(customerListMock).toHaveBeenLastCalledWith({ sortBy: 'email', sortDir: 'asc' });
-  });
-});
-
-describe('CustomerManagement — delete confirmation', () => {
-  const opensConfirmWith = async (archivedProjectCount: number) => {
-    customerListMock.mockResolvedValue(
-      ok({ customers: [{ id: 'c-1', name: 'Ada' } as Customer], total: 1 }),
+describe('deleting a customer', () => {
+  /** Clicks Löschen in Berta's row; the server knows `archivedProjectCount`. */
+  async function startDelete(archivedProjectCount = 0): Promise<string> {
+    customerGetMock.mockImplementation(async (id) =>
+      ok({ ...stored.find((c) => c.id === id)!, archivedProjectCount }),
     );
-    customerGetMock.mockResolvedValue(
-      ok({ id: 'c-1', name: 'Ada', archivedProjectCount } as Customer & {
-        archivedProjectCount: number;
-      }),
-    );
-
     render(<CustomerManagement />);
-    await userEvent.click(await screen.findByRole('button', { name: STRINGS.ui.delete }));
-
+    const row = (await screen.findByText('Berta')).closest('tr')!;
+    await userEvent.click(within(row).getByRole('button', { name: STRINGS.ui.delete }));
     await waitFor(() => expect(useConfirmStore.getState().isOpen).toBe(true));
-    const { message } = useConfirmStore.getState();
-    await act(async () => {
-      useConfirmStore.getState().resolve(false);
-    });
-    return message;
-  };
+    return useConfirmStore.getState().message;
+  }
+  const answer = (confirmed: boolean) =>
+    act(async () => useConfirmStore.getState().resolve(confirmed));
+
+  it('AC-871: the confirmation names the customer', async () => {
+    expect(await startDelete()).toBe('Berta wirklich löschen?');
+    await answer(false);
+  });
 
   it.each([
     [1, '1 archiviertes Projekt wird '],
     [2, '2 archivierte Projekte werden '],
-  ])(
-    'AC-534, #1497: names the customer and warns about its %d archived projects',
-    async (count, warning) => {
-      const message = await opensConfirmWith(count);
-      expect(message).toContain('Ada');
-      expect(message).toContain(warning);
-    },
-  );
+  ])('AC-534, AC-871: it also warns about %d archived projects', async (count, warning) => {
+    const message = await startDelete(count);
+    expect(message).toContain('Berta wirklich löschen?');
+    expect(message).toContain(warning);
+    await answer(false);
+  });
 
-  it('AC-535: without archived projects, names the customer', async () => {
-    expect(await opensConfirmWith(0)).toBe(STRINGS.ui.deleteConfirm('Ada'));
+  it('AC-530: once confirmed, removes that customer, and no edit form opens', async () => {
+    await startDelete();
+    await answer(true);
+
+    await waitFor(() => expect(rows().map(([name]) => name)).toEqual(['Ada']));
+    expect(stored).toEqual([ADA]);
+    expect(screen.queryByTestId('customer-save')).not.toBeInTheDocument();
+  });
+
+  it('AC-530: deletes nothing when declined', async () => {
+    await startDelete();
+    await answer(false);
+
+    expect(stored).toEqual([ADA, BERTA]);
+  });
+
+  it('AC-755: a refused delete shows the error and keeps the customer listed', async () => {
+    customerDeleteMock.mockResolvedValue(failed(STRINGS.customers.hasProjects));
+    await startDelete();
+    await answer(true);
+
+    expect(await screen.findByText(STRINGS.customers.hasProjects)).toBeInTheDocument();
+    expect(rows().map(([name]) => name)).toEqual(['Ada', 'Berta']);
   });
 });
 
@@ -526,107 +687,6 @@ describe('AC-533: CustomerManagement — archived-project count fails to load', 
     expect(await screen.findByText('Laden fehlgeschlagen')).toBeInTheDocument();
     expect(customerGetMock).toHaveBeenCalledTimes(1);
     expect(useConfirmStore.getState().isOpen).toBe(false);
-  });
-});
-
-describe('CustomerManagement — address group and optional fields', () => {
-  const STORED: Customer = {
-    id: 'c-1',
-    name: 'Ada',
-    phone: null,
-    email: null,
-    address: { street: 'Hauptstr. 1', zip: '50667', city: 'Köln' },
-    ustId: 'DE123456789',
-    notes: 'Kontakt über Empfehlung',
-    version: 3,
-    createdAt: '2026-03-30T00:00:00Z',
-    updatedAt: '2026-03-30T00:00:00Z',
-    createdBy: null,
-    updatedBy: null,
-  };
-
-  const openCreate = async () => {
-    render(<CustomerManagement />);
-    await userEvent.click(screen.getByTestId('customer-create-button'));
-    await userEvent.type(screen.getByTestId('customer-name-input'), 'Neu');
-  };
-
-  const openEdit = async () => {
-    customerListMock.mockResolvedValue(ok({ customers: [STORED], total: 1 }));
-    render(<CustomerManagement />);
-    await userEvent.click(await screen.findByText('Ada'));
-  };
-
-  it('AC-521: the create form names a partial address and sends nothing', async () => {
-    await openCreate();
-    await userEvent.type(screen.getByTestId('customer-city-input'), 'Köln');
-    await userEvent.click(screen.getByTestId('customer-submit'));
-
-    expect(await screen.findByText(STRINGS.customers.addressPartial)).toBeInTheDocument();
-    expect(customerCreateMock).not.toHaveBeenCalled();
-  });
-
-  it('AC-521: the edit form names a partial address and sends nothing', async () => {
-    await openEdit();
-    await userEvent.clear(screen.getByTestId('customer-zip-input'));
-    await userEvent.click(screen.getByTestId('customer-save'));
-
-    expect(await screen.findByText(STRINGS.customers.addressPartial)).toBeInTheDocument();
-    expect(customerApi.update).not.toHaveBeenCalled();
-  });
-
-  it('data-model.md §5.6: an address group of only whitespace stays no address', async () => {
-    customerCreateMock.mockResolvedValueOnce(ok({ id: 'srv-1', name: 'Neu' } as Customer));
-    await openCreate();
-    await userEvent.type(screen.getByTestId('customer-street-input'), '   ');
-    await userEvent.click(screen.getByTestId('customer-submit'));
-
-    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
-    expect(customerCreateMock).toHaveBeenCalledWith(expect.objectContaining({ address: null }));
-  });
-
-  it('AC-522: the create form sends USt-IdNr. and notes', async () => {
-    customerCreateMock.mockResolvedValueOnce(ok({ id: 'srv-1', name: 'Neu' } as Customer));
-    await openCreate();
-    await userEvent.type(screen.getByTestId('customer-ustid-input'), ' DE123456789 ');
-    await userEvent.type(screen.getByTestId('customer-notes-input'), 'Hinterhof');
-    await userEvent.click(screen.getByTestId('customer-submit'));
-
-    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
-    expect(customerCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({ ustId: 'DE123456789', notes: 'Hinterhof' }),
-    );
-  });
-
-  it('AC-522: the edit form shows USt-IdNr. and notes and saves them back unchanged', async () => {
-    vi.mocked(customerApi.update).mockResolvedValue(ok(STORED));
-    await openEdit();
-
-    expect(screen.getByTestId('customer-ustid-input')).toHaveValue('DE123456789');
-    expect(screen.getByTestId('customer-notes-input')).toHaveValue('Kontakt über Empfehlung');
-    await userEvent.click(screen.getByTestId('customer-save'));
-
-    await waitFor(() => expect(customerApi.update).toHaveBeenCalledTimes(1));
-    expect(customerApi.update).toHaveBeenCalledWith(
-      'c-1',
-      3,
-      expect.objectContaining({ ustId: 'DE123456789', notes: 'Kontakt über Empfehlung' }),
-    );
-  });
-
-  it('AC-519: an emptied USt-IdNr. or notes becomes empty', async () => {
-    vi.mocked(customerApi.update).mockResolvedValue(ok(STORED));
-    await openEdit();
-    await userEvent.clear(screen.getByTestId('customer-ustid-input'));
-    await userEvent.clear(screen.getByTestId('customer-notes-input'));
-    await userEvent.click(screen.getByTestId('customer-save'));
-
-    await waitFor(() => expect(customerApi.update).toHaveBeenCalledTimes(1));
-    expect(customerApi.update).toHaveBeenCalledWith(
-      'c-1',
-      3,
-      expect.objectContaining({ ustId: null, notes: null }),
-    );
   });
 });
 

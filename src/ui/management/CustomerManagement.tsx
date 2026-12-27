@@ -190,7 +190,7 @@ export function CustomerManagement() {
         </tbody>
       </table>
 
-      {!loading && customers.length === 0 && (
+      {!loading && !error && customers.length === 0 && (
         <div className={styles.noResults}>{STRINGS.ui.noResults}</div>
       )}
 

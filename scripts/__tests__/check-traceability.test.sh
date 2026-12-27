@@ -40,9 +40,9 @@ trap cleanup EXIT
 # A consistent fixture: every defined AC is covered by a test or listed
 # as an exception, and every reference resolves.
 #   AC-1 [crit]  — unit test
-#   AC-2 [vis]   — e2e spec
+#   AC-2 [crit]  — e2e spec
 #   AC-3 [infra] — exception: infra
-#   AC-4 [vis]   — exception: gap
+#   AC-4 [crit]  — exception: gap
 #   AC-5         — retired
 stage() {
   local d
@@ -53,9 +53,9 @@ stage() {
 # Verification
 
 - **AC-1** `[crit]`: The system persists a project.
-- **AC-2** `[vis]`: The board shows nine columns. See [AC-1](#x).
+- **AC-2** `[crit]`: The board shows nine columns. See [AC-1](#x).
 - **AC-3** `[infra]`: The image builds in CI.
-- **AC-4** `[vis]`: The card shows its age.
+- **AC-4** `[crit]`: The card shows its age.
 EOF
   cat >"$d/docs/testing/verification-exceptions.md" <<'EOF'
 | AC | Status | Verified by / missing |
@@ -209,11 +209,11 @@ covered "a template-literal name" "$T" 'it(`AC-6: keeps ${"a"} draft`, () => {})
 covered "a name in a .tsx test" src/__tests__/Draft.test.tsx "it('AC-6: keeps a draft', () => { render(<Draft />); });"
 not_covered "a demo recording" e2e/board/demo-01-intake.spec.ts "test('AC-6: keeps a draft', async () => {});"
 
-echo "Case: a [vis] AC is covered like any other"
+echo "Case: the retired [vis] marker"
 d="$(stage)"
 add_line "$d" "$SPEC" '- **AC-6** `[vis]`: The card shows its state.'
 add_line "$d" src/__tests__/card.test.tsx "it('AC-6: state', () => {});"
-assert_case 0 "a component test covers a [vis] AC" "$d"
+assert_case 1 "a [vis] AC is malformed" "$d" "malformed definition"
 
 d="$(stage)"
 printf "it('persists', () => {});\n" >"$d/src/__tests__/project.test.ts"
@@ -231,7 +231,7 @@ add_line "$d" src/__tests__/image.test.ts "it('AC-3: builds', () => {});"
 assert_case 1 "infra row for an AC a test now covers" "$d" "AC-3 is 'infra' but a test cites it"
 d="$(stage)"
 add_line "$d" src/__tests__/card.test.tsx "it('AC-4: age', () => {});"
-assert_case 1 "gap row for a [vis] AC a component test now covers" "$d" "AC-4 is 'gap' but a test cites it"
+assert_case 1 "gap row for an AC a component test now covers" "$d" "AC-4 is 'gap' but a test cites it"
 d="$(stage)"
 add_line "$d" "$SPEC" '- **AC-6** `[crit]`: Not tested yet.'
 add_line "$d" "$EXC" "| AC-6 | gap | needs a server test |"
@@ -278,9 +278,8 @@ fixture_baseline() {
   write_baseline "$1" <<'EOF'
 # fixture
 acs.cited-from-several-layers 0
-acs.crit 1
+acs.crit 3
 acs.infra 1
-acs.vis 2
 test-files.citing-no-reason 0
 EOF
 }
@@ -299,9 +298,8 @@ add_line "$d" src/ui/__tests__/Card.test.tsx "it('AC-6: opens', () => {});"
 add_line "$d" src/hooks/__tests__/useCard.test.ts "it('AC-6: opens', () => {});"
 write_baseline "$d" <<'EOF'
 acs.cited-from-several-layers 2
-acs.crit 2
+acs.crit 4
 acs.infra 1
-acs.vis 2
 test-files.citing-no-reason 1
 EOF
 assert_case 0 "ACs cited from two layers and a file without a reason counted; an issue is a reason" "$d"
@@ -319,8 +317,8 @@ assert_case 1 "a new AC states the rule" "$d" "regression test citing its issue,
 
 d="$(stage)"
 fixture_baseline "$d"
-sed -i 's/^acs.vis 2$/acs.vis 3/' "$d/$BASE"
-assert_case 1 "a count below the baseline" "$d" "acs.vis fell from 3 to 2"
+sed -i 's/^acs.crit 3$/acs.crit 4/' "$d/$BASE"
+assert_case 1 "a count below the baseline" "$d" "acs.crit fell from 4 to 3"
 assert_case 1 "a count below the baseline names --update" "$d" "Baseline: bash scripts/check-traceability.sh --update"
 
 d="$(stage)"
@@ -328,8 +326,8 @@ assert_case 1 "baseline missing" "$d" "$BASE: missing"
 
 d="$(stage)"
 fixture_baseline "$d"
-sed -i '/^acs.vis /d' "$d/$BASE"
-assert_case 1 "baseline lacks a count" "$d" "$BASE: no value for acs.vis"
+sed -i '/^acs.infra /d' "$d/$BASE"
+assert_case 1 "baseline lacks a count" "$d" "$BASE: no value for acs.infra"
 
 d="$(stage)"
 fixture_baseline "$d"
