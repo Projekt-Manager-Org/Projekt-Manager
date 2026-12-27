@@ -438,6 +438,7 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 | Concern                                                                | Where                                                                                                       |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Client re-encode, thumbnail, EXIF                                      | `src/domain/imagePipeline.ts`, parameters in `src/config/attachmentPipeline.ts`                             |
+| Files that never arrived, remembered in the browser (AC-875, AC-876)   | `src/state/unfinishedUploadStore.ts`                                                                        |
 | State machine `pending → ready ↔ hidden`, bulk fetch                   | `src/server/services/AttachmentService.ts`                                                                  |
 | DEK wrap / unwrap                                                      | `src/server/services/KeyEnvelopeService.ts`                                                                 |
 | Decrypt-on-fetch and push, one Service Worker                          | `src/sw/index.ts`                                                                                           |
