@@ -31,6 +31,7 @@ export function UserDetailPanel({ user, onClose }: Props) {
 
   const deactivateUser = useUserStore((s) => s.deactivateUser);
   const reactivateUser = useUserStore((s) => s.reactivateUser);
+  const fetchUserDetail = useUserStore((s) => s.fetchUserDetail);
   const deleteUser = useUserStore((s) => s.deleteUser);
   const updateUser = useUserStore((s) => s.updateUser);
   const resetUserPassword = useUserStore((s) => s.resetPassword);
@@ -102,7 +103,16 @@ export function UserDetailPanel({ user, onClose }: Props) {
   };
 
   const handleDelete = async () => {
-    const confirmed = await requestConfirm(STRINGS.ui.deleteConfirm(user.displayName));
+    // AC-874. No confirmation if the load fails: the plain question would hide
+    // the loss. The store holds the error.
+    const detail = await run(() => fetchUserDetail(user.id));
+    if (!detail) return;
+    const { assignedProjectCount } = detail;
+    const confirmed = await requestConfirm(
+      assignedProjectCount > 0
+        ? STRINGS.users.deleteWithAssignments(user.displayName, assignedProjectCount)
+        : STRINGS.ui.deleteConfirm(user.displayName),
+    );
     if (!confirmed) return;
     onClose();
     await deleteUser(user.id);

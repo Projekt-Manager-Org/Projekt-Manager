@@ -141,6 +141,7 @@ const ANSWERS: Record<string, unknown> = {
   '/api/customers': { customers: [CUSTOMER], total: 1 },
   '/api/customers/c-1': { ...CUSTOMER, archivedProjectCount: 0 },
   '/api/users': { users: USERS, total: USERS.length },
+  '/api/users/aktiv': { ...USERS[0], assignedProjectCount: 0 },
   '/api/workers': list([]),
   '/api/invoices': list(INVOICES),
   '/api/invoices/years': { years: [2026] },

@@ -29,7 +29,7 @@ import {
   countIssuedOrCancelledForUser,
   lockInvoicesReferencingUser,
 } from '../repositories/invoice-read.js';
-import { lockAssignmentsOfUser } from '../repositories/project-read.js';
+import { countAssignmentsOfUser, lockAssignmentsOfUser } from '../repositories/project-read.js';
 import { deleteSessionsByUserId } from '../repositories/session.js';
 import { deletePushSubscriptionsByUserId } from '../repositories/pushSubscription.js';
 import { hashPassword } from '../password.js';
@@ -69,7 +69,11 @@ export class UserService {
   async getUser(id: string) {
     const user = await findById(this.db, id);
     if (!user) throw notFound(STRINGS.entities.user);
-    return toUserResponse(user);
+    // The warning before a delete names the count (AC-874).
+    return {
+      ...toUserResponse(user),
+      assignedProjectCount: await countAssignmentsOfUser(this.db, id),
+    };
   }
 
   async createUser(

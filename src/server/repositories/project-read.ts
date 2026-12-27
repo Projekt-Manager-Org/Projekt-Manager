@@ -2,7 +2,7 @@
  * Project repository — read & create operations.
  */
 
-import { eq, inArray, and, ilike, or, desc, sql, type SQL } from 'drizzle-orm';
+import { eq, inArray, and, count, ilike, or, desc, sql, type SQL } from 'drizzle-orm';
 import type {
   Database,
   MutatingDatabase,
@@ -571,6 +571,15 @@ export async function diffProjectWorkers(
     toRemove: existing.filter((id) => !requestedSet.has(id)),
     existing,
   };
+}
+
+/** How many projects a user is assigned to, archived ones included. */
+export async function countAssignmentsOfUser(db: Database, userId: string): Promise<number> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(projectWorkers)
+    .where(eq(projectWorkers.userId, userId));
+  return row?.value ?? 0;
 }
 
 /**
