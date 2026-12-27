@@ -2,7 +2,7 @@
  * User repository — database operations for the users table.
  */
 
-import { eq, count, asc, and, inArray, sql } from 'drizzle-orm';
+import { eq, asc, and, inArray, sql } from 'drizzle-orm';
 import type {
   Database,
   MutatingDatabase,
@@ -132,24 +132,13 @@ export async function countUsers(db: TransactionalDatabase): Promise<number> {
 
 export async function listUsers(
   db: Database,
-  opts: { offset?: number; limit?: number } = {},
 ): Promise<{ users: ReturnType<typeof toUserResponse>[]; total: number }> {
-  const baseQuery = db
+  const rows = await db
     .select()
     .from(users)
     .orderBy(asc(inGermanOrder(users.username)));
-  const paginatedQuery =
-    opts.limit !== undefined ? baseQuery.limit(opts.limit).offset(opts.offset ?? 0) : baseQuery;
 
-  const [rows, countResult] = await Promise.all([
-    paginatedQuery,
-    db.select({ value: count() }).from(users),
-  ]);
-
-  return {
-    users: rows.map(toUserResponse),
-    total: countResult[0]?.value ?? 0,
-  };
+  return { users: rows.map(toUserResponse), total: rows.length };
 }
 
 export async function createUser(

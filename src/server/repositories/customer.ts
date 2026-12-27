@@ -42,14 +42,14 @@ export type CustomerSortKey = (typeof CUSTOMER_SORT_KEYS)[number];
  *
  * The `name` tiebreaker keeps the result deterministic when the primary
  * column has ties (e.g. many customers in the same city); without it,
- * pagination would drift between requests.
+ * tied rows could swap places between requests.
  */
 function customerOrderBy(sortBy: CustomerSortKey, sortDir: 'asc' | 'desc'): SQL {
   const dir = sortDir === 'desc' ? sql`DESC` : sql`ASC`;
   // Non-primary clauses tiebreak on name; the name branch is its own
   // primary, so it falls through to `id` instead — `customers.name` is
   // notNull but not unique, so two rows with identical names would
-  // otherwise drift between paginated requests.
+  // otherwise swap places between requests.
   const tiebreakByName = sql`, ${inGermanOrder(customers.name)} ASC, ${customers.id} ASC`;
   const tiebreakById = sql`, ${customers.id} ASC`;
   switch (sortBy) {
@@ -92,8 +92,6 @@ export async function listCustomers(
   db: Database,
   caller: AuthUser,
   opts: {
-    offset?: number;
-    limit?: number;
     search?: string;
     sortBy?: CustomerSortKey;
     sortDir?: 'asc' | 'desc';
@@ -114,24 +112,9 @@ export async function listCustomers(
 
   const orderBy = customerOrderBy(opts.sortBy ?? 'name', opts.sortDir ?? 'asc');
 
-  const baseQuery = whereClause
-    ? db.select().from(customers).where(whereClause).orderBy(orderBy)
-    : db.select().from(customers).orderBy(orderBy);
+  const rows = await db.select().from(customers).where(whereClause).orderBy(orderBy);
 
-  const paginatedQuery =
-    opts.limit !== undefined ? baseQuery.limit(opts.limit).offset(opts.offset ?? 0) : baseQuery;
-
-  const countQuery = whereClause
-    ? db.select({ value: count() }).from(customers).where(whereClause)
-    : db.select({ value: count() }).from(customers);
-
-  const [rows, countResult] = await Promise.all([paginatedQuery, countQuery]);
-  const total = countResult[0]?.value ?? 0;
-
-  return {
-    customers: rows.map(toCustomerResponse),
-    total,
-  };
+  return { customers: rows.map(toCustomerResponse), total: rows.length };
 }
 
 /**

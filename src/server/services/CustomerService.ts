@@ -86,8 +86,6 @@ export class CustomerService {
   async listCustomers(
     caller: AuthUser,
     opts: {
-      offset?: number;
-      limit?: number;
       search?: string;
       sortBy?: CustomerSortKey;
       sortDir?: 'asc' | 'desc';

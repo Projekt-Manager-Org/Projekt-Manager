@@ -276,8 +276,8 @@ interface UserListResponse {
  * Build a query string from an object, skipping undefined values.
  * Array values are emitted as repeated `key=v1&key=v2&...` parameters
  * (matches Fastify's default querystring parser, which surfaces those as
- * `string[]` on the server side — see `/api/projects?status=...&status=...`
- * and the Mitarbeiter filter's `assignedWorkerIds`).
+ * `string[]` on the server side — see the Mitarbeiter filter's
+ * `assignedWorkerIds`).
  */
 function toQuery(
   params?: Record<string, string | number | boolean | string[] | undefined>,
@@ -331,10 +331,7 @@ export type SortDir = 'asc' | 'desc';
 
 export const projectApi = {
   list: (params?: {
-    status?: string;
     search?: string;
-    customerId?: string;
-    hasNoDates?: boolean;
     includeArchived?: boolean;
     /**
      * Mitarbeiter (assignee) filter — OR semantics across the supplied
@@ -424,13 +421,7 @@ export const projectApi = {
 };
 
 export const customerApi = {
-  list: (params?: {
-    offset?: number;
-    limit?: number;
-    search?: string;
-    sortBy?: CustomerSortKey;
-    sortDir?: SortDir;
-  }) =>
+  list: (params?: { search?: string; sortBy?: CustomerSortKey; sortDir?: SortDir }) =>
     apiCall<CustomerListResponse>(
       '/api/customers' + toQuery(params as Record<string, string | number | boolean | undefined>),
     ),
@@ -483,10 +474,7 @@ export const workerApi = {
 };
 
 export const userApi = {
-  list: (params?: { offset?: number; limit?: number }) =>
-    apiCall<UserListResponse>(
-      '/api/users' + toQuery(params as Record<string, string | number | boolean | undefined>),
-    ),
+  list: () => apiCall<UserListResponse>('/api/users'),
 
   get: (id: string) => apiCall<User>(`/api/users/${id}`),
 

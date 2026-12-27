@@ -4,7 +4,7 @@
  * Runs against a real test database via Fastify inject (no network).
  *
  * Routes:
- *   GET    /api/customers           → list customers (with search, pagination)
+ *   GET    /api/customers           → list customers (with search, sort)
  *   GET    /api/customers/:id       → get single customer (with archived-project count)
  *   POST   /api/customers           → create customer
  *   PATCH  /api/customers/:id       → update customer (PATCH semantics)
