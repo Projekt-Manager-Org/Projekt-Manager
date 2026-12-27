@@ -60,7 +60,11 @@ interface ProjectState {
   ) => Promise<boolean>;
   transitionForward: (projectId: string) => void;
   transitionBackward: (projectId: string) => void;
-  updateDates: (projectId: string, start?: string | null, end?: string | null) => void;
+  /** Stores both planned dates in one change. Fails like `updateProject`. */
+  updateDates: (
+    projectId: string,
+    dates: { plannedStart: string | null; plannedEnd: string | null },
+  ) => Promise<boolean>;
   /**
    * PATCH the editable fields. A failure surfaces as `mutationError`
    * (AC-755) and resolves false, so the caller can show the stored value
@@ -195,6 +199,33 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       });
   }
 
+  /**
+   * Sends a change of project fields and shows the stored row once the server
+   * has confirmed it. Resolves false on failure, with the message in
+   * `mutationError`.
+   */
+  async function saveProject(
+    projectId: string,
+    apiCall: () => Promise<ApiResult<Project>>,
+  ): Promise<boolean> {
+    set({ mutationError: null });
+    const result = await apiCall();
+    if (!result.ok) {
+      if (result.sessionExpired) {
+        handleSessionExpired();
+        return false;
+      }
+      set({ mutationError: result.error.message || STRINGS.errors.mutationFailed });
+      return false;
+    }
+    set((s) => ({
+      projects: s.projects.map((p) => (p.id === projectId ? result.data : p)),
+    }));
+    // Sync the management store
+    useProjectManagementStore.getState().fetchProjects();
+    return true;
+  }
+
   return {
     projects: [],
     loadError: null,
@@ -327,94 +358,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       runTransition(projectId, getPreviousState, projectApi.transitionBackward);
     },
 
-    updateDates: (projectId: string, start?: string | null, end?: string | null) => {
-      const project = get().projects.find((p) => p.id === projectId);
-      if (!project) return;
+    updateDates: (projectId, dates) =>
+      saveProject(projectId, () => projectApi.updateDates(projectId, dates)),
 
-      const originalProject = { ...project };
-
-      // Optimistic update
-      set((s) => ({
-        projects: s.projects.map((p) => {
-          if (p.id !== projectId) return p;
-          return {
-            ...p,
-            plannedStart: start === null ? null : (start ?? p.plannedStart),
-            plannedEnd: end === null ? null : (end ?? p.plannedEnd),
-            updatedAt: new Date().toISOString(),
-          };
-        }),
-        mutationInFlight: { ...s.mutationInFlight, [projectId]: true },
-        mutationError: null,
-      }));
-
-      projectApi
-        .updateDates(projectId, { plannedStart: start, plannedEnd: end })
-        .then((result) => {
-          if (!result.ok) {
-            if (result.sessionExpired) {
-              handleSessionExpired();
-              return;
-            }
-            // Revert optimistic update
-            set((s) => {
-              const { [projectId]: _, ...rest } = s.mutationInFlight;
-              return {
-                projects: s.projects.map((p) => (p.id === projectId ? originalProject : p)),
-                mutationError: result.error.message,
-                mutationInFlight: rest,
-              };
-            });
-            // NOT_FOUND on a date edit: the project disappeared from the
-            // server. Refetch to drop the stale card from the local list
-            // (see note in runTransition).
-            if (result.category === 'not_found') {
-              void get().fetchProjects();
-            }
-            return;
-          }
-
-          // Replace optimistic data with server response
-          set((s) => {
-            const { [projectId]: _, ...rest } = s.mutationInFlight;
-            return {
-              projects: s.projects.map((p) => (p.id === projectId ? result.data : p)),
-              mutationInFlight: rest,
-            };
-          });
-          // Sync the management store
-          useProjectManagementStore.getState().fetchProjects();
-        })
-        .catch(() => {
-          set((s) => {
-            const { [projectId]: _, ...rest } = s.mutationInFlight;
-            return {
-              projects: s.projects.map((p) => (p.id === projectId ? originalProject : p)),
-              mutationError: STRINGS.errors.mutationFailed,
-              mutationInFlight: rest,
-            };
-          });
-        });
-    },
-
-    updateProject: async (projectId, data) => {
-      set({ mutationError: null });
-      const result = await projectApi.update(projectId, data);
-      if (!result.ok) {
-        if (result.sessionExpired) {
-          handleSessionExpired();
-          return false;
-        }
-        set({ mutationError: result.error.message || STRINGS.errors.mutationFailed });
-        return false;
-      }
-      set((s) => ({
-        projects: s.projects.map((p) => (p.id === projectId ? result.data : p)),
-      }));
-      // Sync the management store
-      useProjectManagementStore.getState().fetchProjects();
-      return true;
-    },
+    updateProject: (projectId, data) =>
+      saveProject(projectId, () => projectApi.update(projectId, data)),
 
     reportMutationError: (message) => {
       set({ mutationError: message });

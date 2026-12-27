@@ -45,6 +45,16 @@ const typePasswords = async (...testIds: string[]) => {
   for (const testId of testIds) await type(testId, 'Lange Passphrase 1');
 };
 
+const DATES_FORM = {
+  inside: 'project-dates-end-input',
+  fill: async () => {
+    fireEvent.change(screen.getByTestId('project-dates-end-input'), {
+      target: { value: '2026-05-09' },
+    });
+  },
+  submit: () => click('project-dates-save'),
+};
+
 const DIALOGS: Dialog[] = [
   {
     dialog: 'user create form',
@@ -156,6 +166,24 @@ const DIALOGS: Dialog[] = [
       await type('project-site-city-input', 'Köln');
     },
     submit: () => click('project-site-save'),
+  },
+  {
+    dialog: 'project dates form',
+    role: 'office',
+    path: '/projects/geplant',
+    open: () => click('project-detail-dates-edit'),
+    ...DATES_FORM,
+  },
+  {
+    dialog: 'project dates form over the side panel',
+    role: 'office',
+    path: '/kanban',
+    open: async () => {
+      await userEvent.click(await screen.findByText('Projekt geplant'));
+      await click('detail-dates-edit');
+    },
+    ...DATES_FORM,
+    beneath: 'detail-close',
   },
   {
     dialog: 'password change',
@@ -310,8 +338,6 @@ describe('AC-856: Escape stores nothing typed into a field that saves when left'
   it.each([
     { dialog: 'user panel', field: 'user-panel-displayname-input', value: 'Tippfehler' },
     { dialog: 'user panel', field: 'user-email-input', value: 'neu@firma.de' },
-    { dialog: 'project side panel', field: 'detail-date-start', value: '2026-05-05' },
-    { dialog: 'project side panel', field: 'detail-date-end', value: '2026-05-09' },
   ])('$dialog, $field', async ({ dialog, field, value }) => {
     const changes = stubServer();
     await show(DIALOGS.find((row) => row.dialog === dialog)!);

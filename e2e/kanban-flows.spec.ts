@@ -152,29 +152,20 @@ test.describe('Kanban board flows', () => {
       await geplantCard.click();
       await expect(page.getByTestId('detail-panel')).toBeVisible();
 
-      // Wait for the PATCH to land before moving on, otherwise the next steps
-      // may race the optimistic update against the actual server commit.
       // The offset lies past the seed's latest geplant end (12 days from
-      // today, src/server/seed/business.ts): the date must change, or no
-      // PATCH is sent, and an end before the start is refused.
+      // today, src/server/seed/business.ts): the date must change, and an end
+      // before the start is refused.
       const plannedEnd = format(addDays(new Date(), 14), 'yyyy-MM-dd');
-      const endDateInput = page.getByTestId('detail-date-end');
-      // Dates commit on blur (not change) — intermediate empty values
-      // emitted by native `<input type="date">` during keyboard edits
-      // would otherwise clobber the other date. fill() + blur()
-      // matches a real user leaving the field.
-      await endDateInput.fill(plannedEnd);
-      await Promise.all([
-        page.waitForResponse(
-          (r) => /\/api\/projects\/[^/]+\/dates$/.test(r.url()) && r.request().method() === 'PATCH',
-        ),
-        endDateInput.blur(),
-      ]);
-      await expect(endDateInput).toHaveValue(plannedEnd);
+      await page.getByTestId('detail-dates-edit').click();
+      await page.getByTestId('project-dates-end-input').fill(plannedEnd);
+      await page.getByTestId('project-dates-save').click();
+      // The dialog closes once the server has stored the dates.
+      await expect(page.getByTestId('project-dates-modal')).toHaveCount(0);
 
       await page.reload();
       await page.getByTestId(cardTestId).click();
-      await expect(page.getByTestId('detail-date-end')).toHaveValue(plannedEnd);
+      await page.getByTestId('detail-dates-edit').click();
+      await expect(page.getByTestId('project-dates-end-input')).toHaveValue(plannedEnd);
     });
   });
 

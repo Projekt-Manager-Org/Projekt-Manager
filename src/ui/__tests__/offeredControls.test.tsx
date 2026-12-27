@@ -61,7 +61,7 @@ const VIEWS: View[] = [
     role: 'office',
     path: '/kanban',
     open: () => click(screen.findByText('Projekt geplant')),
-    shown: ['detail-date-start', 'detail-date-end', 'project-activity-feed'],
+    shown: ['detail-dates-edit', 'project-activity-feed'],
   },
   {
     view: 'the project list',
@@ -84,8 +84,7 @@ const VIEWS: View[] = [
       'project-detail-archive',
       { button: 'Kunde Bearbeiten' },
       'project-detail-site-address-edit',
-      'project-detail-start',
-      'project-detail-end',
+      'project-detail-dates-edit',
       'worker-editor-add',
       'worker-chip-remove-u-anna',
       'project-detail-upload-cta',

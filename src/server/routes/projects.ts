@@ -285,10 +285,10 @@ export function projectRoutes(db: Database) {
             additionalProperties: false,
             properties: {
               // `null` is allowed so the frontend "clear planned date" flow
-              // (ProjectDetailPanel.tsx → updateDates(id, val || null, ...))
-              // reaches the repository's falsy→null branch. JSON Schema's
-              // `format` keyword applies to strings only; null values bypass
-              // it, which is exactly what we want.
+              // (ProjectDatesEditModal.tsx) reaches the repository's
+              // falsy→null branch. JSON Schema's `format` keyword applies to
+              // strings only; null values bypass it, which is exactly what we
+              // want.
               plannedStart: { type: ['string', 'null'], format: 'date' },
               plannedEnd: { type: ['string', 'null'], format: 'date' },
             },

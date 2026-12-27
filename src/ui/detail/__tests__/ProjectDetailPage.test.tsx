@@ -364,10 +364,8 @@ describe('ProjectDetailPage — the open project leaves the active list (#1401)'
 // is projects-crud.test.ts.
 describe('ProjectDetailPage — leaving an edited field sends that field and no other (AC-480)', () => {
   beforeEach(() => {
-    for (const request of [projectApi.update, projectApi.updateDates]) {
-      vi.mocked(request).mockReset();
-      vi.mocked(request).mockResolvedValue({ ok: true, data: makeProject() });
-    }
+    vi.mocked(projectApi.update).mockReset();
+    vi.mocked(projectApi.update).mockResolvedValue({ ok: true, data: makeProject() });
     setAuthUser(['owner']);
   });
 
@@ -377,9 +375,6 @@ describe('ProjectDetailPage — leaving an edited field sends that field and no 
     { testId: 'project-value-edit', typed: '', sent: { estimatedValue: null } },
     { testId: 'project-notes-input', typed: 'Neue Notiz', sent: { notes: 'Neue Notiz' } },
     { testId: 'project-notes-input', typed: '', sent: { notes: null } },
-    { testId: 'project-detail-start', typed: '2026-05-10', sent: { plannedStart: '2026-05-10' } },
-    { testId: 'project-detail-end', typed: '2026-06-10', sent: { plannedEnd: '2026-06-10' } },
-    { testId: 'project-detail-end', typed: '', sent: { plannedEnd: null } },
   ])('$testId: "$typed"', async ({ testId, typed, sent }) => {
     renderAt('/projects/p-42');
     const input = await screen.findByTestId(testId);
@@ -388,12 +383,7 @@ describe('ProjectDetailPage — leaving an edited field sends that field and no 
     if (typed) await userEvent.type(input, typed);
     await userEvent.tab();
 
-    const isDate = 'plannedStart' in sent || 'plannedEnd' in sent;
-    const [request, other] = isDate
-      ? [projectApi.updateDates, projectApi.update]
-      : [projectApi.update, projectApi.updateDates];
-    await waitFor(() => expect(request).toHaveBeenCalledExactlyOnceWith('p-42', sent));
-    expect(other).not.toHaveBeenCalled();
+    await waitFor(() => expect(projectApi.update).toHaveBeenCalledExactlyOnceWith('p-42', sent));
   });
 });
 

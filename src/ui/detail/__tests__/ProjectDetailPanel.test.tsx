@@ -1,10 +1,9 @@
 /**
- * ProjectDetailPanel — what a date edit sends, what a refused one shows, and
- * which activity it lists.
+ * ProjectDetailPanel — which activity it lists. Its dates: ProjectDatesEditModal.test.tsx.
  */
 
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { Customer, Project } from '@/domain/types';
 
@@ -37,8 +36,7 @@ vi.mock('@/api/client', async (importActual) => {
 const { ProjectDetailPanel } = await import('@/ui/detail/ProjectDetailPanel');
 const { useAuthStore } = await import('@/state/authStore');
 const { useProjectStore } = await import('@/state/projectStore');
-const { auditApi, projectApi } = await import('@/api/client');
-const updateDates = vi.mocked(projectApi.updateDates);
+const { auditApi } = await import('@/api/client');
 
 const CUSTOMER: Customer = {
   id: 'c-1',
@@ -114,7 +112,6 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  updateDates.mockReset().mockResolvedValue({ ok: true, data: makeProject() });
   setAuthUser(['owner']);
   useProjectStore.setState({
     projects: [makeProject()],
@@ -123,60 +120,13 @@ beforeEach(() => {
   });
 });
 
-/** Renders the panel; returns its `onClose` spy. */
-function renderPanel(): ReturnType<typeof vi.fn> {
-  const onClose = vi.fn();
-  render(
-    <MemoryRouter>
-      <ProjectDetailPanel project={makeProject()} onClose={onClose} />
-    </MemoryRouter>,
-  );
-  return onClose;
-}
-
-describe('ProjectDetailPanel — AC-7: a changed date is sent, the other one left alone', () => {
-  // `undefined` leaves the stored date as it is; `null` clears it.
-  it.each([
-    { edit: 'a new start', field: 'start', value: '2026-05-04', sent: ['2026-05-04', undefined] },
-    { edit: 'a new end', field: 'end', value: '2026-06-10', sent: [undefined, '2026-06-10'] },
-    { edit: 'a cleared end', field: 'end', value: '', sent: [undefined, null] },
-    // An end without a start is invalid (AC-482), so it goes too.
-    { edit: 'a cleared start', field: 'start', value: '', sent: [null, null] },
-  ])('$edit', ({ field, value, sent }) => {
-    renderPanel();
-    const input = screen.getByTestId(`detail-date-${field}`);
-
-    fireEvent.change(input, { target: { value } });
-    fireEvent.blur(input);
-
-    const [plannedStart, plannedEnd] = sent;
-    expect(updateDates).toHaveBeenCalledExactlyOnceWith('p-42', { plannedStart, plannedEnd });
-  });
-});
-
-it.each([
-  { field: 'start', value: '2026-05-04', stored: '2026-05-01' },
-  { field: 'end', value: '2026-06-10', stored: '2026-06-01' },
-])('AC-754: a refused $field date shows the stored one', async ({ field, value, stored }) => {
-  updateDates.mockResolvedValue({
-    ok: false,
-    error: { code: 'SERVER_ERROR', message: 'Fehler' },
-    category: 'server_error',
-    sessionExpired: false,
-  });
-  renderPanel();
-  const input = screen.getByTestId(`detail-date-${field}`);
-
-  fireEvent.change(input, { target: { value } });
-  fireEvent.blur(input);
-
-  expect(updateDates).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(input).toHaveValue(stored));
-});
-
 it('AC-631: the panel asks for the activity of its project', async () => {
   vi.mocked(auditApi.list).mockClear();
-  renderPanel();
+  render(
+    <MemoryRouter>
+      <ProjectDetailPanel project={makeProject()} onClose={vi.fn()} />
+    </MemoryRouter>,
+  );
   const project = { ancestorType: 'project', ancestorId: 'p-42' };
   await waitFor(() =>
     expect(auditApi.list).toHaveBeenLastCalledWith(expect.objectContaining(project)),
