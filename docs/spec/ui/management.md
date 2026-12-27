@@ -78,7 +78,7 @@ Shows the username and the status. Display name, roles and email can be edited (
 
 - **Passwort zurücksetzen** — dialog: new password with confirmation; no submission until both match.
 - **Deaktivieren / Reaktivieren** — confirmation dialog.
-- **Löschen** — confirmation dialog; not offered on the user's own account.
+- **Löschen** — confirmation dialog, which warns about the user's project assignments ([AC-874](../verification.md#1513-user-management)); not offered on the user's own account.
 
 ---
 

@@ -190,6 +190,7 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 - **AC-557** `[crit]`: When an owner resets a user's password, the system ends all that user's sessions.
 - **AC-558** `[crit]`: If a user tries to delete their own account, the system refuses it and changes nothing.
 - **AC-559** `[crit]`: When an owner deletes a user, the system removes the account with its sessions and worker assignments.
+- **AC-874** `[crit]`: When an owner starts deleting a user assigned to projects, the confirmation warns that the assignments will be permanently deleted, names the number of projects, archived ones included, and says that deactivating keeps the assignments.
 - **AC-567** `[crit]`: When an owner deletes a user, the system keeps the records that user created or last edited and clears those references, except on other user accounts ([data-model.md §6.6](data-model.md#66-referential-integrity)).
 - **AC-560** `[crit]`: If an owner deletes a user whom an issued or cancelled invoice names as creator or last editor, the system refuses it with a message pointing to deactivation and changes nothing.
 - **AC-561** `[crit]`: When an owner deletes a user whom only draft invoices name, the system deletes the user and clears those references on the drafts.
