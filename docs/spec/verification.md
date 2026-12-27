@@ -240,7 +240,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-75** `[crit]`: The navigation shows a user exactly the views their roles may access ([ui/index.md §8.7.1](ui/index.md#871-views)).
 - **AC-853** `[crit]`: When a user picks a view in the navigation, the system shows that view, at every viewport width.
 - **AC-855** `[crit]`: The Meine Projekte view lists the worker's active projects under `Heute` (a planned date is today, or the planned span covers today), `Demnächst` (planned start after today) and `Weitere` (the rest).
-- **AC-754** `[crit]`: If a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
+- **AC-754** `[crit]`: Unless [AC-882](#1515-navigation-and-interaction) keeps the input, if a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
 - **AC-755** `[crit]`: If a user's sign-in or change fails, the system shows a German error message.
 - **AC-821** `[crit]`: The system shows and reads a decimal number in an input field in German notation: a comma is the decimal separator; dots that group the whole part in threes are thousands separators (`12.500`); otherwise a single dot is the decimal separator (`12.50`, `0.125`). A trailing `€` is ignored. Any other text is not a number and is not stored.
 - **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
@@ -248,8 +248,10 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-857** `[crit]`: While a dialog is open, the user can reach all its content and every button, also on a phone screen in either orientation.
 - **AC-858** `[crit]`: If the user clicks outside a dialog that takes input, the system keeps it open with its input.
 - **AC-877** `[crit]`: If pressing Escape, a close or cancel button, going back in the browser, switching the view, signing out or picking a listed customer in the create form would drop unsaved input of a form or dialog, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and drops the input only when the user confirms; otherwise the form, its input and the view stay. Input is unsaved while it differs from what the form opened with or last loaded; input being saved, only once the save has failed; the confirmation phrase of an import, never; the name alone does not count when picking a customer.
-- **AC-878** `[crit]`: When the user goes back in the browser, switches the view or signs out while typing in a field that saves when the user leaves it, the system saves the input without asking.
+- **AC-878** `[crit]`: When the user goes back in the browser, switches the view, signs out or presses the close button of the user panel while typing in a field that saves when the user leaves it, the system saves the input without asking.
 - **AC-879** `[crit]`: If the user reloads, closes or otherwise leaves the page while a form, dialog or field that saves when the user leaves it holds input that is not saved yet, or an upload to a project is running, the browser asks before it is lost; otherwise it does not ask.
+- **AC-881** `[crit]`: If another user's change to a field that saves when the user leaves it arrives while the field holds changed text, the system keeps the text and shows the value now stored below it ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) until the text is saved or equals that value.
+- **AC-882** `[crit]`: If the input of a field that saves when the user leaves it is not a number where one is needed, or saving it fails, the system keeps it, marks it as not saved and offers to save it again. It counts as unsaved ([AC-877](#1515-navigation-and-interaction), [AC-879](#1515-navigation-and-interaction)) until it is saved or equals the stored value.
 
 ### 15.17 Data Integrity
 
@@ -509,7 +511,7 @@ Optional features and their configuration: [architecture.md §12.6](architecture
 Live refresh, while a view's realtime event connection is up: AC-833, [AC-602](#1514-data-exchange), [AC-823](#1514-data-exchange). After a lost connection: AC-682. Design: [ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md).
 
 - **AC-680** `[crit]`: Realtime events carry only the kind of data that changed, never the data itself ([ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md)).
-- **AC-833** `[crit]`: When a project — its customer and assigned workers included —, an attachment, a storage total, an invoice or an audit entry is added, changed or removed, every open view that shows or would list it shows the change within 2 seconds, without a reload.
+- **AC-833** `[crit]`: When a project — its customer and assigned workers included —, an attachment, a storage total, an invoice or an audit entry is added, changed or removed, every open view that shows or would list it shows the change within 2 seconds, without a reload; a field with changed text as in [AC-881](#1515-navigation-and-interaction).
 - **AC-682** `[crit]`: While an open view's session is valid, if the view lost its realtime event connection, it shows current data within 30 seconds of the server being reachable again, without a reload.
 - **AC-275** `[crit]`: When a session ends ([data-model.md §5.4](data-model.md#54-session)), the system closes that session's realtime event connections within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)).
 

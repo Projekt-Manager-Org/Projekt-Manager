@@ -1,7 +1,7 @@
 /**
  * Leaving with unsaved input, apart from what every dialog shares
  * (`dialogs.test.tsx`): the company data, sign-out, a running save (AC-877),
- * and fields that save when left (AC-878).
+ * and fields that save when left (AC-878, AC-882).
  *
  * <App /> with the real stores and API client; only `fetch` is stubbed. What
  * the browser does on Back and reload: `e2e/unsaved-input.spec.ts`.
@@ -22,8 +22,10 @@ import {
   ISSUED,
   openAs,
   PROFILE,
+  PROJECTS,
   reloadAsks,
   stubServer,
+  USERS,
 } from '@/test/stubbedApp';
 
 const LOGOUT = 'POST /api/auth/logout';
@@ -290,8 +292,12 @@ describe('AC-877: values reloaded after a stale save are the ones to compare wit
 });
 
 describe('AC-878: a field that saves when left', () => {
-  const PROJECT = { path: '/projects/geplant', change: 'PATCH /api/projects/geplant' };
-  const USER = { path: '/users', change: 'PATCH /api/users/aktiv' };
+  const PROJECT = {
+    path: '/projects/geplant',
+    change: 'PATCH /api/projects/geplant',
+    record: PROJECTS[0]!,
+  };
+  const USER = { path: '/users', change: 'PATCH /api/users/aktiv', record: USERS[0]! };
   const FIELDS = [
     { field: 'project-title-edit', text: 'Neuer Titel', ...PROJECT },
     { field: 'project-value-edit', text: '1200', ...PROJECT },
@@ -299,6 +305,8 @@ describe('AC-878: a field that saves when left', () => {
     { field: 'user-panel-displayname-input', text: 'Neuer Name', ...USER },
     { field: 'user-email-input', text: 'neu@firma.de', ...USER },
   ];
+
+  const closeButton = () => screen.getByRole('button', { name: STRINGS.ui.close });
 
   /** The focus stays in the field, as when the user presses the browser's Back. */
   async function typeInto({ path, field, text }: (typeof FIELDS)[number]) {
@@ -311,14 +319,17 @@ describe('AC-878: a field that saves when left', () => {
     act(() => input.focus());
     const enter = (value: string) => fireEvent.change(input, { target: { value } });
     enter(text);
-    return { router, putBack: () => enter(stored) };
+    return { router, input, putBack: () => enter(stored) };
   }
 
-  it.each(FIELDS)('$field: going back saves it once and does not ask', async (row) => {
-    const changes = stubServer();
+  it.each(FIELDS)('$field: going back waits for its save and does not ask', async (row) => {
+    const answer = deferred<Response>();
+    const changes = stubServer({ write: () => answer.promise });
     const { router } = await typeInto(row);
 
     await goBack(router);
+    expect(pathOf(router)).toBe(row.path);
+    await act(async () => answer.resolve(json(row.record)));
 
     await waitFor(() => expect(pathOf(router)).toBe('/kanban'));
     noQuestion();
@@ -332,50 +343,165 @@ describe('AC-878: a field that saves when left', () => {
 
     await signOut();
     expect(changes).toEqual([row.change]);
-    await act(async () => answer.resolve(json({})));
+    await act(async () => answer.resolve(json(row.record)));
 
     await waitFor(() => expect(changes).toEqual([row.change, LOGOUT]));
     noQuestion();
   });
 
-  it.each(FIELDS)(
-    '$field: a refused save shows its message after going back (AC-755)',
-    async (row) => {
-      stubServer({ write: refused });
-      const { router } = await typeInto(row);
+  const WAYS_TO_LEAVE = [
+    { how: 'going back', leave: goBack },
+    { how: 'switching the view', leave: () => click('view-toggle-kunden') },
+    { how: 'signing out', leave: signOut },
+  ];
 
-      await goBack(router);
+  it.each(FIELDS.flatMap((row) => WAYS_TO_LEAVE.map((way) => ({ ...row, ...way }))))(
+    '$field: if its save fails, $how asks and keeps the text (AC-882, AC-755)',
+    async ({ leave, ...row }) => {
+      const changes = stubServer({ write: refused });
+      const { router, input } = await typeInto(row);
 
-      // `findByText` also fails on a second one.
-      expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
-      expect(pathOf(router)).toBe('/kanban');
+      await leave(router);
+      await question();
+      await click('confirm-cancel');
+      expect(pathOf(router)).toBe(row.path);
+      expect(input).toHaveValue(row.text);
+      // `getByText` also fails on a second one.
+      expect(screen.getByText(MESSAGE)).toBeInTheDocument();
+
+      await leave(router);
+      await question();
+      expect(changes).toEqual([row.change]);
     },
   );
 
-  it.each([
-    { where: 'in the open panel', leave: () => userEvent.tab() },
-    {
-      where: 'over the list once the panel is closed',
-      leave: () => userEvent.click(screen.getByRole('button', { name: STRINGS.ui.close })),
-    },
-  ])('a refused save of the user panel shows its message once, $where (AC-755)', async (row) => {
-    stubServer({ write: refused });
-    await typeInto(FIELDS.find((f) => f.path === USER.path)!);
+  describe('text typed while leaving waits for the save', () => {
+    /** Stubs a server that stores each change once it is answered. */
+    function stubSlowSaves() {
+      const sent: { body: Record<string, unknown>; answer: () => Promise<void> }[] = [];
+      let stored = PROJECT.record;
+      stubServer({
+        write: (body) => {
+          const response = deferred<Response>();
+          sent.push({
+            body,
+            answer: () =>
+              act(async () => {
+                stored = { ...stored, ...body };
+                response.resolve(json(stored));
+              }),
+          });
+          return response.promise;
+        },
+      });
+      return sent;
+    }
+    const bodies = (sent: ReturnType<typeof stubSlowSaves>) => sent.map(({ body }) => body);
+    const typeOn = (field: string, value: string) => {
+      const input = screen.getByTestId(field);
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value } });
+    };
+    const [, , NOTES] = FIELDS;
 
-    await row.leave();
+    it.each([
+      { typed: 'more text', text: 'Neue Notiz und noch ein Satz' },
+      { typed: 'the text stored before', text: '', stored: null },
+    ])('$typed is saved too, before the page changes', async ({ text, stored = text }) => {
+      const sent = stubSlowSaves();
+      const { router } = await typeInto(NOTES!);
+      await click('view-toggle-kunden');
+      typeOn('project-notes-input', text);
 
-    expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
+      await sent[0]!.answer();
+
+      expect(pathOf(router)).toBe(PROJECT.path);
+      expect(bodies(sent)).toEqual([{ notes: 'Neue Notiz' }, { notes: stored }]);
+      await sent[1]!.answer();
+      await waitFor(() => expect(pathOf(router)).toBe('/customers'));
+      noQuestion();
+      expect(sent).toHaveLength(2);
+    });
+
+    it('is saved too in a field that was saved before another one', async () => {
+      const sent = stubSlowSaves();
+      const { router } = await typeInto(NOTES!);
+      typeOn('project-title-edit', 'Neuer Titel');
+      await click('view-toggle-kunden');
+      expect(bodies(sent)).toEqual([{ notes: 'Neue Notiz' }, { title: 'Neuer Titel' }]);
+      await sent[0]!.answer();
+      typeOn('project-notes-input', 'Noch eine Notiz');
+
+      await sent[1]!.answer();
+
+      expect(pathOf(router)).toBe(PROJECT.path);
+      expect(bodies(sent)[2]).toEqual({ notes: 'Noch eine Notiz' });
+      await sent[2]!.answer();
+      await waitFor(() => expect(pathOf(router)).toBe('/customers'));
+    });
+
+    it('is asked about if it cannot be saved', async () => {
+      const sent = stubSlowSaves();
+      const { router } = await typeInto(FIELDS[1]!);
+      await click('view-toggle-kunden');
+      typeOn('project-value-edit', '12abc');
+
+      await sent[0]!.answer();
+
+      await question();
+      expect(pathOf(router)).toBe(PROJECT.path);
+      expect(screen.getByTestId('project-value-edit')).toHaveValue('12abc');
+    });
   });
 
-  it('a failed save keeps the user signed in, so that the message shows (AC-755)', async () => {
-    const changes = stubServer({ write: refused });
-    await typeInto(FIELDS[0]!);
-    // The keyboard reaches the button without the field losing the focus first.
-    fireEvent.click(screen.getByTestId('user-menu-trigger'));
-    fireEvent.click(screen.getByTestId('logout-button'));
+  it.each(WAYS_TO_LEAVE.slice(0, 2))(
+    'a session that ends with the save asks nothing: $how',
+    async (row) => {
+      stubServer({ write: () => json({ code: 'UNAUTHENTICATED', message: MESSAGE }, 401) });
+      const { router } = await typeInto(FIELDS[0]!);
 
-    expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
-    expect(changes).toEqual([PROJECT.change]);
+      await row.leave(router);
+
+      expect(await screen.findByLabelText('Benutzername')).toBeInTheDocument();
+      expect(useConfirmStore.getState().isOpen).toBe(false);
+    },
+  );
+
+  it('an unsaved text is given up on demand', async () => {
+    stubServer({ write: refused });
+    const { router } = await typeInto(FIELDS[0]!);
+
+    await goBack(router);
+    await question();
+    await click('confirm-ok');
+
+    await waitFor(() => expect(pathOf(router)).toBe('/kanban'));
+  });
+
+  it.each([
+    { how: 'the close button', leave: () => userEvent.click(closeButton()) },
+    {
+      how: 'Escape',
+      leave: async () => {
+        await userEvent.tab();
+        await screen.findByText(MESSAGE);
+        await userEvent.keyboard('{Escape}');
+      },
+    },
+  ])('if its save fails, $how asks before it closes the user panel (AC-882)', async ({ leave }) => {
+    stubServer({ write: refused });
+    const { input } = await typeInto(FIELDS.find((f) => f.path === USER.path)!);
+
+    await leave();
+    await question();
+    await click('confirm-cancel');
+    expect(input).toHaveValue('Neuer Name');
+    expect(screen.getByText(MESSAGE)).toBeInTheDocument();
+
+    await userEvent.click(closeButton());
+    await question();
+    await click('confirm-ok');
+    await waitFor(() => expect(input).not.toBeInTheDocument());
   });
 
   it('going back while Escape asks for the field asks too (AC-877)', async () => {

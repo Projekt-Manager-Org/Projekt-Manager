@@ -1,7 +1,7 @@
 /**
  * AC-856: Escape in the open reset closes the reset, not the panel.
- * AC-553, AC-754: the panel sends an edited field, and shows the stored value
- * again if the save fails.
+ * AC-553: the panel sends an edited field.
+ * AC-754: it shows the stored roles again if their save fails.
  * AC-757: the reset dialog is locked while the reset is in flight, and the
  * panel cannot be closed under it.
  * AC-874: the panel is locked while the number of assigned projects loads;
@@ -77,25 +77,21 @@ describe('UserDetailPanel', () => {
   };
 
   it.each([
-    { field: 'displayName', testId: 'user-panel-displayname-input', stored: 'Monteur' },
-    { field: 'email', testId: 'user-email-input', stored: 'alt@firma.de' },
-  ])(
-    'AC-553, AC-754: sends the edited $field; a failed save shows the stored one',
-    async ({ field, testId, stored }) => {
-      updateMock.mockResolvedValue(SAVE_FAILED);
-      const user = userEvent.setup();
-      render(<UserDetailPanel user={target} onClose={vi.fn()} />);
+    { field: 'displayName', testId: 'user-panel-displayname-input', typed: 'Neu', sent: 'Neu' },
+    { field: 'email', testId: 'user-email-input', typed: 'neu@firma.de', sent: 'neu@firma.de' },
+    { field: 'email', testId: 'user-email-input', typed: '', sent: null },
+  ])('AC-553: sends the edited $field: "$typed"', async ({ field, testId, typed, sent }) => {
+    updateMock.mockResolvedValue({ ok: true, data: target });
+    const user = userEvent.setup();
+    render(<UserDetailPanel user={target} onClose={vi.fn()} />);
 
-      const input = screen.getByTestId(testId);
-      await user.clear(input);
-      await user.type(input, 'neu@firma.de');
-      await user.tab();
+    const input = screen.getByTestId(testId);
+    await user.clear(input);
+    if (typed) await user.type(input, typed);
+    await user.tab();
 
-      expect(updateMock).toHaveBeenCalledExactlyOnceWith('u-2', { [field]: 'neu@firma.de' });
-      expect(await screen.findByText('Speichern fehlgeschlagen')).toBeInTheDocument();
-      expect(input).toHaveValue(stored);
-    },
-  );
+    expect(updateMock).toHaveBeenCalledExactlyOnceWith('u-2', { [field]: sent });
+  });
 
   it('AC-553, AC-754: sends the picked roles; a failed save shows the stored ones', async () => {
     updateMock.mockResolvedValue(SAVE_FAILED);

@@ -21,7 +21,6 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult } from '@/api/client';
-import { STRINGS } from '@/config/strings';
 import type { Attachment, Customer, Project } from '@/domain/types';
 import type { Invoice } from '@/domain/invoice';
 import { deferred } from '@/test/dialogInFlight';
@@ -387,70 +386,18 @@ describe('ProjectDetailPage — leaving an edited field sends that field and no 
   });
 });
 
-describe('ProjectDetailPage — a failed edit shows the error and the stored value (AC-754, AC-755)', () => {
-  const FAILURE = 'Ein interner Fehler ist aufgetreten.';
-
-  beforeEach(() => {
-    vi.mocked(projectApi.update).mockReset();
-    vi.mocked(projectApi.update).mockResolvedValue({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: FAILURE },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-    setAuthUser(['owner']);
-  });
-
-  it.each([
-    { field: 'title', testId: 'project-title-edit', typed: 'Neuer Titel', stored: 'Dachsanierung' },
-    { field: 'estimated value', testId: 'project-value-edit', typed: '1234', stored: '15000' },
-    { field: 'notes', testId: 'project-notes-input', typed: 'Neue Notiz', stored: 'Kundennotiz' },
-  ])('$field', async ({ testId, typed, stored }) => {
-    renderAt('/projects/p-42');
-    const input = (await screen.findByTestId(testId)) as HTMLInputElement | HTMLTextAreaElement;
-
-    await userEvent.clear(input);
-    await userEvent.type(input, typed);
-    await userEvent.tab();
-
-    await waitFor(() => expect(input).toHaveValue(stored));
-    expect(useProjectStore.getState().mutationError).toBe(FAILURE);
-    expect(projectApi.update).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows the value stored while the failed save was in flight, not the older one', async () => {
-    let fail!: () => void;
-    vi.mocked(projectApi.update).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          fail = () =>
-            resolve({
-              ok: false,
-              error: { code: 'SERVER_ERROR', message: FAILURE },
-              category: 'server_error',
-              sessionExpired: false,
-            });
-        }),
-    );
-    renderAt('/projects/p-42');
-    const input = (await screen.findByTestId('project-title-edit')) as HTMLTextAreaElement;
-
-    await userEvent.clear(input);
-    await userEvent.type(input, 'Neuer Titel');
-    await userEvent.tab();
-    await waitFor(() => expect(projectApi.update).toHaveBeenCalledTimes(1));
-
-    // A refetch lands another user's title while the save is in flight.
-    act(() => {
-      useProjectStore.setState({ projects: [makeProject({ title: 'Fremd geändert' })] });
-    });
-    act(() => fail());
-
-    await waitFor(() => expect(useProjectStore.getState().mutationError).toBe(FAILURE));
-    await waitFor(() => expect(input).toHaveValue('Fremd geändert'));
-  });
-
+describe('ProjectDetailPage — a failed edit in a dialog (AC-755)', () => {
   it('site address: the modal stays open and shows the message', async () => {
+    const FAILURE = 'Ein interner Fehler ist aufgetreten.';
+    vi.mocked(projectApi.update)
+      .mockReset()
+      .mockResolvedValue({
+        ok: false,
+        error: { code: 'SERVER_ERROR', message: FAILURE },
+        category: 'server_error',
+        sessionExpired: false,
+      });
+    setAuthUser(['owner']);
     renderAt('/projects/p-42');
     await userEvent.click(await screen.findByTestId('project-detail-site-address-edit'));
     await screen.findByTestId('site-address-modal');
@@ -501,18 +448,6 @@ describe('ProjectDetailPage — estimated value entry (AC-821)', () => {
     await userEvent.tab();
 
     expect(input).toHaveValue('15000');
-  });
-
-  it('AC-754, AC-755: a value that is no number is not sent, and the stored one returns with a message', async () => {
-    renderAt('/projects/p-42');
-    const input = await valueInput();
-    await userEvent.clear(input);
-    await userEvent.type(input, '12abc');
-    await userEvent.tab();
-
-    expect(input).toHaveValue('15000');
-    expect(useProjectStore.getState().mutationError).toBe(STRINGS.errors.invalidNumber);
-    expect(projectApi.update).not.toHaveBeenCalled();
   });
 });
 

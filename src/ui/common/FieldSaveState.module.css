@@ -1,0 +1,38 @@
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.8rem;
+}
+
+/* No box of its own: the description is the text without the button. */
+.description {
+  display: contents;
+}
+
+.description > div {
+  flex-basis: 100%;
+}
+
+.saving {
+  color: var(--color-text-secondary);
+}
+
+.failed {
+  color: var(--color-danger-text);
+}
+
+.retry {
+  padding: 4px 10px;
+  border: 1px solid var(--color-danger);
+  border-radius: 4px;
+  background: var(--color-surface-base);
+  color: var(--color-danger-text);
+  cursor: pointer;
+  font-size: inherit;
+}
+
+.retry:hover {
+  background: var(--color-surface-sunken);
+}

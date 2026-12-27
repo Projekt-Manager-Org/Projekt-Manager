@@ -1,11 +1,12 @@
 /**
- * Holds a navigation back while there is unsaved input and asks (AC-877).
+ * Holds a navigation back while there is unsaved input: saves it (AC-878) or
+ * asks (AC-877).
  * The router allows one blocker, so this is mounted once, in `src/router.tsx`.
  */
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useBlocker, type BlockerFunction } from 'react-router';
-import { confirmLeave, hasUnsavedInput, leaveFields } from '@/state/unsavedInput';
+import { confirmLeave, hasUnsavedInput } from '@/state/unsavedInput';
 
 export function LeaveGuard() {
   // A later navigation replaces the one the open question was asked for.
@@ -16,7 +17,6 @@ export function LeaveGuard() {
       // Only the query changes, e.g. by a list filter: the forms stay mounted.
       if (nextLocation.pathname === currentLocation.pathname) return false;
       latest.current += 1;
-      void leaveFields();
       return hasUnsavedInput();
     }, []),
   );

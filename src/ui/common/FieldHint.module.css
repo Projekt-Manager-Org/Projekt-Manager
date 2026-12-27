@@ -1,0 +1,8 @@
+.hint {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--color-warning-text);
+  /* Notes can be long and hold line breaks. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

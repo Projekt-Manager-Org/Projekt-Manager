@@ -286,6 +286,11 @@ export const STRINGS = {
     discardInputConfirm: 'Nicht gespeicherte Eingaben verwerfen?',
     discardInput: 'Verwerfen',
     keepEditing: 'Weiter bearbeiten',
+    /** What another user stored in the field being edited (AC-881). */
+    changedMeanwhile: (value: string) => `Inzwischen geändert: ${value ? `„${value}“` : '(leer)'}`,
+    notSaved: 'Nicht gespeichert',
+    saving: 'Wird gespeichert…',
+    saveAgain: 'Erneut speichern',
     crashed: 'Es ist ein Fehler aufgetreten.',
     reload: 'Neu laden',
     clearFilter: 'Filter aufheben',
