@@ -12,7 +12,8 @@
  * AC-735: each save path (new customer, selected customer, no title).
  * AC-757: the review form is locked while its save is in flight.
  * AC-856: its cancel button closes it, and a running extraction does not hold it open.
- * AC-865, AC-866: an existing customer, selected or of the same name.
+ * AC-865: an existing customer of the same name.
+ * AC-866: a missing title that would lose the inquiry or its Baustelle.
  * AC-811: a retried save carries the ids of the first try.
  * #1017: an empty number field saves the generated number it shows.
  * #1357: a late customer-match response for replaced text is dropped.
@@ -584,6 +585,34 @@ describe('EmailExtractModal — an existing customer', () => {
     expect(await screen.findByText(STRINGS.projects.titleRequired)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
+});
+
+it('AC-866: a new customer with a Baustelle but no title: stores nothing and names the title', async () => {
+  extractMock.mockResolvedValue(
+    ok({
+      customer: {
+        name: 'Neue Firma',
+        phone: null,
+        email: null,
+        street: null,
+        zip: null,
+        city: null,
+      },
+      project: {
+        title: null,
+        siteAddress: { street: 'Goethestr. 18', zip: '51103', city: 'Köln' },
+      },
+    }),
+  );
+  const onClose = vi.fn();
+  render(<EmailExtractModal onClose={onClose} />);
+  await userEvent.type(screen.getByTestId('extract-email-input'), 'Anfrage per E-Mail.');
+  await userEvent.click(screen.getByTestId('extract-submit'));
+  await userEvent.click(await screen.findByTestId('extract-save'));
+
+  expect(await screen.findByText(STRINGS.projects.titleRequired)).toBeInTheDocument();
+  expect(customerCreateMock).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it('AC-736: EmailExtractModal — after a failed project the stored customer can be kept without one', async () => {

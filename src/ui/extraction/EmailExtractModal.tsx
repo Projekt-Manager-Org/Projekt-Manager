@@ -186,13 +186,12 @@ export function EmailExtractModal({ onClose }: Props) {
     }
     setSiteAddressError(null);
 
-    // AC-866. A customer this form has just stored itself, before its
-    // project failed, may stay without one.
-    if (
-      selectedCustomerId &&
-      selectedCustomerId !== customerCreateIdRef.current &&
-      !projectTitle.trim()
-    ) {
+    // AC-866: without a title no project is stored, so the inquiry of an
+    // existing customer or the Baustelle would be lost. A customer this form
+    // has just stored itself, before its project failed, may stay without one.
+    const existingSelected =
+      selectedCustomerId !== null && selectedCustomerId !== customerCreateIdRef.current;
+    if (!projectTitle.trim() && (existingSelected || siteResult.value)) {
       setError(STRINGS.projects.titleRequired);
       return;
     }

@@ -277,7 +277,7 @@ Screen: [ui/email-intake.md §8.12](ui/email-intake.md#812-email-data-intake). W
 - **AC-738** `[crit]`: If email extraction is not configured, the system refuses email text within the [AC-102](#1518-email-data-intake) bounds as a server error that names no configuration.
 - **AC-733** `[crit]`: If the extraction service fails or returns an unusable answer, the system refuses the extraction as a server error that names neither the service nor its answer.
 - **AC-735** `[crit]`: When the user saves the review form, the system creates the customer unless an existing one is selected, then a project for that customer if a title is given.
-- **AC-866** `[crit]`: If a user saves the review form with an existing customer selected and no title, the system keeps the form open and says that the title is missing.
+- **AC-866** `[crit]`: If a user saves the review form without a title but with an existing customer selected or a Baustelle, the system stores nothing, keeps the form open and says that the title is missing.
 - **AC-736** `[crit]`: If creating the project fails after the customer was created, the system keeps the customer and uses it when the user saves again.
 
 ### 15.19 Theming
