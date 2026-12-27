@@ -9,8 +9,8 @@ import { STORAGE_STATES } from './storage-states';
 
 /**
  * Uploads and what comes back, through the real image encoder, object storage
- * and Service Worker. Refused and failed uploads are component tests
- * (`UploadCta.test.tsx`).
+ * and Service Worker; a reload during an upload. Refused, failed and otherwise
+ * lost uploads are component tests (`UploadCta.test.tsx`).
  *
  * Runs under `chromium-mutating`: uploads persist rows and objects.
  */
@@ -149,4 +149,22 @@ test('#126: a photo with the Orientation tag as LONG keeps its metadata', async 
   const stored = await uploadAndOpen(page, picked);
 
   expect((await sharp(stored).metadata()).exif).toEqual((await sharp(picked).metadata()).exif);
+});
+
+test('#1509: a reload during an upload leaves a notice naming the file', async ({ page }) => {
+  const projectId = await createProject(page.request, 'Abgebrochen');
+  // Never answered: the upload is still running when the page goes.
+  await page.route('**/attachments/init', () => {});
+  await openProject(page, projectId);
+  const started = page.waitForRequest('**/attachments/init');
+  await page
+    .getByTestId('attachment-binary-input')
+    .setInputFiles(path.join(FIXTURES, 'sample.pdf'));
+  await started;
+  const notice = page.getByTestId('unfinished-uploads');
+  await expect(notice).toBeHidden();
+
+  await page.reload();
+
+  await expect(notice).toContainText('sample.pdf');
 });

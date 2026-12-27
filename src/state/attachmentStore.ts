@@ -32,6 +32,11 @@ import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
+import {
+  rememberUpload,
+  useUnfinishedUploadStore,
+  type RememberedUpload,
+} from './unfinishedUploadStore';
 
 const listAnswers = createAnswerOrder();
 const trashAnswers = createAnswerOrder();
@@ -123,6 +128,7 @@ interface AttachmentState {
    * Abort the in-flight upload identified by `clientId` and drop its
    * pending row. No-op if no such upload exists. Any concurrent `fetch`
    * wired to the upload's AbortSignal is cancelled at the transport level.
+   * Unlike a dismissed file, a cancelled one counts as unfinished (AC-875).
    */
   cancelUpload: (clientId: string) => void;
   hideAttachment: (projectId: string, attachmentId: string) => Promise<void>;
@@ -153,6 +159,7 @@ interface AttachmentState {
 interface PendingFileSlot {
   file: File;
   hasThumbnail: boolean;
+  remembered: RememberedUpload;
   processed?: ProcessedUpload;
 }
 
@@ -292,6 +299,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       const { [clientId]: _removed, ...rest } = s.pendingUploads;
       return { pendingUploads: rest };
     });
+    FILES_BY_CLIENT_ID.get(clientId)?.remembered.release();
     FILES_BY_CLIENT_ID.delete(clientId);
     ABORTERS_BY_CLIENT_ID.delete(clientId);
   }
@@ -317,7 +325,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       return;
     }
 
-    const { file, hasThumbnail } = slot;
+    const { file, hasThumbnail, remembered } = slot;
     const label = pending.label;
 
     // Abort any prior controller for this clientId (a retry that starts
@@ -348,6 +356,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // measured after re-encoding (AC-831). The server enforces the same
       // cap at init (422) and through the signed `Content-Length` on the PUT.
       if (processed.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes) {
+        remembered.forget();
         markFailed(clientId, STRINGS.attachments.uploadFileTooLarge, {
           stage: 'post-pipeline-size-cap',
           details: {
@@ -409,6 +418,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         return;
       }
       const initData = initResult.data;
+      remembered.setAttachmentId(initData.attachment.id);
 
       updatePending(clientId, {
         status: 'uploading',
@@ -519,6 +529,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // pending row is about to be dropped, so grab it before removal),
       // remove the pending entry, and refresh the list. Other failed
       // rows stay until the user retries or dismisses them (AC-832).
+      remembered.forget();
       const succeeded = get().pendingUploads[clientId];
       if (succeeded) {
         useToastStore
@@ -589,6 +600,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         return;
       }
       if (!isNewestAnswer()) return;
+      useUnfinishedUploadStore.getState().dropArrived(
+        projectId,
+        result.data.data.map((attachment) => attachment.id),
+      );
       set((s) => {
         const { [projectId]: _cleared, ...loadErrorByProject } = s.loadErrorByProject;
         return { byProject: { ...s.byProject, [projectId]: result.data.data }, loadErrorByProject };
@@ -694,7 +709,15 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
 
     uploadFile: async (projectId, file, input) => {
       const clientId = newClientId();
-      FILES_BY_CLIENT_ID.set(clientId, { file, hasThumbnail: input.hasThumbnail });
+      // Without the list the notice does not show, so the user cannot mean its files.
+      if (get().byProject[projectId]) {
+        useUnfinishedUploadStore.getState().dropRepicked(projectId, file.name);
+      }
+      FILES_BY_CLIENT_ID.set(clientId, {
+        file,
+        hasThumbnail: input.hasThumbnail,
+        remembered: rememberUpload(projectId, clientId, file.name),
+      });
       set((s) => ({
         pendingUploads: {
           ...s.pendingUploads,
@@ -730,6 +753,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // said "forget this" and we should not let a racing POST land a
       // row after the dismiss.
       ABORTERS_BY_CLIENT_ID.get(clientId)?.abort();
+      FILES_BY_CLIENT_ID.get(clientId)?.remembered.forget();
       removePending(clientId);
     },
 

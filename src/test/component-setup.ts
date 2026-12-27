@@ -15,6 +15,7 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+import { locks } from 'node:worker_threads';
 import { afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
@@ -70,6 +71,10 @@ if (typeof globalThis.matchMedia === 'undefined') {
     dispatchEvent: (): boolean => false,
   });
 }
+
+// jsdom does not implement the Web Locks API. Node's own implementation
+// stands in: one lock manager per process, as browser tabs share one.
+Object.defineProperty(navigator, 'locks', { value: locks });
 
 afterEach(() => {
   cleanup();

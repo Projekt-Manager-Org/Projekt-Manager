@@ -1,15 +1,17 @@
 /**
  * UploadCta with the real attachment store: what a pick or a drop sends to the
- * server (AC-397), the files it refuses (AC-831), and uploads that fail (AC-832).
+ * server (AC-397), the files it refuses (AC-831), uploads that fail (AC-832), and
+ * the files that never arrived (AC-875, AC-876; a reload: `e2e/attachment-upload.spec.ts`).
  * The API, object storage and the browser's image decoding and encoding are stubbed.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ApiResult, AttachmentInitResponse } from '@/api/client';
+import type { ApiResult, AttachmentInitResponse, AuthUser } from '@/api/client';
 import type { AttachmentLabel } from '@/domain/types';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
+import { deferred } from '@/test/dialogInFlight';
 
 type InitInput = {
   fileName: string;
@@ -43,6 +45,7 @@ vi.mock('@uploadcare/image-shrink', () => ({ shrinkFile: (file: Blob) => encodeM
 
 const { UploadCta } = await import('@/ui/detail/UploadCta');
 const { useAttachmentStore } = await import('@/state/attachmentStore');
+const { useAuthStore } = await import('@/state/authStore');
 
 /** A version-2 header (ADR-0024 § Self-describing objects): u32 BE length, envelope. */
 function stubHeader(): string {
@@ -97,12 +100,18 @@ function stubImages(): void {
   );
 }
 
+function signIn(id: string): void {
+  useAuthStore.setState({ authUser: { id } as AuthUser });
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.stubGlobal('fetch', putMock);
   stubImages();
   useAttachmentStore.setState({ byProject: {}, pendingUploads: {} });
+  window.localStorage.clear();
+  signIn('u-1');
 
   encodeMock.mockImplementation(encodedTo('image/jpeg', 512));
   listMock.mockResolvedValue({ ok: true, data: { data: [] } });
@@ -367,5 +376,324 @@ describe('UploadCta — failed uploads', () => {
       within(await failedRow('dach.jpg')).getByRole('button', { name: 'Verwerfen' }),
     );
     expect(names()).toEqual(['flur.jpg']);
+  });
+});
+
+describe('UploadCta — files that did not arrive (AC-875, AC-876)', () => {
+  const never = () => new Promise<never>(() => {});
+  const pdf = (name: string) => file(name, 'application/pdf');
+  const notice = () => screen.findByTestId('unfinished-uploads');
+  const missing = async () =>
+    within(await notice())
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+  const inFlight = (count: number) => waitFor(() => expect(initMock).toHaveBeenCalledTimes(count));
+
+  /** Opens the project page's upload area, whose lists load beside it. */
+  async function open(projectId = 'p-42') {
+    const page = render(<UploadCta projectId={projectId} />);
+    await useAttachmentStore.getState().fetchForProject(projectId);
+    return page;
+  }
+
+  /** The browser frees them within moments, not at once. */
+  const locksFreed = () =>
+    waitFor(async () => expect((await navigator.locks.query()).held).toEqual([]));
+
+  /** Signs out, which ends the running uploads, and in again. */
+  async function signInAgain(id = 'u-1'): Promise<void> {
+    cleanup();
+    useAuthStore.getState().handleSessionExpired();
+    await locksFreed();
+    signIn(id);
+  }
+
+  /** Leaves these files behind as unfinished uploads of `u-1`. */
+  async function lose(projectId: string, ...names: string[]): Promise<void> {
+    cleanup();
+    initMock.mockClear();
+    initMock.mockImplementation(never);
+    await open(projectId);
+    drop(...names.map(pdf));
+    await inFlight(names.length);
+    await signInAgain();
+  }
+
+  it('AC-875: names each file with the time it was picked', async () => {
+    vi.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-04-20T10:05:00.000Z');
+    await lose('p-42', 'plan.pdf', 'aufmass.pdf');
+
+    await open();
+
+    expect(await missing()).toEqual([
+      expect.stringMatching(/plan\.pdf.*20\.04\.2026 12:05/),
+      expect.stringMatching(/aufmass\.pdf.*20\.04\.2026 12:05/),
+    ]);
+    expect(await notice()).toHaveTextContent(
+      'Diese Dateien wurden nicht hochgeladen. Bitte erneut hinzufügen.',
+    );
+  });
+
+  it('AC-875: names a file whose failed upload the user neither retried nor dismissed', async () => {
+    initMock.mockResolvedValue(refused('Fehler.'));
+    await open();
+    drop(pdf('plan.pdf'));
+    await screen.findByTestId('upload-failed-row');
+    await signInAgain();
+
+    await open();
+
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+  });
+
+  it('AC-875: names only the files of that user and that project', async () => {
+    await lose('p-42', 'plan.pdf');
+    await lose('p-7', 'skizze.pdf');
+    await signInAgain('u-2');
+    await open();
+    drop(pdf('angebot.pdf'));
+    await inFlight(2);
+    await signInAgain('u-2');
+
+    await open();
+    expect(await missing()).toEqual([expect.stringContaining('angebot.pdf')]);
+
+    await signInAgain('u-1');
+    await open();
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+  });
+
+  it('AC-876: a new pick removes one file of its name, and is itself named if it does not arrive', async () => {
+    await lose('p-42', 'image.pdf', 'image.pdf', 'image.pdf', 'plan.pdf');
+    initMock.mockClear();
+    await open();
+    expect(await missing()).toHaveLength(4);
+
+    drop(pdf('image.pdf'), pdf('image.pdf'));
+
+    const [image, plan] = ['image.pdf', 'plan.pdf'].map((n) => expect.stringContaining(n));
+    expect(await missing()).toEqual([image, plan]);
+
+    await inFlight(2);
+    await signInAgain();
+    await open();
+    expect((await missing()).sort()).toEqual([image, image, image, plan]);
+  });
+
+  it('AC-876: hiding the notice removes it for good, on this project only', async () => {
+    await lose('p-42', 'plan.pdf', 'aufmass.pdf');
+    await lose('p-7', 'skizze.pdf');
+    await open();
+    await userEvent.click(within(await notice()).getByRole('button', { name: 'Ausblenden' }));
+    expect(screen.queryByTestId('unfinished-uploads')).not.toBeInTheDocument();
+
+    // Lost afterwards: shows that the notice has been worked out again.
+    await lose('p-42', 'neu.pdf');
+    await open();
+    expect(await missing()).toEqual([expect.stringContaining('neu.pdf')]);
+
+    cleanup();
+    await open('p-7');
+    expect(await missing()).toEqual([expect.stringContaining('skizze.pdf')]);
+  });
+
+  it('AC-876: a file that arrives after all leaves the notice', async () => {
+    completeMock.mockImplementation(never);
+    await open();
+    drop(pdf('ok.pdf'));
+    await uploaded(1);
+    await signInAgain();
+    await lose('p-42', 'plan.pdf');
+    await open();
+    expect(await missing()).toHaveLength(2);
+
+    listMock.mockResolvedValueOnce({ ok: true, data: { data: [{ id: 'id-of-ok.pdf' }] } });
+    await useAttachmentStore.getState().fetchForProject('p-42');
+
+    await waitFor(async () =>
+      expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]),
+    );
+  });
+
+  it('AC-876: a pick removes no file while the notice does not show', async () => {
+    await lose('p-42', 'plan.pdf');
+    initMock.mockClear();
+    listMock.mockResolvedValueOnce(refused('Fehler.'));
+    await open();
+    // Time to find the file, which only the failed list keeps from showing.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId('unfinished-uploads')).not.toBeInTheDocument();
+
+    drop(pdf('plan.pdf'));
+    await inFlight(1);
+    await signInAgain();
+    await open();
+
+    expect(await missing()).toHaveLength(2);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      'arrived',
+      async () => {
+        drop(pdf('ok.pdf'));
+        await uploaded(1);
+        await waitFor(() => expect(screen.queryByText(/ok\.pdf/)).not.toBeInTheDocument());
+      },
+    ],
+    [
+      'was over the cap',
+      async () => {
+        drop(file('ok.pdf', 'application/pdf', CAP + 1));
+        await screen.findByTestId('upload-failed-row');
+      },
+    ],
+    [
+      'was of another type',
+      async () => {
+        drop(file('ok.pdf', 'text/plain'));
+        await screen.findByTestId('upload-validation-banner');
+      },
+    ],
+    [
+      'was dismissed after it failed',
+      async () => {
+        initMock.mockResolvedValueOnce(refused('Fehler.'));
+        drop(pdf('ok.pdf'));
+        const row = await screen.findByTestId('upload-failed-row');
+        await userEvent.click(within(row).getByRole('button', { name: 'Verwerfen' }));
+      },
+    ],
+  ])('AC-875: leaves out a file that %s', async (_case, act) => {
+    await open();
+    await act();
+    await signInAgain();
+    await lose('p-42', 'plan.pdf');
+
+    await open();
+
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+  });
+
+  it('AC-875: leaves out a file that arrived although the page did not learn of it', async () => {
+    completeMock.mockImplementation(never);
+    await open();
+    drop(pdf('ok.pdf'));
+    await uploaded(1);
+    await signInAgain();
+    await lose('p-42', 'plan.pdf');
+
+    const list = deferred<unknown>();
+    listMock.mockReturnValueOnce(list.promise);
+    const opened = open();
+    // Unknown until the lists have loaded, so nothing is claimed yet.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId('unfinished-uploads')).not.toBeInTheDocument();
+    list.resolve({ ok: true, data: { data: [{ id: 'id-of-ok.pdf' }] } });
+    await opened;
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+
+    // Nor later, when the arrived file has been deleted.
+    cleanup();
+    await open();
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+  });
+
+  it('AC-875: leaves out a file that another open tab is still uploading', async () => {
+    await lose('p-42', 'plan.pdf');
+    vi.resetModules();
+    const otherTab = {
+      ...(await import('@/state/attachmentStore')),
+      ...(await import('@/state/authStore')),
+    };
+    otherTab.useAuthStore.setState({ authUser: { id: 'u-1' } as AuthUser });
+    void otherTab.useAttachmentStore
+      .getState()
+      .uploadFile('p-42', pdf('laeuft.pdf'), { label: 'sonstiges', hasThumbnail: false });
+    await inFlight(2);
+
+    await open();
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+
+    otherTab.useAuthStore.getState().handleSessionExpired();
+    await locksFreed();
+    cleanup();
+    await open();
+    expect(await missing()).toEqual([
+      expect.stringContaining('plan.pdf'),
+      expect.stringContaining('laeuft.pdf'),
+    ]);
+  });
+
+  it('AC-875: names a file whose page the user left, until the browser brings that page back', async () => {
+    const pageEvent = (type: string) =>
+      window.dispatchEvent(new PageTransitionEvent(type, { persisted: true }));
+    await lose('p-42', 'plan.pdf');
+    await open();
+    drop(pdf('verlassen.pdf'));
+    await inFlight(2);
+    cleanup();
+    const pageLeft = useAttachmentStore.getState();
+
+    // The browser keeps the page the user leaves, its uploads included.
+    pageEvent('pagehide');
+    await locksFreed();
+    vi.resetModules();
+    const { UploadCta: NewUploadCta } = await import('@/ui/detail/UploadCta');
+    const newPage = {
+      ...(await import('@/state/attachmentStore')),
+      ...(await import('@/state/authStore')),
+    };
+    newPage.useAuthStore.setState({ authUser: { id: 'u-1' } as AuthUser });
+    await newPage.useAttachmentStore.getState().fetchForProject('p-42');
+    render(<NewUploadCta projectId="p-42" />);
+    expect(await missing()).toEqual([
+      expect.stringContaining('plan.pdf'),
+      expect.stringContaining('verlassen.pdf'),
+    ]);
+    cleanup();
+
+    pageEvent('pageshow');
+    expect(Object.keys(pageLeft.pendingUploads)).toHaveLength(1);
+    await open();
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+  });
+
+  it('AC-875: leaves out a file picked while the project is still opening', async () => {
+    await lose('p-42', 'plan.pdf');
+    const locksBeforeThePick = await navigator.locks.query();
+    vi.spyOn(navigator.locks, 'query').mockResolvedValueOnce(locksBeforeThePick);
+
+    const opened = open();
+    drop(pdf('neu.pdf'));
+    await opened;
+
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+  });
+
+  it('AC-875: a damaged entry does not hide the others', async () => {
+    await lose('p-42', 'kaputt.pdf');
+    for (const [key, damaged] of [
+      [Object.keys(window.localStorage)[0]!, '{'],
+      [`${Object.keys(window.localStorage)[0]!}-2`, '{"fileName":"kaputt.pdf"}'],
+    ] as const) {
+      window.localStorage.setItem(key, damaged);
+    }
+    await lose('p-42', 'plan.pdf');
+
+    await open();
+
+    expect(await missing()).toEqual([expect.stringContaining('plan.pdf')]);
+  });
+
+  it('#1509: uploads although the browser blocks its storage', async () => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    await open();
+
+    drop(pdf('plan.pdf'));
+
+    expect(Object.keys(await uploaded(1))).toEqual(['plan.pdf']);
   });
 });

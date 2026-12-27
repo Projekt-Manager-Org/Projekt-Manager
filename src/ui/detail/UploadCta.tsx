@@ -13,6 +13,7 @@ import { STRINGS } from '@/config/strings';
 import { ATTACHMENT_LABELS, ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
 import type { AttachmentLabel } from '@/domain/types';
 import { useAttachmentStore } from '@/state/attachmentStore';
+import { UnfinishedUploadsNotice } from './UnfinishedUploadsNotice';
 import styles from './ProjectDetail.module.css';
 
 interface UploadCtaProps {
@@ -124,6 +125,8 @@ export function UploadCta({ projectId }: UploadCtaProps) {
       className={styles.uploadSection}
     >
       <h3 className={styles.regionHeading}>{STRINGS.attachments.upload}</h3>
+
+      <UnfinishedUploadsNotice projectId={projectId} />
 
       <div
         className={`${styles.uploadDropZone}${dragActive ? ' ' + styles.uploadDropZoneActive : ''}`}

@@ -47,6 +47,7 @@ The assigned workers as chips, each with a remove control, and an add control of
 The project's photo attachments ([AC-409](../verification.md#1526-attachments)) as thumbnails; a thumbnail opens the original in a lightbox.
 
 - **Upload** — with `attachment:write`: drop zone and file browse, plus camera capture on camera-capable devices. CTA copy **[C]** ([architecture.md §12.2](../architecture.md#122-company-configurable-settings)). Photos are labeled `Foto`. A progress indicator per upload; a failed upload can be dismissed. Behavior: [AC-829](../verification.md#1526-attachments), [AC-830](../verification.md#1526-attachments), [AC-831](../verification.md#1526-attachments), [AC-832](../verification.md#1526-attachments), [AC-827](../verification.md#1526-attachments), [AC-828](../verification.md#1526-attachments).
+- **Files that did not arrive** — a notice above the upload area, for photos and documents alike: `Diese Dateien wurden nicht hochgeladen. Bitte erneut hinzufügen.`, each file's name and time, and `Ausblenden` ([AC-875](../verification.md#1526-attachments), [AC-876](../verification.md#1526-attachments)).
 - **Per photo** — delete (§8.15.6).
 - **Load failure** — [AC-808](../verification.md#1526-attachments).
 - **Unavailable content** — a placeholder in place of the photo, naming the reason ([AC-436](../verification.md#1526-attachments)).
@@ -55,7 +56,7 @@ The project's photo attachments ([AC-409](../verification.md#1526-attachments)) 
 
 The project's binary attachments — PDF, DOCX ([AC-409](../verification.md#1526-attachments)) — as a table: file name, label, uploader, upload time, `Herunterladen` ([AC-416](../verification.md#1526-attachments)).
 
-- **Upload** — with `attachment:write`: a file picker and a label dropdown with every label but `Foto` ([data-model.md §5.13](../data-model.md#513-attachment)), default `Sonstiges`. A progress indicator per upload; a failed upload can be dismissed. Behavior: [AC-831](../verification.md#1526-attachments), [AC-832](../verification.md#1526-attachments), [AC-827](../verification.md#1526-attachments), [AC-828](../verification.md#1526-attachments).
+- **Upload** — with `attachment:write`: a file picker and a label dropdown with every label but `Foto` ([data-model.md §5.13](../data-model.md#513-attachment)), default `Sonstiges`. A progress indicator per upload; a failed upload can be dismissed. Behavior: [AC-831](../verification.md#1526-attachments), [AC-832](../verification.md#1526-attachments), [AC-827](../verification.md#1526-attachments), [AC-828](../verification.md#1526-attachments). Files that did not arrive: as in §8.15.4.
 - **Per file** — delete (§8.15.6).
 - **Bulk download** — with at least one file selected, `Auswahl als ZIP` ([AC-801](../verification.md#1526-attachments), [AC-804](../verification.md#1526-attachments), [AC-805](../verification.md#1526-attachments), [AC-806](../verification.md#1526-attachments)).
 - **Load failure** — as in §8.15.4.

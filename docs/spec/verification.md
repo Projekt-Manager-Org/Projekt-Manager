@@ -435,6 +435,8 @@ Upload:
 - **AC-832** `[crit]`: If an upload fails for a reason other than those of [AC-831](#1526-attachments), the system shows a German error beside the file until the user dismisses it or starts the upload again, which works without picking the file again.
 - **AC-827** `[crit]`: While a user's uploads to a project are running, when the user switches to another view, the system continues them.
 - **AC-828** `[crit]`: If an upload fails while the user is on another view, the system shows a German error message naming the file, and the project lists it as failed.
+- **AC-875** `[crit]`: When a user opens a project that offers them the upload, the system names each file they picked for it in the same browser that did not arrive, with the time it was picked — except files refused ([AC-831](#1526-attachments)) or dismissed ([AC-832](#1526-attachments)), and those whose upload an open page still runs or shows as failed.
+- **AC-876** `[crit]`: The system keeps naming a file of [AC-875](#1526-attachments) until it arrives, the user picks a file of that name again, which removes one of them, or hides the notice, which removes all of that project.
 
 Access and download:
 

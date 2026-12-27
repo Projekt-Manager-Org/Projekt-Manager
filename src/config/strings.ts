@@ -941,6 +941,9 @@ export const STRINGS = {
     uploadIncomplete: 'Datei wurde nicht vollständig übertragen. Bitte erneut versuchen.',
     /** Storage refused the transfer (AC-832). */
     uploadTransferFailed: 'Übertragung fehlgeschlagen. Bitte erneut versuchen.',
+    /** Files that did not arrive (AC-875). */
+    unfinishedUploads: 'Diese Dateien wurden nicht hochgeladen. Bitte erneut hinzufügen.',
+    unfinishedUploadsHide: 'Ausblenden',
     uploadSuccessToast: (fileName: string) => `Hochgeladen: ${fileName}`,
     uploadFailureToast: (fileName: string, reason: string) =>
       `Upload fehlgeschlagen: ${fileName} — ${reason}`,

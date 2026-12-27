@@ -30,6 +30,7 @@ import { useProjectManagementStore } from './projectManagementStore';
 import { useProjectStore } from './projectStore';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
+import { useUnfinishedUploadStore } from './unfinishedUploadStore';
 import { useUIStore } from './uiStore';
 import { useUserStore } from './userStore';
 
@@ -135,6 +136,7 @@ function clearDownstreamState(): void {
   resetStore(useStorageUsageStore);
   resetStore(useToastStore);
   resetStore(useUIStore);
+  resetStore(useUnfinishedUploadStore);
   resetStore(useUserStore);
   // Their own resets also discard a refetch still in flight.
   useExportJobStore.getState().reset();
