@@ -206,8 +206,8 @@ export const STRINGS = {
     nameRequired: 'Kundenname ist erforderlich.',
     addressPartial: 'Bitte Straße, PLZ und Ort vollständig ausfüllen oder alle drei leer lassen.',
     hasProjects: 'Kunde kann nicht gelöscht werden, da noch aktive Projekte zugeordnet sind.',
-    deleteWithArchived: (n: number) =>
-      `Achtung: ${n} archivierte Projekt${n === 1 ? '' : 'e'} werden dabei endgültig gelöscht. Fortfahren?`,
+    deleteWithArchived: (name: string, n: number) =>
+      `${name} wirklich löschen? Achtung: ${n === 1 ? '1 archiviertes Projekt wird' : `${n} archivierte Projekte werden`} dabei endgültig gelöscht.`,
     ambiguousName: 'Mehrere Kunden mit diesem Namen gefunden. Import-Zuordnung nicht eindeutig.',
   },
 
