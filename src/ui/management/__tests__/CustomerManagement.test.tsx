@@ -67,6 +67,15 @@ function emptyList(): CustomerListResult {
   return { ok: true, data: { customers: [], total: 0 } };
 }
 
+function networkError(): ApiResult<never> {
+  return {
+    ok: false,
+    error: { code: 'NETWORK_ERROR', message: 'Netzwerkfehler' },
+    category: 'network',
+    sessionExpired: false,
+  };
+}
+
 function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
 }
@@ -227,6 +236,93 @@ describe('CustomerManagement — name autocomplete', () => {
     expect((screen.getByTestId('customer-name-input') as HTMLInputElement).value).toBe(
       'Ada Lovelace',
     );
+  });
+});
+
+describe('AC-865: CustomerManagement — a second customer of the same name', () => {
+  const STORED = 'Müller GmbH';
+  const message = (name: string) => STRINGS.customers.duplicateNameConfirm(name);
+
+  /** Types `name` and submits at once: no list of matches has loaded yet. The
+   * list answers like the server: names that contain the search text. */
+  async function submit(name: string, stored = STORED): Promise<void> {
+    customerListMock.mockImplementation(async (...args: unknown[]) => {
+      const search = (args[0] as { search?: string } | undefined)?.search;
+      return search && stored.toLowerCase().includes(search.toLowerCase())
+        ? ok({ customers: [{ id: 'c-1', name: stored } as Customer], total: 1 })
+        : emptyList();
+    });
+    customerCreateMock.mockResolvedValue(ok({ id: 'srv-1', name } as Customer));
+    render(<CustomerManagement />);
+    await userEvent.click(screen.getByTestId('customer-create-button'));
+    fireEvent.change(screen.getByTestId('customer-name-input'), { target: { value: name } });
+    fireEvent.submit(screen.getByTestId('customer-submit').closest('form')!);
+  }
+
+  it.each([
+    [STORED, STORED],
+    ['MÜLLER gmbh', STORED],
+    [`  ${STORED} `, STORED],
+    [STORED, ` ${STORED}  `],
+  ])(
+    'asks before creating "%s" beside "%s" and creates it once confirmed',
+    async (name, stored) => {
+      await submit(name, stored);
+      await waitFor(() => expect(useConfirmStore.getState().isOpen).toBe(true));
+      expect(useConfirmStore.getState().message).toBe(message(name.trim()));
+      expect(customerCreateMock).not.toHaveBeenCalled();
+
+      await act(async () => useConfirmStore.getState().resolve(true));
+
+      await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
+    },
+  );
+
+  it('does not ask about the customer an earlier try stored without an answer', async () => {
+    customerCreateMock.mockImplementationOnce(async (...args: unknown[]) => {
+      customerListMock.mockResolvedValue(ok({ customers: [args[0] as Customer], total: 1 }));
+      return networkError();
+    });
+    render(<CustomerManagement />);
+    await userEvent.click(screen.getByTestId('customer-create-button'));
+    await userEvent.type(screen.getByTestId('customer-name-input'), STORED);
+    await userEvent.click(screen.getByTestId('customer-submit'));
+    await screen.findByText('Netzwerkfehler');
+
+    customerCreateMock.mockResolvedValue(ok({ id: 'srv-1', name: STORED } as Customer));
+    await userEvent.click(screen.getByTestId('customer-submit'));
+
+    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(2));
+    expect(useConfirmStore.getState().isOpen).toBe(false);
+  });
+
+  it('creates nothing and keeps the form when the user declines', async () => {
+    await submit(STORED);
+    await waitFor(() => expect(useConfirmStore.getState().isOpen).toBe(true));
+
+    await act(async () => useConfirmStore.getState().resolve(false));
+
+    expect(customerCreateMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('customer-name-input')).toHaveValue(STORED);
+    expect(screen.getByTestId('customer-submit')).toBeEnabled();
+  });
+
+  it('does not ask for a name that only contains a stored one', async () => {
+    await submit(`${STORED} Süd`);
+
+    await waitFor(() => expect(customerCreateMock).toHaveBeenCalledTimes(1));
+    expect(useConfirmStore.getState().isOpen).toBe(false);
+  });
+
+  it('creates nothing and shows the error when the stored names cannot be read', async () => {
+    render(<CustomerManagement />);
+    await userEvent.click(screen.getByTestId('customer-create-button'));
+    customerListMock.mockResolvedValue(networkError());
+    fireEvent.change(screen.getByTestId('customer-name-input'), { target: { value: STORED } });
+    fireEvent.submit(screen.getByTestId('customer-submit').closest('form')!);
+
+    expect(await screen.findByText('Netzwerkfehler')).toBeInTheDocument();
+    expect(customerCreateMock).not.toHaveBeenCalled();
   });
 });
 

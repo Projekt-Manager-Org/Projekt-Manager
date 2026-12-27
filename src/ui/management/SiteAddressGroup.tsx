@@ -55,10 +55,11 @@ interface Props {
    * Initial value seeded into the draft. `null` → toggle ON, inputs
    * disabled and showing the customer's address. Non-null → toggle
    * OFF, inputs pre-filled with the stored value. Used for both the
-   * create branch (always `null`) and the edit branch (reflects the
-   * loaded `project.siteAddress`).
+   * create branch (always `null`), the edit branch (reflects the
+   * loaded `project.siteAddress`) and the email intake, where a part
+   * the email lacks is `null` and shown empty.
    */
-  initial: Address | null;
+  initial: { [Part in keyof Address]: string | null } | null;
   /**
    * Customer's billing address, used as the visual fill for the
    * disabled inputs when the toggle is ON. `null` (or absent) keeps

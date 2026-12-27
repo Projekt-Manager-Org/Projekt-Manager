@@ -14,12 +14,14 @@ import {
   createProjectFromExtraction,
 } from '@/state/extractionActions';
 import { useCustomerStore } from '@/state/customerStore';
+import { confirmNewCustomerName } from '@/state/duplicateCustomer';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { useProjectStore } from '@/state/projectStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
 import { STRINGS } from '@/config/strings';
+import type { ExtractedAddress } from '@/state/extractionActions';
 import type { Address, Customer } from '@/domain/types';
 import { readAddressDraft } from '@/domain/address';
 import { LockFieldset } from '../common/LockFieldset';
@@ -38,7 +40,8 @@ export function EmailExtractModal({ onClose }: Props) {
   // Extraction state
   const [emailText, setEmailText] = useState('');
   const [extracted, setExtracted] = useState(false);
-  // One lock for both requests: the extraction, then the save (AC-757).
+  // One lock for both requests: the extraction, then the save. Only the
+  // save stores something, so only it holds the dialog open (AC-757).
   const { inFlight, run, whenIdle } = useInFlight();
   const extracting = inFlight && !extracted;
 
@@ -68,8 +71,9 @@ export function EmailExtractModal({ onClose }: Props) {
   // below. Set once when extraction completes; the group owns its own
   // editable draft from that point on. Null seeds the group with toggle ON
   // ("site = customer billing address"), matching the data-model.md §5.1
-  // fallback rule for emails that mention only one address.
-  const [extractedSiteAddress, setExtractedSiteAddress] = useState<Address | null>(null);
+  // fallback rule for emails that mention only one address. A part the
+  // email lacks is null; AC-485 has the user complete it.
+  const [extractedSiteAddress, setExtractedSiteAddress] = useState<ExtractedAddress | null>(null);
   // AC-485 partial-fill validation hint, set by handleSave on a partial read.
   const [siteAddressError, setSiteAddressError] = useState<string | null>(null);
 
@@ -98,7 +102,7 @@ export function EmailExtractModal({ onClose }: Props) {
   const fetchCustomers = useCustomerStore((s) => s.fetchCustomers);
   const fetchMgmtProjects = useProjectManagementStore((s) => s.fetchProjects);
 
-  const safeClose = whenIdle(onClose);
+  const safeClose = extracted ? whenIdle(onClose) : onClose;
 
   useEscapeKey(safeClose);
 
@@ -182,6 +186,16 @@ export function EmailExtractModal({ onClose }: Props) {
     }
     setSiteAddressError(null);
 
+    // AC-866: without a title no project is stored, so the inquiry of an
+    // existing customer or the Baustelle would be lost. A customer this form
+    // has just stored itself, before its project failed, may stay without one.
+    const existingSelected =
+      selectedCustomerId !== null && selectedCustomerId !== customerCreateIdRef.current;
+    if (!projectTitle.trim() && (existingSelected || siteResult.value)) {
+      setError(STRINGS.projects.titleRequired);
+      return;
+    }
+
     await run(async () => {
       let custId = selectedCustomerId;
 
@@ -195,6 +209,12 @@ export function EmailExtractModal({ onClose }: Props) {
         const addressDraft = readAddressDraft(street, zip, city);
         if (addressDraft.kind === 'partial') {
           setError(STRINGS.customers.addressPartial);
+          return;
+        }
+
+        const check = await confirmNewCustomerName(customerName, customerCreateIdRef.current);
+        if (!check.proceed) {
+          setError(check.error);
           return;
         }
 
@@ -260,7 +280,7 @@ export function EmailExtractModal({ onClose }: Props) {
           }
         }}
       >
-        <LockFieldset locked={inFlight}>
+        <LockFieldset locked={inFlight && extracted}>
           <h2 className={styles.formTitle}>{STRINGS.ui.extractEmail}</h2>
 
           {!extracted ? (
@@ -272,6 +292,7 @@ export function EmailExtractModal({ onClose }: Props) {
                   onChange={(e) => setEmailText(e.target.value)}
                   placeholder={STRINGS.ui.extractPlaceholder}
                   rows={10}
+                  disabled={extracting}
                   autoFocus
                   data-testid="extract-email-input"
                 />
@@ -286,7 +307,7 @@ export function EmailExtractModal({ onClose }: Props) {
                 <button
                   type="submit"
                   className={styles.submitButton}
-                  disabled={!emailText.trim()}
+                  disabled={extracting || !emailText.trim()}
                   data-testid="extract-submit"
                 >
                   {extracting ? (

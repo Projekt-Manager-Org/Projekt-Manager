@@ -125,8 +125,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-526** `[vis]`: When a user clicks a customer row, the system opens that customer's edit form.
 - **AC-527** `[vis]`: While a user types a name in the customer create form, the system lists existing customers whose name contains the text, ignoring letter case.
 - **AC-528** `[vis]`: When a user picks a customer listed in the create form, the system closes the form and opens that customer's edit form.
-- **AC-529** `[vis]`: If the name search in the customer create form fails, the system lists nothing, shows no error, and the form keeps working.
-- **AC-536** `[vis]`: When a user submits a name that a customer listed in the create form also has, ignoring letter case and surrounding whitespace, the system creates the customer only after the user confirms with "Trotzdem erstellen"; cancelling returns to the form and creates nothing.
+- **AC-865** `[crit]`: When a user saves a new customer in the create form or the email intake review form and an existing customer has the same name, ignoring letter case and surrounding whitespace, the system creates the customer only after the user confirms.
 - **AC-85** `[vis]`: When a user has created a customer, the system lets them create a project for it without a page reload.
 - **AC-530** `[crit]`: When a user deletes a customer with no active project and no issued or cancelled invoice, the system removes it.
 - **AC-531** `[crit]`: When the system removes a customer ([AC-530](#1511-customer-management)), it permanently deletes the customer's archived projects with it, with their worker assignments and draft invoices ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md)); their attachments go per [AC-428](#1526-attachments).
@@ -278,6 +277,7 @@ Screen: [ui/email-intake.md §8.12](ui/email-intake.md#812-email-data-intake). W
 - **AC-738** `[crit]`: If email extraction is not configured, the system refuses email text within the [AC-102](#1518-email-data-intake) bounds as a server error that names no configuration.
 - **AC-733** `[crit]`: If the extraction service fails or returns an unusable answer, the system refuses the extraction as a server error that names neither the service nor its answer.
 - **AC-735** `[crit]`: When the user saves the review form, the system creates the customer unless an existing one is selected, then a project for that customer if a title is given.
+- **AC-866** `[crit]`: If a user saves the review form without a title but with an existing customer selected or a Baustelle, the system stores nothing, keeps the form open and says that the title is missing.
 - **AC-736** `[crit]`: If creating the project fails after the customer was created, the system keeps the customer and uses it when the user saves again.
 
 ### 15.19 Theming

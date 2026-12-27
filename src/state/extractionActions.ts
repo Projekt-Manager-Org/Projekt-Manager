@@ -11,6 +11,8 @@ import { extractApi, customerApi, projectApi } from '@/api/client';
 import { handleSessionExpired } from './sessionExpired';
 import type { Customer } from '@/domain/types';
 
+export type { ExtractedAddress } from '@/api/client';
+
 export async function extractFromEmail(text: string) {
   const result = await extractApi.extract(text);
   if (!result.ok && result.sessionExpired) handleSessionExpired();
