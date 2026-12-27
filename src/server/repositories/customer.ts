@@ -11,6 +11,7 @@ import type {
 } from '../db/connection.js';
 import { customers, projects } from '../db/schema.js';
 import type { AuthUser } from '../middleware/auth.js';
+import { inGermanOrder } from './germanOrder.js';
 import {
   customerScopeForCaller,
   isCustomerInScope,
@@ -49,19 +50,19 @@ function customerOrderBy(sortBy: CustomerSortKey, sortDir: 'asc' | 'desc'): SQL 
   // primary, so it falls through to `id` instead — `customers.name` is
   // notNull but not unique, so two rows with identical names would
   // otherwise drift between paginated requests.
-  const tiebreakByName = sql`, ${customers.name} ASC, ${customers.id} ASC`;
+  const tiebreakByName = sql`, ${inGermanOrder(customers.name)} ASC, ${customers.id} ASC`;
   const tiebreakById = sql`, ${customers.id} ASC`;
   switch (sortBy) {
     case 'name':
-      return sql`${customers.name} ${dir}${tiebreakById}`;
+      return sql`${inGermanOrder(customers.name)} ${dir}${tiebreakById}`;
     case 'phone':
       return sql`${customers.phone} ${dir} NULLS LAST${tiebreakByName}`;
     case 'email':
-      return sql`${customers.email} ${dir} NULLS LAST${tiebreakByName}`;
+      return sql`${inGermanOrder(customers.email)} ${dir} NULLS LAST${tiebreakByName}`;
     case 'city':
       // `address` is a JSONB column; `->>'city'` extracts city as text.
       // Whole address can be NULL, hence NULLS LAST.
-      return sql`(${customers.address}->>'city') ${dir} NULLS LAST${tiebreakByName}`;
+      return sql`${inGermanOrder(sql`(${customers.address}->>'city')`)} ${dir} NULLS LAST${tiebreakByName}`;
   }
 }
 

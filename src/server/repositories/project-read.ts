@@ -14,6 +14,7 @@ import { STATE_KEYS, type WorkflowState } from '../../config/stateConfig.js';
 import { STRINGS } from '../../config/strings.js';
 import { formatDateOnly } from '../../domain/dateFormat.js';
 import type { AuthUser } from '../middleware/auth.js';
+import { inGermanOrder } from './germanOrder.js';
 import {
   projectScopeForCaller,
   isProjectInScope,
@@ -242,9 +243,9 @@ function projectOrderBy(sortBy: ProjectSortKey, sortDir: 'asc' | 'desc'): SQL {
     case 'number':
       return sql`${projects.number} ${dir}${tiebreak}`;
     case 'title':
-      return sql`${projects.title} ${dir}${tiebreak}`;
+      return sql`${inGermanOrder(projects.title)} ${dir}${tiebreak}`;
     case 'customer':
-      return sql`${customers.name} ${dir}${tiebreak}`;
+      return sql`${inGermanOrder(customers.name)} ${dir}${tiebreak}`;
     case 'status': {
       const cases = sql.join(
         STATE_KEYS.map((key, idx) => sql`WHEN ${key} THEN ${idx}`),
