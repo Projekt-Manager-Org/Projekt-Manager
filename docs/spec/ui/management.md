@@ -11,7 +11,7 @@ A table of projects. Behavior: [verification.md §15.12](../verification.md#1512
 ### 8.8.1 List
 
 - **Columns** — number, title, customer, assigned workers, status (badge in the state color), planned dates, estimated value; actions for a caller who may archive or permanently delete.
-- **Order** — newest first. Every column but assigned workers sorts ([AC-819](../verification.md#1512-projects)), text in German alphabetical order.
+- **Order** — newest first. Every column but assigned workers sorts ([AC-819](../verification.md#1512-projects)); title and customer in German alphabetical order.
 - **Toolbar** — `Erstellen` (§8.8.2), `Archivierte einblenden`, off at start ([AC-492](../verification.md#1512-projects), [AC-817](../verification.md#1512-projects)), the Mitarbeiter filter ([AC-495](../verification.md#1512-projects)), search ([AC-818](../verification.md#1512-projects)).
 - **Row** — opens the Project Detail Page ([AC-496](../verification.md#1512-projects)). `Archivieren` on an active row; `Endgültig löschen` on an archived one; each asks for confirmation ([AC-814](../verification.md#1512-projects), [AC-505](../verification.md#1512-projects)).
 
@@ -35,7 +35,7 @@ A table of customers. Behavior: [verification.md §15.11](../verification.md#151
 ### 8.9.1 List
 
 - **Columns** — name, phone, email, city; an action for a caller who may delete.
-- **Order** — by name. Every column sorts ([AC-525](../verification.md#1511-customer-management)), text in German alphabetical order, empty values last.
+- **Order** — by name. Every column sorts ([AC-525](../verification.md#1511-customer-management)), empty values last; name, email and city in German alphabetical order.
 - **Toolbar** — `Erstellen` (§8.9.2), search ([AC-524](../verification.md#1511-customer-management)).
 - **Row** — opens the edit form (§8.9.3, [AC-526](../verification.md#1511-customer-management)). `Löschen` per §8.9.5.
 
