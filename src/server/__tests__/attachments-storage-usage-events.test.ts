@@ -161,7 +161,7 @@ async function seedHiddenAttachment(ownerToken: string, projectId: string): Prom
 }
 
 async function projectIdAny(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   const data = res.json().data as { id: string; status: string }[];
   // Pick a non-terminal project so transitions / mutations don't hit
   // archive-state guards.

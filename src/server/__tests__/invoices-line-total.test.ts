@@ -15,6 +15,7 @@ import {
   authPatch,
   authPut,
   expectedVersion,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
@@ -76,10 +77,9 @@ async function readStoredLines(invoiceId: string): Promise<StoredLine[]> {
 }
 
 async function rechnungFaelligProjectId(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-  const rows = res.json().data as Array<{ id: string }>;
-  if (rows.length === 0) throw new Error('seed missing project in rechnung_faellig');
-  return rows[0]!.id;
+  const [id] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+  if (!id) throw new Error('seed missing project in rechnung_faellig');
+  return id;
 }
 
 describe('Invoice amounts and line limits', () => {

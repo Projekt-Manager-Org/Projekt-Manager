@@ -31,7 +31,7 @@ test('AC-815: the review form checks the number it would save', async ({ page })
       },
     }),
   );
-  const listed = await page.request.get('/api/projects?limit=1&includeArchived=true');
+  const listed = await page.request.get('/api/projects?includeArchived=true');
   const takenNumber = ((await listed.json()) as { data: { number: string }[] }).data[0]!.number;
 
   await page.goto('/');

@@ -125,7 +125,7 @@ describe('Project Purge (hard-delete)', () => {
       expect(getRes.statusCode).toBe(404);
 
       // List with includeArchived=true must not contain it.
-      const listRes = await authGet(ownerToken, '/api/projects?includeArchived=true&limit=200');
+      const listRes = await authGet(ownerToken, '/api/projects?includeArchived=true');
       expect(listRes.statusCode).toBe(200);
       const rows = listRes.json().data as Array<{ id: string }>;
       expect(rows.find((p) => p.id === projectId)).toBeUndefined();

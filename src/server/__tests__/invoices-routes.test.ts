@@ -19,6 +19,7 @@ import {
   authPatch,
   authDelete,
   expectedVersion,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { parseObjectBody } from '../../domain/objectBody.js';
@@ -38,15 +39,14 @@ interface Project {
 
 /** A seeded project a draft can be issued for. Issuing uses it up (AC-692). */
 async function rechnungFaelligProjectId(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-  const rows = res.json().data as Project[];
-  if (rows.length === 0) throw new Error('seed missing project in rechnung_faellig');
-  return rows[0]!.id;
+  const [id] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+  if (!id) throw new Error('seed missing project in rechnung_faellig');
+  return id;
 }
 
 /** A seeded project no other test here needs, so it can be archived. */
 async function anyActiveProjectId(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   const p = (res.json().data as Project[]).find((r) => r.status === 'in_arbeit');
   if (!p) throw new Error('seed missing in_arbeit project');
   return p.id;

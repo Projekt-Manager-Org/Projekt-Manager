@@ -35,7 +35,7 @@ import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
 const year = new Date().getFullYear();
 
 async function projectIdByNumber(ownerToken: string, number: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   const p = (res.json().data as { id: string; number: string }[]).find((r) => r.number === number);
   if (!p) throw new Error(`seed missing ${number}`);
   return p.id;

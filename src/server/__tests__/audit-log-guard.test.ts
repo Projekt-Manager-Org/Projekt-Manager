@@ -58,7 +58,7 @@ describe('AC-642: the database rejects direct writes to audit entries', () => {
     await startApp();
     pool = new pg.Pool({ connectionString: validateEnvRuntime().DATABASE_URL, max: 1 });
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-    const custList = await authGet(ownerToken, '/api/customers?limit=1');
+    const custList = await authGet(ownerToken, '/api/customers');
     customerId = (custList.json().customers as { id: string }[])[0]!.id;
   });
 

@@ -7,7 +7,6 @@ import type { Database } from '../db/connection.js';
 import { requirePermission, requireSession } from '../middleware/auth.js';
 import { UserService } from '../services/UserService.js';
 import { ROLE_KEYS } from '../../config/roleKeys.js';
-import { LIST_OFFSET_SCHEMA } from './list-offset.js';
 
 /**
  * The writable fields and their limits (data-model.md §5.3). `\\S` refuses
@@ -34,21 +33,9 @@ export function userRoutes(db: Database) {
     // GET /api/users — list all users (including deactivated)
     app.get(
       '/api/users',
-      {
-        schema: {
-          querystring: {
-            type: 'object',
-            properties: {
-              offset: LIST_OFFSET_SCHEMA,
-              limit: { type: 'integer', minimum: 1, maximum: 200 },
-            },
-          },
-        },
-        preHandler: requirePermission('user:read'),
-      },
-      async (request, reply) => {
-        const query = request.query as { offset?: number; limit?: number };
-        const result = await userService.listUsers(query);
+      { preHandler: requirePermission('user:read') },
+      async (_request, reply) => {
+        const result = await userService.listUsers();
         return reply.code(200).send(result);
       },
     );

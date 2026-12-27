@@ -35,6 +35,7 @@ import {
   authPost,
   authDelete,
   expectedVersion,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase, type Database } from '../db/connection.js';
@@ -51,10 +52,9 @@ interface DescriptorRow {
 }
 
 async function issuableProjectId(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-  const project = (res.json().data as { id: string }[])[0];
-  if (!project) throw new Error('seed missing a project in rechnung_faellig');
-  return project.id;
+  const [id] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+  if (!id) throw new Error('seed missing a project in rechnung_faellig');
+  return id;
 }
 
 /** Issue an invoice and return what it asked the storage to write. */

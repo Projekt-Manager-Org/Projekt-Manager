@@ -144,7 +144,7 @@ function storage() {
 async function seededProjectIdForWorker1(ownerToken: string): Promise<string> {
   // Worker1 (arbeiter1) is assigned to YYYY-007, -008, -009, -011. Pick
   // a project they can reach so positive-scope arms read meaningfully.
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   const p = (res.json().data as { id: string; number: string }[]).find(
     (row) => row.number === `${year}-007`,
   );
@@ -964,7 +964,7 @@ describe('Attachment routes — integration (issue #108)', () => {
     it('AC-414: rejects with 422 VALIDATION_ERROR when any id belongs to a different project', async () => {
       // One id from the primary project, one from an unrelated one.
       const otherProjectId = await (async () => {
-        const r = await authGet(ownerToken, '/api/projects?limit=200');
+        const r = await authGet(ownerToken, '/api/projects');
         const p = (r.json().data as { id: string; number: string }[]).find(
           (row) => row.number === `${year}-008`,
         );

@@ -21,7 +21,6 @@ import { STATE_KEYS, type WorkflowState } from '../../config/stateConfig.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { getEnv } from '../config/env.js';
 import { ADDRESS_MAX } from '../../domain/address.js';
-import { LIST_OFFSET_SCHEMA } from './list-offset.js';
 
 export function projectRoutes(db: Database) {
   return async function (app: FastifyInstance): Promise<void> {
@@ -43,12 +42,7 @@ export function projectRoutes(db: Database) {
           querystring: {
             type: 'object',
             properties: {
-              offset: LIST_OFFSET_SCHEMA,
-              limit: { type: 'integer', minimum: 0, maximum: 200 },
-              status: {}, // Accept string or array — Fastify querystring parsing handles both
               search: { type: 'string' },
-              hasNoDates: { type: 'string' },
-              customerId: { type: 'string', format: 'uuid' },
               includeArchived: { type: 'string' },
               // Mitarbeiter filter (assignee). Modelled as an array of
               // UUIDs; Fastify's querystring Ajv runs `coerceTypes: 'array'`
@@ -72,12 +66,7 @@ export function projectRoutes(db: Database) {
       },
       async (request, reply) => {
         const query = request.query as {
-          offset?: number;
-          limit?: number;
-          status?: string | string[];
           search?: string;
-          hasNoDates?: string;
-          customerId?: string;
           includeArchived?: string;
           assignedWorkerIds?: string[];
           includeUnassigned?: string;
@@ -89,12 +78,7 @@ export function projectRoutes(db: Database) {
         // treats it as "no worker filter".
         const workerIds = query.assignedWorkerIds;
         const result = await crudService.listProjects(request.user!, {
-          offset: query.offset,
-          limit: query.limit,
-          status: query.status,
           search: query.search,
-          hasNoDates: query.hasNoDates === 'true',
-          customerId: query.customerId,
           includeArchived: query.includeArchived === 'true',
           assignedWorkerIds: workerIds,
           includeUnassigned: query.includeUnassigned === 'true',

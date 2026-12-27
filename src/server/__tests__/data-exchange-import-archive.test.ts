@@ -29,6 +29,7 @@ import {
   authGet,
   authPost,
   expectedVersion,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { exportEnvelope } from '../../test/data-exchange-helpers.js';
 import {
@@ -331,11 +332,10 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
   async function issueInvoice(
     token: string,
   ): Promise<{ id: string; projectId: string; number: string; descriptorId: string }> {
-    const pr = await authGet(token, '/api/projects?status=rechnung_faellig&limit=200');
-    const project = (pr.json() as { data: { id: string }[] }).data[0];
-    if (!project) throw new Error('seed missing a project in rechnung_faellig');
+    const [projectId] = await projectIdsInStatus(token, 'rechnung_faellig');
+    if (!projectId) throw new Error('seed missing a project in rechnung_faellig');
     const draft = await authPost(token, '/api/invoices', {
-      projectId: project.id,
+      projectId,
       lines: [
         {
           description: 'Anstrich Fassade',
@@ -359,7 +359,7 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
       number: string;
       renderedPdfBinaryDescriptorId: string;
     };
-    return { id, projectId: project.id, number, descriptorId };
+    return { id, projectId, number, descriptorId };
   }
 
   beforeAll(async () => {

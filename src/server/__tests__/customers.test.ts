@@ -4,7 +4,7 @@
  * Runs against a real test database via Fastify inject (no network).
  *
  * Routes:
- *   GET    /api/customers           → list customers (with search, pagination)
+ *   GET    /api/customers           → list customers (with search, sort)
  *   GET    /api/customers/:id       → get single customer (with archived-project count)
  *   POST   /api/customers           → create customer
  *   PATCH  /api/customers/:id       → update customer (PATCH semantics)
@@ -216,15 +216,6 @@ describe('Customer CRUD Operations', () => {
       expect(body.customers).toBeDefined();
       expect(Array.isArray(body.customers)).toBe(true);
       expect(body.total).toBeGreaterThanOrEqual(1);
-    });
-
-    it('respects limit and offset parameters', async () => {
-      const res = await authGet(ownerToken, '/api/customers?limit=2&offset=0');
-
-      expect(res.statusCode).toBe(200);
-
-      const body = res.json();
-      expect(body.customers.length).toBeLessThanOrEqual(2);
     });
 
     it('AC-524: finds exactly the customers whose name contains the text, in any case', async () => {
@@ -501,48 +492,22 @@ describe('Customer CRUD Operations', () => {
       });
     });
 
-    // `customers.name` is notNull but not unique, so ties on the primary
-    // sort column would otherwise leave pagination order to the planner.
-    // The repo appends `, id ASC` as a stable tiebreaker.
-    it('produces deterministic pagination when name ties', async () => {
-      const tag = `SORT-TIE-${Date.now()}`;
-      const duplicateName = `${tag}-Same`;
+    // Names are not unique: without the repo's `id` tiebreaker, equal
+    // names could swap places on every reload.
+    it('keeps customers with equal names in a stable order (#1505)', async () => {
+      const name = `SORT-TIE-${Date.now()}`;
       const createdIds: string[] = [];
-      for (let i = 0; i < 3; i++) {
-        const res = await authPost(ownerToken, '/api/customers', { name: duplicateName });
+      for (let i = 0; i < 5; i++) {
+        const res = await authPost(ownerToken, '/api/customers', { name });
         expect(res.statusCode).toBe(201);
         createdIds.push(res.json().id as string);
       }
 
-      const page1 = await authGet(
+      const res = await authGet(
         ownerToken,
-        `/api/customers?search=${tag}&sortBy=name&sortDir=asc&limit=1&offset=0`,
+        `/api/customers?search=${name}&sortBy=name&sortDir=asc`,
       );
-      const page2 = await authGet(
-        ownerToken,
-        `/api/customers?search=${tag}&sortBy=name&sortDir=asc&limit=1&offset=1`,
-      );
-      const page3 = await authGet(
-        ownerToken,
-        `/api/customers?search=${tag}&sortBy=name&sortDir=asc&limit=1&offset=2`,
-      );
-
-      const ids = [
-        page1.json().customers[0].id,
-        page2.json().customers[0].id,
-        page3.json().customers[0].id,
-      ];
-      expect(new Set(ids).size).toBe(3);
-      const sortedById = [...createdIds].sort();
-      expect(ids).toEqual(sortedById);
-
-      // A second pass over the same query returns the same order — the
-      // tiebreaker is stable, not just deterministic for one snapshot.
-      const repeat1 = await authGet(
-        ownerToken,
-        `/api/customers?search=${tag}&sortBy=name&sortDir=asc&limit=1&offset=0`,
-      );
-      expect(repeat1.json().customers[0].id).toBe(ids[0]);
+      expect(res.json().customers.map((c: { id: string }) => c.id)).toEqual(createdIds.sort());
     });
   });
 });

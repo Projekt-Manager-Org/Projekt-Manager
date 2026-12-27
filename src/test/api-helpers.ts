@@ -180,6 +180,20 @@ export async function expectedVersion(
 }
 
 /**
+ * Ids of the active projects in a workflow state, newest first. The list
+ * API has no filter by status.
+ */
+export async function projectIdsInStatus(token: string, status: WorkflowState): Promise<string[]> {
+  const res = await authGet(token, '/api/projects');
+  if (res.statusCode !== 200) {
+    throw new Error(`projectIdsInStatus: ${res.statusCode} ${res.body}`);
+  }
+  return (res.json().data as { id: string; status: WorkflowState }[])
+    .filter((p) => p.status === status)
+    .map((p) => p.id);
+}
+
+/**
  * Make an authenticated POST request.
  */
 export async function authPost(token: string, url: string, payload?: Record<string, unknown>) {

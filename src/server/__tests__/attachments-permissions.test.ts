@@ -16,7 +16,7 @@ const year = new Date().getFullYear();
 
 /** A project worker1 is assigned to so worker write arms hit the service layer. */
 async function workerReachableProjectId(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   const p = (res.json().data as { id: string; number: string }[]).find(
     (r) => r.number === `${year}-007`,
   );

@@ -112,7 +112,7 @@ async function seedHiddenAttachment(ownerToken: string, projectId: string): Prom
 }
 
 async function projectIdAny(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   const data = res.json().data as { id: string; status: string }[];
   const active = data.find((p) => p.status !== 'erledigt' && p.status !== 'archiviert');
   if (!active) throw new Error('seed has no active project');

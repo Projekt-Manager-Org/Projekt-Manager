@@ -29,6 +29,7 @@ import {
   authGet,
   authPost,
   authDelete,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { photoInitBody } from '../../test/fixtures/attachmentInit.js';
@@ -103,7 +104,7 @@ describe('AC-439: every written object starts with its own wrapped envelope', ()
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-    const res = await authGet(ownerToken, '/api/projects?limit=200');
+    const res = await authGet(ownerToken, '/api/projects');
     const project = (res.json().data as { id: string; number: string }[]).find(
       (row) => row.number === `${year}-007`,
     );
@@ -202,11 +203,10 @@ describe('AC-439: every written object starts with its own wrapped envelope', ()
   });
 
   it('AC-440: invoice issuance and cancellation: each PDF carries its envelope header and number', async () => {
-    const pr = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-    const project = (pr.json() as { data: { id: string }[] }).data[0];
-    if (!project) throw new Error('seed missing a project in rechnung_faellig');
+    const [projectId] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+    if (!projectId) throw new Error('seed missing a project in rechnung_faellig');
     const draft = await authPost(ownerToken, '/api/invoices', {
-      projectId: project.id,
+      projectId,
       lines: [
         {
           description: 'Anstrich Fassade',

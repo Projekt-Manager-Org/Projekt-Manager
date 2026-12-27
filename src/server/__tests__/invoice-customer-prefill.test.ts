@@ -15,19 +15,14 @@ import {
   authPost,
   authPatch,
   expectedVersion,
+  projectIdsInStatus,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 
-interface Project {
-  id: string;
-  status: string;
-}
-
 async function rechnungFaelligProjectId(ownerToken: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-  const rows = res.json().data as Project[];
-  if (rows.length === 0) throw new Error('seed missing project in rechnung_faellig');
-  return rows[0]!.id;
+  const [id] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+  if (!id) throw new Error('seed missing project in rechnung_faellig');
+  return id;
 }
 
 describe('Invoice draft: values from the customer', () => {

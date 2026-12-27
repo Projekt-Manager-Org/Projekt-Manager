@@ -2,7 +2,7 @@
  * Project repository — read & create operations.
  */
 
-import { eq, count, inArray, and, ilike, or, isNull, desc, sql, type SQL } from 'drizzle-orm';
+import { eq, inArray, and, ilike, or, desc, sql, type SQL } from 'drizzle-orm';
 import type {
   Database,
   MutatingDatabase,
@@ -228,8 +228,8 @@ const SORT_REQUIRES_CUSTOMER_JOIN: ReadonlySet<ProjectSortKey> = new Set(['custo
  * Build the ORDER BY fragment for a project list query. Nullable columns
  * use NULLS LAST in both directions so undated/un-valued projects sit at
  * the bottom regardless of direction. Every clause appends a `createdAt
- * DESC, id` tiebreaker so pagination remains stable when the primary
- * column has ties.
+ * DESC, id` tiebreaker so rows that tie on the primary column keep their
+ * order between requests.
  *
  * `status` sorts by the position in STATE_KEYS, not the alphabetic key:
  * the user-facing intent is "follow the workflow", not "sort by string".
@@ -261,12 +261,7 @@ function projectOrderBy(sortBy: ProjectSortKey, sortDir: 'asc' | 'desc'): SQL {
 }
 
 export interface ListProjectsOpts {
-  offset?: number;
-  limit?: number;
-  status?: string | string[];
   search?: string;
-  hasNoDates?: boolean;
-  customerId?: string;
   /**
    * When true, include soft-deleted (archived) rows in the result.
    * Default `false` — archived rows excluded (AC-497). The flag composes
@@ -282,7 +277,7 @@ export interface ListProjectsOpts {
    * Combines with `includeUnassigned` via OR at the predicate level:
    * a project matches when it is assigned to any of these workers OR
    * (when the flag is set) has zero workers. AND-composes with every
-   * other filter (status, search, customerId, archived, scope).
+   * other filter (search, archived, scope).
    */
   assignedWorkerIds?: string[];
   /**
@@ -307,24 +302,6 @@ export async function listProjects(
   const conditions = [];
   if (!opts.includeArchived) {
     conditions.push(eq(projects.deleted, false));
-  }
-
-  if (opts.status) {
-    const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
-    if (statuses.length === 1) {
-      conditions.push(eq(projects.status, statuses[0]!));
-    } else if (statuses.length > 1) {
-      conditions.push(inArray(projects.status, statuses));
-    }
-  }
-
-  if (opts.hasNoDates) {
-    conditions.push(isNull(projects.plannedStart));
-    conditions.push(isNull(projects.plannedEnd));
-  }
-
-  if (opts.customerId) {
-    conditions.push(eq(projects.customerId, opts.customerId));
   }
 
   // Mitarbeiter filter — assignedWorkerIds (OR across IDs) + optional
@@ -392,24 +369,12 @@ export async function listProjects(
 
     const joinedWhere = searchCondition ? and(whereClause, searchCondition) : whereClause;
 
-    const baseQuery = db
+    const rows = await db
       .select({ project: projects, customer: customers })
       .from(projects)
       .innerJoin(customers, eq(projects.customerId, customers.id))
       .where(joinedWhere)
       .orderBy(orderBy);
-
-    const paginatedQuery =
-      opts.limit !== undefined ? baseQuery.limit(opts.limit).offset(opts.offset ?? 0) : baseQuery;
-
-    const countQuery = db
-      .select({ value: count() })
-      .from(projects)
-      .innerJoin(customers, eq(projects.customerId, customers.id))
-      .where(joinedWhere);
-
-    const [rows, countResult] = await Promise.all([paginatedQuery, countQuery]);
-    const total = countResult[0]?.value ?? 0;
 
     const workerMap = await fetchWorkersForProjects(
       db,
@@ -419,20 +384,11 @@ export async function listProjects(
       toProjectForCaller(caller, r.project, r.customer, workerMap.get(r.project.id) ?? []),
     );
 
-    return { data, total };
+    return { data, total: data.length };
   }
 
   // No-join path — sort columns live on the projects table only.
-  const baseQuery = db.select().from(projects).where(whereClause).orderBy(orderBy);
-  const paginatedQuery =
-    opts.limit !== undefined ? baseQuery.limit(opts.limit).offset(opts.offset ?? 0) : baseQuery;
-
-  const [rows, countResult] = await Promise.all([
-    paginatedQuery,
-    db.select({ value: count() }).from(projects).where(whereClause),
-  ]);
-
-  const total = countResult[0]?.value ?? 0;
+  const rows = await db.select().from(projects).where(whereClause).orderBy(orderBy);
 
   const customerMap = await fetchCustomersForProjects(
     db,
@@ -446,7 +402,7 @@ export async function listProjects(
     toProjectForCaller(caller, r, customerMap.get(r.customerId) ?? null, workerMap.get(r.id) ?? []),
   );
 
-  return { data, total };
+  return { data, total: data.length };
 }
 
 /**

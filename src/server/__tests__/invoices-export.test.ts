@@ -143,7 +143,7 @@ describe('AC-717: POST /api/invoices/export', () => {
     'delivers only what the list filter matches: %s',
     async (kind) => {
       const all = await listNonDraftInvoices(ownerToken);
-      const projects = (await authGet(ownerToken, '/api/projects?limit=200')).json().data as {
+      const projects = (await authGet(ownerToken, '/api/projects')).json().data as {
         id: string;
         customerId: string;
       }[];

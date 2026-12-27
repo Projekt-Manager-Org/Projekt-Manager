@@ -18,7 +18,15 @@
 
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { startApp, stopApp, login, authGet, authPost, authPatch } from '../../test/api-helpers.js';
+import {
+  startApp,
+  stopApp,
+  login,
+  authGet,
+  authPost,
+  authPatch,
+  projectIdsInStatus,
+} from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 
 /**
@@ -87,7 +95,7 @@ describe('Idempotent create with client-supplied id', () => {
     [seededCustomerId, otherCustomerId] = customerRes
       .json()
       .customers.map((c: { id: string }) => c.id);
-    const projectRes = await authGet(ownerToken, '/api/projects?limit=200');
+    const projectRes = await authGet(ownerToken, '/api/projects');
     [projectId, otherProjectId] = projectRes.json().data.map((p: { id: string }) => p.id);
     const w1Tok = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
     const w2Tok = await login(SEED_USERS.worker2.username, SEED_DEFAULT_PASSWORD);
@@ -520,8 +528,7 @@ describe('Idempotent create with client-supplied id', () => {
     );
 
     it('AC-127: rejects a retry once the draft has been issued and keeps the invoice', async () => {
-      const ready = await authGet(ownerToken, '/api/projects?status=rechnung_faellig&limit=200');
-      const readyProjectId = ready.json().data[0].id as string;
+      const [readyProjectId] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
       const id = randomUUID();
       const body = { ...draftBody(id), projectId: readyProjectId };
       const created = await authPost(ownerToken, '/api/invoices', body);

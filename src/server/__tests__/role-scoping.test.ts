@@ -38,7 +38,7 @@ const year = new Date().getFullYear();
 
 /** Look up a project id by its seeded "YYYY-NNN" number via owner read. */
 async function projectIdByNumber(ownerToken: string, number: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   expect(res.statusCode).toBe(200);
   const match = (res.json().data as { id: string; number: string }[]).find(
     (p) => p.number === number,
@@ -49,7 +49,7 @@ async function projectIdByNumber(ownerToken: string, number: string): Promise<st
 
 /** Look up a customer id by name via owner read. */
 async function customerIdByName(ownerToken: string, name: string): Promise<string> {
-  const res = await authGet(ownerToken, '/api/customers?limit=200');
+  const res = await authGet(ownerToken, '/api/customers');
   expect(res.statusCode).toBe(200);
   const match = (res.json().customers as { id: string; name: string }[]).find(
     (c) => c.name === name,
@@ -116,11 +116,12 @@ describe('Worker Read Scoping', () => {
       'Dr. Braun Zahnarztpraxis',
       'Café Sonnenschein GbR',
     ];
-    const ownerProjects = (await authGet(ownerToken, '/api/projects?limit=200')).json().data as {
+    const ownerProjects = (await authGet(ownerToken, '/api/projects')).json().data as {
       number: string;
     }[];
-    const ownerCustomers = (await authGet(ownerToken, '/api/customers?limit=200')).json()
-      .customers as { name: string }[];
+    const ownerCustomers = (await authGet(ownerToken, '/api/customers')).json().customers as {
+      name: string;
+    }[];
     allProjectNumbers = ownerProjects.map((p) => p.number).sort();
     allCustomerNames = ownerCustomers.map((c) => c.name).sort();
 
@@ -153,7 +154,7 @@ describe('Worker Read Scoping', () => {
   // ---------------------------------------------------------------
   describe('GET /api/projects scoped by assignment', () => {
     it('AC-768: worker sees only projects they are assigned to', async () => {
-      const res = await authGet(worker1Token, '/api/projects?limit=200');
+      const res = await authGet(worker1Token, '/api/projects');
       expect(res.statusCode).toBe(200);
       const body = res.json();
       const returnedNumbers = (body.data as { number: string }[]).map((p) => p.number).sort();
@@ -167,12 +168,10 @@ describe('Worker Read Scoping', () => {
       '',
       `search=${year}-0`,
       'includeArchived=true',
-      'status=anfrage',
-      'hasNoDates=true',
       'includeUnassigned=true',
       'sortBy=customer',
     ])('AC-768: worker with no assignments sees an empty list [%s]', async (query) => {
-      const url = `/api/projects?limit=200&${query}`;
+      const url = `/api/projects?${query}`;
       expect((await authGet(ownerToken, url)).json().total).toBeGreaterThan(0);
 
       const res = await authGet(unassignedWorkerToken, url);
@@ -186,7 +185,7 @@ describe('Worker Read Scoping', () => {
       'AC-577: %s sees every non-deleted project',
       (_label, getToken) => {
         it('returns the full project list', async () => {
-          const res = await authGet(getToken(), '/api/projects?limit=200');
+          const res = await authGet(getToken(), '/api/projects');
           expect(res.statusCode).toBe(200);
           const returnedNumbers = (res.json().data as { number: string }[])
             .map((p) => p.number)
@@ -203,7 +202,7 @@ describe('Worker Read Scoping', () => {
   // ---------------------------------------------------------------
   describe('GET /api/customers scoped by assignment', () => {
     it('AC-580: worker sees only customers linked through assigned projects', async () => {
-      const res = await authGet(worker1Token, '/api/customers?limit=200');
+      const res = await authGet(worker1Token, '/api/customers');
       expect(res.statusCode).toBe(200);
       const names = (res.json().customers as { name: string }[]).map((c) => c.name).sort();
       expect(names).toEqual([...worker1AssignedCustomerNames].sort());
@@ -212,7 +211,7 @@ describe('Worker Read Scoping', () => {
     it.each(['', 'search=e'])(
       'AC-580: worker with no assignments sees no customer [%s]',
       async (query) => {
-        const url = `/api/customers?limit=200&${query}`;
+        const url = `/api/customers?${query}`;
         expect((await authGet(ownerToken, url)).json().total).toBeGreaterThan(0);
 
         const res = await authGet(unassignedWorkerToken, url);
@@ -231,7 +230,7 @@ describe('Worker Read Scoping', () => {
       try {
         await db.update(projects).set({ deleted: true }).where(eq(projects.id, cafeProjectId));
 
-        const workerRes = await authGet(worker1Token, '/api/customers?limit=200');
+        const workerRes = await authGet(worker1Token, '/api/customers');
         const workerNames = (workerRes.json().customers as { name: string }[]).map((c) => c.name);
         expect(workerNames).not.toContain('Café Sonnenschein GbR');
         // Sanity: other assigned customers still visible.
@@ -239,7 +238,7 @@ describe('Worker Read Scoping', () => {
 
         // Owner still sees every customer — the soft-delete of a project
         // must not cascade into the owner's customer list (AC-577).
-        const ownerRes = await authGet(ownerToken, '/api/customers?limit=200');
+        const ownerRes = await authGet(ownerToken, '/api/customers');
         const ownerNames = (ownerRes.json().customers as { name: string }[])
           .map((c) => c.name)
           .sort();
@@ -254,7 +253,7 @@ describe('Worker Read Scoping', () => {
 
     describe.each(UNSCOPED_CALLERS)('AC-577: %s sees every customer', (_label, getToken) => {
       it('returns the full customer list', async () => {
-        const res = await authGet(getToken(), '/api/customers?limit=200');
+        const res = await authGet(getToken(), '/api/customers');
         expect(res.statusCode).toBe(200);
         const names = (res.json().customers as { name: string }[]).map((c) => c.name).sort();
         expect(names).toEqual(allCustomerNames);
@@ -404,7 +403,7 @@ describe('Worker Read Scoping', () => {
       expect(detail.json().customer).toMatchObject({ ...WITHHELD, address: null });
       expect(detail.json().customer.name).toMatch(/^Nested Scope/);
 
-      const list = await authGet(worker1Token, '/api/projects?includeArchived=true&limit=200');
+      const list = await authGet(worker1Token, '/api/projects?includeArchived=true');
       const row = (list.json().data as { id: string; customer: object }[]).find((p) => p.id === id);
       expect(row?.customer).toMatchObject({ ...WITHHELD, address: null });
 

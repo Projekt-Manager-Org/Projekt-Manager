@@ -134,7 +134,7 @@ describe('Worker-scope route gate (AC-767, AC-768)', () => {
     workerToken = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
     const workerId = (await authGet(workerToken, '/api/auth/me')).json().user.id as string;
 
-    const projectList = (await authGet(ownerToken, '/api/projects?limit=200')).json().data as {
+    const projectList = (await authGet(ownerToken, '/api/projects')).json().data as {
       id: string;
       number: string;
       customerId: string;

@@ -52,8 +52,8 @@ import { emitProjectChanged } from '../sse/emitters.js';
 export class UserService {
   constructor(private db: Database) {}
 
-  async listUsers(opts: { offset?: number; limit?: number }) {
-    return listUsersRepo(this.db, opts);
+  async listUsers() {
+    return listUsersRepo(this.db);
   }
 
   /**

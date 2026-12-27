@@ -39,7 +39,7 @@ function storage() {
 async function seededProjectIdForOwner(ownerToken: string): Promise<string> {
   // Owner is unscoped; YYYY-007 is a known seeded project also reachable
   // by worker1 (used here for parity with attachments-routes.test.ts).
-  const res = await authGet(ownerToken, '/api/projects?limit=200');
+  const res = await authGet(ownerToken, '/api/projects');
   const p = (res.json().data as { id: string; number: string }[]).find(
     (row) => row.number === `${year}-007`,
   );
