@@ -67,7 +67,7 @@ Tailscale's clients are also not independently audited, so "audited clients" is 
 
 - **Hetzner single-box blast radius.** Server WG key, peer keys, Cloudflare token, LE account key, DB/MinIO creds, and session secrets are co-located. Root on the box = full compromise. Same blast radius as any single-VPS deployment; not worsened by the WG choice. Per-service secret separation and multi-host isolation are post-pilot tasks.
 - **Cloudflare as CA-equivalent trust root.** A Cloudflare account compromise permits legitimate Let's Encrypt issuance via `_acme-challenge` TXT. CAA pinning does not defend (attacker uses LE legitimately). This is the residual cost of DNS-01 via any public DNS provider. Mitigation: CAA drift alerts, scoped API tokens (`Zone:DNS:Edit` + `Zone:Zone:Read`, never Global API Key), rotation cadence.
-- **Manual peer management until admin web app ships.** Offboarding manual; audit trail is `wg0.conf` git history.
+- **Manual peer management until admin web app ships.** Offboarding is manual; no history of removed peers is kept. `wg0.conf` never goes into git: it holds the server's private key.
 
 ## Dep lifecycle health (as of 2026-05-15)
 

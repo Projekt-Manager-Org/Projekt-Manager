@@ -37,7 +37,7 @@
 #   sudo wg show wg0 latest-handshakes \
 #     | grep -F "$(sudo cat /etc/wireguard/peers/<name>.pubkey)"
 #
-#   # shred ephemeral key material (keep .pubkey for audit trail)
+#   # shred ephemeral key material (keep .pubkey, peer removal checks against it)
 #   sudo shred -u /etc/wireguard/peers/<name>.conf
 #   sudo shred -u /etc/wireguard/peers/<name>.privkey
 #
@@ -219,12 +219,13 @@ echo "QR code for mobile import:"
 qrencode -t ansiutf8 < "$PEER_CONF"
 echo
 echo "Next steps:"
-echo "  1. Deliver ${PEER_CONF} to the peer (Signal or in-person)."
+echo "  1. Deliver the QR (phone) or ${PEER_CONF} (desktop) to the peer"
+echo "     (Signal or in-person). Install steps per device:"
+echo "     docs/ops/wireguard-setup.md, section 'Peer device setup'."
 echo "  2. After the peer connects, verify handshake:"
 echo "       sudo wg show wg0 latest-handshakes | grep -F '${PEER_PUB}'"
-echo "  3. Shred ephemeral key material (keep .pubkey for audit trail):"
+echo "  3. Shred ephemeral key material (keep .pubkey, peer removal checks against it):"
 echo "       sudo shred -u ${PEER_CONF}"
 echo "       sudo shred -u ${PEERS_DIR}/${PEER_NAME}.privkey"
-echo "  4. If no handshake within ~5 min, remove the [Peer] block from"
-echo "     ${WG_CONF}, reload (sudo wg syncconf wg0 <(sudo wg-quick strip wg0)),"
+echo "  4. If no handshake within ~5 min, run wireguard-remove-peer.sh ${PEER_NAME},"
 echo "     then re-run this script."

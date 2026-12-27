@@ -47,25 +47,29 @@ sudo /opt/projekt-manager/scripts/ops/wireguard-add-peer.sh \
 
 The script generates a keypair under `/etc/wireguard/peers/`, appends the `[Peer]` block to `wg0.conf`, reloads the kernel config via `wg syncconf`, writes the client `.conf`, and prints a QR code for mobile import. Duplicate `peer-name` or `peer-ip` is rejected up-front. Partial failures are rolled back.
 
-If the QR scrolls off the terminal before the peer scans it, re-render from the `.conf` (valid only until the post-handshake shred below):
+Hand the config to the peer, who continues with [Peer device setup](#peer-device-setup). Both forms are available only until the post-handshake shred below:
 
 ```bash
+# Desktop: print the .conf
+sudo cat /etc/wireguard/peers/<name>.conf
+
+# Phone: re-render the QR if it scrolled off the terminal
 sudo qrencode -t ansiutf8 < /etc/wireguard/peers/<name>.conf
 ```
 
-After the peer confirms connectivity over the VPN (see [Peer device setup](#peer-device-setup)):
+After the peer confirms connectivity over the VPN:
 
 ```bash
 # Verify handshake (expect a recent Unix timestamp)
 sudo wg show wg0 latest-handshakes \
   | grep -F "$(sudo cat /etc/wireguard/peers/<name>.pubkey)"
 
-# Shred ephemeral key material (keep .pubkey for audit trail)
+# Shred ephemeral key material (keep .pubkey, peer removal checks against it)
 sudo shred -u /etc/wireguard/peers/<name>.conf
 sudo shred -u /etc/wireguard/peers/<name>.privkey
 ```
 
-Once the private key is shredded, the QR cannot be regenerated — that's the point. If the peer later loses their device, rotate instead of recover: run the removal script, then `wireguard-add-peer.sh` with a fresh IP.
+Once the private key is shredded, the QR cannot be regenerated — that's the point. If the peer later loses their device, rotate instead of recover: run the removal script, then `wireguard-add-peer.sh` again.
 
 ## Peer device setup
 
@@ -75,9 +79,12 @@ Run by the peer on their own device, once they have the `.conf` (Linux / Windows
 
 ```bash
 sudo apt install wireguard
-sudo vim /etc/wireguard/wg0.conf   # paste contents of VPS's /etc/wireguard/peers/<peer-name>.conf
-sudo wg-quick up wg0
+sudo vim /etc/wireguard/wg0.conf     # paste contents of VPS's /etc/wireguard/peers/<peer-name>.conf
+sudo wg-quick up wg0                 # stop with: sudo wg-quick down wg0
+sudo systemctl enable wg-quick@wg0   # optional: start at every boot
 ```
+
+The file name sets the interface name (max. 15 characters). If the device already has a `wg0`, pick another, e.g. `pm.conf` → `wg-quick up pm`.
 
 ### Android
 
@@ -97,7 +104,7 @@ Open `https://<domain>` in a browser. App loads → tunnel works. If it hangs or
 sudo /opt/projekt-manager/scripts/ops/wireguard-remove-peer.sh <peer-name>
 ```
 
-Drops the `[Peer]` block from `wg0.conf`, reloads the kernel config, shreds any leftover `.privkey` / `.conf` on disk. The `.pubkey` is retained for the audit trail. Use this for aborted onboardings (no handshake within ~5 min), lost/stolen devices, or access revocation.
+Drops the `[Peer]` block from `wg0.conf`, reloads the kernel config, deletes the peer's key files. The name and IP can then be reused. Use this for aborted onboardings (no handshake within ~5 min), lost/stolen devices, or access revocation.
 
 ## Troubleshooting
 
