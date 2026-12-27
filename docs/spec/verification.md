@@ -10,7 +10,6 @@ Every criterion carries exactly one tier marker:
 
 - **`[crit]`** — **Critical**: a defect means data corruption, financial impact, authentication/authorization failure, data integrity violation, misleading state that causes wrong user decisions, or a user blocked from a legitimate task. Verified by automated test.
 - **`[infra]`** — **Infrastructure**: a property of the deployed environment. Verified by deployment procedures or review — not by tests against the running system.
-- **`[vis]`** — **Visual**: no new AC carries it; an AC that does is verified like `[crit]` ([ADR-0014](../adr/0014-ac-tier-system-critical-vs-design.md)).
 
 **A feature's level decides its ACs:** its core function — the job it exists for — is a `[crit]` AC; that a screen offers it is named in [ui/](ui/index.md); how exactly it works carries no AC, unless a flaw in it is `[crit]` by the definition above.
 
@@ -112,27 +111,26 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 
 ### 15.11 Customer Management
 
-- **AC-518** `[crit]`: When a user creates a customer with a name, the system stores it.
-- **AC-539** `[vis]`: When a user has created a customer, the customer list shows it, unless the active search excludes it.
-- **AC-519** `[crit]`: When a user saves the customer edit form, the system stores the entered values, an emptied phone, email, USt-IdNr. or notes as empty, and an address with all three fields emptied as no address.
-- **AC-520** `[crit]`: If a save would leave a customer without a name, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-537** `[crit]`: If a save would store a customer name of only whitespace, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
+- **AC-867** `[crit]`: When a user creates a customer, the system stores every value entered.
+- **AC-539** `[crit]`: When a user has created a customer, the customer list shows it, unless the active search excludes it.
+- **AC-868** `[crit]`: When a user saves the customer edit form, the system stores each value the user changed — an emptied phone, email, USt-IdNr. or notes as empty, an address with all three fields emptied as no address — and keeps every other value.
+- **AC-520** `[crit]`: If a save would leave a customer without a name or with a blank one, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-538** `[crit]`: If a save would exceed a customer field limit ([§5.6](data-model.md#56-customer-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-521** `[crit]`: If a save would store a customer address missing its street, zip or city, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-522** `[vis]`: The customer create and edit forms offer USt-IdNr. and notes.
-- **AC-524** `[vis]`: When a user types in the customer list search, the system shows only customers whose name contains the text, ignoring letter case.
-- **AC-525** `[vis]`: When a user clicks a column header of the customer list, the system sorts the list by that column; clicking it again reverses the order.
-- **AC-526** `[vis]`: When a user clicks a customer row, the system opens that customer's edit form.
-- **AC-527** `[vis]`: While a user types a name in the customer create form, the system lists existing customers whose name contains the text, ignoring letter case.
-- **AC-528** `[vis]`: When a user picks a customer listed in the create form, the system closes the form and opens that customer's edit form.
+- **AC-524** `[crit]`: When a user types in the customer list search, the system shows only customers whose name contains the text, ignoring letter case.
+- **AC-872** `[crit]`: If loading the customer list fails, the system shows a German error message, not an empty list.
+- **AC-869** `[crit]`: When a user clicks a column header of the customer list, the system sorts the list by that column.
+- **AC-526** `[crit]`: When a user clicks a customer row, the system opens that customer's edit form.
+- **AC-527** `[crit]`: While a user types a name in the customer create form, the system lists existing customers whose name contains the text, ignoring letter case.
+- **AC-528** `[crit]`: When a user picks a customer listed in the create form, the system closes the form and opens that customer's edit form.
 - **AC-865** `[crit]`: When a user saves a new customer in the create form or the email intake review form and an existing customer has the same name, ignoring letter case and surrounding whitespace, the system creates the customer only after the user confirms.
-- **AC-85** `[vis]`: When a user has created a customer, the system lets them create a project for it without a page reload.
+- **AC-870** `[crit]`: The Create Project form offers every existing customer.
 - **AC-530** `[crit]`: When a user deletes a customer with no active project and no issued or cancelled invoice, the system removes it.
 - **AC-531** `[crit]`: When the system removes a customer ([AC-530](#1511-customer-management)), it permanently deletes the customer's archived projects with it, with their worker assignments and draft invoices ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md)); their attachments go per [AC-428](#1526-attachments).
 - **AC-92** `[crit]`: If a customer has an active project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-532** `[crit]`: If a customer without an active project has an issued or cancelled invoice on an archived project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message saying why and changes nothing ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
 - **AC-534** `[crit]`: When a user starts deleting a customer with archived projects, the confirmation warns that they will be permanently deleted with it and names their count.
-- **AC-535** `[vis]`: When a user starts deleting a customer without archived projects, the confirmation names the customer.
+- **AC-871** `[crit]`: When a user starts deleting a customer, the confirmation names the customer.
 - **AC-533** `[crit]`: If the archived-project count cannot be loaded when a user starts deleting a customer, the system shows the error and opens no confirmation.
 
 ### 15.12 Projects
@@ -268,11 +266,9 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 
 Screen: [ui/email-intake.md §8.12](ui/email-intake.md#812-email-data-intake). Who may extract: [api.md §14.3](api.md#143-authorization-rules).
 
-- **AC-734** `[vis]`: While email extraction is not configured ([architecture.md §12.6](architecture.md#126-feature-manifest-and-operator-confidence)), the system shows no email intake entry point.
-- **AC-106** `[vis]`: While the email text is blank or an extraction is in flight, the system disables the extract action.
 - **AC-102** `[crit]`: If the email text is blank or longer than 50,000 characters, the system refuses the extraction as a validation error.
 - **AC-737** `[crit]`: When the user extracts, the system sends the extraction service the pasted email text and no stored data ([ADR-0016](../adr/0016-llm-email-extraction-via-server-proxied-openrouter.md)).
-- **AC-732** `[vis]`: When an extraction succeeds, the system fills the review form's fields with what it found in the email and leaves the rest empty.
+- **AC-732** `[crit]`: When an extraction succeeds, the system fills the review form's fields with what it found in the email and leaves the rest empty.
 - **AC-739** `[crit]`: When an extraction succeeds, the system stores nothing until the user saves the review form.
 - **AC-738** `[crit]`: If email extraction is not configured, the system refuses email text within the [AC-102](#1518-email-data-intake) bounds as a server error that names no configuration.
 - **AC-733** `[crit]`: If the extraction service fails or returns an unusable answer, the system refuses the extraction as a server error that names neither the service nor its answer.

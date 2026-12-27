@@ -4,7 +4,7 @@
  * POST /api/extract receives raw email text and returns structured
  * customer + project data via OpenRouter. See ADR-0016.
  * GET /api/extract/status tells the client whether extraction is
- * configured, so it can hide the entry point (AC-734).
+ * configured, so it can hide the entry point.
  */
 
 import type { FastifyInstance } from 'fastify';

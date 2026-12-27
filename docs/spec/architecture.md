@@ -74,7 +74,7 @@ An optional feature runs only while every value it needs is set:
 | Feature                 | Needs                                                                                                                                                         |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Push notifications      | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                                                                                                          |
-| Email extraction        | `OPENROUTER_API_KEY` ([AC-734](verification.md#1518-email-data-intake))                                                                                       |
+| Email extraction        | `OPENROUTER_API_KEY` ([AC-738](verification.md#1518-email-data-intake))                                                                                       |
 | First-run administrator | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`                                                                                                        |
 | Backup                  | `BACKUP_STORAGE_ACCESS_KEY`, `BACKUP_STORAGE_SECRET_KEY`, `BACKUP_STORAGE_ENDPOINT`, `BACKUP_STORAGE_REGION`, `BACKUP_STORAGE_BUCKET`, `BACKUP_AGE_RECIPIENT` |
 

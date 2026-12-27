@@ -1,14 +1,8 @@
 /**
- * API integration tests — customer ustId field + invoice-draft pre-fill.
- *
- *   1. Customer CRUD ustId surface (data-model.md §5.6): round-trip, PATCH
- *      semantics, null-clears (AC-518, AC-519). That a retry with a
- *      divergent ustId conflicts (AC-127) is pinned in idempotency.test.ts.
- *
- *   2. Invoice draft pre-fill (AC-523): `POST /api/invoices` without a
- *      `recipient.ustId` takes it from the project's customer; an explicit
- *      value overrides it. A project response carries the values the
- *      draft form pre-fills and the customer edit form saves back.
+ * Invoice draft pre-fill (AC-523): `POST /api/invoices` without a
+ * `recipient.ustId` takes it from the project's customer; an explicit value
+ * overrides it. A project response carries the values the draft form
+ * pre-fills and the customer edit form saves back.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -36,7 +30,7 @@ async function rechnungFaelligProjectId(ownerToken: string): Promise<string> {
   return rows[0]!.id;
 }
 
-describe('customer.ustId CRUD + invoice pre-fill', () => {
+describe('Invoice draft: values from the customer', () => {
   let ownerToken: string;
 
   beforeAll(async () => {
@@ -46,57 +40,6 @@ describe('customer.ustId CRUD + invoice pre-fill', () => {
 
   afterAll(async () => {
     await stopApp();
-  });
-
-  describe('Customer CRUD surface', () => {
-    it('AC-518: POST accepts ustId and the GET round-trips it', async () => {
-      const ustId = 'DE111222333';
-      const post = await authPost(ownerToken, '/api/customers', {
-        name: `UstId-CRUD ${crypto.randomUUID().slice(0, 6)}`,
-        ustId,
-      });
-      expect(post.statusCode).toBe(201);
-      const id = post.json().id as string;
-      expect(post.json().ustId).toBe(ustId);
-
-      const get = await authGet(ownerToken, `/api/customers/${id}`);
-      expect(get.statusCode).toBe(200);
-      expect(get.json().ustId).toBe(ustId);
-    });
-
-    it('AC-519: PATCH stores the entered ustId; omitted fields unchanged', async () => {
-      const createRes = await authPost(ownerToken, '/api/customers', {
-        name: `UstId-PATCH ${crypto.randomUUID().slice(0, 6)}`,
-        ustId: 'DE000000001',
-        phone: '0221-1234',
-      });
-      const id = createRes.json().id as string;
-
-      const patchRes = await authPatch(ownerToken, `/api/customers/${id}`, {
-        ...(await expectedVersion(ownerToken, `/api/customers/${id}`)),
-        ustId: 'DE999888777',
-      });
-      expect(patchRes.statusCode).toBe(200);
-      const body = patchRes.json();
-      expect(body.ustId).toBe('DE999888777');
-      // Phone is omitted from the PATCH body — must be unchanged.
-      expect(body.phone).toBe('0221-1234');
-    });
-
-    it('AC-519: PATCH with ustId=null clears the field', async () => {
-      const createRes = await authPost(ownerToken, '/api/customers', {
-        name: `UstId-CLEAR ${crypto.randomUUID().slice(0, 6)}`,
-        ustId: 'DE000000002',
-      });
-      const id = createRes.json().id as string;
-
-      const patchRes = await authPatch(ownerToken, `/api/customers/${id}`, {
-        ...(await expectedVersion(ownerToken, `/api/customers/${id}`)),
-        ustId: null,
-      });
-      expect(patchRes.statusCode).toBe(200);
-      expect(patchRes.json().ustId).toBeNull();
-    });
   });
 
   describe("A project's nested customer", () => {

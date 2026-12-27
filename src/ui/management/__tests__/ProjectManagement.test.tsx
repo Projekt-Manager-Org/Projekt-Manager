@@ -234,17 +234,28 @@ describe('ProjectManagement — customer field of the create form', () => {
   });
 });
 
-it('#1497: the create form offers a customer created after the view was opened', async () => {
+it('AC-870: the create form offers every customer, one created since it was last open included (#1497)', async () => {
+  const stored = (...names: string[]) =>
+    customerListMock.mockResolvedValue(
+      ok({ customers: names.map((name) => ({ id: name, name }) as Customer), total: names.length }),
+    );
+  const openForm = async () => {
+    await userEvent.click(screen.getByTestId('project-create-button'));
+    await userEvent.click(
+      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
+    );
+  };
+  stored('Alte Firma');
   renderWithRouter(<ProjectManagement />);
-  await waitFor(() => expect(projectListMock).toHaveBeenCalled());
-  customerListMock.mockResolvedValue(
-    ok({ customers: [{ id: 'c-new', name: 'Neue Firma' } as Customer], total: 1 }),
-  );
+  await openForm();
+  await screen.findByText('Alte Firma');
+  await userEvent.click(screen.getByRole('button', { name: STRINGS.ui.cancel }));
 
-  await userEvent.click(screen.getByTestId('project-create-button'));
-  await userEvent.click(within(screen.getByTestId('project-customer-select')).getByRole('textbox'));
+  stored('Alte Firma', 'Neue Firma');
+  await openForm();
 
   expect(await screen.findByText('Neue Firma')).toBeInTheDocument();
+  expect(screen.getByText('Alte Firma')).toBeInTheDocument();
 });
 
 describe('ProjectManagement — open customer list of the create form', () => {

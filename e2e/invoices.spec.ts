@@ -375,18 +375,17 @@ test.describe('Invoice lifecycle (AC-689, AC-692, AC-702)', () => {
 });
 
 // ---------------------------------------------------------------------
-// AC-522, AC-523: a customer's USt-IdNr. entered in the form reaches the
+// AC-523: a customer's USt-IdNr. entered in the form reaches the
 // invoice, so a reverse-charge invoice issues without leaving the UI.
 // Owns its customer and project; the seed stays as the tests above left it.
 // ---------------------------------------------------------------------
 test.describe('Reverse-charge invoice from the UI', () => {
-  test('AC-522, AC-523: USt-IdNr. entered on the customer issues a reverse-charge invoice', async ({
+  test('AC-523: USt-IdNr. entered on the customer issues a reverse-charge invoice', async ({
     page,
   }) => {
     const stamp = Date.now();
     const customerName = `E2E Reverse Charge ${stamp}`;
     const ustId = 'DE811907980';
-    const notes = 'Zufahrt über den Hof';
 
     await page.goto('/projects');
     await page.getByTestId('view-toggle-kunden').click();
@@ -396,17 +395,9 @@ test.describe('Reverse-charge invoice from the UI', () => {
     await page.getByTestId('customer-zip-input').fill('50667');
     await page.getByTestId('customer-city-input').fill('Köln');
     await page.getByTestId('customer-ustid-input').fill(ustId);
-    await page.getByTestId('customer-notes-input').fill(notes);
     await page.getByTestId('customer-submit').click();
 
-    const row = page.getByRole('row', { name: new RegExp(customerName) });
-    await expect(row).toBeVisible();
-    await page.reload();
-    await page.getByTestId('view-toggle-kunden').click();
-    await page.getByText(customerName).click();
-    await expect(page.getByTestId('customer-ustid-input')).toHaveValue(ustId);
-    await expect(page.getByTestId('customer-notes-input')).toHaveValue(notes);
-    await page.keyboard.press('Escape');
+    await expect(page.getByRole('row', { name: new RegExp(customerName) })).toBeVisible();
 
     const list = await page.request.get(
       `/api/customers?search=${encodeURIComponent(customerName)}`,

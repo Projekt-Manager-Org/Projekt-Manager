@@ -1,296 +1,252 @@
 /**
- * Route integration tests: POST /api/extract — LLM email extraction — and
- * GET /api/extract/status — whether extraction is configured (AC-734).
- *
- * Covers the route-level contract: schema validation, happy path (with
- * mocked upstream), upstream failure and the not-configured refusal.
- * The ExtractionService's unit-level logic is tested in extraction.test.ts;
- * this file pins the route contract (validation, error category mapping)
- * end-to-end via Fastify inject. Who may call it: `access-gate.test.ts`.
+ * Route tests: POST /api/extract — LLM email extraction (ADR-0016) — and
+ * GET /api/extract/status. The upstream is a stubbed `fetch`; how well the
+ * model extracts needs manual runs (src/test/fixtures/sample-emails.ts).
+ * Who may call it: `access-gate.test.ts`.
  */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { count } from 'drizzle-orm';
 import { startApp, stopApp, getDb, login, authGet, authPost } from '../../test/api-helpers.js';
+import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { STRINGS } from '../../config/strings.js';
 import { customers, projects } from '../db/schema.js';
 
-/** Sets or clears the extraction key for the next request — the service
- * and the status route read the environment per request. */
+const KEY = 'test-key-for-integration';
+const UPSTREAM = 'https://openrouter.ai/api/v1/chat/completions';
+
+/** The service and the status route read the environment per request. */
 function setExtractionKey(value: string | undefined): void {
   if (value === undefined) delete process.env.OPENROUTER_API_KEY;
   else process.env.OPENROUTER_API_KEY = value;
 }
 
-async function rowCounts(): Promise<{ customers: number; projects: number }> {
-  const db = getDb();
-  const [c] = await db.select({ n: count() }).from(customers);
-  const [p] = await db.select({ n: count() }).from(projects);
-  return { customers: c!.n, projects: p!.n };
-}
-
-/** A well-formed upstream answer carrying a customer and a project. */
-function mockUpstreamSuccess(): void {
-  globalThis.fetch = vi.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      choices: [
-        {
-          message: {
-            content: JSON.stringify({
-              customer: { name: 'Erika Muster', street: 'Ring 2', zip: '50667', city: 'Köln' },
-              project: { title: 'Bad sanieren', siteAddress: null },
-            }),
-          },
-        },
-      ],
-    }),
-  }) as unknown as typeof fetch;
-}
-
 let ownerToken: string;
+let upstream: ReturnType<typeof vi.fn>;
 const originalFetch = globalThis.fetch;
 
+/** The model answers with `content`. */
+const answerWith = (content: string) =>
+  upstream.mockResolvedValue(Response.json({ choices: [{ message: { content } }] }));
+const extract = (text: string, token = ownerToken) => authPost(token, '/api/extract', { text });
+
 beforeAll(async () => {
-  // Extraction is configured by default; the not-configured tests clear
-  // the key per request (`setExtractionKey`). Tests that reach the
-  // upstream mock fetch.
-  process.env.OPENROUTER_API_KEY = 'test-key-for-integration';
+  setExtractionKey(KEY);
   await startApp();
-  ownerToken = await login('inhaber', 'changeme');
+  ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
 });
 
 afterAll(async () => {
   await stopApp();
-  delete process.env.OPENROUTER_API_KEY;
+  setExtractionKey(undefined);
+});
+
+beforeEach(() => {
+  setExtractionKey(KEY);
+  upstream = vi.fn();
+  globalThis.fetch = upstream as unknown as typeof fetch;
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   globalThis.fetch = originalFetch;
-  setExtractionKey('test-key-for-integration');
 });
 
-describe('POST /api/extract', () => {
-  // ---------------------------------------------------------------
-  // AC-102: Input validation
-  // ---------------------------------------------------------------
-  it('AC-102: empty text is rejected as a validation error', async () => {
-    const res = await authPost(ownerToken, '/api/extract', { text: '' });
+describe('AC-102: the length of the email text', () => {
+  it.each([
+    ['empty text', '', KEY],
+    ['blank text', ' \n\t ', KEY],
+    ['more than 50,000 characters', 'x'.repeat(50_001), KEY],
+    ['blank text while extraction is not configured', ' \n\t ', undefined],
+    ['more than 50,000 characters while not configured', 'x'.repeat(50_001), undefined],
+  ])('refuses %s as a validation error', async (_, text, key) => {
+    setExtractionKey(key);
 
-    expect(res.statusCode).toBeGreaterThanOrEqual(400);
-    expect(res.statusCode).toBeLessThan(500);
+    const res = await extract(text);
+
+    expect(res.statusCode).toBe(422);
     expect(res.json().code).toBe('VALIDATION_ERROR');
+    expect(upstream).not.toHaveBeenCalled();
   });
 
-  it('AC-102: text exceeding 50,000 characters is rejected as a validation error', async () => {
-    const res = await authPost(ownerToken, '/api/extract', { text: 'x'.repeat(50_001) });
+  it('accepts 50,000 characters', async () => {
+    answerWith('{}');
 
-    expect(res.statusCode).toBeGreaterThanOrEqual(400);
-    expect(res.statusCode).toBeLessThan(500);
-    expect(res.json().code).toBe('VALIDATION_ERROR');
-  });
-
-  // ---------------------------------------------------------------
-  // Successful extraction returns the fields found, null for the rest
-  // ---------------------------------------------------------------
-  it('successful extraction returns customer + project sections with nulls for missing data', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                customer: {
-                  name: 'Max Mustermann',
-                  phone: '+49 123 456',
-                  email: 'max@example.de',
-                  street: 'Hauptstr. 1',
-                  zip: '12345',
-                  city: 'Berlin',
-                },
-                project: {
-                  title: 'Fassadenanstrich',
-                },
-              }),
-            },
-          },
-        ],
-      }),
-    }) as unknown as typeof fetch;
-
-    const res = await authPost(ownerToken, '/api/extract', {
-      text: 'Guten Tag, ich hätte gerne einen Fassadenanstrich. Max Mustermann, Hauptstr. 1, 12345 Berlin.',
-    });
-
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.customer.name).toBe('Max Mustermann');
-    expect(body.customer.phone).toBe('+49 123 456');
-    expect(body.customer.email).toBe('max@example.de');
-    expect(body.customer.street).toBe('Hauptstr. 1');
-    expect(body.customer.zip).toBe('12345');
-    expect(body.customer.city).toBe('Berlin');
-    expect(body.project.title).toBe('Fassadenanstrich');
-    // Single-address email: project.siteAddress falls back to null even
-    // when the upstream omits the field entirely.
-    expect(body.project.siteAddress).toBeNull();
-  });
-
-  it('returns a full siteAddress triple when the email mentions a separate Baustelle', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                customer: {
-                  name: 'Schmidt Hausverwaltung GmbH',
-                  phone: null,
-                  email: null,
-                  street: 'Kölner Str. 45',
-                  zip: '51429',
-                  city: 'Bergisch Gladbach',
-                },
-                project: {
-                  title: 'Treppenhaus streichen',
-                  siteAddress: {
-                    street: 'Goethestr. 18',
-                    zip: '51103',
-                    city: 'Köln',
-                  },
-                },
-              }),
-            },
-          },
-        ],
-      }),
-    }) as unknown as typeof fetch;
-
-    const res = await authPost(ownerToken, '/api/extract', {
-      text: 'Hausverwaltung mit Baustelle in Goethestr. 18, 51103 Köln, Rechnungsadresse Kölner Str. 45, 51429 Bergisch Gladbach.',
-    });
-
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.customer.street).toBe('Kölner Str. 45');
-    expect(body.project.siteAddress).toEqual({
-      street: 'Goethestr. 18',
-      zip: '51103',
-      city: 'Köln',
-    });
-  });
-
-  // ---------------------------------------------------------------
-  // AC-733: Upstream failure refused as a server error, no internal details
-  // ---------------------------------------------------------------
-  it('AC-733: upstream service failure is mapped to a server error with no internal details leaked', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 500,
-      json: async () => ({}),
-    }) as unknown as typeof fetch;
-
-    const res = await authPost(ownerToken, '/api/extract', { text: 'some email text' });
-
-    expect(res.statusCode).toBe(500);
-    expect(res.json().code).toBe('SERVER_ERROR');
-
-    // No internal details leaked — no upstream name, stack, or API path.
-    const rawBody = res.body;
-    expect(rawBody.toLowerCase()).not.toContain('openrouter');
-    expect(rawBody.toLowerCase()).not.toContain('stack');
-    expect(rawBody.toLowerCase()).not.toContain('api/v1/chat');
-  });
-  it('AC-782: an upstream failure echoing the API key does not pass the key on', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 401,
-      json: async () => ({ error: { message: 'Invalid key test-key-for-integration' } }),
-      text: async () => 'Invalid key test-key-for-integration',
-    }) as unknown as typeof fetch;
-
-    const res = await authPost(ownerToken, '/api/extract', { text: 'some email text' });
-
-    expect(res.statusCode).toBe(500);
-    expect(res.body).not.toContain('test-key-for-integration');
-  });
-
-  // ---------------------------------------------------------------
-  // AC-739: an extraction stores nothing
-  // ---------------------------------------------------------------
-  it('AC-739: a successful extraction leaves no customer or project row', async () => {
-    mockUpstreamSuccess();
-    const before = await rowCounts();
-
-    const res = await authPost(ownerToken, '/api/extract', {
-      text: 'Erika Muster, Ring 2, 50667 Köln — bitte das Bad sanieren.',
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(await rowCounts()).toEqual(before);
-  });
-
-  // ---------------------------------------------------------------
-  // AC-738: not configured — server error naming no configuration
-  // ---------------------------------------------------------------
-  describe('while extraction is not configured', () => {
-    it('AC-738: email text within the AC-102 bounds is refused as a server error naming no configuration', async () => {
-      setExtractionKey(undefined);
-      const upstream = vi.fn();
-      globalThis.fetch = upstream as unknown as typeof fetch;
-
-      const res = await authPost(ownerToken, '/api/extract', { text: 'some email text' });
-
-      expect(res.statusCode).toBe(500);
-      expect(res.json().code).toBe('SERVER_ERROR');
-      const body = res.body.toLowerCase();
-      expect(body).not.toContain('openrouter');
-      expect(body).not.toContain('api_key');
-      expect(body).not.toContain('konfiguriert');
-      expect(upstream).not.toHaveBeenCalled();
-    });
-
-    it('AC-102: blank text is still refused as a validation error', async () => {
-      setExtractionKey(undefined);
-
-      const res = await authPost(ownerToken, '/api/extract', { text: '   ' });
-
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-    });
-
-    it('AC-102: text exceeding 50,000 characters is still refused as a validation error', async () => {
-      setExtractionKey(undefined);
-
-      const res = await authPost(ownerToken, '/api/extract', { text: 'x'.repeat(50_001) });
-
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-    });
+    expect((await extract('x'.repeat(50_000))).statusCode).toBe(200);
   });
 });
 
-// ---------------------------------------------------------------
-// AC-734: the client learns whether extraction is configured
-// ---------------------------------------------------------------
-describe('GET /api/extract/status', () => {
-  it('AC-734, AC-782: reports only that the extraction key is set, not the key', async () => {
-    const res = await authGet(ownerToken, '/api/extract/status');
+describe('AC-732: the answer carries what the model found', () => {
+  const CUSTOMER = {
+    name: 'Schmidt Hausverwaltung',
+    phone: '0221 4711',
+    email: 'info@schmidt.de',
+    street: 'Kölner Str. 45',
+    zip: '51429',
+    city: 'Bergisch Gladbach',
+  };
+  const SITE = { street: 'Goethestr. 18', zip: '51103', city: 'Köln' };
+  const FOUND = { customer: CUSTOMER, project: { title: 'Treppenhaus', siteAddress: SITE } };
+  const NOTHING = {
+    customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
+    project: { title: null, siteAddress: null },
+  };
+  const withSite = (siteAddress: unknown) => ({ project: { title: 'X', siteAddress } });
+  const long = (n: number) => 'x'.repeat(n);
+
+  it.each<[string, string, object]>([
+    ['every value', JSON.stringify(FOUND), FOUND],
+    ['an answer in a json code block', '```json\n' + JSON.stringify(FOUND) + '\n```', FOUND],
+    ['an answer in a plain code block', '```\n' + JSON.stringify(FOUND) + '\n```', FOUND],
+    ['an answer with text around it', `Gerne:\n${JSON.stringify(FOUND)}\nViele Grüße`, FOUND],
+    ['nothing for missing sections', '{}', NOTHING],
+    ['nothing for empty sections', '{"customer":null,"project":null}', NOTHING],
+    ['nothing for missing fields', '{"customer":{},"project":{}}', NOTHING],
+    [
+      'only the fields that hold text',
+      JSON.stringify({ customer: { name: 'Test', phone: 4711 }, project: { title: ['X'] } }),
+      { ...NOTHING, customer: { ...NOTHING.customer, name: 'Test' } },
+    ],
+    [
+      'the found parts of a Baustelle',
+      JSON.stringify(withSite({ ...SITE, zip: null })),
+      withSite({ ...SITE, zip: null }),
+    ],
+    [
+      'a blank part of a Baustelle as missing',
+      JSON.stringify(withSite({ ...SITE, city: ' ' })),
+      withSite({ ...SITE, city: null }),
+    ],
+    [
+      'no Baustelle when none of its parts was found',
+      JSON.stringify(withSite({ street: null, zip: '', city: null })),
+      withSite(null),
+    ],
+    // Longer values would be refused at save (data-model.md §5.1, §5.6).
+    [
+      'values cut to what a save accepts',
+      JSON.stringify({
+        customer: Object.fromEntries(Object.keys(CUSTOMER).map((key) => [key, long(600)])),
+        project: {
+          title: long(600),
+          siteAddress: { street: long(600), zip: long(600), city: long(600) },
+        },
+      }),
+      {
+        customer: {
+          name: long(255),
+          phone: long(100),
+          email: long(255),
+          street: long(200),
+          zip: long(20),
+          city: long(200),
+        },
+        project: {
+          title: long(500),
+          siteAddress: { street: long(200), zip: long(20), city: long(200) },
+        },
+      },
+    ],
+  ])('%s', async (_, content, expected) => {
+    answerWith(content);
+
+    const res = await extract('Bitte das Treppenhaus streichen.');
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ configured: true });
+    expect(res.json()).toMatchObject(expected);
   });
+});
 
-  it('AC-734: reports not configured while the extraction key is unset', async () => {
-    setExtractionKey(undefined);
+it('AC-737: sends the whole email text and a fixed prompt, whoever asks and whatever is stored', async () => {
+  vi.stubEnv('OPENROUTER_MODEL', 'test/model');
+  answerWith('{}');
+  const text = `Anfang ${'x'.repeat(49_988)} Ende`;
+  expect(text).toHaveLength(50_000);
+  const officeToken = await login(SEED_USERS.office.username, SEED_DEFAULT_PASSWORD);
+
+  await extract(text);
+  await authPost(ownerToken, '/api/customers', { name: 'Gespeicherte Kundin' });
+  answerWith('{}');
+  await extract(text, officeToken);
+
+  const [first, second] = upstream.mock.calls as [string, RequestInit][];
+  expect(first![0]).toBe(UPSTREAM);
+  expect(first![1]).toMatchObject({
+    method: 'POST',
+    headers: { Authorization: `Bearer ${KEY}` },
+  });
+  const { model, messages } = JSON.parse(String(first![1].body)) as {
+    model: string;
+    messages: { role: string; content: string }[];
+  };
+  expect(model).toBe('test/model');
+  expect(messages.map((m) => m.role)).toEqual(['system', 'user']);
+  expect(messages[1]!.content).toBe(text);
+  expect(second![1].body).toBe(first![1].body);
+});
+
+describe('AC-733: a failing service or an unusable answer', () => {
+  const answers: [string, () => Promise<Response>][] = [
+    ['the service cannot be reached', () => Promise.reject(new TypeError(`${UPSTREAM} failed`))],
+    ['the service reports an error', async () => new Response('openrouter down', { status: 503 })],
+    // AC-782: the key must not travel on.
+    [
+      'the service names the key (AC-782)',
+      async () => Response.json({ error: `Invalid key ${KEY}` }, { status: 401 }),
+    ],
+    ['the answer is no JSON', async () => new Response('<html>openrouter</html>')],
+    ['the answer holds no choice', async () => Response.json({ choices: [] })],
+    [
+      'the model answers in prose',
+      async () => Response.json({ choices: [{ message: { content: 'Das weiß ich nicht.' } }] }),
+    ],
+  ];
+
+  it.each(answers)('%s: a server error that names nothing', async (_, answer) => {
+    upstream.mockImplementation(answer);
+
+    const res = await extract('Bitte streichen.');
+
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ code: 'SERVER_ERROR', message: STRINGS.errors.serverError });
+  });
+});
+
+it('AC-738: while extraction is not configured, a server error that names no configuration', async () => {
+  setExtractionKey(undefined);
+
+  const res = await extract('Bitte streichen.');
+
+  expect(res.statusCode).toBe(500);
+  expect(res.json()).toEqual({ code: 'SERVER_ERROR', message: STRINGS.errors.serverError });
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+it('AC-739: a successful extraction stores no customer and no project', async () => {
+  const rows = async () => {
+    const [c] = await getDb().select({ n: count() }).from(customers);
+    const [p] = await getDb().select({ n: count() }).from(projects);
+    return [c!.n, p!.n];
+  };
+  answerWith('{"customer":{"name":"Erika Muster"},"project":{"title":"Bad sanieren"}}');
+  const before = await rows();
+
+  expect((await extract('Erika Muster: bitte das Bad sanieren.')).statusCode).toBe(200);
+
+  expect(await rows()).toEqual(before);
+});
+
+describe('AC-852: the client learns whether to offer the email intake', () => {
+  it.each([
+    [KEY, true],
+    [undefined, false],
+  ])('GET /api/extract/status with key %s', async (key, configured) => {
+    setExtractionKey(key);
 
     const res = await authGet(ownerToken, '/api/extract/status');
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ configured: false });
+    // AC-782: nothing but the flag, so not the key either.
+    expect(res.json()).toEqual({ configured });
   });
 });

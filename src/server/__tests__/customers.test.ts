@@ -16,6 +16,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import crypto from 'node:crypto';
 import {
   startApp,
   stopApp,
@@ -34,154 +35,90 @@ describe('Customer CRUD Operations', () => {
   let ownerToken: string;
   let workerToken: string;
 
-  /** ID of a customer created in the AC-518 test, used by subsequent tests. */
+  /** 'Familie Testmann', used by the read and delete tests. */
   let createdCustomerId: string;
 
   beforeAll(async () => {
     await startApp();
     ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
     workerToken = await login(SEED_USERS.worker1.username, SEED_DEFAULT_PASSWORD);
+    const res = await authPost(ownerToken, '/api/customers', { name: 'Familie Testmann' });
+    createdCustomerId = res.json().id;
   });
 
   afterAll(async () => {
     await stopApp();
   });
 
-  // ---------------------------------------------------------------
-  // AC-518: Create customer with a name
-  // ---------------------------------------------------------------
-  describe('AC-518: Create customer', () => {
-    it('returns 201 with a customer object containing a generated ID', async () => {
-      const res = await authPost(ownerToken, '/api/customers', {
-        name: 'Familie Testmann',
-      });
+  const ADDRESS = { street: 'Industriestr. 42', zip: '50667', city: 'Köln' };
+  /** Every field a user can enter; no value occurs twice. */
+  const ENTERED = {
+    name: 'Schmidt GmbH Test',
+    phone: '0221-1234567',
+    email: 'kontakt@schmidt-test.de',
+    address: ADDRESS,
+    ustId: 'DE111222333',
+    // Notes have no limit (data-model.md §5.6).
+    notes: 'Bestandskunde seit 2020. '.repeat(100),
+  };
 
-      expect(res.statusCode).toBe(201);
+  /** Creates a customer as the forms do, with the id it is stored under. */
+  async function create(fields: Record<string, unknown>): Promise<string> {
+    const id = crypto.randomUUID();
+    const res = await authPost(ownerToken, '/api/customers', { id, ...fields });
+    expect(res.statusCode, res.body).toBe(201);
+    return `/api/customers/${id}`;
+  }
+  const read = async (path: string) => (await authGet(ownerToken, path)).json();
 
-      const customer = res.json();
-      expect(customer.id).toBeDefined();
-      expect(typeof customer.id).toBe('string');
-      expect(customer.name).toBe('Familie Testmann');
-      expect(customer.createdAt).toBeDefined();
-      expect(customer.updatedAt).toBeDefined();
-
-      createdCustomerId = customer.id;
+  describe('AC-867: a created customer', () => {
+    it('is stored with every value entered', async () => {
+      expect(await read(await create(ENTERED))).toMatchObject(ENTERED);
     });
 
-    it('accepts all optional fields', async () => {
-      const res = await authPost(ownerToken, '/api/customers', {
-        name: 'Schmidt GmbH Test',
-        phone: '0221-1234567',
-        email: 'kontakt@schmidt-test.de',
-        address: {
-          street: 'Industriestr. 42',
-          zip: '50667',
-          city: 'Köln',
-        },
-        notes: 'Bestandskunde seit 2020',
-      });
-
-      expect(res.statusCode).toBe(201);
-
-      const customer = res.json();
-      expect(customer.name).toBe('Schmidt GmbH Test');
-      expect(customer.phone).toBe('0221-1234567');
-      expect(customer.email).toBe('kontakt@schmidt-test.de');
-      expect(customer.address).toEqual({
-        street: 'Industriestr. 42',
-        zip: '50667',
-        city: 'Köln',
-      });
-      expect(customer.notes).toBe('Bestandskunde seit 2020');
-    });
-
-    it('defaults optional fields to null', async () => {
-      const res = await authPost(ownerToken, '/api/customers', {
+    it('is stored with only a name', async () => {
+      expect(await read(await create({ name: 'Minimal Kunde' }))).toMatchObject({
         name: 'Minimal Kunde',
+        phone: null,
+        email: null,
+        address: null,
+        ustId: null,
+        notes: null,
       });
-
-      expect(res.statusCode).toBe(201);
-
-      const customer = res.json();
-      expect(customer.phone).toBeNull();
-      expect(customer.email).toBeNull();
-      expect(customer.address).toBeNull();
-      expect(customer.notes).toBeNull();
-    });
-
-    it('AC-520: requires a name — rejects when missing', async () => {
-      const res = await authPost(ownerToken, '/api/customers', {
-        phone: '0221-0000000',
-      });
-
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-      expect(res.json().message).toBe(STRINGS.errors.invalidInput);
     });
   });
 
-  // ---------------------------------------------------------------
-  // Update customer — PATCH semantics; AC-519: a cleared field
-  // ---------------------------------------------------------------
-  describe('Update customer (PATCH semantics)', () => {
-    it('changes only the specified fields, preserves others', async () => {
-      // Read before state
-      const beforeRes = await authGet(ownerToken, `/api/customers/${createdCustomerId}`);
-      expect(beforeRes.statusCode).toBe(200);
-
-      const res = await authPatch(ownerToken, `/api/customers/${createdCustomerId}`, {
-        ...(await expectedVersion(ownerToken, `/api/customers/${createdCustomerId}`)),
-        phone: '0170-9876543',
-      });
-
-      expect(res.statusCode).toBe(200);
-
-      const after = res.json();
-      // Changed
-      expect(after.phone).toBe('0170-9876543');
-      // Preserved
-      expect(after.name).toBe('Familie Testmann');
-
-      // Audit field updated
-      expect(after.updatedAt).toBeDefined();
-    });
-
-    it('AC-519: clears an optional field when set to null', async () => {
-      // First set a phone number
-      await authPatch(ownerToken, `/api/customers/${createdCustomerId}`, {
-        ...(await expectedVersion(ownerToken, `/api/customers/${createdCustomerId}`)),
-        email: 'test@example.de',
-      });
-
-      // Then clear it
-      const res = await authPatch(ownerToken, `/api/customers/${createdCustomerId}`, {
-        ...(await expectedVersion(ownerToken, `/api/customers/${createdCustomerId}`)),
-        email: null,
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(res.json().email).toBeNull();
-    });
-
-    it('AC-520: refuses an empty name and changes nothing', async () => {
-      const path = `/api/customers/${createdCustomerId}`;
-      const before = (await authGet(ownerToken, path)).json();
+  describe('AC-868: a saved edit', () => {
+    const changes: Array<[string, Record<string, unknown>]> = [
+      ['a new name', { name: 'Schmidt AG' }],
+      ['a new phone', { phone: '0170-9876543' }],
+      ['a new email', { email: 'neu@schmidt-test.de' }],
+      ['a new address', { address: { street: 'Ring 7', zip: '51103', city: 'Bonn' } }],
+      ['a new USt-IdNr.', { ustId: 'DE999888777' }],
+      ['new notes', { notes: 'Zahlt spät' }],
+      ['an emptied phone', { phone: null }],
+      ['an emptied email', { email: null }],
+      ['an emptied address', { address: null }],
+      ['an emptied USt-IdNr.', { ustId: null }],
+      ['emptied notes', { notes: null }],
+    ];
+    it.each(changes)('stores %s and keeps every other value', async (_, change) => {
+      const path = await create(ENTERED);
 
       const res = await authPatch(ownerToken, path, {
         ...(await expectedVersion(ownerToken, path)),
-        name: '',
+        ...change,
       });
 
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-      expect(res.json().message).toBe(STRINGS.errors.invalidInput);
-      expect((await authGet(ownerToken, path)).json()).toEqual(before);
+      expect(res.statusCode).toBe(200);
+      expect(await read(path)).toMatchObject({ ...ENTERED, ...change });
     });
   });
 
-  describe('AC-537, AC-538, AC-521: refused input changes nothing', () => {
+  describe('AC-520, AC-538, AC-521: refused input changes nothing', () => {
     const refused: Array<[string, Record<string, unknown>]> = [
-      ['AC-537: a whitespace-only name', { name: '   ' }],
+      ['AC-520: an empty name', { name: '' }],
+      ['AC-520: a whitespace-only name', { name: '   ' }],
       ['AC-538: a name over 255 characters', { name: 'n'.repeat(256) }],
       ['AC-538: a phone over 100 characters', { phone: '1'.repeat(101) }],
       ['AC-538: an email over 255 characters', { email: 'e'.repeat(256) }],
@@ -198,13 +135,14 @@ describe('Customer CRUD Operations', () => {
         { address: { street: 'Hauptstr. 1', zip: '50667', city: 'c'.repeat(201) } },
       ],
       ['AC-538: a USt-IdNr. over 50 characters', { ustId: 'D'.repeat(51) }],
-      ['AC-521: an address with only a street', { address: { street: 'A', zip: '', city: '' } }],
-      ['AC-521: an address with only a city', { address: { street: '', zip: '', city: 'Köln' } }],
-      ['AC-521: an all-empty address', { address: { street: '', zip: '', city: '' } }],
-      [
-        'AC-521: a whitespace-only address component',
-        { address: { street: 'Hauptstr. 1', zip: '   ', city: 'Köln' } },
-      ],
+      // Each part missing, empty and blank.
+      ...(['street', 'zip', 'city'] as const).flatMap(
+        (part): Array<[string, Record<string, unknown>]> =>
+          [undefined, '', '   '].map((value) => [
+            `AC-521: an address whose ${part} is ${JSON.stringify(value)}`,
+            { address: { ...ADDRESS, [part]: value } },
+          ]),
+      ),
     ];
 
     const expectRefused = (res: { statusCode: number; json: () => Record<string, unknown> }) => {
@@ -244,6 +182,14 @@ describe('Customer CRUD Operations', () => {
       expect((await authGet(ownerToken, url)).json()).toEqual(before);
     });
 
+    it('AC-520: POST refuses a customer without a name', async () => {
+      const totalBefore = (await authGet(ownerToken, '/api/customers')).json().total;
+
+      expectRefused(await authPost(ownerToken, '/api/customers', { phone: '0221-0000000' }));
+
+      expect((await authGet(ownerToken, '/api/customers')).json().total).toBe(totalBefore);
+    });
+
     it('AC-538: accepts values exactly at each limit', async () => {
       const res = await authPost(ownerToken, '/api/customers', {
         name: 'n'.repeat(255),
@@ -281,27 +227,18 @@ describe('Customer CRUD Operations', () => {
       expect(body.customers.length).toBeLessThanOrEqual(2);
     });
 
-    it('AC-524: filters by name substring (case-insensitive)', async () => {
-      const res = await authGet(ownerToken, '/api/customers?search=testmann');
-
-      expect(res.statusCode).toBe(200);
-
-      const body = res.json();
-      expect(body.customers.length).toBeGreaterThanOrEqual(1);
-
-      for (const customer of body.customers) {
-        expect(customer.name.toLowerCase()).toContain('testmann');
+    it('AC-524: finds exactly the customers whose name contains the text, in any case', async () => {
+      for (const name of ['Malerbetrieb QUARZSAND', 'Quarzsandwerk Süd', 'Quarzband']) {
+        await create({ name });
       }
-    });
 
-    it('AC-524: returns empty array when search has no match', async () => {
-      const res = await authGet(ownerToken, '/api/customers?search=DefinitelyNoMatchXYZ123');
+      const body = await read('/api/customers?search=quarzSAND');
 
-      expect(res.statusCode).toBe(200);
-
-      const body = res.json();
-      expect(body.customers).toEqual([]);
-      expect(body.total).toBe(0);
+      expect(body.customers.map((c: { name: string }) => c.name)).toEqual([
+        'Malerbetrieb QUARZSAND',
+        'Quarzsandwerk Süd',
+      ]);
+      expect(body.total).toBe(2);
     });
 
     it('all authenticated users can read (worker included)', async () => {
@@ -335,41 +272,36 @@ describe('Customer CRUD Operations', () => {
       expect(body.code).toBe('NOT_FOUND');
     });
 
-    // AC-534 [crit] data prerequisite: the warning dialog is fed by
-    // `archivedProjectCount` from this endpoint. Active projects must
-    // not count.
-    it('returns archivedProjectCount reflecting soft-deleted projects', async () => {
+    // Feeds the warning of AC-534. An active project must not count.
+    it('AC-534: returns archivedProjectCount reflecting soft-deleted projects', async () => {
       const createRes = await authPost(ownerToken, '/api/customers', {
         name: 'Counts Fixture',
       });
       const countsCustomerId = createRes.json().id as string;
 
-      const activeRes = await authPost(ownerToken, '/api/projects', {
-        number: 'COUNTS-ACTIVE',
-        title: 'Active project',
-        customerId: countsCustomerId,
-      });
-      expect(activeRes.statusCode).toBe(201);
-
-      const archivedRes = await authPost(ownerToken, '/api/projects', {
-        number: 'COUNTS-ARCHIVED',
-        title: 'Archived project',
-        customerId: countsCustomerId,
-      });
-      expect(archivedRes.statusCode).toBe(201);
-      await authDelete(ownerToken, `/api/projects/${archivedRes.json().id}`);
+      for (const [number, archived] of [
+        ['COUNTS-ACTIVE', false],
+        ['COUNTS-ARCHIVED-1', true],
+        ['COUNTS-ARCHIVED-2', true],
+      ] as const) {
+        const res = await authPost(ownerToken, '/api/projects', {
+          number,
+          title: 'Zählung',
+          customerId: countsCustomerId,
+        });
+        expect(res.statusCode).toBe(201);
+        if (archived) await authDelete(ownerToken, `/api/projects/${res.json().id}`);
+      }
 
       const getRes = await authGet(ownerToken, `/api/customers/${countsCustomerId}`);
       expect(getRes.statusCode).toBe(200);
       const customer = getRes.json();
-      expect(customer.archivedProjectCount).toBe(1);
+      expect(customer.archivedProjectCount).toBe(2);
     });
   });
 
   // ---------------------------------------------------------------
   // Delete customer
-  // AC-530 [crit]: delete customer with no projects succeeds
-  // AC-92 [crit]: delete customer with an active project is rejected (409)
   // ---------------------------------------------------------------
   describe('Delete customer', () => {
     it('AC-92: rejects deletion when projects reference the customer', async () => {
@@ -450,77 +382,35 @@ describe('Customer CRUD Operations', () => {
     });
   });
 
-  // ---------------------------------------------------------------
-  // Sort customers — server-side sortBy/sortDir allowlist.
-  // Each test creates a small fixture set with a unique tag in the
-  // name so the assertion can filter the sorted result down to the
-  // rows under test, ignoring any seed customers that happened to
-  // share the global ordering.
-  // ---------------------------------------------------------------
-  describe('AC-525: Sort customers', () => {
-    it('sorts by name ascending then descending', async () => {
-      const tag = `SORT-NAME-${Date.now()}`;
-      const names = [`${tag}-Bravo`, `${tag}-Alpha`, `${tag}-Charlie`];
-      for (const name of names) {
-        const res = await authPost(ownerToken, '/api/customers', { name });
-        expect(res.statusCode).toBe(201);
+  describe('List order and search', () => {
+    // Each column orders the first three differently, so a sort by another
+    // column shows. The last one has no value but its name.
+    const ROWS = [
+      { name: 'Sortiert A', phone: '3', email: 'c@x.de', address: ['Weg 2', '50003', 'Bonn'] },
+      { name: 'Sortiert B', phone: '1', email: 'b@x.de', address: ['Weg 1', '50002', 'Celle'] },
+      { name: 'Sortiert C', phone: '2', email: 'a@x.de', address: ['Weg 3', '50001', 'Aachen'] },
+      { name: 'Sortiert D' },
+    ];
+    beforeAll(async () => {
+      for (const { address, ...row } of ROWS) {
+        const [street, zip, city] = address ?? [];
+        await create({ ...row, address: address ? { street, zip, city } : null });
       }
-
-      const ascRes = await authGet(
-        ownerToken,
-        `/api/customers?search=${tag}&sortBy=name&sortDir=asc`,
-      );
-      expect(ascRes.statusCode).toBe(200);
-      expect(ascRes.json().customers.map((c: { name: string }) => c.name)).toEqual([
-        `${tag}-Alpha`,
-        `${tag}-Bravo`,
-        `${tag}-Charlie`,
-      ]);
-
-      const descRes = await authGet(
-        ownerToken,
-        `/api/customers?search=${tag}&sortBy=name&sortDir=desc`,
-      );
-      expect(descRes.statusCode).toBe(200);
-      expect(descRes.json().customers.map((c: { name: string }) => c.name)).toEqual([
-        `${tag}-Charlie`,
-        `${tag}-Bravo`,
-        `${tag}-Alpha`,
-      ]);
     });
 
-    it('sorts by city via JSONB extract and pushes NULL city last', async () => {
-      const tag = `SORT-CITY-${Date.now()}`;
-      const fixtures: {
-        name: string;
-        address: { street: string; zip: string; city: string } | null;
-      }[] = [
-        { name: `${tag}-Z`, address: { street: 'S1', zip: '00001', city: 'Aachen' } },
-        { name: `${tag}-Y`, address: null },
-        { name: `${tag}-X`, address: { street: 'S2', zip: '00002', city: 'Mannheim' } },
-      ];
-      for (const f of fixtures) {
-        const res = await authPost(ownerToken, '/api/customers', f);
-        expect(res.statusCode).toBe(201);
-      }
+    it.each([
+      ['name', 'asc', 'ABCD'],
+      ['name', 'desc', 'DCBA'],
+      ['phone', 'asc', 'BCAD'],
+      ['phone', 'desc', 'ACBD'],
+      ['email', 'asc', 'CBAD'],
+      ['email', 'desc', 'ABCD'],
+      ['city', 'asc', 'CABD'],
+      ['city', 'desc', 'BACD'],
+    ])('AC-869: sorts by %s %s, empty values last', async (sortBy, sortDir, order) => {
+      const body = await read(`/api/customers?search=Sortiert&sortBy=${sortBy}&sortDir=${sortDir}`);
 
-      const ascRes = await authGet(
-        ownerToken,
-        `/api/customers?search=${tag}&sortBy=city&sortDir=asc`,
-      );
-      expect(ascRes.statusCode).toBe(200);
-      const ascNames = ascRes.json().customers.map((c: { name: string }) => c.name);
-      // Aachen → Mannheim → NULL (NULLS LAST holds for both directions)
-      expect(ascNames).toEqual([`${tag}-Z`, `${tag}-X`, `${tag}-Y`]);
-
-      const descRes = await authGet(
-        ownerToken,
-        `/api/customers?search=${tag}&sortBy=city&sortDir=desc`,
-      );
-      expect(descRes.statusCode).toBe(200);
-      const descNames = descRes.json().customers.map((c: { name: string }) => c.name);
-      // Mannheim → Aachen → NULL (still last in DESC)
-      expect(descNames).toEqual([`${tag}-X`, `${tag}-Z`, `${tag}-Y`]);
+      expect(body.customers.map((c: { name: string }) => c.name.at(-1)).join('')).toBe(order);
     });
 
     // Fastify maps querystring schema violations to 422 via the project's
@@ -543,7 +433,7 @@ describe('Customer CRUD Operations', () => {
     // would expand the wildcard space and a malicious `'); DROP …`
     // would never reach the SQL — drizzle's tagged-template still binds
     // the value — but the escape contract is the first line of defense.
-    describe('LIKE-pattern escape (search safety)', () => {
+    describe('AC-524: LIKE-pattern escape (search safety)', () => {
       it('treats % as a literal character, not a wildcard', async () => {
         const tag = `ESC-PCT-${Date.now()}`;
         const literal = `${tag}-50%-off`;

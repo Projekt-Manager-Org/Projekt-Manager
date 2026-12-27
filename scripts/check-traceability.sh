@@ -7,7 +7,7 @@
 #
 # Inputs:
 #   docs/spec/verification.md                AC definitions:
-#                                            - **AC-<n>** `[crit|vis|infra]`: …
+#                                            - **AC-<n>** `[crit|infra]`: …
 #   docs/testing/verification-exceptions.md  | AC-<n> | infra | gap | retired | … |
 #   every tracked file                       AC references
 #
@@ -75,7 +75,7 @@ declare -A tier_of=() status_of=() covered=() layers_of=()
 demo_re='demo-.*\.spec\.ts'
 
 # --- Definitions ---------------------------------------------------------
-def_re='^- \*\*(AC-[0-9]+)\*\* `\[(crit|vis|infra)\]`'
+def_re='^- \*\*(AC-[0-9]+)\*\* `\[(crit|infra)\]`'
 while IFS= read -r line; do
   if [[ "$line" =~ $def_re ]]; then
     id="${BASH_REMATCH[1]}"
@@ -192,7 +192,7 @@ done
 # --- Ratchet -------------------------------------------------------------
 declare -A count=()
 bump() { count[$1]=$((${count[$1]} + 1)); }
-for key in acs.crit acs.vis acs.infra acs.cited-from-several-layers test-files.citing-no-reason; do
+for key in acs.crit acs.infra acs.cited-from-several-layers test-files.citing-no-reason; do
   count[$key]=0
 done
 for id in "${!tier_of[@]}"; do

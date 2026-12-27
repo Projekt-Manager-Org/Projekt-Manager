@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchExtractionConfigured } from '@/state/extractionActions';
 
 /**
- * Whether email extraction is configured on the server (AC-734). Asks
+ * Whether email extraction is configured on the server. Asks
  * once while `enabled`; `false` until the answer arrives, so the entry
  * point never flashes up on a server that cannot extract.
  */

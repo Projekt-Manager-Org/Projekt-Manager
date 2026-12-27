@@ -1,8 +1,7 @@
 /**
  * Sample emails for testing LLM extraction.
  *
- * Used by extraction unit tests and available for manual testing
- * (copy-paste into the E-Mail Import modal).
+ * For manual runs: copy-paste into the E-Mail Import modal.
  *
  * Each entry has a description, the raw email text, and the expected
  * extraction result (what a correct extraction should produce).
