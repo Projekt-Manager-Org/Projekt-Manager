@@ -41,7 +41,7 @@ docker/host-versions.txt ──▶ Renovate PR (grouped, quarterly, manual merge
 - **Snap-based Docker.** `snap install docker`. Not published by Docker Inc., lags upstream, history of cgroup/socket-path quirks breaking Compose v2 healthchecks, opaque update cadence. Trades explicit drift for implicit drift.
 - **Ubuntu's `docker.io`.** Distro package, eligible for Ubuntu security updates. Lags upstream on patches; does not include Compose V2.
 - **Pin Engine only, leave plugins floating.** Less maintenance, but Compose-file semantics and BuildKit behaviour live in the plugins — exactly the layer this ADR stabilises.
-- **Unattended host upgrades.** No `live-restore`, so every upgrade restarts the daemon and the app stays down until the operator pastes the key ([ADR-0024](0024-binary-attachment-e2e-encryption.md)). Docker releases almost every week.
+- **Unattended host upgrades.** No `live-restore`, so every upgrade restarts the daemon and the app stays down until the operator pastes the key ([ADR-0024](0024-client-side-encryption-of-binary-attachments.md)). Docker releases almost every week.
 - **CI on the pins** (install the pins on the runner; upgrade and revert a running stack on every bump PR). Prototyped in [#606](https://github.com/Projekt-Manager-Org/Projekt-Manager/pull/606): about 1,100 lines of CI and scripts. Its only coverage beyond the VPS acceptance was a downgrade proof on a fresh runner, and the runner lacks the network setup where Engine releases break things.
 
 ## Consequences

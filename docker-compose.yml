@@ -183,7 +183,7 @@ services:
       BACKUP_STORAGE_REGION: ${STORAGE_REGION:-}
       BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
-      # Binary attachment e2e encryption (ADR-0024). The recipient is the
+      # Binary attachment encryption (ADR-0024). The recipient is the
       # public half of the operator-held binary `age` keypair — independent
       # from BACKUP_AGE_RECIPIENT so a single compromise does not span
       # both domains. The keyring (the active private identity plus every

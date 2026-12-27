@@ -74,7 +74,7 @@ describe('Attachment presigned PUT — real upload against the storage emulator'
   // The whole point of the file: no `storage.upload()` shortcut, the
   // signed URL + headers are what the browser would actually send.
   //
-  // Under e2e (ADR-0024) the body is header || ciphertext, and the
+  // With encryption (ADR-0024) the body is header || ciphertext, and the
   // headers `sign` returns pin it:
   //   Content-Type   == application/octet-stream (sentinel)
   //   Content-Length == the body length the server derives

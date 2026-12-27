@@ -252,7 +252,7 @@ ALLOWLIST=(
   "docs/testing/demo-recordings.md|scripts/demo/assets/phone-backdrop.jpg"
 
   # (5) The Service Worker bundle, built from `src/sw/`.
-  "docs/adr/0024-binary-attachment-e2e-encryption.md|dist/sw.js"
+  "docs/adr/0024-client-side-encryption-of-binary-attachments.md|dist/sw.js"
 
   # (6) Members of the takeout archive, created at export time.
   "DATA.md|data.json"

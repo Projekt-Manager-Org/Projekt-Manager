@@ -1,10 +1,10 @@
 # Binary Attachment Key — Recovery
 
-When the binary `age` identity is lost, suspected lost, or has drifted from what's deployed. The harshest failure mode in the system: **lost binary identity = unrecoverable customer deliverables.** Binaries are work-product (Aufmaß, photos, signed offers — see [DATA.md §Layer 3](../../../DATA.md#layer-3--binary-attachments-provider-enforced-durability--e2e)), not a recovery artifact like a backup dump. The B2 ciphertext sits there indefinitely, perfectly preserved by the bucket's durability primitives ([ADR-0022](../../adr/0022-binary-storage-b2-compliance-object-lock.md)), and is just as undecodable as random noise.
+When the binary `age` identity is lost, suspected lost, or has drifted from what's deployed. The harshest failure mode in the system: **lost binary identity = unrecoverable customer deliverables.** Binaries are work-product (Aufmaß, photos, signed offers — see [DATA.md §Layer 3](../../../DATA.md#layer-3--binary-attachments-provider-enforced-durability--client-side-encryption)), not a recovery artifact like a backup dump. The B2 ciphertext sits there indefinitely, perfectly preserved by the bucket's durability primitives ([ADR-0022](../../adr/0022-binary-storage-b2-compliance-object-lock.md)), and is just as undecodable as random noise.
 
 State this baldly to stakeholders if a full custody loss happens. There is no fallback identity, no recovery key, no escrow service. The mitigation is **multi-location custody** — the password-manager entry plus the off-system copies the operating company keeps ([Key custody](../index.md#key-custody)); recovery is the procedure for using one of those copies when needed.
 
-Concept map: [overview.md](overview.md). Design rationale: [ADR-0024 §Decision "Operator workflow"](../../adr/0024-binary-attachment-e2e-encryption.md#decision).
+Concept map: [overview.md](overview.md). Design rationale: [ADR-0024 §Decision "Operator workflow"](../../adr/0024-client-side-encryption-of-binary-attachments.md#decision).
 
 ## 1. Identify the loss
 
@@ -66,7 +66,7 @@ Last resort. Every custody copy is dead, the VPS has been rebooted (or the `app`
 
 State this clearly to stakeholders:
 
-> The end-to-end-encryption identity protecting customer binary attachments has been lost beyond recovery. The encrypted bytes on B2 are intact but cannot be decrypted. All historical photos, Aufmaß scans, signed PDFs, and DOCX documents stored as attachments are permanently inaccessible. The application is being restarted with a new keypair; new uploads from this point forward are protected by the new identity. Any historical attachments needed for ongoing business must be re-supplied by their originator (re-photographed, re-scanned, re-signed).
+> The encryption identity protecting customer binary attachments has been lost beyond recovery. The encrypted bytes on B2 are intact but cannot be decrypted. All historical photos, Aufmaß scans, signed PDFs, and DOCX documents stored as attachments are permanently inaccessible. The application is being restarted with a new keypair; new uploads from this point forward are protected by the new identity. Any historical attachments needed for ongoing business must be re-supplied by their originator (re-photographed, re-scanned, re-signed).
 
 Procedure:
 

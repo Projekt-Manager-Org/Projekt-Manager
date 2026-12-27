@@ -4,7 +4,7 @@
  * Three surfaces in one worker:
  *   - Push + notificationclick (pushHandlers.ts) — Web Push, iter-8.
  *   - Synthetic-origin fetch intercept on `/encrypted-storage/*`
- *     (decryptHandler.ts) — binary attachment e2e, iter-9, ADR-0024
+ *     (decryptHandler.ts) — binary attachment decryption, iter-9, ADR-0024
  *     §Service-Worker decryption.
  *   - Streamed downloads on `/stream-download/*` (streamDownloadHandler.ts)
  *     — the page hands over an archive stream, the SW serves it as a file.

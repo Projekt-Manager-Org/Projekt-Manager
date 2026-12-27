@@ -23,7 +23,7 @@ Done in the B2 web UI:
 
 1. Create bucket `prmng-object-storage`:
    - Files: **private**
-   - Encryption: SSE-B2 (Backblaze-held key) is the default for new writes and cannot be disabled ([Backblaze, 2026-09](https://www.backblaze.com/blog/backblaze-b2-to-encrypt-new-uploads-by-default/)). Moot here: binaries are `age`-wrapped end to end (ADR-0024).
+   - Encryption: SSE-B2 (Backblaze-held key) is the default for new writes and cannot be disabled ([Backblaze, 2026-09](https://www.backblaze.com/blog/backblaze-b2-to-encrypt-new-uploads-by-default/)). Moot here: binaries are encrypted before they reach B2 (ADR-0024).
    - Object Lock: **enabled** — irreversible, cannot be added later
 2. Bucket → Object Lock → Default Retention: **Compliance**, `R` days.
 3. Bucket → Lifecycle Settings → Use custom lifecycle rules → `daysFromHidingToDeleting = L`.

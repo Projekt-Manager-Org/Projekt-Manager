@@ -25,7 +25,7 @@
 | [0021](0021-audit-log-and-notifications-single-write-path.md)               | Audit log and notifications — single write path, publisher-over-audit | Accepted           | 2026-04-19 |
 | [0022](0022-binary-storage-b2-compliance-object-lock.md)                    | Binary storage on Backblaze B2 with Compliance Object Lock            | Accepted           | 2026-04-22 |
 | [0023](0023-notification-rules-db-stored-closed-event-catalog.md)           | Notification rules as DB-stored configuration with a closed catalog   | Accepted           | 2026-04-20 |
-| [0024](0024-binary-attachment-e2e-encryption.md)                            | End-to-end encryption of binary attachments                           | Accepted           | 2026-04-30 |
+| [0024](0024-client-side-encryption-of-binary-attachments.md)                | Client-side encryption of binary attachments                          | Accepted           | 2026-04-30 |
 | [0025](0025-realtime-ui-invalidation-via-sse.md)                            | Realtime UI invalidation via Server-Sent Events                       | Accepted           | 2026-05-06 |
 | [0026](0026-invoices-immutability-and-zugferd.md)                           | Invoices — immutable snapshot, gapless sequence, ZUGFeRD EN 16931     | Accepted           | 2026-05-12 |
 | [0027](0027-continuous-dependency-updates-with-supply-chain-scanning.md)    | Continuous dependency updates with supply-chain scanning              | Accepted           | 2026-05-15 |

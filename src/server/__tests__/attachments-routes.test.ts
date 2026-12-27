@@ -588,7 +588,7 @@ describe('Attachment routes — integration (issue #108)', () => {
   // -------------------------------------------------------------------
   // complete() state machine — pending → ready with HEAD verify against
   // ciphertext metadata (ADR-0024). The content-type sentinel arms are
-  // mechanism. The pre-e2e `startsWith('image/')` thumbnail carve-out is
+  // mechanism. The pre-encryption `startsWith('image/')` thumbnail carve-out is
   // gone: every blob is opaque ciphertext under the sentinel
   // `application/octet-stream` content-type.
   // -------------------------------------------------------------------
@@ -744,8 +744,8 @@ describe('Attachment routes — integration (issue #108)', () => {
     });
 
     it('returns 409 CONFLICT when stored content-type is not the sentinel application/octet-stream (e.g. uploader sent image/jpeg)', async () => {
-      // The sentinel is the entire content-type contract under e2e —
-      // ANY non-sentinel value fails at HEAD. The pre-e2e
+      // The sentinel is the entire content-type contract —
+      // ANY non-sentinel value fails at HEAD. The pre-encryption
       // `startsWith('image/')` carve-out for thumbnails is GONE; both
       // blobs must be `application/octet-stream`.
       const initBody = photoInit();
@@ -753,7 +753,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       const s = storage();
       // Upload with the *plaintext* MIME (image/jpeg) — HEAD reports
       // it back, complete must reject because the sentinel is what
-      // the row's contract expects under e2e. Header and size are right.
+      // the row's contract expects. Header and size are right.
       await s.upload(
         init.attachment.originalKey,
         ciphertextBuffer(initBody.sizeBytes + GCM_OVERHEAD_BYTES),
@@ -775,10 +775,10 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('CONFLICT');
     });
 
-    it('returns 409 CONFLICT when stored thumbnail content-type is not the sentinel (no startsWith image/ carve-out under e2e)', async () => {
-      // The pre-e2e contract allowed thumbnails to be any
+    it('returns 409 CONFLICT when stored thumbnail content-type is not the sentinel (no startsWith image/ carve-out)', async () => {
+      // The pre-encryption contract allowed thumbnails to be any
       // `image/<x>` (the gallery rendered them via a real Content-Type).
-      // Under e2e thumbnails are ciphertext too — sentinel only.
+      // Thumbnails are ciphertext too — sentinel only.
       // Pin the absence of the carve-out: thumbnail with image/webp
       // must fail at complete-time, just like the original-side arm
       // above.
@@ -791,7 +791,7 @@ describe('Attachment routes — integration (issue #108)', () => {
         'application/octet-stream',
         envelopeOf(init.originalHeader),
       );
-      // Pre-e2e legitimate; under e2e a regression smell.
+      // Legitimate before encryption; now a regression smell.
       await s.upload(
         init.attachment.thumbKey!,
         ciphertextBuffer(initBody.thumbSizeBytes + GCM_OVERHEAD_BYTES),
@@ -2457,7 +2457,7 @@ interface SeedReadyWithBytesSpec {
  * Seed `ready` rows AND upload the backing bytes to storage. Used by
  * arms that follow the presigned-GET URL end-to-end (e.g. the umlaut
  * Content-Disposition arm). Stored objects carry `application/octet-
- * stream` (the e2e sentinel) regardless of the row's plaintext MIME
+ * stream` (the ciphertext sentinel) regardless of the row's plaintext MIME
  * type — that's the on-the-wire shape under ADR-0024.
  */
 async function seedReadyAttachmentsWithBytes(
@@ -2504,7 +2504,7 @@ async function seedReadyAttachmentsWithBytes(
     await pool.end();
   }
 }
-// (The `fetchBytesFromUrl` + `listZipEntries` helpers from the pre-e2e
+// (The `fetchBytesFromUrl` + `listZipEntries` helpers from the pre-encryption
 // bulk-download arms are gone — bulk-fetch returns per-file URLs +
 // DEK material and the streaming-zip assembly happens client-side
 // per ADR-0024. The file's only `.zip` interaction is at the SW /

@@ -108,7 +108,7 @@ The 00 and 99 title cards carry the melody open and the converged thesis (melody
 Title _Daten – das Herzstück des Betriebs_ over the blurred board, subtitle _Die App geht vom
 Schlimmsten aus – und sorgt vor._, then four cards rise in turn (melody / bassline):
 
-1. _Nichts verlässt die App im Klartext._ / `Anhänge Ende-zu-Ende verschlüsselt · AES-256-GCM · Schlüssel nie auf der Platte`
+1. _Nichts verlässt die App im Klartext._ / `Anhänge unlesbar für den Speicheranbieter · AES-256-GCM · Schlüssel nie auf der Platte`
 2. _Was bleiben muss, löscht niemand – auch die App nicht._ / `WORM-Objektspeicher · Object-Lock providerseitig · App-Key ohne Löschrecht`
 3. _Ransomware, Absturz, Bedienfehler – einkalkuliert._ / `mehrstufig & verschlüsselt · providerseitig gesperrt · mit App-Zugang nicht löschbar`
 4. _Sicherung automatisch – und automatisch erprobt._ / `DB-Dump mehrmals täglich · Restore-Drill gegen Echtdaten, nicht gegen Hoffnung`

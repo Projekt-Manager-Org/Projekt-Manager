@@ -100,6 +100,11 @@ ICMP is allowed by default in both ufw (`/etc/ufw/before.rules`) and Hetzner Clo
    chmod 700 /home/<admin-username>/.ssh
    chmod 600 /home/<admin-username>/.ssh/authorized_keys
    ```
+6. Check that swap is off — the loaded `age` identities live in RAM and must not reach the unencrypted disk ([AC-175](../spec/verification.md#1522-backup-and-recovery), [AC-445](../spec/verification.md#1526-attachments)):
+   ```bash
+   swapon --show   # expect: no output
+   ```
+   If it lists a device: `swapoff -a`, then remove its line from `/etc/fstab`. On a server already in use, keys may have reached the swap area: wipe it and treat them as compromised.
 
 **Verify:** `ssh <admin-username>@<ip>` works, `sudo whoami` returns `root`. Do NOT proceed until verified.
 
@@ -207,7 +212,7 @@ sudo /opt/projekt-manager/scripts/ops/docker-bump.sh test origin/renovate/docker
 
 It records the Postgres `system_identifier` (once, in `/var/lib/projekt-manager/docker-bump-sysid`: it names the cluster, so a later test refuses on another one; after replacing the cluster on purpose, a restore or a reseed on a new volume, delete the file), runs one backup cycle as the restore point, then switches: `deploy.sh <ref>` checks out the PR's pins and refuses at the drift guard, `docker-converge.sh` installs them, `deploy.sh <sha>` deploys the SHA the first run checked out, even if Renovate rebased the branch meanwhile. It asks for the secrets passphrase and the key pastes.
 
-A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon (no `live-restore`): every container stops, `restart: unless-stopped` brings them back, and the binary/backup-key tmpfs is wiped. The app stays down until the second `deploy.sh` reloads the keys ([ADR-0024](../adr/0024-binary-attachment-e2e-encryption.md)).
+A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon (no `live-restore`): every container stops, `restart: unless-stopped` brings them back, and the binary/backup-key tmpfs is wiped. The app stays down until the second `deploy.sh` reloads the keys ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 
 **3. Acceptance.** All four pass = the bump works. The script runs 1, 2 and 4 and ends with `PASS` (and records the tested SHA for step 4), or `FAIL` and the next step:
 

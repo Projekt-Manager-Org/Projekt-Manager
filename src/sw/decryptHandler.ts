@@ -1,6 +1,6 @@
 /**
  * Service Worker decrypt handler — synthetic-origin intercept seam for
- * binary attachment e2e encryption (ADR-0024 §Service-Worker decryption,
+ * binary attachment encryption (ADR-0024 §Service-Worker decryption,
  * AC-416 in `docs/spec/verification.md`).
  *
  * The SPA installs a Service Worker that intercepts every request to

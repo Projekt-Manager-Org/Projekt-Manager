@@ -1,7 +1,7 @@
 # ADR-0003: Deployment infrastructure — VPS, Docker Compose, GitHub Actions
 
 - **Status:** Accepted
-- **Date:** 2026-04-04
+- **Date:** 2026-04-04 (office server added as an alternative 2026-12-27)
 - **Confidence:** High
 
 ## Context
@@ -55,6 +55,15 @@ Fewer abstractions — `apt install` each dependency. Rejected: every contributo
 ### Webhook-based CD (server self-deploys on GitHub webhook)
 
 Server listens for push events and pulls itself. Rejected: tests would run on the VPS (competing with production, risking broken deploys), the listener is custom infra to write and maintain, and the exposed endpoint adds attack surface. GitHub Actions already provides the test gate, execution env, and logs.
+
+### Server in the company's office
+
+The same stack on the company's own hardware. Not the default: the company has no server hardware ([kickoff § Target environment](../project/kickoff.md#target-environment)).
+
+- **Choose it when** the hosting provider must not be able to read the data. It removes that party with little or no app change (§ Portability contract); end-to-end encryption would be close to a second product ([ADR-0024 § Trust model](0024-client-side-encryption-of-binary-attachments.md#trust-model)).
+- **Costs:** hardware and its replacement, power, physical access control, and an internet connection that WireGuard can reach from outside — some providers share one public address between customers, which rules out incoming connections.
+- **Still needed:** disk encryption against theft, off-site backups, encryption against the storage provider.
+- **Does not cover** an attacker who controls the server, or the operator.
 
 ### Split deployment (frontend and backend on separate hosts)
 

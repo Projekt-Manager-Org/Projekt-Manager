@@ -413,7 +413,7 @@ flowchart LR
 
 ## Attachments Module
 
-Contract: [data-model.md §5.13](docs/spec/data-model.md#513-attachment), [verification.md §15.26](docs/spec/verification.md#1526-attachments). Design: [ADR-0024](docs/adr/0024-binary-attachment-e2e-encryption.md) (end-to-end encryption), [ADR-0022](docs/adr/0022-binary-storage-b2-compliance-object-lock.md) (versioned bucket, Compliance lock — nothing destroys a version).
+Contract: [data-model.md §5.13](docs/spec/data-model.md#513-attachment), [verification.md §15.26](docs/spec/verification.md#1526-attachments). Design: [ADR-0024](docs/adr/0024-client-side-encryption-of-binary-attachments.md) (client-side encryption, trust model), [ADR-0022](docs/adr/0022-binary-storage-b2-compliance-object-lock.md) (versioned bucket, Compliance lock — nothing destroys a version).
 
 ```mermaid
 sequenceDiagram

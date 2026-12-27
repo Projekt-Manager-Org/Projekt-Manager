@@ -59,7 +59,7 @@ describe('clientEncryption — generateDek', () => {
 describe('clientEncryption — encryptBlob format (ADR-0024 §Encryption)', () => {
   it('prefixes a 12-byte nonce and appends the 16-byte AES-GCM auth tag', async () => {
     const dek = generateDek();
-    const plaintext = new TextEncoder().encode('Hello, e2e world.');
+    const plaintext = new TextEncoder().encode('Hello, encrypted world.');
     const ciphertext = await encryptBlob(plaintext, dek);
 
     expect(ciphertext).toBeInstanceOf(Uint8Array);

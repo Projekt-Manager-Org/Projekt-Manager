@@ -1,6 +1,6 @@
 # Binary Attachment Key — Overview
 
-Operator navigation page for the binary-attachment end-to-end-encryption identity ([ADR-0024](../../adr/0024-binary-attachment-e2e-encryption.md)). Design rationale and alternatives live in the ADR; this runbook is procedures only. The big-picture map across all three data layers lives in the root [DATA.md](../../../DATA.md).
+Operator navigation page for the binary-attachment encryption identity ([ADR-0024](../../adr/0024-client-side-encryption-of-binary-attachments.md)). Design rationale and alternatives live in the ADR; this runbook is procedures only. The big-picture map across all three data layers lives in the root [DATA.md](../../../DATA.md).
 
 ## What the binary identity is
 
@@ -36,13 +36,13 @@ The Service Worker decrypt path (synthetic origin `/encrypted-storage/<projectId
 
 ## What it protects
 
-B2 ciphertext. Provider operations, support staff with bucket access, leaked data-plane S3 tokens, and subpoenas served to Backblaze all see only opaque bytes ([ADR-0024 §Threat model](../../adr/0024-binary-attachment-e2e-encryption.md#decision)). A live VPS with the identity loaded is **out of scope** — code execution on the running app reads DEKs as the app does. Lost VPS disk is fine — the identity is tmpfs-only.
+B2 ciphertext. Provider operations, support staff with bucket access, leaked data-plane S3 tokens, and subpoenas served to Backblaze all see only opaque bytes ([ADR-0024 § Trust model](../../adr/0024-client-side-encryption-of-binary-attachments.md#trust-model)). A live VPS with the identity loaded is **out of scope** — code execution on the running app reads DEKs as the app does. A lost VPS disk does not expose attachments: the identity is tmpfs-only. It does expose the database and credentials.
 
 ## Relation to the backup key
 
 The binary identity and the backup identity are **independent keypairs** (separate env vars `BINARY_AGE_RECIPIENT` / `BACKUP_AGE_RECIPIENT`, separate tmpfs files, independent rotation cadence, independent blast radius). After every VPS reboot, the operator pastes **both** identities — order does not matter, but the failure modes diverge:
 
-- Missed binary paste = **app refuses to start** ([ADR-0024 §Decision "Boot probe"](../../adr/0024-binary-attachment-e2e-encryption.md#decision)). Hard down. Operator notices because the app is unreachable.
+- Missed binary paste = **app refuses to start** ([ADR-0024 §Decision "Boot probe"](../../adr/0024-client-side-encryption-of-binary-attachments.md#decision)). Hard down. Operator notices because the app is unreachable.
 - Missed backup paste = Tier 2 drills stale, freshness badge amber ([ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)). App keeps serving.
 
 Two pastes after every reboot is the canonical post-restart workflow. See [load.md § Two-paste workflow](load.md#two-paste-workflow).
@@ -60,9 +60,9 @@ Two pastes after every reboot is the canonical post-restart workflow. See [load.
 
 ## References
 
-- [ADR-0024](../../adr/0024-binary-attachment-e2e-encryption.md) — design, alternatives, consequences.
+- [ADR-0024](../../adr/0024-client-side-encryption-of-binary-attachments.md) — design, alternatives, consequences.
 - [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md) — operator-loaded-key precedent for the backup domain.
 - [ADR-0022](../../adr/0022-binary-storage-b2-compliance-object-lock.md) — durability layer (unchanged by ADR-0024; bucket primitives operate on opaque bytes).
-- [DATA.md §Layer 3](../../../DATA.md#layer-3--binary-attachments-provider-enforced-durability--e2e) — bird's-eye map across all three data layers.
+- [DATA.md §Layer 3](../../../DATA.md#layer-3--binary-attachments-provider-enforced-durability--client-side-encryption) — bird's-eye map across all three data layers.
 - [docs/ops/backup/](../backup/overview.md) — sibling runbook for the backup identity.
 - [Key custody](../index.md#key-custody) — where the identity lives off the VPS, shared with the backup identity.

@@ -41,7 +41,8 @@ test('02 — Daten', async ({ page }) => {
     facts: [
       {
         melody: 'Nichts verlässt die App im Klartext.',
-        bassline: 'Anhänge Ende-zu-Ende verschlüsselt · AES-256-GCM · Schlüssel nie auf der Platte',
+        bassline:
+          'Anhänge unlesbar für den Speicheranbieter · AES-256-GCM · Schlüssel nie auf der Platte',
       },
       {
         melody: 'Was bleiben muss, löscht niemand – auch die App nicht.',

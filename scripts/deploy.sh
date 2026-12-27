@@ -129,7 +129,7 @@ fi
 # read-only `compose ps` (used by the baseline-state pre-flight
 # below) trips the gate and exits non-zero — silently, with stderr
 # redirected to /dev/null — bypassing the pre-flight check it was
-# meant to gate. Regression observed 2026-05-03 in the 148-binary-e2e
+# meant to gate. Regression observed in the 2026-05-03
 # deploy: a baseline-schema mismatch slipped past the guard, hit the
 # in-app baseline-guard at boot, and surfaced as a smoke-probe
 # timeout instead of a clean pre-flight abort.
@@ -359,7 +359,7 @@ docker compose "${DEPLOY_COMPOSE_PROFILES[@]}" up -d
 # binaryIdentity.ts DEFAULT_WAIT_TIMEOUT_MS) — the immediate-throw
 # version combined with `restart: unless-stopped` produced a crash-
 # restart loop that killed this docker-exec'd loader mid-`read`
-# (regression observed 2026-05-03 in the 148-binary-e2e deploy).
+# (regression observed in the 2026-05-03 deploy).
 #
 # We still prompt for the paste here rather than relying on the
 # probe's wait window alone: (a) the paste is an operational
