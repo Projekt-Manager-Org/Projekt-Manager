@@ -1,12 +1,13 @@
 /**
  * Sweep orphans before and after the integration suite — per-PID test
  * databases (`projekt_manager_test_<pid>`), per-PID test bucket key
- * prefixes (`test-<pid>/`), per-PID takeout staging directories
+ * prefixes (`test-<pid>/`, found through the marker file
+ * `projekt-manager-storage-prefix-<pid>`), per-PID takeout staging directories
  * (`projekt-manager-takeout-test-<pid>`) and per-PID binary `age`
  * identities (`projekt-manager-binary-identity-<pid>.txt`). "Orphan" =
  * the PID encoded in the name is no longer alive. Active runs from other
- * agents/worktrees survive. `scripts/dev.sh` uses the prefix and directory
- * names too, for a worktree's dev server.
+ * agents/worktrees survive. `scripts/dev.sh` uses the prefix, marker and
+ * directory names too, for a worktree's dev server.
  *
  * Runs in the main vitest process (forks/workers have not been spawned
  * yet at setup time and have already exited by teardown time), so it
@@ -46,7 +47,8 @@ type SweepEnv = Partial<Record<string, string>>;
 // failing test and no symptom beyond a temp dir that grows forever. Nothing
 // but that test imports these.
 export const TEST_DB_PREFIX = 'projekt_manager_test_';
-export const TEST_KEY_PREFIX_PATTERN = /^test-(\d+)\/$/;
+// Its PID names the bucket prefix to clear, `test-<pid>/`.
+export const TEST_STORAGE_MARKER_PATTERN = /^projekt-manager-storage-prefix-(\d+)$/;
 // Anchored, and the `-test-` infix is required — `projekt-manager-takeout`
 // (the zero-config dev default, and what a developer's own server writes to)
 // must never match. A prefix-only check would delete real dev exports.
@@ -101,12 +103,17 @@ async function sweepOrphanDatabases(env: SweepEnv): Promise<void> {
 }
 
 /**
- * Sweep dead-PID `test-<pid>/` prefixes in the integration-test bucket.
+ * Clear the `test-<pid>/` prefixes of ended processes in the integration-test
+ * bucket.
  *
- * Lists with `Delimiter: '/'` so we get the top-level prefixes
- * (`CommonPrefixes`) cheaply — listing each fork's full keyspace would
- * be O(objects) instead of O(forks). Then, per dead-PID prefix, paginate
- * through ListObjectsV2 + DeleteObject to delete-marker every key.
+ * Each process that writes there leaves a marker file in the temp root; the
+ * sweep lists only the prefixes these name. It must not list the bucket to
+ * find them: a listing also walks every hidden file, days of test runs, and
+ * takes minutes once their metadata outgrows the emulator's memory (#1520).
+ *
+ * The marker goes last, so a prefix whose sweep fails is retried by the next.
+ * If the temp root is emptied first, the files of that run stay: harmless,
+ * nothing else reads them.
  *
  * Throws when storage is not configured: globalSetup runs only for the
  * integration project, which needs the storage emulator anyway, and a skipped sweep
@@ -132,58 +139,29 @@ export async function sweepOrphanStoragePrefixes(env: SweepEnv): Promise<void> {
     forcePathStyle: true,
   });
 
-  // Step 1: enumerate top-level prefixes via the delimiter trick.
-  const deadPrefixes: string[] = [];
-  let continuationToken: string | undefined;
-  do {
-    // No catch: a missing bucket, bad credentials or an unreachable
-    // endpoint must surface, not skip — the suite needs the bucket anyway.
-    const response = await s3.send(
-      new ListObjectsV2Command({
-        Bucket: bucket,
-        Delimiter: '/',
-        ContinuationToken: continuationToken,
-      }),
-    );
-    for (const cp of response.CommonPrefixes ?? []) {
-      if (typeof cp.Prefix !== 'string') continue;
-      const match = TEST_KEY_PREFIX_PATTERN.exec(cp.Prefix);
-      if (!match) continue;
-      const pid = Number.parseInt(match[1] ?? '', 10);
-      if (isPidAlive(pid)) continue;
-      deadPrefixes.push(cp.Prefix);
-    }
-    continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
-  } while (continuationToken);
-
-  // Step 2: per dead-PID prefix, walk + delete-marker.
-  for (const prefix of deadPrefixes) {
+  const clear = async (prefix: string): Promise<void> => {
     let token: string | undefined;
     do {
-      let page;
-      try {
-        page = await s3.send(
-          new ListObjectsV2Command({
-            Bucket: bucket,
-            Prefix: prefix,
-            ContinuationToken: token,
-          }),
-        );
-      } catch {
-        break; // Best-effort.
+      const page = await s3.send(
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const { Key } of page.Contents ?? []) {
+        // DeleteObject without VersionId — Compliance-safe.
+        await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key }));
       }
-      for (const obj of page.Contents ?? []) {
-        if (typeof obj.Key !== 'string') continue;
-        try {
-          // DeleteObject without VersionId — Compliance-safe.
-          await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: obj.Key }));
-        } catch {
-          // Best-effort per key; another sweeper may have raced.
-        }
-      }
-      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      token = page.NextContinuationToken;
     } while (token);
-  }
+  };
+
+  const tmpRoot = os.tmpdir();
+  await Promise.all(
+    (await readdir(tmpRoot)).map(async (name) => {
+      const pid = TEST_STORAGE_MARKER_PATTERN.exec(name)?.[1];
+      if (pid === undefined || isPidAlive(Number(pid))) return;
+      await clear(`test-${pid}/`);
+      await rm(path.join(tmpRoot, name), { force: true });
+    }),
+  );
 }
 
 /**

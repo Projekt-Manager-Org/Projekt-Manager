@@ -111,6 +111,7 @@ a_pid=$pid
 check "worktree: starts next to it" started
 check "... after recreating the worktree database, on the port in .env" test "$(head -1 "$LOG")" = "recreate /projekt_manager_worktree 3010"
 check "... with files the integration suite removes after its end" logged "servers $a_pid test-$a_pid/"
+check "... and marks them for it" test -e "${TMPDIR:-/tmp}/projekt-manager-storage-prefix-$a_pid"
 start "$B"
 check "second worktree: refuses and names the holder" refused "$A"
 check "... and the command to stop it" refused "kill $a_pid"
