@@ -16,6 +16,8 @@ export const STRINGS = {
     username: 'Benutzername',
     password: 'Passwort',
     logout: 'Abmelden',
+    logoutDuringUploadConfirm: 'Es laufen noch Uploads. Trotzdem abmelden?',
+    staySignedIn: 'Angemeldet bleiben',
     loginFailed: 'Anmeldung fehlgeschlagen.',
     unauthenticated: 'Nicht angemeldet.',
     sessionExpired: 'Sitzung abgelaufen.',

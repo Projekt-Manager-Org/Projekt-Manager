@@ -1,6 +1,7 @@
 import { useState, useLayoutEffect, useRef } from 'react';
 import { useAuthStore } from '@/state/authStore';
 import { useUIStore } from '@/state/uiStore';
+import { confirmEndUploads } from '@/state/runningUploads';
 import { confirmLeave } from '@/state/unsavedInput';
 import { useBackupStatusRefresh } from '@/hooks/useBackupStatusRefresh';
 import { usePermission } from '@/hooks/usePermission';
@@ -127,6 +128,8 @@ export function Header() {
 
   const handleLogout = async () => {
     setDropdownOpen(false);
+    // First, because `confirmLeave` drops the input once the user agrees.
+    if (!(await confirmEndUploads())) return;
     if (!(await confirmLeave())) return;
     await logout();
   };
