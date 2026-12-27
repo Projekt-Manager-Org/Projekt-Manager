@@ -142,6 +142,7 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 - **AC-815** `[crit]`: When a user leaves the number field of the create form or of the email intake review form, the system shows whether another project, archived ones included, already uses the number the form would save.
 - **AC-480** `[crit]`: When a user edits the title, a planned date, the estimated value or the notes on the Project Detail Page, the system stores the change.
 - **AC-482** `[crit]`: If a date change would leave a planned end without a planned start, or before it, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
+- **AC-873** `[crit]`: When a user has changed both planned dates of a project and saves them, the system stores exactly the entered range, in whatever order the dates were entered.
 - **AC-481** `[crit]`: When a user adds or removes an assigned worker on the Project Detail Page, the system stores the new assignment.
 - **AC-812** `[crit]`: If a project create or edit would newly assign a user who is not an active worker, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-483** `[crit]`: When a user saves the Baustelle group with "Identisch mit Kundenadresse" on, the system stores no site address for the project.

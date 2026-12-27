@@ -62,7 +62,7 @@ Contents:
 - Status badge in the state color, with the German label
 - Customer: name, phone (clickable), email (clickable)
 - `Baustelle` line, rendered as on the Project Detail Page ([project-detail.md §8.15.2](project-detail.md#8152-core-fields)), with a single map link
-- **Planned start / end** date pickers ([AC-7](../verification.md#151-workflow-board); valid combinations: [AC-482](../verification.md#1512-projects)); clearing the start clears the end too
+- **`Termine`**, edited as on the Project Detail Page ([project-detail.md §8.15.2](project-detail.md#8152-core-fields), [AC-7](../verification.md#151-workflow-board))
 - Assigned workers (display names). Editing is on the Project Detail Page ([project-detail.md §8.15.3](project-detail.md#8153-assigned-worker-editor)).
 - Estimated value, formatted as `8.500,00 €`
 - Notes, read-only here; editable on the Project Detail Page ([project-detail.md §8.15.2](project-detail.md#8152-core-fields))
