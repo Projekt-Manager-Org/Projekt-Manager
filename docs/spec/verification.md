@@ -70,7 +70,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 
 - **AC-573** `[crit]`: While a user is not signed in, the system shows only the login screen.
 - **AC-574** `[crit]`: If a request to read or change protected data carries no session, the system refuses it as an authentication error.
-- **AC-25** `[crit]`: When a user clicks "Abmelden", the system signs them out and shows the login screen.
+- **AC-25** `[crit]`: Unless [AC-877](#1515-navigation-and-interaction) or [AC-880](#1526-attachments) asks first, when a user clicks "Abmelden", the system signs them out and shows the login screen.
 - **AC-26** `[crit]`: If a user presses the browser back button after signing out, the system shows no project data.
 - **AC-27** `[crit]`: If an open app's session expires or is ended elsewhere, the system shows the login screen with an expiry message within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) plus 30 seconds.
 - **AC-572** `[crit]`: If a request carries an expired session token, the system refuses it as an authentication error.
@@ -249,7 +249,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-858** `[crit]`: If the user clicks outside a dialog that takes input, the system keeps it open with its input.
 - **AC-877** `[crit]`: If pressing Escape, a close or cancel button, going back in the browser, switching the view, signing out or picking a listed customer in the create form would drop unsaved input of a form or dialog, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and drops the input only when the user confirms; otherwise the form, its input and the view stay. Input is unsaved while it differs from what the form opened with or last loaded; input being saved, only once the save has failed; the confirmation phrase of an import, never; the name alone does not count when picking a customer.
 - **AC-878** `[crit]`: When the user goes back in the browser, switches the view or signs out while typing in a field that saves when the user leaves it, the system saves the input without asking.
-- **AC-879** `[crit]`: If the user reloads or closes the page while a form, dialog or field that saves when the user leaves it holds input that is not saved yet, the browser asks before the input is lost; otherwise it does not ask.
+- **AC-879** `[crit]`: If the user reloads, closes or otherwise leaves the page while a form, dialog or field that saves when the user leaves it holds input that is not saved yet, or an upload to a project is running, the browser asks before it is lost; otherwise it does not ask.
 
 ### 15.17 Data Integrity
 
@@ -436,7 +436,8 @@ Upload:
 - **AC-831** `[crit]`: If a file picked for upload is over the per-file size cap **[C]** — a photo after re-encoding — or of a type outside the whitelist ([data-model.md §5.13](data-model.md#513-attachment)), the system uploads nothing of it and shows a German message naming the file and the reason.
 - **AC-408** `[crit]`: If an upload stays incomplete longer than the orphan-reaper TTL **[C]**, the system deletes it and its stored objects.
 - **AC-832** `[crit]`: If an upload fails for a reason other than those of [AC-831](#1526-attachments), the system shows a German error beside the file until the user dismisses it or starts the upload again, which works without picking the file again.
-- **AC-827** `[crit]`: While a user's uploads to a project are running, when the user switches to another view, the system continues them.
+- **AC-827** `[crit]`: While a user's uploads to a project are running, when the user switches to another view, the system continues them and asks nothing on their account.
+- **AC-880** `[crit]`: If the user signs out while the open page is running an upload to a project, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and signs out only when the user confirms; otherwise the user stays signed in and the upload continues.
 - **AC-828** `[crit]`: If an upload fails while the user is on another view, the system shows a German error message naming the file, and the project lists it as failed.
 - **AC-875** `[crit]`: When a user opens a project that offers them the upload, the system names each file they picked for it in the same browser that did not arrive, with the time it was picked — except files refused ([AC-831](#1526-attachments)) or dismissed ([AC-832](#1526-attachments)), and those whose upload an open page still runs or shows as failed.
 - **AC-876** `[crit]`: The system keeps naming a file of [AC-875](#1526-attachments) until it arrives, the user picks a file of that name again, which removes one of them, or hides the notice, which removes all of that project.
