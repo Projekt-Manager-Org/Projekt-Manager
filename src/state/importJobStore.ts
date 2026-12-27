@@ -12,8 +12,8 @@
  *     client-known; once the upload completes the server flips the job to
  *     `running` and the per-attachment restore progress arrives over the job
  *     row (SSE-refetched).
- *   - **Mid-wipe re-auth (AC-597).** The restore wipes `users`, so the
- *     operator's session dies mid-run. The SSE-driven refetch then 401s — this
+ *   - **Mid-wipe re-auth (AC-597).** The restore ends every session, so
+ *     the operator's dies mid-run. The SSE-driven refetch then 401s — this
  *     is the EXPECTED path: delegate to `handleSessionExpired` (route to login).
  *     After re-login, DatenView's mount-time resume probe (`getLatest`)
  *     re-attaches to the same job. No bearer token is involved.
@@ -92,8 +92,8 @@ async function refetch(): Promise<string | null> {
     useImportJobStore.setState(sameJob ? { job: next } : { job: next, uploadOffset: 0 });
     return null;
   }
-  // EXPECTED mid-wipe path (AC-597): the users-wipe CASCADE-dropped the
-  // operator's session, so this poll 401s. Delegate to the shared handler
+  // EXPECTED mid-wipe path (AC-597): the restore ended the operator's
+  // session, so this poll 401s. Delegate to the shared handler
   // (route to login); keep the last-good `job`. DatenView's mount-time resume
   // probe re-attaches after re-login. Non-auth failures leave state untouched.
   if (result.sessionExpired) {

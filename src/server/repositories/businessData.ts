@@ -9,7 +9,7 @@
  * (ADR-0021).
  */
 
-import { asc, eq, isNotNull, sql } from 'drizzle-orm';
+import { asc, eq, getTableColumns, isNotNull, notInArray, sql } from 'drizzle-orm';
 import type { Database, MutatingDatabase, TransactionalDatabase } from '../db/connection.js';
 import {
   attachments,
@@ -127,25 +127,20 @@ export async function findInvoiceSequences(
 }
 
 /**
- * Empty the importable set, keeping the operational tables.
+ * Empty the importable set, keeping the operational tables and the users in
+ * `keptUserIds`.
  *
- * Step A — TRUNCATE the business and session tables that have no FK
- * references from outside the wipe set. CASCADE is NOT used, so audit_log,
- * data_exchange_job and notification_rule (FK SET NULL back to users)
- * survive and the operator can reattach to their job.
+ * TRUNCATE without CASCADE: a table that references one of these and is not
+ * listed fails the import instead of being emptied with it.
  *
- *   sessions, push_subscriptions — ON DELETE CASCADE from users; wiped here
- *     so the DELETE FROM users (step B) has no live referrers.
- *   company_profile, invoice_sequence — no FK back to the wipe set, so
- *     CASCADE would not reach them; listed explicitly.
- *
- * Step B — DELETE FROM users (not TRUNCATE), so Postgres honours the ON
- * DELETE SET NULL FKs: audit_log.actor_id, data_exchange_job.created_by and
- * notification_rule.created_by are NULLed rather than deleted. TRUNCATE does
- * not run ON DELETE actions; DELETE does. RESTART IDENTITY resets the
- * sequences.
+ * Deleting a user clears the references to it in audit_log, data_exchange_job
+ * and notification_rule for good (ON DELETE SET NULL), so the kept ones stay
+ * (AC-642) and `insertBusinessData` overwrites them. Until then their
+ * usernames are random: none blocks a username the archive gives to another
+ * user. They change before the delete, so that a user another connection adds
+ * in between cannot stay with a random one.
  */
-export async function wipeBusinessData(tx: MutatingDatabase): Promise<void> {
+export async function wipeBusinessData(tx: MutatingDatabase, keptUserIds: string[]): Promise<void> {
   await tx.execute(
     sql`TRUNCATE TABLE
       sessions,
@@ -160,8 +155,20 @@ export async function wipeBusinessData(tx: MutatingDatabase): Promise<void> {
       company_profile
     RESTART IDENTITY`,
   );
-  await tx.execute(sql`DELETE FROM users`);
+  await tx.update(users).set({ username: sql`gen_random_uuid()` });
+  await tx.delete(users).where(notInArray(users.id, keptUserIds));
 }
+
+/**
+ * Every column of `users`, set to the row the insert proposed. A column that
+ * row leaves out gets its default, as in a plain insert.
+ */
+const ALL_USER_COLUMNS_FROM_INSERT = Object.fromEntries(
+  Object.entries(getTableColumns(users)).map(([key, column]) => [
+    key,
+    sql`excluded.${sql.identifier(column.name)}`,
+  ]),
+);
 
 export interface BusinessDataRows {
   users: (typeof users.$inferInsert)[];
@@ -193,7 +200,10 @@ export async function insertBusinessData(
   rows: BusinessDataRows,
 ): Promise<void> {
   if (rows.users.length > 0) {
-    await tx.insert(users).values(rows.users);
+    await tx
+      .insert(users)
+      .values(rows.users)
+      .onConflictDoUpdate({ target: users.id, set: ALL_USER_COLUMNS_FROM_INSERT });
   }
   if (rows.companyProfile.length > 0) {
     // Singleton: the table holds at most one row by CHECK + UNIQUE on the

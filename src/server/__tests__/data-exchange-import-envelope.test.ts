@@ -17,7 +17,7 @@ import { exportEnvelope, importEnvelope } from '../../test/data-exchange-helpers
 import { EXPECTED_RESTORE_PHRASE } from '../../test/seedAssumptions.js';
 import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 import { createDatabase, type Database } from '../db/connection.js';
-import { attachments, users } from '../db/schema.js';
+import { attachments, auditLog, dataExchangeJob, notificationRule, users } from '../db/schema.js';
 import { seed } from '../seed.js';
 import { allocateInvoiceNumber } from '../repositories/invoice-read.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
@@ -44,6 +44,7 @@ const ORIGINAL = id(31);
 const STORNO = id(32);
 /** A user of the target the envelope does not hold. */
 const TARGET_ONLY_USER = id(3);
+const TARGET_ONLY_USERNAME = 'nur-im-ziel';
 const TARGET_ATTACHMENT = id(41);
 
 /**
@@ -124,7 +125,7 @@ function buildEnvelope(): Envelope {
         active: false,
         themePreference: 'light',
         pushMuted: false,
-        createdAt: '2026-01-01T00:00:00.000Z',
+        createdAt: '2025-12-31T00:00:00.000Z',
         updatedAt: '2026-01-01T00:00:00.000Z',
         lastLoginAt: null,
         createdBy: null,
@@ -277,7 +278,7 @@ describe('ImportService', () => {
     await importEnvelope(buildEnvelope(), REPLACE);
     await db.insert(users).values({
       id: TARGET_ONLY_USER,
-      username: 'nur-im-ziel',
+      username: TARGET_ONLY_USERNAME,
       displayName: 'Nur im Ziel',
       passwordHash: 'x',
       roles: ['office'],
@@ -618,6 +619,73 @@ describe('ImportService', () => {
       });
       expect(await db.select().from(attachments)).toEqual([]);
     });
+  });
+
+  it('#1511, AC-642: activity entries, notification rules and import jobs keep the users the archive holds and lose the one it lacks', async () => {
+    const authors = [OWNER, WORKER, TARGET_ONLY_USER];
+    await db.insert(auditLog).values(
+      authors.map((actorId) => ({
+        actorId,
+        actorKind: 'user',
+        entityType: 'customer',
+        entityId: CUSTOMER,
+        action: 'update',
+        payload: {},
+      })),
+    );
+    await db.insert(notificationRule).values(
+      authors.map((author) => ({
+        eventClass: '#1511',
+        recipientSpec: { roles: [], includeAssignedWorkers: false, userIds: [] },
+        createdBy: author,
+        updatedBy: author,
+      })),
+    );
+    await db
+      .insert(dataExchangeJob)
+      .values(authors.map((createdBy) => ({ kind: 'import', status: 'ready', createdBy })));
+    const links = async () => {
+      const { rows } = await db.execute(sql`
+        SELECT 'entry' AS link, actor_id AS "user" FROM audit_log WHERE entity_id = ${CUSTOMER}
+        UNION ALL SELECT 'rule created', created_by FROM notification_rule WHERE event_class = '#1511'
+        UNION ALL SELECT 'rule updated', updated_by FROM notification_rule WHERE event_class = '#1511'
+        UNION ALL SELECT 'job', created_by FROM data_exchange_job
+        ORDER BY link, "user" NULLS LAST`);
+      return rows;
+    };
+    const of = (users: (string | null)[]) =>
+      ['entry', 'job', 'rule created', 'rule updated'].flatMap((link) =>
+        users.map((user) => ({ link, user })),
+      );
+    expect(await links()).toEqual(of([OWNER, WORKER, TARGET_ONLY_USER]));
+
+    await importEnvelope(buildEnvelope(), REPLACE);
+
+    expect(await links()).toEqual(of([OWNER, WORKER, null]));
+  });
+
+  it.each<[string, Mutate]>([
+    [
+      'when two of them swapped every value, their usernames included',
+      (env) => {
+        const [owner, worker] = env.users;
+        env.users = [
+          { ...worker!, id: OWNER },
+          { ...owner!, id: WORKER },
+        ];
+      },
+    ],
+    [
+      'when one takes the username of a user the archive lacks',
+      (env) => (env.users[0]!.username = TARGET_ONLY_USERNAME),
+    ],
+  ])('#1511, AC-594: users who stay get the values of the archive %s', async (_label, mutate) => {
+    const envelope = buildEnvelope();
+    mutate(envelope);
+
+    await importEnvelope(envelope, REPLACE);
+
+    expect((await deployment()).users).toEqual(envelope.users);
   });
 
   // Limits count characters, as the write routes do: an emoji is one, though

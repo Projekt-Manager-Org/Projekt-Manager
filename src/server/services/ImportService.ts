@@ -9,8 +9,8 @@
  * state: `users`, `company_profile`, `invoices`, `invoice_sequence` join
  * the existing `customers`, `projects`, `project_workers`. Refs
  * (`createdBy`, `updatedBy`, `project_workers.userId`, etc.) resolve
- * strictly against `envelope.users` — the target table is wiped or empty
- * at insert time, so the envelope is the sole authoritative source.
+ * strictly against `envelope.users`: after the import the target holds the
+ * envelope's users, so the envelope is the sole authoritative source.
  * MISSING_USER_REFS signals a hand-edited or partial envelope.
  *
  * Invoices have a self-FK (`cancellationOf` → `invoices.id` for Storno
@@ -361,7 +361,7 @@ function validateEnvelope(envelope: Envelope): ValidationIssue[] {
  *
  * Issue #230: with `users` in the envelope, refs resolve internally
  * against `envelope.users[*].id` rather than against the target's `users`
- * table — the target is wiped (override) or empty (fresh) at insert time.
+ * table: an override deletes every user the envelope lacks.
  */
 function collectEnvelopeUserRefs(envelope: Envelope): MissingUserReference[] {
   const refs: MissingUserReference[] = [];
@@ -622,9 +622,8 @@ export class ImportService {
    * Resolve which of `ids` are present in `envelope.users`.
    *
    * Issue #230: refs (`createdBy`, `updatedBy`, `project_workers.userId`,
-   * etc.) resolve strictly against the envelope's user set. The target's
-   * `users` table is wiped (override) or empty (fresh install) at insert
-   * time anyway, so `envelope.users` is the only authoritative source.
+   * etc.) resolve strictly against the envelope's user set: an override
+   * deletes every other user.
    * A ref absent from `envelope.users` is a hand-edited or partial
    * envelope and surfaces MISSING_USER_REFS.
    */
@@ -728,9 +727,8 @@ export class ImportService {
       // TRUNCATE takes ACCESS EXCLUSIVE anyway.
       //
       // `usersExisted` is sampled separately because the session-invalidation
-      // flag (AC-597) is keyed on pre-wipe `users` presence — an empty-users
-      // override path performs no CASCADE on `sessions` and must return
-      // `sessionInvalidated: false`.
+      // flag (AC-597) is keyed on pre-wipe `users` presence: without users
+      // there was no session to end.
       const { present: hasExisting, usersExisted } = await findRestoreTargetPresence(tx);
 
       if (hasExisting && !opts.override) {
@@ -773,7 +771,10 @@ export class ImportService {
         // the post-commit hide demotes them to noncurrent and the
         // existing lifecycle policy reaps them on its own clock.
         keysToHide = await listAllKeys(tx);
-        await wipeBusinessData(restoreTx);
+        await wipeBusinessData(
+          restoreTx,
+          userRows.map((u) => u.id),
+        );
         sessionInvalidated = usersExisted;
       }
 

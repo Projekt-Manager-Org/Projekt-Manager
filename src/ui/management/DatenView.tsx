@@ -18,7 +18,7 @@
  * inline section affordance (download / error) once terminal — so a finished
  * export never pops a modal over the import action. An active OR terminal
  * import auto-opens its dialog so the processing readout and restored-counts
- * summary re-attach after the user-wipe re-auth.
+ * summary re-attach after the post-wipe re-login.
  */
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
