@@ -179,10 +179,10 @@ export const STRINGS = {
     /** Placeholder when neither project.siteAddress nor customer.address
      *  is present — no map link is rendered alongside this. */
     siteAddressNone: 'Keine Adresse',
+    titleRequired: 'Projekttitel ist erforderlich.',
     /** All-or-none validation message for the Baustelle group — fires
      *  when the toggle is OFF and at least one but not all three of
      *  street / zip / city carry a non-whitespace value. AC-485. */
-    titleRequired: 'Projekttitel ist erforderlich.',
     siteAddressPartial:
       'Bitte alle drei Felder ausfüllen oder „Identisch mit Kundenadresse“ aktivieren.',
   },
