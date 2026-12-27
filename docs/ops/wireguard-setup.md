@@ -64,12 +64,12 @@ After the peer confirms connectivity over the VPN:
 sudo wg show wg0 latest-handshakes \
   | grep -F "$(sudo cat /etc/wireguard/peers/<name>.pubkey)"
 
-# Shred ephemeral key material (keep .pubkey for audit trail)
+# Shred ephemeral key material (keep .pubkey, peer removal checks against it)
 sudo shred -u /etc/wireguard/peers/<name>.conf
 sudo shred -u /etc/wireguard/peers/<name>.privkey
 ```
 
-Once the private key is shredded, the QR cannot be regenerated — that's the point. If the peer later loses their device, rotate instead of recover: run the removal script, then `wireguard-add-peer.sh` with a new name (the old one stays taken by its `.pubkey`).
+Once the private key is shredded, the QR cannot be regenerated — that's the point. If the peer later loses their device, rotate instead of recover: run the removal script, then `wireguard-add-peer.sh` again.
 
 ## Peer device setup
 
@@ -104,7 +104,7 @@ Open `https://<domain>` in a browser. App loads → tunnel works. If it hangs or
 sudo /opt/projekt-manager/scripts/ops/wireguard-remove-peer.sh <peer-name>
 ```
 
-Drops the `[Peer]` block from `wg0.conf`, reloads the kernel config, shreds any leftover `.privkey` / `.conf` on disk. The `.pubkey` is retained for the audit trail. Use this for aborted onboardings (no handshake within ~5 min), lost/stolen devices, or access revocation.
+Drops the `[Peer]` block from `wg0.conf`, reloads the kernel config, deletes the peer's key files. The name and IP can then be reused. Use this for aborted onboardings (no handshake within ~5 min), lost/stolen devices, or access revocation.
 
 ## Troubleshooting
 

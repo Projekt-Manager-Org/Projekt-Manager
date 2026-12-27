@@ -37,7 +37,7 @@
 #   sudo wg show wg0 latest-handshakes \
 #     | grep -F "$(sudo cat /etc/wireguard/peers/<name>.pubkey)"
 #
-#   # shred ephemeral key material (keep .pubkey for audit trail)
+#   # shred ephemeral key material (keep .pubkey, peer removal checks against it)
 #   sudo shred -u /etc/wireguard/peers/<name>.conf
 #   sudo shred -u /etc/wireguard/peers/<name>.privkey
 #
@@ -224,8 +224,8 @@ echo "     (Signal or in-person). Install steps per device:"
 echo "     docs/ops/wireguard-setup.md, section 'Peer device setup'."
 echo "  2. After the peer connects, verify handshake:"
 echo "       sudo wg show wg0 latest-handshakes | grep -F '${PEER_PUB}'"
-echo "  3. Shred ephemeral key material (keep .pubkey for audit trail):"
+echo "  3. Shred ephemeral key material (keep .pubkey, peer removal checks against it):"
 echo "       sudo shred -u ${PEER_CONF}"
 echo "       sudo shred -u ${PEERS_DIR}/${PEER_NAME}.privkey"
 echo "  4. If no handshake within ~5 min, run wireguard-remove-peer.sh ${PEER_NAME},"
-echo "     then re-run this script with a new peer name."
+echo "     then re-run this script."

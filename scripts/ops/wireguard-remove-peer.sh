@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 #
 # Remove a WireGuard peer: drop the [Peer] block from wg0.conf, reload
-# the in-kernel config, shred any remaining server-side key material.
+# the in-kernel config, delete the peer's server-side key material.
 #
 # Typical use cases:
-#   - Peer device lost or stolen; rotate by running this, then add-peer.sh
-#     with a new name.
+#   - Peer device lost or stolen; rotate by running this then add-peer.sh again.
 #   - Aborted onboarding (no handshake within ~5 min per ADR-0008).
 #   - Access revocation.
-#
-# The peer's public key file (peers/<name>.pubkey) is preserved for the
-# audit trail. Delete manually if your retention policy requires purging.
 #
 # Usage (as root, on the VPS):
 #
@@ -114,8 +110,7 @@ wg syncconf wg0 <(wg-quick strip wg0)
 
 # --- Post-condition: peer must no longer be active --------------------------
 # If the pubkey file is still on disk, use it to assert the kernel no
-# longer lists this peer. Absence of the file (expected after the
-# add-peer post-handshake shred) makes the check a no-op.
+# longer lists this peer. Without the file, the check is a no-op.
 
 PUBKEY_FILE="$PEERS_DIR/${PEER_NAME}.pubkey"
 if [ -f "$PUBKEY_FILE" ]; then
@@ -126,9 +121,9 @@ if [ -f "$PUBKEY_FILE" ]; then
   fi
 fi
 
-# --- Shred any remaining key material --------------------------------------
-# Keep the .pubkey for audit trail. If the post-handshake shred in
-# add-peer.sh was already performed, these files are absent — skip quietly.
+# --- Delete the peer's key material ----------------------------------------
+# After the post-handshake shred only the .pubkey is left — skip absent files
+# quietly. A leftover .pubkey would make add-peer.sh refuse the name.
 
 for f in "$PEERS_DIR/${PEER_NAME}.privkey" "$PEERS_DIR/${PEER_NAME}.conf"; do
   if [ -f "$f" ]; then
@@ -136,9 +131,7 @@ for f in "$PEERS_DIR/${PEER_NAME}.privkey" "$PEERS_DIR/${PEER_NAME}.conf"; do
     echo "Shredded $f"
   fi
 done
+rm -f "$PUBKEY_FILE"
 
 echo
 echo "Peer '${PEER_NAME}' removed from $WG_CONF."
-if [ -f "$PUBKEY_FILE" ]; then
-  echo "Public key retained at $PUBKEY_FILE (audit trail)."
-fi
