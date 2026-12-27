@@ -476,7 +476,7 @@ export const workerApi = {
 export const userApi = {
   list: () => apiCall<UserListResponse>('/api/users'),
 
-  get: (id: string) => apiCall<User>(`/api/users/${id}`),
+  get: (id: string) => apiCall<User & { assignedProjectCount: number }>(`/api/users/${id}`),
 
   create: (data: {
     username: string;

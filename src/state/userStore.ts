@@ -10,6 +10,12 @@ import type { User } from '@/domain/types';
 import { userApi } from '@/api/client';
 import { handleSessionExpired } from './sessionExpired';
 
+/**
+ * The user with the number of projects they are assigned to, archived ones
+ * included, from `GET /api/users/:id`.
+ */
+export type UserDetail = User & { assignedProjectCount: number };
+
 interface UserState {
   users: User[];
   total: number;
@@ -17,6 +23,8 @@ interface UserState {
   error: string | null;
 
   fetchUsers: () => Promise<void>;
+  /** `null`: the load failed and `error` says why, or the session expired. */
+  fetchUserDetail: (id: string) => Promise<UserDetail | null>;
   createUser: (data: {
     username: string;
     displayName: string;
@@ -63,6 +71,22 @@ export const useUserStore = create<UserState>((set, get) => ({
       total: result.data.total,
       loading: false,
     });
+  },
+
+  fetchUserDetail: async (id) => {
+    set({ error: null });
+    const result = await userApi.get(id);
+
+    if (!result.ok) {
+      if (result.sessionExpired) {
+        handleSessionExpired();
+        return null;
+      }
+      set({ error: result.error.message });
+      return null;
+    }
+
+    return result.data;
   },
 
   createUser: async (data) => {

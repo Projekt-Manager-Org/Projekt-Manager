@@ -1,6 +1,7 @@
 /**
  * The user list: who is deactivated (AC-854), and what its panel sends: an edit
- * (AC-553), a password reset (AC-556), `Löschen` (AC-559, AC-560). <App /> with only `fetch` stubbed.
+ * (AC-553), a password reset (AC-556), `Löschen` (AC-559, AC-560);
+ * and what it asks before deleting (AC-874). <App /> with only `fetch` stubbed.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -86,6 +87,36 @@ describe('deleting a user', () => {
     await waitFor(() => expect(changes).not.toHaveLength(0));
     return changes;
   }
+
+  /** Clicks Löschen; the server knows `assignedProjectCount`. */
+  async function question(assignedProjectCount: number): Promise<HTMLElement> {
+    stubServer({ answers: { '/api/users/aktiv': { assignedProjectCount } } });
+    openAs('owner', '/users');
+    await userEvent.click(await row('Name aktiv'));
+    await userEvent.click(screen.getByTestId('user-delete-button'));
+    return screen.findByTestId('confirm-dialog');
+  }
+
+  it.each([
+    [1, 'Die Zuordnung zu 1 Projekt wird dabei endgültig gelöscht', 'bleibt sie erhalten'],
+    [4, 'Die Zuordnungen zu 4 Projekten werden dabei endgültig gelöscht', 'bleiben sie erhalten'],
+  ])(
+    'AC-874: the confirmation warns about %d assignments and points to deactivation',
+    async (count, warning, kept) => {
+      const dialog = await question(count);
+
+      expect(dialog).toHaveTextContent('Name aktiv wirklich löschen?');
+      expect(dialog).toHaveTextContent(warning);
+      expect(dialog).toHaveTextContent(`Beim Deaktivieren ${kept}`);
+    },
+  );
+
+  it('AC-874: without assignments the confirmation does not warn', async () => {
+    const dialog = await question(0);
+
+    expect(dialog).toHaveTextContent('Name aktiv wirklich löschen?');
+    expect(dialog).not.toHaveTextContent('Zuordnung');
+  });
 
   it('AC-559: Löschen deletes the user', async () => {
     expect(await deleteUser(() => new Response(null, { status: 204 }))).toEqual([

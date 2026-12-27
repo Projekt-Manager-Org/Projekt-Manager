@@ -4,6 +4,8 @@
  * again if the save fails.
  * AC-757: the reset dialog is locked while the reset is in flight, and the
  * panel cannot be closed under it.
+ * AC-874: the panel is locked while the number of assigned projects loads;
+ * without it, no confirmation opens.
  * The API client is stubbed at the module boundary; real stores run.
  */
 
@@ -16,11 +18,13 @@ import { STRINGS } from '@/config/strings';
 
 const resetPasswordMock = vi.fn();
 const updateMock = vi.fn();
+const getMock = vi.fn();
 
 vi.mock('@/api/client', () => ({
   userApi: {
     resetPassword: (...args: unknown[]) => resetPasswordMock(...args),
     update: (...args: unknown[]) => updateMock(...args),
+    get: (...args: unknown[]) => getMock(...args),
   },
 }));
 
@@ -46,6 +50,7 @@ const target: User = {
 beforeEach(() => {
   resetPasswordMock.mockReset();
   updateMock.mockReset();
+  getMock.mockReset();
   useAuthStore.setState({
     authUser: {
       id: 'u-1',
@@ -103,6 +108,38 @@ describe('UserDetailPanel', () => {
     expect(screen.getByTestId('user-panel-role-worker')).toBeChecked();
   });
 
+  it('AC-874, AC-755: if the assignments cannot be loaded, shows the error and asks nothing', async () => {
+    getMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'SERVER_ERROR', message: 'Laden fehlgeschlagen' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+    render(<UserDetailPanel user={target} onClose={vi.fn()} />);
+
+    await userEvent.click(screen.getByTestId('user-delete-button'));
+
+    expect(await screen.findByText('Laden fehlgeschlagen')).toBeInTheDocument();
+    expect(useConfirmStore.getState().isOpen).toBe(false);
+  });
+
+  // Closed meanwhile, the question would open over another user's panel.
+  it('AC-874: locks the panel while the assignments load, then asks', async () => {
+    const load = deferred<unknown>();
+    getMock.mockReturnValue(load.promise);
+    const onClose = vi.fn();
+    render(<UserDetailPanel user={target} onClose={onClose} />);
+
+    await userEvent.click(screen.getByTestId('user-delete-button'));
+
+    const panel = screen.getByRole('heading', { name: 'Monteur' }).parentElement!;
+    await expectDialogLocked(panel, onClose);
+
+    await act(async () => load.resolve({ ok: true, data: { assignedProjectCount: 0 } }));
+    expect(useConfirmStore.getState().message).toBe('Monteur wirklich löschen?');
+    await act(async () => useConfirmStore.getState().resolve(false));
+  });
+
   it('AC-856: Escape in the open reset closes the reset, not the panel', async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
@@ -119,6 +156,7 @@ describe('UserDetailPanel', () => {
   it('AC-757: locks the reset dialog while the reset is in flight', async () => {
     const reset = deferred<unknown>();
     resetPasswordMock.mockReturnValue(reset.promise);
+    getMock.mockResolvedValue({ ok: true, data: { assignedProjectCount: 0 } });
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(<UserDetailPanel user={target} onClose={onClose} />);

@@ -94,7 +94,10 @@ describe('User Management Operations', () => {
       expect(user.active).toBe(true);
 
       createdUserId = user.id;
-      expect((await authGet(ownerToken, `/api/users/${createdUserId}`)).json()).toEqual(user);
+      expect((await authGet(ownerToken, `/api/users/${createdUserId}`)).json()).toEqual({
+        ...user,
+        assignedProjectCount: 0,
+      });
 
       // Verify the new user can log in
       const loginToken = await login('testuser_at28', 'SecurePass123!');
@@ -526,6 +529,37 @@ describe('User Management Operations', () => {
       expect(res.statusCode).toBe(422);
       expect(res.json().code).toBe('VALIDATION_ERROR');
       expect((await authGet(ownerToken, `/api/users/${ownerId}`)).statusCode).toBe(200);
+    });
+
+    // Feeds the warning of AC-874.
+    it('AC-874: returns assignedProjectCount, archived projects included', async () => {
+      const created = await authPost(ownerToken, '/api/users', {
+        username: 'assigned_count_user',
+        displayName: 'Assigned Count',
+        password: 'TestPass123!',
+        roles: ['worker'],
+      });
+      const userId = created.json().id as string;
+      const count = async () =>
+        (await authGet(ownerToken, `/api/users/${userId}`)).json().assignedProjectCount as number;
+      expect(await count()).toBe(0);
+
+      const customer = await authPost(ownerToken, '/api/customers', { name: 'Zuordnungen GmbH' });
+      for (const [number, archived] of [
+        ['ASSIGNED-ACTIVE', false],
+        ['ASSIGNED-ARCHIVED', true],
+      ] as const) {
+        const res = await authPost(ownerToken, '/api/projects', {
+          number,
+          title: 'Zählung',
+          customerId: customer.json().id,
+          assignedWorkerIds: [userId],
+        });
+        expect(res.statusCode).toBe(201);
+        if (archived) await authDelete(ownerToken, `/api/projects/${res.json().id}`);
+      }
+
+      expect(await count()).toBe(2);
     });
 
     it('AC-559: removes the account with its sessions and worker assignments', async () => {
