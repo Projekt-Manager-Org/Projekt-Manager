@@ -4,7 +4,8 @@
 # the in-kernel config, shred any remaining server-side key material.
 #
 # Typical use cases:
-#   - Peer device lost or stolen; rotate by running this then add-peer.sh again.
+#   - Peer device lost or stolen; rotate by running this, then add-peer.sh
+#     with a new name.
 #   - Aborted onboarding (no handshake within ~5 min per ADR-0008).
 #   - Access revocation.
 #
