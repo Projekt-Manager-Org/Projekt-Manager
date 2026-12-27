@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { seededProject } from './seeded-project';
 
 /**
  * #1345: the drop zone fills while a file is dragged over it; its text
@@ -13,9 +14,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test(`#1345: drop zone text meets AA contrast while a file is dragged over, ${scheme} theme`, async ({
       page,
     }) => {
-      const res = await page.request.get('/api/projects');
-      const projectId = ((await res.json()) as { data: { id: string }[] }).data[0]!.id;
-      await page.goto(`/projects/${projectId}`);
+      await page.goto(`/projects/${(await seededProject(page.request)).id}`);
       const html = page.locator('html');
       if (scheme === 'dark') await expect(html).toHaveAttribute('data-theme', 'dark');
       else await expect(html).not.toHaveAttribute('data-theme', 'dark');

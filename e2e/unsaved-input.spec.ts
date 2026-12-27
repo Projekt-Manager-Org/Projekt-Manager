@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { STRINGS } from '../src/config/strings';
+import { seededProject } from './seeded-project';
 
 /**
  * What only a real browser shows of leaving with unsaved input: its Back
@@ -66,8 +67,7 @@ test('AC-879: a reload asks while a field that saves when left holds typed text'
   page,
   request,
 }) => {
-  const { data } = await (await request.get('/api/projects')).json();
-  await page.goto(`/projects/${data[0].id}`);
+  await page.goto(`/projects/${(await seededProject(request)).id}`);
   const title = page.getByTestId('project-title-edit');
   const stored = await title.inputValue();
   await title.press('End');
