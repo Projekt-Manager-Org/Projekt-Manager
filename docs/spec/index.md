@@ -21,6 +21,7 @@ Each feature's behavior is in its AC section.
 - **Workflow** — Kanban board and calendar: [§15.1](verification.md#151-workflow-board); the worker's Meine Projekte view: [§15.15](verification.md#1515-navigation-and-interaction).
 - **Records** — projects [§15.12](verification.md#1512-projects), customers [§15.11](verification.md#1511-customer-management), users [§15.13](verification.md#1513-user-management).
 - **Access** — sign-in and sessions [§15.4](verification.md#154-authentication), role scoping [§15.21](verification.md#1521-role-scoping).
+- **Project messages** — [§15.35](verification.md#1535-project-messages).
 - **Attachments** — [§15.26](verification.md#1526-attachments), storage usage [§15.29](verification.md#1529-storage-usage).
 - **Invoices** — [§15.30](verification.md#1530-invoices), company profile [§15.31](verification.md#1531-company-profile).
 - **Email data intake** — [§15.18](verification.md#1518-email-data-intake).

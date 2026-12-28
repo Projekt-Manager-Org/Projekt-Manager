@@ -18,6 +18,8 @@ Reached by URL, from a project list row ([AC-496](../verification.md#1512-projec
 ├──────────────────────────────────────────────────────────┤
 │ Core fields — customer, Baustelle, dates, value, notes   │
 ├──────────────────────────────────────────────────────────┤
+│ Messages (§8.15.12)                                      │
+├──────────────────────────────────────────────────────────┤
 │ Assigned workers                                         │
 ├──────────────────────────────────────────────────────────┤
 │ Attachments — photo gallery, binary list; Papierkorb tab │
@@ -33,7 +35,7 @@ Reached by URL, from a project list row ([AC-496](../verification.md#1512-projec
 
 ### 8.15.2 Core Fields
 
-Customer, `Baustelle` and `Termine` are bordered buttons for a caller who may edit them; otherwise, and on an archived project, plain text.
+Customer, `Baustelle` and `Termine` are bordered buttons, estimated value and notes input fields, for a caller who may edit them; otherwise, and on an archived project, plain text ([AC-906](../verification.md#1512-projects)), `—` when empty.
 
 - **Customer** — name; phone and email as links, for a worker on a soft-deleted project the name only ([AC-542](../verification.md#1521-role-scoping)). Clicking the name opens the dialog `Kunde ändern` with the customer field ([AC-891](../verification.md#1511-customer-management), [AC-892](../verification.md#1511-customer-management), [AC-893](../verification.md#1511-customer-management)) and `Speichern`, offered once another customer is picked ([AC-887](../verification.md#1512-projects), [AC-888](../verification.md#1512-projects), [AC-890](../verification.md#1512-projects), [AC-889](../verification.md#1530-invoices)). A caller who may open the Kunden view also gets `Kundendaten öffnen`, which opens the customer's form there ([management.md §8.9.3](management.md#893-edit-customer)).
 - **`Baustelle` line** — the site address, or its fallback ([AC-489](../verification.md#1512-projects), [AC-490](../verification.md#1512-projects)), with one map link ([AC-283](../verification.md#1512-projects)); the same on the panel. Clicking the address opens a dialog with the Baustelle group and `Speichern` ([AC-483](../verification.md#1512-projects), [AC-484](../verification.md#1512-projects), [AC-485](../verification.md#1512-projects), [AC-816](../verification.md#1512-projects), [AC-488](../verification.md#1512-projects), [AC-510](../verification.md#1512-projects)).
@@ -88,6 +90,25 @@ The project's invoices, for `invoice:read` holders. Behavior: [verification.md �
 - **Refused `Ausstellen`** — the missing fields ([AC-837](../verification.md#1530-invoices)); for the company profile with a link to its form.
 - **`Alle Rechnungen anzeigen`** — the invoice list, filtered to this project.
 
+### 8.15.12 Messages
+
+```
+Nachrichten
+  Jan Nowak · 04.01.2027, 07:42
+  Gerüst steht. Nordseite ist noch feucht.
+
+  Petra Büro (Sie) · 04.01.2027, 09:15
+  Ok. Der Kunde ist ab 14 Uhr da.
+
+  [ Nachricht schreiben            ] [Senden]
+```
+
+Behavior: [verification.md §15.35](../verification.md#1535-project-messages).
+
+- **List** — oldest first ([AC-898](../verification.md#1535-project-messages), [AC-899](../verification.md#1535-project-messages)); the user's own messages carry `(Sie)` ([AC-900](../verification.md#1535-project-messages)). Empty: `Noch keine Nachrichten`.
+- **Input** — with `message:write`, not on an archived project ([AC-901](../verification.md#1535-project-messages)). `Senden` sends the text without blank space around it; Enter starts a new line. A text over the limit is not sent, and a message says so ([data-model.md §5.19](../data-model.md#519-project-message)). After a failed send the text stays, with the error message below it ([AC-902](../verification.md#1535-project-messages)).
+- **Load failure** — [AC-904](../verification.md#1535-project-messages).
+
 ---
 
-_Cross-references: [index.md](../index.md) for scope and assumptions, [data-model.md](../data-model.md) for the Attachment entity, [workflow-views.md §8.4](workflow-views.md#84-project-detail-panel) for the quick-glance overlay, [verification.md](../verification.md) for acceptance criteria._
+_Cross-references: [index.md](../index.md) for scope and assumptions, [data-model.md](../data-model.md) for the Attachment and Project Message entities, [workflow-views.md §8.4](workflow-views.md#84-project-detail-panel) for the quick-glance overlay, [verification.md](../verification.md) for acceptance criteria._

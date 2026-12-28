@@ -81,13 +81,14 @@ The zip file an export produces and an import accepts: the deployment's business
 
 ```typescript
 interface ExportData {
-  schema_version: 4;
+  schema_version: 5;
   exported_at: string; // ISO 8601
   users: EnvelopeUser[]; // every user, inactive ones included
   company_profile: EnvelopeCompanyProfile[]; // exactly one
   customers: EnvelopeCustomer[]; // every field of §5.6 except `version`
   projects: EnvelopeProject[]; // every field of §5.1; archived projects included
   project_workers: { projectId: string; userId: string }[];
+  project_messages: EnvelopeProjectMessage[];
   invoices: EnvelopeInvoice[]; // every status
   invoice_sequence: EnvelopeInvoiceSequence[];
   attachments: EnvelopeAttachment[]; // status `ready` only — not pending, not in the Papierkorb
@@ -122,6 +123,14 @@ interface EnvelopeCompanyProfile {
   defaultTaxMode: 'standard' | 'reverse_charge';
   updatedAt: string;
   updatedBy: string | null;
+}
+
+interface EnvelopeProjectMessage {
+  id: string;
+  projectId: string;
+  text: string;
+  createdAt: string;
+  createdBy: string | null;
 }
 
 interface EnvelopeInvoice {
@@ -175,7 +184,7 @@ Fields keep their meaning from their entity in this chapter; timestamps are ISO 
 - every file the manifest lists is in the archive and matches its SHA-256, and each attachment of `data.json` has its own listed file;
 - every reference in `data.json` resolves within it — users, customers, projects, invoices, attachments — except a user's own `createdBy` / `updatedBy` ([§6.6](#66-referential-integrity)), and a Storno's original is not itself a Storno;
 - no ID, username, project number, invoice number, worker assignment or number sequence occurs twice;
-- invoices meet the rules of [§5.15](#515-invoice-entity) whatever their status; attachments carry a valid kind, label, MIME type and file name.
+- invoices meet the rules of [§5.15](#515-invoice-entity) whatever their status; message texts meet those of [§5.19](#519-project-message); attachments carry a valid kind, label, MIME type and file name.
 
 ### 5.9 Backup Status
 
@@ -198,18 +207,18 @@ The outcome of the latest backup run, of the latest drill that was not skipped, 
 
 One entry per recorded change to an audited entity — the `entityType` values below. Behavior: [verification.md §15.23](verification.md#1523-audit-log).
 
-| Field                 | Meaning                                                                                                                                                                                                                                                                                    |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `createdAt`           | When the change took effect                                                                                                                                                                                                                                                                |
-| `actorKind`           | `user` — a signed-in user made the change; `system` — no user did                                                                                                                                                                                                                          |
-| `actorId`             | The user who made the change; `null` for `system`, and once that user is deleted                                                                                                                                                                                                           |
-| `actorReason`         | For `system`: what made the change, e.g. `first-run-bootstrap`, `hidden-reaper`, `data_import`; `null` for `user`                                                                                                                                                                          |
-| `entityType`          | `project`, `customer`, `user`, `project_worker` (a worker's assignment to a project), `attachment`, `invoice`, `company_profile`, or `data_import` (an export or import job, [AC-332](verification.md#1514-data-exchange))                                                                 |
-| `entityId`            | The changed entity; for `project_worker`, the project                                                                                                                                                                                                                                      |
-| `entityLabel`         | The entity's name when the change was recorded — for `project_worker`, the worker's; `null` when it has none                                                                                                                                                                               |
-| `ancestorEntityLabel` | The name, when the change was recorded, of the project the entity belongs to: the project itself, or the project of a `project_worker`, `attachment` or `invoice`; `null` for every other type                                                                                             |
-| `action`              | What happened — one of the actions below                                                                                                                                                                                                                                                   |
-| `payload`             | The change's details: for an update, each updated field before and after, a project's customer with its name; for a creation, the values set; otherwise what the action records — e.g. a purged project's number and title, a job's counts or error. Never a password or an encryption key |
+| Field                 | Meaning                                                                                                                                                                                                                                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createdAt`           | When the change took effect                                                                                                                                                                                                                                                                                       |
+| `actorKind`           | `user` — a signed-in user made the change; `system` — no user did                                                                                                                                                                                                                                                 |
+| `actorId`             | The user who made the change; `null` for `system`, and once that user is deleted                                                                                                                                                                                                                                  |
+| `actorReason`         | For `system`: what made the change, e.g. `first-run-bootstrap`, `hidden-reaper`, `data_import`; `null` for `user`                                                                                                                                                                                                 |
+| `entityType`          | `project`, `customer`, `user`, `project_worker` (a worker's assignment to a project), `attachment`, `project_message`, `invoice`, `company_profile`, or `data_import` (an export or import job, [AC-332](verification.md#1514-data-exchange))                                                                     |
+| `entityId`            | The changed entity; for `project_worker`, the project                                                                                                                                                                                                                                                             |
+| `entityLabel`         | The entity's name when the change was recorded — for `project_worker`, the worker's; `null` when it has none                                                                                                                                                                                                      |
+| `ancestorEntityLabel` | The name, when the change was recorded, of the project the entity belongs to: the project itself, or the project of a `project_worker`, `attachment`, `project_message` or `invoice`; `null` for every other type                                                                                                 |
+| `action`              | What happened — one of the actions below                                                                                                                                                                                                                                                                          |
+| `payload`             | The change's details: for an update, each updated field before and after, a project's customer with its name; for a creation, the values set; otherwise what the action records — e.g. a purged project's number and title, a job's counts or error. Never a password, an encryption key or the text of a message |
 
 | Action                                                              | On                                                          | Meaning                                                                                         |
 | ------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -222,6 +231,7 @@ One entry per recorded change to an audited entity — the `entityType` values b
 | `deactivate`, `reactivate`, `password-reset`, `password-change`     | `user`                                                      | As named                                                                                        |
 | `attachment:add`, `attachment:hide`, `attachment:restore`           | `attachment`                                                | Upload completed, moved to the Papierkorb, restored from it                                     |
 | `attachment:purge`                                                  | `attachment`                                                | Removed for good from the Papierkorb by the system ([AC-426](verification.md#1526-attachments)) |
+| `message:add`                                                       | `project_message`                                           | Added                                                                                           |
 | `invoice:delete`, `invoice:issue`, `invoice:cancel`                 | `invoice`                                                   | Draft deleted, invoice issued, invoice cancelled                                                |
 | `export_built`, `export_failed`, `import_restored`, `import_failed` | `data_import`                                               | The job's outcome                                                                               |
 
@@ -247,6 +257,7 @@ A rule names at least one recipient: a role, the assigned workers, or a user. Ru
 | `project.archived`            | `Projekt archiviert`             | A project is archived                                                                        | yes           |
 | `project.assignment_changed`  | `Mitarbeiter-Zuweisung geändert` | A save changes a project's assigned workers — once, however many change                      | yes           |
 | `project.attachment_added`    | `Datei hinzugefügt`              | An upload to a project completes                                                             | yes           |
+| `project.message_added`       | `Nachricht hinzugefügt`          | A message is added to a project                                                              | yes           |
 | `backup.failed`               | `Backup-Warnung`                 | The backup badge is amber or red([AC-663](verification.md#1533-threshold-monitor))           | no            |
 | `disk.threshold_reached`      | `Speichergrenze erreicht`        | Stored data reaches the storage warn band ([AC-667](verification.md#1533-threshold-monitor)) | no            |
 
@@ -374,6 +385,18 @@ One export or import run. Behavior: [verification.md §15.14](verification.md#15
 | `status`      | `pending` (created; an import's upload not complete) → `running` → `ready`; any in-progress job can end `failed`. In progress: `pending` or `running`; ended: `ready` or `failed` |
 | Progress      | Files and bytes done and in total; the current item                                                                                                                               |
 | `errorDetail` | The failure reason; set only when `failed`                                                                                                                                        |
+
+### 5.19 Project Message
+
+A message on a project. Only ever added: no user can change or delete one. Behavior: [verification.md §15.35](verification.md#1535-project-messages).
+
+| Field       | Constraint                                                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | UUID                                                                                                                       |
+| `projectId` | The project                                                                                                                |
+| `text`      | Plain text with line breaks; at most 2,000 characters (Unicode code points), at least one of them not blank                |
+| `createdAt` | When the server stored it                                                                                                  |
+| `createdBy` | The author, from the session, never from the request; `null` once that user is deleted. An import keeps the exported value |
 
 ---
 

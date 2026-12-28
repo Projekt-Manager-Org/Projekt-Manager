@@ -133,7 +133,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-892** `[crit]`: If a user leaves the customer field of [AC-891](#1511-customer-management) without picking an offered customer, the system drops the typed text and keeps the customer picked before, or none.
 - **AC-893** `[crit]`: The customer field of [AC-891](#1511-customer-management) shows each offered customer with its address, if it has one.
 - **AC-530** `[crit]`: When a user deletes a customer with no active project and no issued or cancelled invoice, the system removes it.
-- **AC-531** `[crit]`: When the system removes a customer ([AC-530](#1511-customer-management)), it permanently deletes the customer's archived projects with it, with their worker assignments and draft invoices ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md)); their attachments go per [AC-428](#1526-attachments).
+- **AC-531** `[crit]`: When the system removes a customer ([AC-530](#1511-customer-management)), it permanently deletes the customer's archived projects with it, with their worker assignments, messages and draft invoices ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md)); their attachments go per [AC-428](#1526-attachments).
 - **AC-92** `[crit]`: If a customer has an active project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-532** `[crit]`: If a customer without an active project has an issued or cancelled invoice on an archived project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message saying why and changes nothing ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
 - **AC-534** `[crit]`: When a user starts deleting a customer with archived projects, the confirmation warns that they will be permanently deleted with it and names their count.
@@ -155,6 +155,7 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 - **AC-887** `[crit]`: When a user changes a project's customer, the system stores it for that project, keeps the project's other values and leaves every other project and every customer as they were.
 - **AC-888** `[crit]`: If a user changes the customer of a project that has an issued invoice which is neither cancelled nor a Storno, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message saying why and that the invoice must be cancelled first, and changes nothing.
 - **AC-890** `[crit]`: If a project create or edit names a customer that does not exist, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
+- **AC-906** `[crit]`: To a user who may not edit a project's estimated value and notes, and to everyone on an archived project, the Project Detail Page shows them as plain text, the notes with their line breaks, and not as input fields.
 - **AC-481** `[crit]`: When a user adds or removes an assigned worker on the Project Detail Page, the system stores the new assignment.
 - **AC-812** `[crit]`: If a project create or edit would newly assign a user who is not an active worker, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-483** `[crit]`: When a user saves the Baustelle group with "Identisch mit Kundenadresse" on, the system stores no site address for the project.
@@ -175,10 +176,10 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 - **AC-497** `[crit]`: When a user archives a project, the system removes it from the board, the calendar and the default project list.
 - **AC-498** `[crit]`: When a user restores an archived project, the system makes it active again, in the state it had.
 - **AC-512** `[crit]`: If a user restores a project that is not archived, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-826** `[crit]`: If a user changes an archived project — its fields, its state, its dates, its workers, its attachments or its invoices — or archives it again, the system refuses it as not found ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing. Not refused: restoring it ([AC-498](#1512-projects)), deleting it permanently ([AC-502](#1512-projects)), restoring from its Papierkorb ([AC-425](#1526-attachments)), correcting its drafts through a customer edit ([AC-543](#1530-invoices)), deleting its customer ([AC-531](#1511-customer-management)), and deleting a user it names ([AC-559](#1513-user-management), [AC-567](#1513-user-management)).
+- **AC-826** `[crit]`: If a user changes an archived project — its fields, its state, its dates, its workers, its attachments, its messages or its invoices — or archives it again, the system refuses it as not found ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing. Not refused: restoring it ([AC-498](#1512-projects)), deleting it permanently ([AC-502](#1512-projects)), restoring from its Papierkorb ([AC-425](#1526-attachments)), correcting its drafts through a customer edit ([AC-543](#1530-invoices)), deleting its customer ([AC-531](#1511-customer-management)), and deleting a user it names ([AC-559](#1513-user-management), [AC-567](#1513-user-management)).
 - **AC-814** `[crit]`: When a user clicks `Archivieren`, the system asks for confirmation naming the project and archives it only once confirmed.
 - **AC-505** `[crit]`: When a user clicks `Endgültig löschen`, the system asks for confirmation naming the project and warning that its data is lost for good.
-- **AC-502** `[crit]`: When a user permanently deletes an archived project, the system removes it with its worker assignments and draft invoices; its attachments go per [AC-428](#1526-attachments).
+- **AC-502** `[crit]`: When a user permanently deletes an archived project, the system removes it with its worker assignments, messages and draft invoices; its attachments go per [AC-428](#1526-attachments).
 - **AC-503** `[crit]`: If a user permanently deletes a project that is not archived, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-504** `[crit]`: If an archived project has an issued or cancelled invoice, the system refuses its permanent deletion as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message giving that reason, and changes nothing.
 - **AC-509** `[crit]`: When a user who may read a project ([api.md §14.3](api.md#143-authorization-rules), [AC-767](#1521-role-scoping)) opens its Project Detail Page, the system shows it.
@@ -252,7 +253,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-75** `[crit]`: The navigation shows a user exactly the views their roles may access ([ui/index.md §8.7.1](ui/index.md#871-views)).
 - **AC-853** `[crit]`: When a user picks a view in the navigation, the system shows that view, at every viewport width.
 - **AC-855** `[crit]`: The Meine Projekte view lists the worker's active projects under `Heute` (a planned date is today, or the planned span covers today), `Demnächst` (planned start after today) and `Weitere` (the rest).
-- **AC-754** `[crit]`: Unless [AC-882](#1515-navigation-and-interaction) keeps the input, if a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
+- **AC-754** `[crit]`: Unless [AC-882](#1515-navigation-and-interaction) or [AC-902](#1535-project-messages) keeps the input, if a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
 - **AC-755** `[crit]`: If a user's sign-in or change fails, the system shows a German error message.
 - **AC-821** `[crit]`: The system shows and reads a decimal number in an input field in German notation: a comma is the decimal separator; dots that group the whole part in threes are thousands separators (`12.500`); otherwise a single dot is the decimal separator (`12.50`, `0.125`). A trailing `€` is ignored. Any other text is not a number and is not stored.
 - **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
@@ -276,8 +277,8 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-96** `[crit]`: The system never holds a project whose status is not a workflow state.
 - **AC-97** `[crit]`: The system never holds a project whose planned end precedes its planned start.
 - **AC-99** `[crit]`: If a create, edit or delete of a customer or project fails part-way, the system changes nothing.
-- **AC-811** `[crit]`: When a customer, project, invoice draft or notification rule create is retried after its response was lost, the system stores the record once and reports it as created.
-- **AC-127** `[crit]`: If a customer, project, invoice draft or notification rule create carries the ID of an existing record that differs from what the create would store — values taken from another record aside — the system refuses it as an idempotency conflict and changes nothing.
+- **AC-811** `[crit]`: When a customer, project, project message, invoice draft or notification rule create is retried after its response was lost, the system stores the record once and reports it as created.
+- **AC-127** `[crit]`: If a customer, project, project message, invoice draft or notification rule create carries the ID of an existing record that differs from what the create would store — values taken from another record aside — the system refuses it as an idempotency conflict and changes nothing.
 - **AC-762** `[crit]`: If saving the Create Project ([ui/management.md §8.8.2](ui/management.md#882-create-project)), Create Customer ([§8.9.2](ui/management.md#892-create-customer)), new invoice draft ([ui/invoices.md §8.16.2](ui/invoices.md#8162-draft-form)) or new notification rule ([ui/management.md §8.14](ui/management.md#814-notification-rules-view)) form is refused as an idempotency conflict, the system closes the form and shows the current list — for a draft, the project's invoices.
 - **AC-516** `[crit]`: If a request body carries a field the operation does not define, at any depth, the system refuses it as a validation error and changes nothing.
 
@@ -373,12 +374,12 @@ The record of changes to audited entities; design in [ADR-0021](../adr/0021-audi
 - **AC-183** `[crit]`: If notifying about a recorded change fails, the change and its audit entry stay recorded, and the system writes an `audit-publisher-handler-error` line naming the entry to the operational log.
 - **AC-625** `[crit]`: The system discloses every audit entry to an owner, and every entry except those of [AC-182](#1523-audit-log) to any other caller holding `audit:read`.
 - **AC-182** `[crit]`: The system discloses an audit entry for a project purge, a user deletion or a change to a user's roles to no caller except an owner.
-- **AC-631** `[crit]`: The project activity feed shows the audit entries of the project and of its worker assignments, attachments and invoices.
+- **AC-631** `[crit]`: The project activity feed shows the audit entries of the project and of its worker assignments, attachments, messages and invoices.
 - **AC-626** `[crit]`: Every activity surface lists audit entries newest first.
 - **AC-628** `[crit]`: When a user chooses `Ältere anzeigen`, the system adds the next older entries below those shown.
 - **AC-629** `[crit]`: When a user sets valid filters on the Aktivität view, the system shows only the entries matching all of them.
 - **AC-186** `[crit]`: When a user chooses `Details anzeigen` on an entry of the project activity feed or the Aktivität view, the system shows its details ([data-model.md §5.10](data-model.md#510-audit-log-entity) `payload`) — for an update, each updated field's value before and after.
-- **AC-641** `[crit]`: The Aktivität view and the activity dock show for each entry what was changed: the project it belongs to or, without one, the entity's type and recorded name ([data-model.md §5.10](data-model.md#510-audit-log-entity)); an entry about a project's assignment, attachment or invoice says so.
+- **AC-641** `[crit]`: The Aktivität view and the activity dock show for each entry what was changed: the project it belongs to or, without one, the entity's type and recorded name ([data-model.md §5.10](data-model.md#510-audit-log-entity)); an entry about a project's assignment, attachment, message or invoice says so.
 - **AC-863** `[crit]`: The activity dock, and the Aktivität view while `Alles anzeigen` is on, list every entry disclosed to the user ([AC-625](#1523-audit-log)).
 - **AC-864** `[crit]`: If loading the entries of an activity surface fails, the system shows a German error message, not an empty list.
 
@@ -403,7 +404,7 @@ Pushes:
 - **AC-321** `[crit]`: The system pushes no event to the user who caused it; that user stays a recipient ([AC-192](#1524-notifications)).
 - **AC-647** `[crit]`: If pushing to one device fails, the system still pushes to the other devices.
 - **AC-648** `[crit]`: A push's title is the label of its event class ([data-model.md §5.11](data-model.md#511-notification-rule)).
-- **AC-649** `[crit]`: A push about a project event names the project as it was named when the event fired; for a status move it adds the new status, for an upload that a file was added.
+- **AC-649** `[crit]`: A push about a project event names the project as it was named when the event fired; for a status move it adds the new status, for an upload that a file was added, for a message that one was added, never its text.
 - **AC-650** `[crit]`: A `backup.failed` push says what the backup badge says for its reason ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)).
 - **AC-651** `[crit]`: A `disk.threshold_reached` push reads `Speicher zu N% belegt.`, N being the fill percentage, rounded.
 - **AC-652** `[crit]`: When a user opens a push, the system opens the project's page for a project event, the Daten view for `disk.threshold_reached`, and the Kanban view for `backup.failed` ([ui/index.md §8.7.1](ui/index.md#871-views)).
@@ -523,7 +524,7 @@ Optional features and their configuration: [architecture.md §12.6](architecture
 Live refresh, while a view's realtime event connection is up: AC-833, [AC-602](#1514-data-exchange), [AC-823](#1514-data-exchange). After a lost connection: AC-682. Design: [ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md).
 
 - **AC-680** `[crit]`: Realtime events carry only the kind of data that changed, never the data itself ([ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md)).
-- **AC-833** `[crit]`: When a project — its customer and assigned workers included —, an attachment, a storage total, an invoice or an audit entry is added, changed or removed, every open view that shows or would list it shows the change within 2 seconds, without a reload; a field with changed text as in [AC-881](#1515-navigation-and-interaction).
+- **AC-833** `[crit]`: When a project — its customer and assigned workers included —, an attachment, a project message — its author's name included —, a storage total, an invoice or an audit entry is added, changed or removed, every open view that shows or would list it shows the change within 2 seconds, without a reload; a field with changed text as in [AC-881](#1515-navigation-and-interaction).
 - **AC-682** `[crit]`: While an open view's session is valid, if the view lost its realtime event connection, it shows current data within 30 seconds of the server being reachable again, without a reload.
 - **AC-275** `[crit]`: When a session ends ([data-model.md §5.4](data-model.md#54-session)), the system closes that session's realtime event connections within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)).
 
@@ -638,3 +639,18 @@ Cross-cutting security properties. Elsewhere: authentication ([AC-574](#154-auth
 - **AC-783** `[crit]`: If a request fails, the system responds without a stack trace, SQL text, database identifier or error detail, or server file path.
 - **AC-787** `[crit]`: If a request value contains SQL, the system treats it as plain text and executes none of it.
 - **AC-789** `[crit]`: The system tells the browser and every cache on the way not to store any response that carries protected data.
+
+### 15.35 Project Messages
+
+Fields: [data-model.md §5.19](data-model.md#519-project-message). What the screen shows: [ui/project-detail.md §8.15.12](ui/project-detail.md#81512-messages). Who may read and write: [api.md §14.3](api.md#143-authorization-rules), [AC-767](#1521-role-scoping). On an archived project: [AC-826](#1512-projects). A lost response: [AC-811](#1517-data-integrity). Unsaved text: [AC-877](#1515-navigation-and-interaction), [AC-879](#1515-navigation-and-interaction). Live refresh: [AC-833](#1528-realtime-events).
+
+- **AC-896** `[crit]`: When a user sends a message on a project, the system stores its text, line breaks included, under that user and the server's time.
+- **AC-897** `[crit]`: If the text of a message breaks its constraint ([data-model.md §5.19](data-model.md#519-project-message)), the system refuses the message as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and stores nothing.
+- **AC-898** `[crit]`: When a user opens the Project Detail Page of a project, archived or not, the system lists all its messages, oldest first, under their authors' current display names.
+- **AC-899** `[crit]`: The Project Detail Page shows each message with its author — `Benutzer` once that user is deleted —, its time and its line breaks.
+- **AC-900** `[crit]`: The Project Detail Page marks the user's own messages by more than colour.
+- **AC-901** `[crit]`: While a project is archived, its Project Detail Page offers no message input; text not yet sent or saved on it is dropped, also where [AC-882](#1515-navigation-and-interaction) or [AC-902](#1535-project-messages) would keep it.
+- **AC-902** `[crit]`: If sending a message fails, the system keeps the typed text in the input.
+- **AC-903** `[crit]`: While a message is being sent, the system does not send it a second time.
+- **AC-904** `[crit]`: If loading the messages fails, the system shows in their place a German error message and `Erneut versuchen`, which reloads them — not an empty list.
+- **AC-905** `[crit]`: The system records no part of a message's text in the audit log.
