@@ -21,10 +21,10 @@ A form with:
 
 - **Number** — free text, with its free / taken verdict ([AC-815](../verification.md#1512-projects)).
 - **Title**.
-- **Customer** — one of the existing customers ([AC-870](../verification.md#1511-customer-management)).
+- **Customer** — a search field over the existing customers ([AC-870](../verification.md#1511-customer-management), [AC-891](../verification.md#1511-customer-management), [AC-892](../verification.md#1511-customer-management), [AC-893](../verification.md#1511-customer-management)).
 - **Baustelle** — the toggle `Identisch mit Kundenadresse` over street, zip and city ([AC-483](../verification.md#1512-projects), [AC-484](../verification.md#1512-projects), [AC-485](../verification.md#1512-projects), [AC-816](../verification.md#1512-projects)).
 
-Behavior: [AC-475](../verification.md#1512-projects), [AC-476](../verification.md#1512-projects), [AC-762](../verification.md#1517-data-integrity).
+Behavior: [AC-475](../verification.md#1512-projects), [AC-476](../verification.md#1512-projects), [AC-890](../verification.md#1512-projects), [AC-762](../verification.md#1517-data-integrity).
 
 ---
 
@@ -52,7 +52,7 @@ Fields: [data-model.md §5.6](../data-model.md#56-customer-entity). Behavior: [A
 
 ### 8.9.3 Edit Customer
 
-The same fields with the customer's values, reached from a row or the Project Detail Page. Without `customer:write` every field is read-only and no save is offered. Behavior: [AC-868](../verification.md#1511-customer-management), [AC-379](../verification.md#1517-data-integrity), [AC-520](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-543](../verification.md#1530-invoices), [AC-688](../verification.md#1530-invoices).
+The same fields with the customer's values, reached from a row or by `Kundendaten öffnen` on the Project Detail Page. Without `customer:write` every field is read-only and no save is offered. Behavior: [AC-868](../verification.md#1511-customer-management), [AC-379](../verification.md#1517-data-integrity), [AC-520](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-543](../verification.md#1530-invoices), [AC-688](../verification.md#1530-invoices).
 
 ### 8.9.5 Delete Customer
 
