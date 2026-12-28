@@ -430,6 +430,11 @@
   padding: 6px 0;
 }
 
+.notesValue {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .valueInput {
   padding: 6px 8px;
   border: 1px solid var(--color-border);
@@ -445,12 +450,6 @@
 .valueInput:focus {
   outline: none;
   border-color: var(--color-focus-ring);
-}
-
-.valueInput[readonly] {
-  background: var(--color-surface-muted);
-  color: var(--color-text-subtle);
-  cursor: default;
 }
 
 .notesInput {
@@ -470,13 +469,6 @@
 .notesInput:focus {
   outline: none;
   border-color: var(--color-focus-ring);
-}
-
-.notesInput[readonly] {
-  background: var(--color-surface-muted);
-  color: var(--color-text-subtle);
-  cursor: default;
-  resize: none;
 }
 
 /* Messages */

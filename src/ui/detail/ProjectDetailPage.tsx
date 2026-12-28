@@ -25,7 +25,7 @@ import { confirmLeave, hasUnsavedInput } from '@/state/unsavedInput';
 import { useFieldSavedWhenLeft } from '@/hooks/useFieldSavedWhenLeft';
 import { usePermission } from '@/hooks/usePermission';
 import { ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
-import { formatDateRange } from '@/domain/dateFormat';
+import { formatCurrencyDE, formatDateRange } from '@/domain/dateFormat';
 import { buildProjectBundleFilename } from '@/domain/filename';
 import { ActivityFeed } from '@/ui/audit/ActivityFeed';
 import { FieldSaveState } from '@/ui/common/FieldSaveState';
@@ -507,22 +507,30 @@ function ProjectPage({ projectId }: { projectId: string }) {
           </div>
           <div className={styles.coreField}>
             <span className={styles.coreLabel}>{STRINGS.ui.estimatedValue}</span>
-            <InlineNumberField
-              initial={project.estimatedValue}
-              readOnly={!canUpdate || isArchived}
-              testId="project-value-edit"
-              onCommit={(value) => updateProject(project.id, { estimatedValue: value })}
-              onUnreadable={() => reportMutationError(STRINGS.errors.invalidNumber)}
-            />
+            {canUpdate && !isArchived ? (
+              <InlineNumberField
+                initial={project.estimatedValue}
+                testId="project-value-edit"
+                onCommit={(value) => updateProject(project.id, { estimatedValue: value })}
+                onUnreadable={() => reportMutationError(STRINGS.errors.invalidNumber)}
+              />
+            ) : (
+              <span className={styles.coreValue}>{formatCurrencyDE(project.estimatedValue)}</span>
+            )}
           </div>
           <div className={styles.coreFieldFull}>
             <span className={styles.coreLabel}>{STRINGS.ui.notes}</span>
-            <InlineTextareaField
-              initial={project.notes}
-              readOnly={!canUpdate || isArchived}
-              testId="project-notes-input"
-              onCommit={(notes) => updateProject(project.id, { notes })}
-            />
+            {canUpdate && !isArchived ? (
+              <InlineTextareaField
+                initial={project.notes}
+                testId="project-notes-input"
+                onCommit={(notes) => updateProject(project.id, { notes })}
+              />
+            ) : (
+              <span className={`${styles.coreValue} ${styles.notesValue}`}>
+                {project.notes || '—'}
+              </span>
+            )}
           </div>
         </div>
       </section>
@@ -702,13 +710,11 @@ function InlineTitle({
 
 function InlineNumberField({
   initial,
-  readOnly,
   testId,
   onCommit,
   onUnreadable,
 }: {
   initial: number | null;
-  readOnly: boolean;
   testId: string;
   onCommit: (next: number | null) => Promise<boolean>;
   onUnreadable: () => void;
@@ -744,7 +750,6 @@ function InlineNumberField({
             e.currentTarget.blur();
           }
         }}
-        readOnly={readOnly}
         data-testid={testId}
         placeholder="0,00"
         inputMode="decimal"
@@ -758,12 +763,10 @@ function InlineNumberField({
 
 function InlineTextareaField({
   initial,
-  readOnly,
   testId,
   onCommit,
 }: {
   initial: string | null;
-  readOnly: boolean;
   testId: string;
   onCommit: (next: string | null) => Promise<boolean>;
 }) {
@@ -781,7 +784,6 @@ function InlineTextareaField({
         value={field.value}
         onChange={(e) => field.edit(e.target.value)}
         onBlur={field.onBlur}
-        readOnly={readOnly}
         data-testid={testId}
         aria-label={STRINGS.ui.notes}
         aria-describedby={field.describedBy}
