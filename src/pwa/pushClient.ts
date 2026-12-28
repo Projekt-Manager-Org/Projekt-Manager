@@ -236,8 +236,7 @@ export async function subscribeToPush(): Promise<PushSubscribeOutcome> {
  * again) — spec ui/index.md §8.7.2 "Gerät abmelden" scope.
  *
  * Throws on server error so PushSubscriptionControls' handleUnsubscribe
- * can show an error message (AC-755); sign-out (`authStore.logout`,
- * AC-655) swallows it.
+ * can show an error message (AC-755).
  * The browser-side subscription is revoked first so the browser stops
  * forwarding pushes even if the server call fails; the server drops its
  * row when the next push finds the device gone.

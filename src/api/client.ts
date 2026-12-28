@@ -296,6 +296,9 @@ function toQuery(
   return s ? '?' + s : '';
 }
 
+/** Without a VPN a request can hang for minutes instead of failing (AC-883). */
+const LOGOUT_TIMEOUT_MS = 10_000;
+
 export const authApi = {
   login: (username: string, password: string) =>
     apiCall<LoginResponse>('/api/auth/login', {
@@ -303,7 +306,12 @@ export const authApi = {
       body: { username, password },
     }),
 
-  logout: () => apiCall<{ success: boolean }>('/api/auth/logout', { method: 'POST' }),
+  logout: (pushEndpoint?: string) =>
+    apiCall<{ success: boolean }>('/api/auth/logout', {
+      method: 'POST',
+      body: { pushEndpoint },
+      signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+    }),
 
   me: () => apiCall<LoginResponse>('/api/auth/me'),
 

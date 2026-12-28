@@ -60,7 +60,7 @@ The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `A
   | Otherwise                                                                 | green  | `Backup: aktuell`                            |
 
 - **User menu**: the signed-in user's `displayName` (initials at most 768 px wide), opening the user menu ([§8.7.2](#872-user-menu)).
-- **Mutation error banner**: the message of a failed change made outside a dialog — to a project, the theme, push muting, or a user whose view was left before the answer ([AC-755](../verification.md#1515-navigation-and-interaction)) — with a dismiss button. Dialogs and other views show their own failures in place.
+- **Mutation error banner**: the message of a failed change made outside a dialog — to a project, the theme, push muting, or a user whose view was left before the answer ([AC-755](../verification.md#1515-navigation-and-interaction)) — with a dismiss button. Also `Abmelden fehlgeschlagen – Sie sind noch angemeldet. Bitte erneut versuchen.` ([AC-883](../verification.md#154-authentication)). Dialogs and other views show their own failures in place.
 - **Question before unsaved input is dropped** ([AC-877](../verification.md#1515-navigation-and-interaction)): `Nicht gespeicherte Eingaben verwerfen?` with `Weiter bearbeiten`, which has the focus and which Escape chooses too, and `Verwerfen`.
 - **Question before signing out ends running uploads** ([AC-880](../verification.md#1526-attachments)): `Es laufen noch Uploads. Trotzdem abmelden?` with `Angemeldet bleiben`, which has the focus and which Escape chooses too, and `Abmelden`.
 - Reloading, closing or otherwise leaving the page shows the browser's own question instead of these two ([AC-879](../verification.md#1515-navigation-and-interaction)).
@@ -120,7 +120,7 @@ The user menu, opened from the header, offers:
 - "Darstellung" — the theme selector: "Hell" (`light`), "Dunkel" (`dark`), "Systemstandard" (`system`) ([verification.md §15.19](../verification.md#1519-theming)).
 - "Push-Benachrichtigungen" — for this device ([verification.md §15.24](../verification.md#1524-notifications)): `Push-Benachrichtigungen aktivieren` or `Gerät abmelden` ([AC-861](../verification.md#1524-notifications)); the `Stummschalten` toggle. A hint takes the place of `Push-Benachrichtigungen aktivieren` when the browser blocks push, and of the whole group when it lacks push.
 - "Passwort ändern" — opens a password change form (current password, new password, confirmation)
-- "Abmelden" — logs out and returns to the login screen
+- "Abmelden" ([AC-25](../verification.md#154-authentication))
 
 ---
 

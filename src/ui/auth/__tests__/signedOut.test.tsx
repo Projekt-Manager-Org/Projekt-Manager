@@ -9,6 +9,8 @@
  *   - AC-755: a refused sign-in says so, in German.
  *   - AC-25: `Abmelden` shows the login screen; that the session is gone is in
  *     `src/server/__tests__/auth.test.ts`.
+ *   - AC-883: an `Abmelden` the server does not confirm keeps the app open
+ *     and says so.
  *   - AC-26: after `Abmelden`, going back through the history shows no
  *     project data. The server half (the old session reads nothing) is in
  *     `src/server/__tests__/auth.test.ts`.
@@ -28,7 +30,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import type { AuthUser } from '@/api/client';
@@ -93,6 +95,8 @@ let probeLatencyMs: number;
 let account: AuthUser;
 /** Whether the server refuses the credentials. */
 let signInRefused: boolean;
+/** Replaces the server's answer to `Abmelden`. */
+let signOutFailure: ((init?: RequestInit) => Promise<Response>) | null;
 /** Replaces the server's answer to the session probe. */
 let probeFailure: (() => Promise<Response>) | null;
 
@@ -103,9 +107,10 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
+async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const path = String(input);
   if (path === '/api/auth/logout') {
+    if (signOutFailure) return signOutFailure(init);
     sessionEnded = true;
     return json(200, { success: true });
   }
@@ -156,6 +161,7 @@ beforeEach(() => {
   account = OWNER;
   signInRefused = false;
   probeFailure = null;
+  signOutFailure = null;
   vi.stubGlobal('fetch', vi.fn(fakeFetch));
   useAuthStore.setState({ authUser: null, authError: null, sessionChecked: true });
   useProjectStore.setState({ projects: [PROJECT], mutationInFlight: {}, mutationError: null });
@@ -292,6 +298,106 @@ it('AC-25: Abmelden signs the user out and shows the login screen', async () => 
 
   expect(await screen.findByTestId('login-form')).toBeInTheDocument();
   expect(sessionEnded).toBe(true);
+});
+
+describe('AC-883: Abmelden that the server does not confirm', () => {
+  const TIME_LIMIT_MS = 10_000;
+  const MESSAGE = 'Abmelden fehlgeschlagen – Sie sind noch angemeldet. Bitte erneut versuchen.';
+
+  async function clickSignOut(): Promise<void> {
+    signIn();
+    render(
+      <MemoryRouter initialEntries={['/kanban']}>
+        <App />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('user-menu-trigger'));
+    fireEvent.click(screen.getByRole('button', { name: 'Abmelden' }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+  }
+
+  /** Hangs until the client gives up. */
+  const noAnswer = (init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+    });
+
+  function expectStillSignedIn(): void {
+    expect(screen.getByRole('alert')).toHaveTextContent(MESSAGE);
+    expect(screen.queryByTestId('login-form')).toBeNull();
+    expect(screen.getByText(PROJECT.title)).toBeInTheDocument();
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // The real one runs on a clock the fake timers do not reach.
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('', 'TimeoutError')), ms);
+      return controller.signal;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['without a connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+    [
+      'on a server error',
+      () => Promise.resolve(json(500, { code: 'INTERNAL_ERROR', message: 'Ein interner Fehler' })),
+    ],
+  ])('%s, keeps the app open and says so', async (_when, failure) => {
+    signOutFailure = failure;
+    await clickSignOut();
+
+    await vi.waitFor(expectStillSignedIn);
+  });
+
+  it('gives up after 10 seconds without an answer', async () => {
+    signOutFailure = noAnswer;
+    await clickSignOut();
+    await act(() => vi.advanceTimersByTimeAsync(TIME_LIMIT_MS - 1));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expectStillSignedIn();
+  });
+
+  it('takes the message away while the user tries again (#1534)', async () => {
+    signOutFailure = () => Promise.reject(new TypeError('Failed to fetch'));
+    await clickSignOut();
+    await vi.waitFor(expectStillSignedIn);
+
+    signOutFailure = noAnswer;
+    fireEvent.click(screen.getByTestId('user-menu-trigger'));
+    fireEvent.click(screen.getByRole('button', { name: 'Abmelden' }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('leaves no message for the next user if the session ends meanwhile (#1534)', async () => {
+    signOutFailure = noAnswer;
+    await clickSignOut();
+    sessionEnded = true;
+    act(() => useAuthStore.getState().handleSessionExpired());
+    await act(() => vi.advanceTimersByTimeAsync(TIME_LIMIT_MS));
+
+    act(signIn);
+    expect(screen.getByTestId('header')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the login screen if the session has already ended', async () => {
+    sessionEnded = true;
+    signOutFailure = () => Promise.resolve(json(401, { code: 'SESSION_EXPIRED', message: '' }));
+    await clickSignOut();
+
+    await vi.waitFor(() => expect(screen.getByTestId('login-form')).toBeInTheDocument());
+  });
 });
 
 it('AC-612: signing in shows an owner the state of the backup', async () => {

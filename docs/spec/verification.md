@@ -70,7 +70,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 
 - **AC-573** `[crit]`: While a user is not signed in, the system shows only the login screen.
 - **AC-574** `[crit]`: If a request to read or change protected data carries no session, the system refuses it as an authentication error.
-- **AC-25** `[crit]`: Unless [AC-877](#1515-navigation-and-interaction) or [AC-880](#1526-attachments) asks first, when a user clicks "Abmelden", the system signs them out and shows the login screen.
+- **AC-25** `[crit]`: Unless [AC-877](#1515-navigation-and-interaction) or [AC-880](#1526-attachments) asks first or [AC-883](#154-authentication) keeps the app open, when a user clicks "Abmelden", the system signs them out and shows the login screen.
 - **AC-26** `[crit]`: If a user presses the browser back button after signing out, the system shows no project data.
 - **AC-27** `[crit]`: If an open app's session expires or is ended elsewhere, the system shows the login screen with an expiry message within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) plus 30 seconds.
 - **AC-572** `[crit]`: If a request carries an expired session token, the system refuses it as an authentication error.
@@ -87,6 +87,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-568** `[crit]`: The system applies a self-update only to the caller's own record and only to `themePreference` and `pushMuted`.
 - **AC-569** `[crit]`: If the first-run bootstrap password violates the password policy, the system refuses to start ([ADR-0010](../adr/0010-first-run-admin-bootstrap.md)).
 - **AC-551** `[crit]`: When a user signs out, the system ends that session only.
+- **AC-883** `[crit]`: Unless [AC-27](#154-authentication) shows the login screen, if within 10 seconds the server neither confirms a sign-out nor answers that the session has already ended, the system keeps the app open and says that signing out failed ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)).
 - **AC-772** `[crit]`: If a client address makes more sign-in attempts, or more password-change attempts, in one minute-long window than the rate limit **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) allows, the system refuses that address's excess as rate limited ([api.md §14.4.1](api.md#1441-error-categories)).
 - **AC-781** `[crit]`: The system issues each session a token of at least 128 bits from a cryptographically secure random source that carries no user data.
 - **AC-838** `[crit]`: The system stores a session token only as a one-way hash, which it does not accept as a token ([ADR-0005](../adr/0005-session-management-httponly-cookies.md)).
@@ -403,7 +404,7 @@ Devices:
 - **AC-675** `[crit]`: When a user activates `Gerät abmelden`, the system stops pushing to that device; the user's other devices stay registered.
 - **AC-861** `[crit]`: The user menu offers `Gerät abmelden` while the device is registered for the user, and `Push-Benachrichtigungen aktivieren` while it is not and the browser neither lacks nor blocks push.
 - **AC-654** `[crit]`: No caller can register or remove a device's registration on another user's behalf.
-- **AC-655** `[crit]`: When a user signs out on a device, the system stops pushing to that device.
+- **AC-655** `[crit]`: When a user signs out on a device, the system stops pushing to that device; if signing out fails, it keeps pushing.
 - **AC-677** `[crit]`: When a user's session expires, their devices stay registered.
 - **AC-676** `[crit]`: When a user changes their own password, the system removes the registrations of that user's other devices ([AC-549](#154-authentication)).
 - **AC-678** `[crit]`: When an owner resets a user's password, the system removes the registrations of all that user's devices ([AC-557](#1513-user-management)).
