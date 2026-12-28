@@ -85,7 +85,7 @@ export function CustomerEditForm({ customer, onClose }: Props) {
   return (
     <div className={styles.formOverlay}>
       <form
-        className={styles.formPanel}
+        className={`${styles.formPanel} ${styles.formPanelTall}`}
         onSubmit={(e) => {
           e.preventDefault();
           if (!canWrite) return;
@@ -97,35 +97,37 @@ export function CustomerEditForm({ customer, onClose }: Props) {
             {STRINGS.entities.customer} {canWrite ? STRINGS.ui.edit : STRINGS.ui.viewDetails}
           </h2>
 
-          <CustomerField
-            label={`${STRINGS.ui.name} *`}
-            value={name}
-            onChange={(v) => setValue('name', v)}
-            storedHint={storedHint('name')}
-            disabled={!canWrite}
-            testId="customer-name-input"
-            autoFocus
-          />
+          <div className={styles.formFields}>
+            <CustomerField
+              label={`${STRINGS.ui.name} *`}
+              value={name}
+              onChange={(v) => setValue('name', v)}
+              storedHint={storedHint('name')}
+              disabled={!canWrite}
+              testId="customer-name-input"
+              autoFocus
+            />
 
-          <CustomerFields
-            street={street}
-            setStreet={(v) => setValue('street', v)}
-            zip={zip}
-            setZip={(v) => setValue('zip', v)}
-            city={city}
-            setCity={(v) => setValue('city', v)}
-            phone={phone}
-            setPhone={(v) => setValue('phone', v)}
-            email={email}
-            setEmail={(v) => setValue('email', v)}
-            ustId={ustId}
-            setUstId={(v) => setValue('ustId', v)}
-            notes={notes}
-            setNotes={(v) => setValue('notes', v)}
-            addressError={addressError}
-            storedHint={storedHint}
-            disabled={!canWrite}
-          />
+            <CustomerFields
+              street={street}
+              setStreet={(v) => setValue('street', v)}
+              zip={zip}
+              setZip={(v) => setValue('zip', v)}
+              city={city}
+              setCity={(v) => setValue('city', v)}
+              phone={phone}
+              setPhone={(v) => setValue('phone', v)}
+              email={email}
+              setEmail={(v) => setValue('email', v)}
+              ustId={ustId}
+              setUstId={(v) => setValue('ustId', v)}
+              notes={notes}
+              setNotes={(v) => setValue('notes', v)}
+              addressError={addressError}
+              storedHint={storedHint}
+              disabled={!canWrite}
+            />
+          </div>
 
           {error && <div className={styles.error}>{error}</div>}
 
