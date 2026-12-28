@@ -96,4 +96,10 @@ describe('formatDateOnly', () => {
     expect(formatDateOnly(new Date(2026, 0, 5))).toBe('2026-01-05');
     expect(formatDateOnly(new Date(2026, 11, 31))).toBe('2026-12-31');
   });
+
+  it('pads a mistyped year to four digits', () => {
+    const typo = new Date(2026, 4, 1);
+    typo.setFullYear(26);
+    expect(formatDateOnly(typo)).toBe('0026-05-01');
+  });
 });

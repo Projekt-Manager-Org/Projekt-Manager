@@ -23,7 +23,7 @@ export const inBerlin = tz('Europe/Berlin');
  * date the JS `Date` actually represents.
  */
 export function formatDateOnly(d: Date): string {
-  const y = d.getFullYear();
+  const y = String(d.getFullYear()).padStart(4, '0');
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${dd}`;
