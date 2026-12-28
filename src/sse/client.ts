@@ -20,20 +20,20 @@
  *     (overridable by the server's `retry:` field, not used here).
  *     A non-200 answer to that reconnect — the proxy's 502 while the
  *     app restarts, or a 401 after the session was revoked — moves the
- *     source to CLOSED for good. The client then probes the session
- *     with growing delays: an expired session goes to the shared
- *     session-expired handling; otherwise, once the probe succeeds, a
- *     fresh source opens. A subscribe meanwhile opens it at once.
- *   - No replay (ADR-0025): every reopen after the first open of a
- *     subscription lifetime runs each handler once, so every view
- *     refetches what changed while the connection was down.
+ *     source to CLOSED for good. The client then checks the session
+ *     with growing delays; once it is confirmed, a fresh source opens.
+ *     A subscribe meanwhile opens it at once.
+ *   - No replay (ADR-0025): every open but one at the first attempt of
+ *     a subscription lifetime runs each handler once, so every view
+ *     refetches what changed while the connection was down. It checks
+ *     the session first: tabs share the cookie, so a refetch could load
+ *     the data of someone who signed in elsewhere (AC-885).
  *   - Same-origin only — cookies ride along automatically. Do not
  *     pass `withCredentials: true` (it is for cross-origin only and
  *     causes a CORS preflight that the server is not configured for).
  */
 
-import { authApi } from '@/api/client';
-import { handleSessionExpired } from '@/state/sessionExpired';
+import { useAuthStore } from '@/state/authStore';
 
 const SSE_URL = '/api/events';
 const RECOVERY_DELAY_MIN_MS = 1_000;
@@ -42,8 +42,10 @@ const RECOVERY_DELAY_MAX_MS = 15_000; // inside AC-682's 30 s, with margin
 let source: EventSource | null = null;
 const handlersByEvent = new Map<string, Set<() => void>>();
 const listenersByEvent = new Map<string, (e: MessageEvent) => void>();
-/** A source opened since the first subscribe; the next open is a reconnect. */
-let hasOpened = false;
+/** A source opened or failed since the first subscribe: the next open refetches. */
+let mayHaveMissedEvents = false;
+/** A reconnect waits for its session check, after which every handler runs. */
+let checkingReopened = false;
 let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
 let recoveryDelayMs = RECOVERY_DELAY_MIN_MS;
 
@@ -52,19 +54,17 @@ function ensureSource(): EventSource {
   // below, so a cached one is always live.
   if (source) return source;
   cancelRecovery();
-  source = new EventSource(SSE_URL);
+  const opened = new EventSource(SSE_URL);
+  source = opened;
+  checkingReopened = false;
   source.addEventListener('open', () => {
-    recoveryDelayMs = RECOVERY_DELAY_MIN_MS;
-    if (hasOpened) runAllHandlers();
-    hasOpened = true;
+    if (mayHaveMissedEvents) void refetchOnceChecked(opened);
+    mayHaveMissedEvents = true;
   });
   // A CLOSED source never reconnects on its own: drop it and recover.
   source.addEventListener('error', () => {
-    if (source && source.readyState === EventSource.CLOSED) {
-      source = null;
-      listenersByEvent.clear();
-      scheduleRecovery();
-    }
+    mayHaveMissedEvents = true;
+    if (source && source.readyState === EventSource.CLOSED) dropSource();
   });
   // Re-attach DOM listeners to the newly created source for every
   // event name we already track: a resubscribe after the last
@@ -73,6 +73,27 @@ function ensureSource(): EventSource {
     attachDomListener(source, eventName);
   }
   return source;
+}
+
+function dropSource(): void {
+  source = null;
+  listenersByEvent.clear();
+  scheduleRecovery();
+}
+
+async function refetchOnceChecked(opened: EventSource): Promise<void> {
+  checkingReopened = true;
+  const check = await useAuthStore.getState().checkSession();
+  // Closed meanwhile, or the app shows someone else and subscribes anew.
+  if (source !== opened || check === 'changed') return;
+  if (check === 'no-answer') {
+    opened.close();
+    dropSource();
+    return;
+  }
+  checkingReopened = false;
+  recoveryDelayMs = RECOVERY_DELAY_MIN_MS;
+  runAllHandlers();
 }
 
 function runAllHandlers(): void {
@@ -100,16 +121,11 @@ function scheduleRecovery(): void {
 }
 
 async function recover(): Promise<void> {
-  const probe = await authApi.me();
+  const check = await useAuthStore.getState().checkSession();
   // Settled meanwhile: every handler left, or a subscribe reopened.
   if (handlersByEvent.size === 0 || source) return;
-  if (probe.ok) {
-    ensureSource();
-  } else if (probe.sessionExpired) {
-    handleSessionExpired();
-  } else {
-    scheduleRecovery();
-  }
+  if (check === 'confirmed') ensureSource();
+  else if (check === 'no-answer') scheduleRecovery();
 }
 
 function cancelRecovery(): void {
@@ -121,7 +137,7 @@ function attachDomListener(es: EventSource, eventName: string): void {
   if (listenersByEvent.has(eventName)) return;
   const listener = (): void => {
     const set = handlersByEvent.get(eventName);
-    if (set) runHandlers(set);
+    if (set && !checkingReopened) runHandlers(set);
   };
   es.addEventListener(eventName, listener);
   listenersByEvent.set(eventName, listener);
@@ -130,7 +146,7 @@ function attachDomListener(es: EventSource, eventName: string): void {
 function teardownIfIdle(): void {
   if (handlersByEvent.size > 0) return;
   cancelRecovery();
-  hasOpened = false;
+  mayHaveMissedEvents = false;
   recoveryDelayMs = RECOVERY_DELAY_MIN_MS;
   if (!source) return;
   for (const [name, listener] of listenersByEvent) {

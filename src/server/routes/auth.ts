@@ -48,7 +48,13 @@ export function authRoutes(db: Database) {
           password: string;
         };
 
-        const result = await authService.login(username, password, request.ip, request.log);
+        const result = await authService.login(
+          username,
+          password,
+          request.ip,
+          request.log,
+          request.cookies.session,
+        );
 
         reply.setCookie('session', result.token, {
           httpOnly: true,

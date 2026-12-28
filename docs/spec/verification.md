@@ -68,14 +68,15 @@ States, their order and per-state values: [index.md §3](index.md#3-workflow-sta
 
 What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticated-state). Sessions: [data-model.md §5.4](data-model.md#54-session).
 
-- **AC-573** `[crit]`: While a user is not signed in, the system shows only the login screen.
+- **AC-573** `[crit]`: While a user is not signed in, the system shows only the login screen, or in its place what [AC-884](#154-authentication) demands.
 - **AC-574** `[crit]`: If a request to read or change protected data carries no session, the system refuses it as an authentication error.
 - **AC-25** `[crit]`: Unless [AC-877](#1515-navigation-and-interaction) or [AC-880](#1526-attachments) asks first or [AC-883](#154-authentication) keeps the app open, when a user clicks "Abmelden", the system signs them out and shows the login screen.
 - **AC-26** `[crit]`: If a user presses the browser back button after signing out, the system shows no project data.
-- **AC-27** `[crit]`: If an open app's session expires or is ended elsewhere, the system shows the login screen with an expiry message within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) plus 30 seconds.
+- **AC-27** `[crit]`: If an open app's session expires or is ended elsewhere, and its browser holds no other valid session, the system shows the login screen with an expiry message within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) plus 30 seconds.
 - **AC-572** `[crit]`: If a request carries an expired session token, the system refuses it as an authentication error.
 - **AC-28** `[crit]`: If a request carries a valid session token of a deactivated user, the system refuses it as an authentication error.
 - **AC-395** `[crit]`: While a session is valid, reloading the app keeps the user signed in.
+- **AC-884** `[crit]`: If, while the app loads, the server does not answer within 10 seconds whether the session is valid, the system says that the server cannot be reached and offers to try again ([ui/index.md §8.1.3](ui/index.md#813-server-not-reachable)).
 - **AC-39** `[crit]`: When a user signs in, the system issues a session that lasts until the next nightly session end **[C]** ([data-model.md §5.4](data-model.md#54-session)).
 - **AC-396** `[crit]`: If a login attempt fails — unknown username, wrong password, or deactivated account — the system returns the same error.
 - **AC-566** `[crit]`: When a user submits valid credentials, the system signs them in and shows the landing view of their role ([ui/index.md §8.7.1](ui/index.md#871-views)).
@@ -87,7 +88,9 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-568** `[crit]`: The system applies a self-update only to the caller's own record and only to `themePreference` and `pushMuted`.
 - **AC-569** `[crit]`: If the first-run bootstrap password violates the password policy, the system refuses to start ([ADR-0010](../adr/0010-first-run-admin-bootstrap.md)).
 - **AC-551** `[crit]`: When a user signs out, the system ends that session only.
-- **AC-883** `[crit]`: Unless [AC-27](#154-authentication) shows the login screen, if within 10 seconds the server neither confirms a sign-out nor answers that the session has already ended, the system keeps the app open and says that signing out failed ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)).
+- **AC-885** `[crit]`: If an open app's session has ended and its browser holds another user's valid session, the system shows the app for that user, with nothing of the previous one, within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) plus 30 seconds.
+- **AC-886** `[crit]`: When a sign-in replaces the session a browser holds, the system ends the replaced session.
+- **AC-883** `[crit]`: Unless [AC-27](#154-authentication) shows the login screen or [AC-885](#154-authentication) the app for another user, if within 10 seconds the server neither confirms a sign-out nor answers that the session has already ended, the system keeps the app open and says that signing out failed ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)).
 - **AC-772** `[crit]`: If a client address makes more sign-in attempts, or more password-change attempts, in one minute-long window than the rate limit **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)) allows, the system refuses that address's excess as rate limited ([api.md §14.4.1](api.md#1441-error-categories)).
 - **AC-781** `[crit]`: The system issues each session a token of at least 128 bits from a cryptographically secure random source that carries no user data.
 - **AC-838** `[crit]`: The system stores a session token only as a one-way hash, which it does not accept as a token ([ADR-0005](../adr/0005-session-management-httponly-cookies.md)).
@@ -252,7 +255,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-878** `[crit]`: When the user goes back in the browser, switches the view, signs out or presses the close button of the user panel while typing in a field that saves when the user leaves it, the system saves the input without asking.
 - **AC-879** `[crit]`: If the user reloads, closes or otherwise leaves the page while a form, dialog or field that saves when the user leaves it holds input that is not saved yet, or an upload to a project is running, the browser asks before it is lost; otherwise it does not ask.
 - **AC-881** `[crit]`: If another user's change to a field that saves when the user leaves it arrives while the field holds changed text, the system keeps the text and shows the value now stored below it ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) until the text is saved or equals that value.
-- **AC-882** `[crit]`: Unless [AC-27](#154-authentication) shows the login screen, if the input of a field that saves when the user leaves it is not a number where one is needed, or saving it fails, the system keeps it, marks it as not saved and offers to save it again. It counts as unsaved ([AC-877](#1515-navigation-and-interaction), [AC-879](#1515-navigation-and-interaction)) until it is saved or equals the stored value.
+- **AC-882** `[crit]`: Unless [AC-27](#154-authentication) shows the login screen or [AC-885](#154-authentication) the app for another user, if the input of a field that saves when the user leaves it is not a number where one is needed, or saving it fails, the system keeps it, marks it as not saved and offers to save it again. It counts as unsaved ([AC-877](#1515-navigation-and-interaction), [AC-879](#1515-navigation-and-interaction)) until it is saved or equals the stored value.
 
 ### 15.17 Data Integrity
 

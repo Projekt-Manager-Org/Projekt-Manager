@@ -20,6 +20,10 @@
  *     (AC-275, `attachments-events-route.test.ts`); this file pins the
  *     client's 30 s from there. An owner's session check can notice the
  *     end first; the outcome is the same.
+ *   - AC-884: a page load without an answer about the session says so and
+ *     offers to try again.
+ *   - AC-885: once the browser holds another user's session, the app shows
+ *     that user and nothing of the previous one.
  *   - AC-612: signing in shows the owner the backup badge, judged by
  *     today's date.
  *   - A session check without an answer about the session (no connection,
@@ -30,7 +34,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import type { AuthUser } from '@/api/client';
@@ -43,6 +47,7 @@ import { STRINGS } from '@/config/strings';
 import { App } from '@/App';
 import { useAuthStore } from '@/state/authStore';
 import { useProjectStore } from '@/state/projectStore';
+import { useUIStore } from '@/state/uiStore';
 
 const OWNER: AuthUser = {
   id: 'u-owner',
@@ -89,6 +94,8 @@ const AGING_STATUS: BackupStatus = {
 
 /** Set when the server's session ends — logout here, or elsewhere. */
 let sessionEnded: boolean;
+/** Whose session the browser holds. */
+let sessionUser: AuthUser;
 /** Latency of the session probe (`GET /api/auth/me`). */
 let probeLatencyMs: number;
 /** The user the server knows by those credentials. */
@@ -98,7 +105,35 @@ let signInRefused: boolean;
 /** Replaces the server's answer to `Abmelden`. */
 let signOutFailure: ((init?: RequestInit) => Promise<Response>) | null;
 /** Replaces the server's answer to the session probe. */
-let probeFailure: (() => Promise<Response>) | null;
+let probeFailure: ((init?: RequestInit) => Promise<Response>) | null;
+
+class FakeEventSource {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSED = 2;
+  readyState = FakeEventSource.CONNECTING;
+  private readonly listeners = new Map<string, Set<EventListener>>();
+
+  constructor() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the test drives the source the client opened.
+    source = this;
+  }
+  addEventListener(name: string, handler: EventListener): void {
+    if (!this.listeners.has(name)) this.listeners.set(name, new Set());
+    this.listeners.get(name)!.add(handler);
+  }
+  removeEventListener(name: string, handler: EventListener): void {
+    this.listeners.get(name)?.delete(handler);
+  }
+  close(): void {
+    this.readyState = FakeEventSource.CLOSED;
+  }
+  emit(name: string, readyState: number): void {
+    this.readyState = readyState;
+    for (const h of [...(this.listeners.get(name) ?? [])]) h({ type: name } as Event);
+  }
+}
+let source: FakeEventSource | null;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -122,13 +157,29 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     return json(200, { user: account, backupStatus: AGING_STATUS });
   }
   if (path === '/api/auth/me') {
-    if (probeFailure) return probeFailure();
+    if (probeFailure) return probeFailure(init);
     const res = sessionEnded
       ? json(401, { code: 'SESSION_EXPIRED', message: '' })
-      : json(200, { user: OWNER });
+      : json(200, { user: sessionUser });
     return new Promise((resolve) => setTimeout(() => resolve(res), probeLatencyMs));
   }
   return new Promise(() => {});
+}
+
+/** Hangs until the client gives up. */
+const noAnswer = (init?: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+  });
+
+/** Fake timers that also drive `AbortSignal.timeout`, whose own clock they do not reach. */
+function fakeTimeLimits(): void {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('', 'TimeoutError')), ms);
+    return controller.signal;
+  });
 }
 
 function signIn(): void {
@@ -157,6 +208,7 @@ function expectNoProjectData(): void {
 
 beforeEach(() => {
   sessionEnded = false;
+  sessionUser = OWNER;
   probeLatencyMs = 0;
   account = OWNER;
   signInRefused = false;
@@ -165,9 +217,12 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(fakeFetch));
   useAuthStore.setState({ authUser: null, authError: null, sessionChecked: true });
   useProjectStore.setState({ projects: [PROJECT], mutationInFlight: {}, mutationError: null });
+  useUIStore.getState().selectProject(null);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -246,6 +301,71 @@ it('AC-395: a page load with a valid session keeps the user signed in', async ()
   expect(useAuthStore.getState().authUser).toEqual(OWNER);
 });
 
+describe('AC-884: a page load without an answer about the session', () => {
+  const MESSAGE = 'Der Server ist gerade nicht erreichbar.';
+
+  function load(): void {
+    useAuthStore.setState({ sessionChecked: false });
+    render(
+      <MemoryRouter initialEntries={['/calendar']}>
+        <App />
+      </MemoryRouter>,
+    );
+  }
+
+  function expectNotReachable(): void {
+    expect(screen.getByRole('alert')).toHaveTextContent(MESSAGE);
+    expect(screen.queryByTestId('login-form')).toBeNull();
+    expectNoProjectData();
+  }
+
+  it.each([
+    ['no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+    [
+      'a server error',
+      () => Promise.resolve(json(500, { code: 'SERVER_ERROR', message: 'Ein interner Fehler' })),
+    ],
+    ['an answer without a user', () => Promise.resolve(json(200, {}))],
+  ])('%s: says so; trying again opens the app', async (_when, failure) => {
+    probeFailure = failure;
+    load();
+    await waitFor(expectNotReachable);
+
+    // Still nothing: the message returns.
+    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    await waitFor(expectNotReachable);
+
+    probeFailure = null;
+    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    expect(await screen.findByTestId('calendar-view')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith('/api/projects', expect.anything());
+  });
+
+  it('trying again shows the login screen if there is no session', async () => {
+    probeFailure = () => Promise.reject(new TypeError('Failed to fetch'));
+    load();
+    await waitFor(expectNotReachable);
+
+    probeFailure = null;
+    sessionEnded = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+
+    expect(await screen.findByTestId('login-form')).toBeInTheDocument();
+    expect(screen.queryByTestId('login-error')).toBeNull();
+  });
+
+  it('gives up after 10 seconds', async () => {
+    fakeTimeLimits();
+    probeFailure = noAnswer;
+    load();
+    await act(() => vi.advanceTimersByTimeAsync(10_000 - 1));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expectNotReachable();
+  });
+});
+
 /** Fills in the login screen and submits it. */
 async function submitSignIn(): Promise<void> {
   sessionEnded = true;
@@ -316,32 +436,13 @@ describe('AC-883: Abmelden that the server does not confirm', () => {
     await act(() => vi.advanceTimersByTimeAsync(0));
   }
 
-  /** Hangs until the client gives up. */
-  const noAnswer = (init?: RequestInit) =>
-    new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
-    });
-
   function expectStillSignedIn(): void {
     expect(screen.getByRole('alert')).toHaveTextContent(MESSAGE);
     expect(screen.queryByTestId('login-form')).toBeNull();
     expect(screen.getByText(PROJECT.title)).toBeInTheDocument();
   }
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    // The real one runs on a clock the fake timers do not reach.
-    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(new DOMException('', 'TimeoutError')), ms);
-      return controller.signal;
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
+  beforeEach(fakeTimeLimits);
 
   it.each([
     ['without a connection', () => Promise.reject(new TypeError('Failed to fetch'))],
@@ -444,34 +545,6 @@ describe('AC-27: a session ended elsewhere shows the login screen with the expir
   /** AC-27's bound, counted from the server closing the stream. */
   const CLIENT_BUDGET_MS = 30_000;
 
-  class FakeEventSource {
-    static readonly CONNECTING = 0;
-    static readonly OPEN = 1;
-    static readonly CLOSED = 2;
-    readyState = FakeEventSource.CONNECTING;
-    private readonly listeners = new Map<string, Set<EventListener>>();
-
-    constructor() {
-      // eslint-disable-next-line @typescript-eslint/no-this-alias -- the test drives the source the client opened.
-      source = this;
-    }
-    addEventListener(name: string, handler: EventListener): void {
-      if (!this.listeners.has(name)) this.listeners.set(name, new Set());
-      this.listeners.get(name)!.add(handler);
-    }
-    removeEventListener(name: string, handler: EventListener): void {
-      this.listeners.get(name)?.delete(handler);
-    }
-    close(): void {
-      this.readyState = FakeEventSource.CLOSED;
-    }
-    emit(name: string, readyState: number): void {
-      this.readyState = readyState;
-      for (const h of [...(this.listeners.get(name) ?? [])]) h({ type: name } as Event);
-    }
-  }
-  let source: FakeEventSource | null;
-
   beforeEach(() => {
     source = null;
     vi.stubGlobal('EventSource', FakeEventSource);
@@ -505,6 +578,207 @@ describe('AC-27: a session ended elsewhere shows the login screen with the expir
     expect(screen.getByTestId('login-form')).toBeInTheDocument();
     expect(screen.getByTestId('login-error')).toHaveTextContent(STRINGS.auth.sessionExpiredLogin);
     expectNoProjectData();
+  });
+});
+
+describe("AC-885: an open app once the browser holds another user's session", () => {
+  const BOOKKEEPER: AuthUser = {
+    ...OWNER,
+    id: 'u-bookkeeper',
+    username: 'buchhaltung',
+    displayName: 'Petra Klein',
+    roles: ['bookkeeper'],
+  };
+  const OFFICE: AuthUser = {
+    ...OWNER,
+    id: 'u-office',
+    username: 'buero',
+    displayName: 'Maria Schmidt',
+    roles: ['office'],
+  };
+  const NEXT_PROJECT = { ...PROJECT, id: 'p-2', number: 'P-2026-018', title: 'Fassade Nord' };
+
+  beforeEach(() => {
+    source = null;
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.useFakeTimers();
+    // What the server answers belongs to the session, whatever the tab shows.
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      String(input) === '/api/projects' && sessionUser !== OWNER
+        ? json(200, { data: [NEXT_PROJECT] })
+        : fakeFetch(input, init),
+    );
+  });
+
+  function open(path = '/kanban'): void {
+    signIn();
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>,
+    );
+    act(() => source!.emit('open', FakeEventSource.OPEN));
+    expect(document.body).toHaveTextContent(PROJECT.title);
+  }
+
+  /** Types into a project's notes, which are saved when left. */
+  function typeNotes(): void {
+    open('/projects/p-1');
+    const notes = screen.getByRole('textbox', { name: 'Notizen' });
+    fireEvent.change(notes, { target: { value: 'Schlüssel beim Nachbarn' } });
+  }
+
+  async function expectShown(user: AuthUser): Promise<void> {
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByTestId('user-menu-trigger')).toHaveTextContent(user.displayName);
+    expect(screen.queryByTestId('login-form')).toBeNull();
+    expectNoProjectData();
+  }
+
+  it('shows the new user and their data when the browser reconnects', async () => {
+    open();
+    const before = source;
+    sessionUser = OFFICE;
+
+    act(() => source!.emit('error', FakeEventSource.CONNECTING));
+    act(() => source!.emit('open', FakeEventSource.OPEN));
+
+    await expectShown(OFFICE);
+    expect(screen.getByText(NEXT_PROJECT.title)).toBeInTheDocument();
+    // The app listens for changes again.
+    expect(source).not.toBe(before);
+    act(() => source!.emit('open', FakeEventSource.OPEN));
+    vi.mocked(fetch).mockClear();
+    act(() => source!.emit('project_changed', FakeEventSource.OPEN));
+    expect(fetch).toHaveBeenCalledWith('/api/projects', expect.anything());
+  });
+
+  it('so it does after the connection closed for good', async () => {
+    open();
+    sessionUser = OFFICE;
+
+    act(() => source!.emit('error', FakeEventSource.CLOSED));
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+    await expectShown(OFFICE);
+  });
+
+  it('so it does when an owner returns to the tab', async () => {
+    open();
+    sessionUser = OFFICE;
+
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+
+    await expectShown(OFFICE);
+  });
+
+  describe.each([
+    ['theme', () => useAuthStore.getState().updateThemePreference('dark')],
+    ['mute', () => useAuthStore.getState().updatePushMuted(true)],
+  ])('a %s change of the previous user', (_what, change) => {
+    /** Sends the change; the server answers it when the test says so. */
+    async function send(): Promise<(answer: Response) => Promise<void>> {
+      open();
+      let settle!: (answer: Response) => void;
+      vi.mocked(fetch).mockImplementation((input, init) =>
+        init?.method === 'PATCH' ? new Promise((r) => (settle = r)) : fakeFetch(input, init),
+      );
+      act(() => void change());
+      return async (answer) => {
+        settle(answer);
+        await act(() => vi.advanceTimersByTimeAsync(100));
+      };
+    }
+
+    it('that was applied to the new one shows the new one', async () => {
+      const answer = await send();
+      sessionUser = OFFICE;
+      await answer(json(200, { user: OFFICE }));
+
+      await expectShown(OFFICE);
+    });
+
+    it.each([
+      ['refused', () => json(500, { code: 'SERVER_ERROR', message: 'x' })],
+      ['applied', () => json(200, { user: OWNER })],
+    ])('that is %s late does not bring them back (#1536)', async (_how, late) => {
+      const answer = await send();
+      sessionUser = OFFICE;
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await expectShown(OFFICE);
+
+      await answer(late());
+
+      await expectShown(OFFICE);
+      expect(screen.queryByTestId('mutation-error-banner')).toBeNull();
+    });
+  });
+
+  it('drops what the previous user typed', async () => {
+    typeNotes();
+    sessionUser = OFFICE;
+
+    act(() => source!.emit('error', FakeEventSource.CONNECTING));
+    act(() => source!.emit('open', FakeEventSource.OPEN));
+
+    await expectShown(OFFICE);
+    expect(screen.queryByDisplayValue('Schlüssel beim Nachbarn')).toBeNull();
+    const changes = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH');
+    expect(changes).toEqual([]);
+  });
+
+  it('shows no view the new user has no access to', async () => {
+    open();
+    sessionUser = BOOKKEEPER;
+
+    act(() => source!.emit('error', FakeEventSource.CONNECTING));
+    act(() => source!.emit('open', FakeEventSource.OPEN));
+
+    await expectShown(BOOKKEEPER);
+    expect(screen.getByTestId('not-permitted-view')).toBeInTheDocument();
+  });
+
+  it('keeps the open view when the same user signed in again', async () => {
+    typeNotes();
+    const before = source;
+
+    act(() => source!.emit('error', FakeEventSource.CONNECTING));
+    act(() => source!.emit('open', FakeEventSource.OPEN));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(screen.getByDisplayValue('Schlüssel beim Nachbarn')).toBeInTheDocument();
+    expect(source).toBe(before);
+  });
+
+  it('#1536: a reconnect refetches for a user whose session is confirmed', async () => {
+    // A worker's app has no subscription but the ones that follow the user.
+    sessionUser = { ...OWNER, roles: ['worker'] };
+    useAuthStore.setState({ authUser: sessionUser });
+    render(
+      <MemoryRouter initialEntries={['/kanban']}>
+        <App />
+      </MemoryRouter>,
+    );
+    act(() => source!.emit('open', FakeEventSource.OPEN));
+    const before = source;
+    vi.mocked(fetch).mockClear();
+
+    act(() => source!.emit('error', FakeEventSource.CONNECTING));
+    act(() => source!.emit('open', FakeEventSource.OPEN));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+
+    expect(fetch).toHaveBeenCalledWith('/api/projects', expect.anything());
+    expect(source).toBe(before);
+  });
+
+  it('a check still running when the user signs out changes nothing (#1536)', async () => {
+    open();
+    probeLatencyMs = 5_000;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await act(() => useAuthStore.getState().logout());
+    await act(() => vi.advanceTimersByTimeAsync(probeLatencyMs));
+
+    expect(screen.getByTestId('login-form')).toBeInTheDocument();
   });
 });
 

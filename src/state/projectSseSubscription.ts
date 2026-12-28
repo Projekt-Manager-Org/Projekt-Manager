@@ -14,8 +14,8 @@
  *     subscription beats a per-surface refcount when the lifetime is
  *     "the whole authenticated page".
  *
- * Lifecycle: caller invokes once when `authUser` becomes truthy and runs
- * the returned unsubscribe when `authUser` becomes null. The auth-gated
+ * Lifecycle: caller invokes once per signed-in user and runs the returned
+ * unsubscribe when that user goes. The auth-gated
  * `useEffect` in `App.tsx` is the only correct entry point — opening
  * `/api/events` before the session cookie is set lands on the server's
  * `authenticate` preHandler with no cookie, returns 401, and per WHATWG

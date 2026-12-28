@@ -30,10 +30,19 @@ import { useUnfinishedUploadStore } from './unfinishedUploadStore';
 import { useUIStore } from './uiStore';
 import { useUserStore } from './userStore';
 
+/**
+ * What a session check found: `confirmed`, the session of the user shown;
+ * `changed`, another user's or none, which the app shows by now; `no-answer`,
+ * the server said nothing about the session.
+ */
+export type SessionCheck = 'confirmed' | 'changed' | 'no-answer';
+
 interface AuthState {
   authUser: AuthUser | null;
   authError: string | null;
   sessionChecked: boolean;
+  /** The session check while loading got no answer (AC-884). */
+  serverUnreachable: boolean;
   /**
    * Backup-freshness status attached to the authenticated session. The
    * server only includes this for callers with role `owner`
@@ -46,7 +55,7 @@ interface AuthState {
 
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  checkSession: () => Promise<void>;
+  checkSession: () => Promise<SessionCheck>;
   handleSessionExpired: () => void;
   updateThemePreference: (value: ThemePreference) => Promise<void>;
   updatePushMuted: (value: boolean) => Promise<void>;
@@ -108,7 +117,8 @@ function resetStore<T>(store: StoreApi<T>): void {
 /**
  * Leave nothing of the signed-out user in memory for the next one on the
  * same tab: loaded data, and the view state (filters, sort, search) the
- * stores hold. Runs on logout and on session expiry alike.
+ * stores hold. Runs on logout, on session expiry and when the browser holds
+ * another user's session.
  *
  * Audit state needs no reset: `createAuditStore()` makes one store per
  * component, which goes with it.
@@ -143,6 +153,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   authUser: null,
   authError: null,
   sessionChecked: false,
+  serverUnreachable: false,
   backupStatus: undefined,
 
   login: async (username: string, password: string) => {
@@ -178,6 +189,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    const userId = get().authUser?.id;
     useProjectStore.getState().clearMutationError();
     // The server ends the session and this device's push registration
     // together (AC-655).
@@ -187,7 +199,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // show while the session may still be valid (AC-883).
     if (!result.ok && !result.sessionExpired) {
       // The session may have ended meanwhile; the next user must not see this.
-      if (get().authUser) {
+      if (userId && get().authUser?.id === userId) {
         useProjectStore.setState({ mutationError: STRINGS.auth.logoutFailed });
       }
       return;
@@ -202,18 +214,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   checkSession: async () => {
+    const shown = get().authUser;
+    set({ serverUnreachable: false });
     const result = await authApi.me();
+    // Signed out or replaced meanwhile: the answer is about an earlier session.
+    if (get().authUser?.id !== shown?.id) return 'changed';
 
-    if (!result.ok) {
+    if (!result.ok && result.sessionExpired) {
       // Without a signed-in user nothing expired: a first load is refused too.
-      if (result.sessionExpired && get().authUser) {
-        get().handleSessionExpired();
-        return;
-      }
-      // Any other failure says nothing about the session, so a signed-in
-      // user stays; the backup status is unknown until a check succeeds.
-      set({ sessionChecked: true, backupStatus: undefined });
-      return;
+      if (shown) get().handleSessionExpired();
+      else set({ sessionChecked: true });
+      return 'changed';
     }
 
     // /api/auth/me returns `{ user: { ... } }` — same envelope as
@@ -222,8 +233,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // is a network boundary), so validate the critical string fields
     // before committing to the store — the same defensive shape the
     // pre-envelope version kept.
-    const user = result.data?.user;
-    if (user && typeof user.username === 'string' && typeof user.displayName === 'string') {
+    const user = result.ok ? result.data?.user : undefined;
+    if (
+      result.ok &&
+      user &&
+      typeof user.username === 'string' &&
+      typeof user.displayName === 'string'
+    ) {
       // AC-120: the server value is authoritative. On
       // hydration, overwrite any stale localStorage cache and re-apply
       // the scheme so a cache mismatch does not survive the round-trip.
@@ -235,14 +251,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         writeCachedPreference(user.themePreference);
         applyThemePreference(user.themePreference);
       }
+      const confirmed = shown?.id === user.id;
+      // Tabs share the cookie, so another user may have signed in elsewhere.
+      if (shown && !confirmed) clearDownstreamState();
       set({
         authUser: normalizeAuthUser(user),
         sessionChecked: true,
         backupStatus: result.data.backupStatus,
       });
-    } else {
-      set({ sessionChecked: true });
+      if (confirmed) return 'confirmed';
+      void useProjectStore.getState().fetchProjects();
+      return 'changed';
     }
+
+    // Nothing about the session, so a signed-in user stays; the backup status
+    // is unknown until a check succeeds.
+    set({ serverUnreachable: !shown, backupStatus: undefined });
+    return 'no-answer';
   },
 
   handleSessionExpired: () => {
@@ -285,6 +310,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     applyThemePreference(value);
 
     const result = await authApi.updateSelf({ themePreference: value });
+    // Signed out or replaced meanwhile: a late answer must not bring them back.
+    if (get().authUser?.id !== previousUser.id) return;
 
     if (!result.ok) {
       // Revert the optimistic local state FIRST so the login screen
@@ -320,6 +347,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       typeof serverUser.username === 'string' &&
       typeof serverUser.displayName === 'string'
     ) {
+      if (serverUser.id !== previousUser.id) {
+        await get().checkSession();
+        return;
+      }
       set({ authUser: normalizeAuthUser(serverUser) });
       writeCachedPreference(serverUser.themePreference);
       applyThemePreference(serverUser.themePreference);
@@ -343,6 +374,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ authUser: { ...previousUser, pushMuted: value } });
 
     const result = await authApi.updateSelf({ pushMuted: value });
+    // As in `updateThemePreference`.
+    if (get().authUser?.id !== previousUser.id) return;
 
     if (!result.ok) {
       // Revert to the pre-click state. Match the theme-preference
@@ -369,6 +402,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       typeof serverUser.username === 'string' &&
       typeof serverUser.displayName === 'string'
     ) {
+      if (serverUser.id !== previousUser.id) {
+        await get().checkSession();
+        return;
+      }
       set({ authUser: normalizeAuthUser(serverUser) });
     }
   },

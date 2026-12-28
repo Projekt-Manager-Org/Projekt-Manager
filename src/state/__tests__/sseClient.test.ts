@@ -17,11 +17,12 @@
  *      `EventSource` rather than `addEventListener` on the dead one.
  *   6. A reconnect runs every subscribed handler once, so each view
  *      refetches what changed while the connection was down (ADR-0025:
- *      no replay; on reconnect the client refetches state).
+ *      no replay; on reconnect the client refetches state) — once the
+ *      session is confirmed to be the shown user's (#1536).
  *   7. A source that closes for good while handlers remain — a non-200
  *      reconnect such as the proxy's 502 during an app restart — is
- *      reopened once the session probe succeeds; a revoked session
- *      ends in session-expired handling instead of a reconnect loop.
+ *      reopened once the session check succeeds; a revoked session
+ *      ends the recovery instead of a reconnect loop.
  *
  * Lives under `src/state/__tests__/` so vitest's `unit` project picks
  * it up alongside the other SSE-aware unit tests
@@ -29,13 +30,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { ApiFailure, AuthUser } from '@/api/client';
+import type { SessionCheck } from '@/state/authStore';
 
-const meMock = vi.fn<typeof import('@/api/client').authApi.me>();
-const handleSessionExpiredMock = vi.fn();
+const checkSession = vi.fn<() => Promise<SessionCheck>>();
 
-vi.mock('@/api/client', () => ({ authApi: { me: meMock } }));
-vi.mock('@/state/sessionExpired', () => ({ handleSessionExpired: handleSessionExpiredMock }));
+vi.mock('@/state/authStore', () => ({ useAuthStore: { getState: () => ({ checkSession }) } }));
 
 class FakeEventSource {
   static readonly CONNECTING = 0;
@@ -118,9 +117,8 @@ beforeEach(() => {
   (globalThis as { EventSource: unknown }).EventSource = FakeEventSource;
   lastEs = null;
   constructorCallCount = 0;
-  meMock.mockReset();
-  meMock.mockResolvedValue(SESSION_OK);
-  handleSessionExpiredMock.mockReset();
+  checkSession.mockReset();
+  checkSession.mockResolvedValue('confirmed');
   // Fake timers everywhere: a recovery timer armed by one test must not
   // fire into the next one's fresh module.
   vi.useFakeTimers();
@@ -133,16 +131,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-
-/** `authApi.me()` failing the way it does while the proxy answers 502. */
-const SERVER_DOWN: ApiFailure = {
-  ok: false,
-  error: { code: 'API_ERROR', message: '' },
-  category: 'server_error',
-  sessionExpired: false,
-};
-
-const SESSION_OK = { ok: true as const, data: { user: {} as AuthUser } };
 
 async function loadClient(): Promise<typeof import('../../sse/client')> {
   return import('../../sse/client');
@@ -272,12 +260,81 @@ describe('AC-682: sse/client — a reconnect refetches (ADR-0025: no replay)', (
     // so the client must not start a recovery of its own.
     lastEs!.dropTransient();
     await vi.runAllTimersAsync();
+    expect(checkSession).not.toHaveBeenCalled();
     lastEs!.open();
+    await vi.runAllTimersAsync();
 
     expect(projectHandler).toHaveBeenCalledTimes(1);
     expect(storageHandler).toHaveBeenCalledTimes(1);
     expect(constructorCallCount).toBe(1);
-    expect(meMock).not.toHaveBeenCalled();
+  });
+
+  it('#1536: a first open after a failed attempt checks the session and refetches', async () => {
+    const { onSseEvent } = await loadClient();
+    const handler = vi.fn();
+    onSseEvent('project_changed', handler);
+
+    lastEs!.dropTransient();
+    lastEs!.open();
+    await vi.runAllTimersAsync();
+
+    expect(checkSession).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('#1536: a reconnect refetches nothing until the session is confirmed', async () => {
+    const { onSseEvent } = await loadClient();
+    const handler = vi.fn();
+    onSseEvent('project_changed', handler);
+    lastEs!.open();
+    let settle!: (check: SessionCheck) => void;
+    checkSession.mockReturnValueOnce(new Promise((r) => (settle = r)));
+
+    lastEs!.dropTransient();
+    lastEs!.open();
+    lastEs!.dispatch('project_changed');
+    await vi.runAllTimersAsync();
+    expect(handler).not.toHaveBeenCalled();
+
+    settle('confirmed');
+    await vi.runAllTimersAsync();
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    lastEs!.dispatch('project_changed');
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("#1536: a reconnect with another user's session refetches nothing for the previous one", async () => {
+    const { onSseEvent } = await loadClient();
+    const handler = vi.fn();
+    onSseEvent('project_changed', handler);
+    lastEs!.open();
+    checkSession.mockResolvedValue('changed');
+
+    lastEs!.dropTransient();
+    lastEs!.open();
+    await vi.runAllTimersAsync();
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a reconnect whose session check gets no answer checks again, then refetches', async () => {
+    const { onSseEvent } = await loadClient();
+    const handler = vi.fn();
+    onSseEvent('project_changed', handler);
+    lastEs!.open();
+    checkSession.mockResolvedValueOnce('no-answer');
+
+    lastEs!.dropTransient();
+    lastEs!.open();
+    await vi.runAllTimersAsync();
+    expect(handler).not.toHaveBeenCalled();
+    expect(constructorCallCount).toBe(2);
+
+    lastEs!.open();
+    await vi.runAllTimersAsync();
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -296,6 +353,7 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
 
     expect(constructorCallCount).toBe(2);
     lastEs!.open();
+    await vi.runAllTimersAsync();
     expect(handler).toHaveBeenCalledTimes(1);
 
     lastEs!.dispatch('project_changed');
@@ -315,10 +373,10 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     lastEs!.open();
     let serverUp = false;
     // Every probe takes 1 s, as on a slow mobile network.
-    meMock.mockImplementation(
+    checkSession.mockImplementation(
       () =>
         new Promise((resolve) =>
-          setTimeout(() => resolve(serverUp ? SESSION_OK : SERVER_DOWN), 1_000),
+          setTimeout(() => resolve(serverUp ? 'confirmed' : 'no-answer'), 1_000),
         ),
     );
 
@@ -326,18 +384,19 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     // Long enough for the retry delay to reach its ceiling.
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     // Worst case: the server comes back just as a probe reported it down.
-    const probesBefore = meMock.mock.calls.length;
-    while (meMock.mock.calls.length === probesBefore) {
+    const probesBefore = checkSession.mock.calls.length;
+    while (checkSession.mock.calls.length === probesBefore) {
       await vi.advanceTimersByTimeAsync(10);
     }
     await vi.advanceTimersByTimeAsync(1_000);
     serverUp = true;
 
-    // 30 s minus 1 s each for the new connection and the refetch.
-    await vi.advanceTimersByTimeAsync(30_000 - 2 * 1_000);
+    // 30 s minus 1 s each for the new connection, its session check and the refetch.
+    await vi.advanceTimersByTimeAsync(30_000 - 3 * 1_000);
 
     expect(constructorCallCount).toBe(2);
     lastEs!.open();
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
@@ -345,33 +404,28 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     const { onSseEvent } = await loadClient();
     onSseEvent('project_changed', vi.fn());
     lastEs!.open();
-    meMock
-      .mockResolvedValueOnce(SERVER_DOWN)
-      .mockResolvedValueOnce(SERVER_DOWN)
-      .mockResolvedValue(SESSION_OK);
+    checkSession
+      .mockResolvedValueOnce('no-answer')
+      .mockResolvedValueOnce('no-answer')
+      .mockResolvedValue('confirmed');
 
     lastEs!.failClosed();
     await vi.runAllTimersAsync();
 
-    expect(meMock).toHaveBeenCalledTimes(3);
+    expect(checkSession).toHaveBeenCalledTimes(3);
     expect(constructorCallCount).toBe(2);
   });
 
-  it('a revoked session ends in session-expired handling, not a reconnect loop', async () => {
+  it('a revoked session ends the recovery, not a reconnect loop', async () => {
     const { onSseEvent } = await loadClient();
     onSseEvent('project_changed', vi.fn());
     lastEs!.open();
-    meMock.mockResolvedValue({
-      ok: false,
-      error: { code: 'SESSION_EXPIRED', message: '' },
-      category: 'authentication',
-      sessionExpired: true,
-    });
+    checkSession.mockResolvedValue('changed');
 
     lastEs!.failClosed();
     await vi.runAllTimersAsync();
 
-    expect(handleSessionExpiredMock).toHaveBeenCalledTimes(1);
+    expect(checkSession).toHaveBeenCalledTimes(1);
     expect(constructorCallCount).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -386,7 +440,7 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     await vi.runAllTimersAsync();
 
     expect(constructorCallCount).toBe(1);
-    expect(handleSessionExpiredMock).not.toHaveBeenCalled();
+    expect(checkSession).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -394,15 +448,15 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     const { onSseEvent } = await loadClient();
     const off = onSseEvent('project_changed', vi.fn());
     lastEs!.open();
-    let settleProbe!: (r: typeof SESSION_OK) => void;
-    meMock.mockReturnValueOnce(new Promise((r) => (settleProbe = r)));
+    let settleProbe!: (check: SessionCheck) => void;
+    checkSession.mockReturnValueOnce(new Promise((r) => (settleProbe = r)));
 
     lastEs!.failClosed();
     await vi.runOnlyPendingTimersAsync();
-    expect(meMock).toHaveBeenCalledTimes(1);
+    expect(checkSession).toHaveBeenCalledTimes(1);
 
     off();
-    settleProbe(SESSION_OK);
+    settleProbe('confirmed');
     await vi.runAllTimersAsync();
 
     expect(constructorCallCount).toBe(1);
@@ -413,16 +467,16 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     const { onSseEvent } = await loadClient();
     onSseEvent('project_changed', vi.fn());
     lastEs!.open();
-    let settleProbe!: (r: ApiFailure) => void;
-    meMock.mockReturnValueOnce(new Promise((r) => (settleProbe = r)));
+    let settleProbe!: (check: SessionCheck) => void;
+    checkSession.mockReturnValueOnce(new Promise((r) => (settleProbe = r)));
 
     lastEs!.failClosed();
     await vi.runOnlyPendingTimersAsync();
     onSseEvent('storage_usage_changed', vi.fn());
-    settleProbe(SERVER_DOWN);
+    settleProbe('no-answer');
     await vi.runAllTimersAsync();
 
-    expect(meMock).toHaveBeenCalledTimes(1);
+    expect(checkSession).toHaveBeenCalledTimes(1);
     expect(constructorCallCount).toBe(2);
     expect(vi.getTimerCount()).toBe(0);
   });

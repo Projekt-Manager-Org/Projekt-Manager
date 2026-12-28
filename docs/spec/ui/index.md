@@ -18,7 +18,7 @@ Section 8 of the [product spec](../index.md): UI surface. Split into per-subsyst
 
 ## 8.1 Layout
 
-The application has two top-level layout states depending on authentication.
+The application has two top-level layout states depending on authentication, and a third while the server does not say which one applies.
 
 ### 8.1.1 Unauthenticated State
 
@@ -70,6 +70,10 @@ The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `A
 - **Activity dock**: a collapsible panel directly above the Footer, for callers holding `audit:read`; absent on phones and on the Aktivität view. Header button `Aktivität (Alt+A)` ([AC-640](../verification.md#1532-activity-dock)). It lists audit entries ([AC-863](../verification.md#1523-audit-log)) one per line — `Aktor · Projekt · Beschreibung`, or without a project `Aktor · Kunde Huber GmbH · Beschreibung` ([AC-641](../verification.md#1523-audit-log)), the time at the right, as in the activity feed ([workflow-views.md §8.4.1](workflow-views.md#841-activity-feed)) — with no `Details anzeigen`; then `Ältere anzeigen`.
 
 If the app crashes, a page with `Es ist ein Fehler aufgetreten.` and `Neu laden` replaces it.
+
+### 8.1.3 Server Not Reachable
+
+`Der Server ist gerade nicht erreichbar.` with `Erneut versuchen`, which checks again ([AC-884](../verification.md#154-authentication)). An app that is already open stays open.
 
 ---
 

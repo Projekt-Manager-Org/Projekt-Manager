@@ -6,6 +6,10 @@ import { test, expect } from '@playwright/test';
  * API-level checks — no browser needed. Proves the backend is running,
  * connected to the database, migrations applied, and seed data loaded.
  */
+
+// Signing in with the shared owner session's cookie would end it (AC-886).
+test.use({ storageState: { cookies: [], origins: [] } });
+
 test.describe('local dev stack startup', () => {
   test('health endpoint responds', async ({ request }) => {
     const res = await request.get('/api/health');

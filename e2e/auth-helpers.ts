@@ -82,7 +82,8 @@ const ROLE_STATES: ReadonlyArray<{ user: { username: string }; statePath: string
  */
 export async function reseedAllStorageStates(browser: Browser): Promise<void> {
   for (const { user, statePath } of ROLE_STATES) {
-    const context = await browser.newContext();
+    // Without the project's default state: signing in would end that session (AC-886).
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     try {
       const res = await context.request.post('/api/auth/login', {
         data: { username: user.username, password: SEED_DEFAULT_PASSWORD },
