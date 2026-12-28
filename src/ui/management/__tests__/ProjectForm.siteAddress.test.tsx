@@ -193,7 +193,7 @@ async function openCreateForm() {
   await userEvent.type(screen.getByTestId('project-number-input'), '2026-900');
   await userEvent.type(screen.getByTestId('project-title-input'), 'Dachsanierung');
   const customerSelect = within(screen.getByTestId('project-customer-select'));
-  await userEvent.click(customerSelect.getByRole('textbox'));
+  await userEvent.click(customerSelect.getByRole('combobox'));
   await userEvent.click(customerSelect.getByText(SEED_CUSTOMER.name));
 }
 

@@ -15,7 +15,7 @@
  * — defense in depth against the route-layer permission gate (AC-576).
  */
 
-import { eq, and, or, desc, asc, inArray, count, sql, type SQL } from 'drizzle-orm';
+import { eq, and, or, desc, asc, inArray, isNull, count, sql, type SQL } from 'drizzle-orm';
 import type {
   Database,
   MutatingDatabase,
@@ -289,12 +289,42 @@ export async function getInvoiceRowForMutation(
  * override is seen (AC-546).
  */
 export async function getCustomerDraftsForMutation(tx: TxHandle, customerId: string) {
+  return lockDraftsWhere(tx, eq(projects.customerId, customerId));
+}
+
+/** The same for the drafts of one project (AC-889). */
+export async function getProjectDraftsForMutation(tx: TxHandle, projectId: string) {
+  return lockDraftsWhere(tx, eq(projects.id, projectId));
+}
+
+async function lockDraftsWhere(tx: TxHandle, scope: SQL) {
   return tx
     .select({ invoice: invoices, project: projects })
     .from(invoices)
     .innerJoin(projects, eq(invoices.projectId, projects.id))
-    .where(and(eq(projects.customerId, customerId), eq(invoices.status, 'draft')))
+    .where(and(scope, eq(invoices.status, 'draft')))
     .for('update', { of: invoices });
+}
+
+export type LockedDraft = Awaited<ReturnType<typeof lockDraftsWhere>>[number];
+
+/** Whether an issued invoice still stands: not cancelled, not a Storno (AC-888). */
+export async function hasStandingInvoice(
+  db: TransactionalDatabase,
+  projectId: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: invoices.id })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.projectId, projectId),
+        eq(invoices.status, 'issued'),
+        isNull(invoices.cancellationOf),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 /**

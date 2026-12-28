@@ -48,7 +48,10 @@ import {
   emitProjectChanged,
   emitStorageUsageChanged,
 } from '../sse/emitters.js';
-import { countIssuedOrCancelledForCustomer } from '../repositories/invoice-read.js';
+import {
+  countIssuedOrCancelledForCustomer,
+  getCustomerDraftsForMutation,
+} from '../repositories/invoice-read.js';
 import { customerHasInvoices } from '../errors.js';
 import { bestEffortHideStorageKeys } from './AttachmentService.js';
 
@@ -251,7 +254,14 @@ export class CustomerService {
           if (!updated) throw notFound(STRINGS.entities.customer);
 
           draftAuditRows.push(
-            ...(await applyCustomerCorrectionToDrafts(tx, ctx, userId, id, priorRow, updated)),
+            ...(await applyCustomerCorrectionToDrafts(
+              tx,
+              ctx,
+              userId,
+              await getCustomerDraftsForMutation(tx, id),
+              priorRow,
+              updated,
+            )),
           );
 
           const changed = diffCustomerChange(priorRow, data);

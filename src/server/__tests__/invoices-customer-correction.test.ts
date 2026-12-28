@@ -21,6 +21,7 @@ import {
   expectedVersion,
   seedProjectStatus,
 } from '../../test/api-helpers.js';
+import { waitForBlocked, withHolder } from '../../test/heldTransaction.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
 import { subscribe, unsubscribe } from '../sse/bus.js';
@@ -131,43 +132,6 @@ async function auditRows(invoiceId: string) {
     ancestor_entity_id: string;
     payload: { before: { recipient: unknown }; after: { recipient: unknown } };
   }[];
-}
-
-async function waitForBlocked(n: number): Promise<void> {
-  const deadline = Date.now() + 3_000;
-  let seen = 0;
-  while (Date.now() < deadline) {
-    const { rows } = await pool.query(
-      `SELECT COUNT(*)::int AS c FROM pg_stat_activity
-        WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
-    );
-    seen = (rows[0] as { c: number }).c;
-    if (seen >= n) return;
-    await new Promise<void>((r) => setTimeout(r, 20));
-  }
-  expect(seen, `expected ${n} writes queued behind the held row`).toBeGreaterThanOrEqual(n);
-}
-
-/**
- * One `holder` transaction: run `during` while it is open, wait for
- * `blocked` writes to queue behind it, then end it with `finish`.
- */
-async function withHolder<T>(
-  setup: (holder: { query: (q: string, v?: unknown[]) => Promise<unknown> }) => Promise<void>,
-  during: () => Promise<T>,
-  { finish = 'COMMIT', blocked = 1 }: { finish?: 'COMMIT' | 'ROLLBACK'; blocked?: number } = {},
-): Promise<T> {
-  const holder = await pool.connect();
-  try {
-    await holder.query('BEGIN');
-    await setup(holder);
-    const pending = during();
-    await waitForBlocked(blocked);
-    await holder.query(finish);
-    return await pending;
-  } finally {
-    holder.release();
-  }
 }
 
 describe('customer correction on open drafts', () => {
@@ -429,6 +393,7 @@ describe('customer correction on open drafts', () => {
       const customer = await mintCustomer();
       const projectId = await mintProject(customer.id);
       return withHolder(
+        pool,
         async (holder) => {
           await holder.query('UPDATE customers SET name = $1 WHERE id = $2', [
             NEW.name,
@@ -454,6 +419,7 @@ describe('customer correction on open drafts', () => {
       const { customer, draft } = await mintDraft();
       const override = { ...OLD, name: 'Abweichend AG' };
       const res = await withHolder(
+        pool,
         async (holder) => {
           await holder.query('UPDATE invoices SET recipient = $1 WHERE id = $2', [
             JSON.stringify(override),
@@ -474,6 +440,7 @@ describe('customer correction on open drafts', () => {
       const { customer, draft } = await mintDraft();
       sseChunks.length = 0;
       const res = await withHolder(
+        pool,
         async (holder) => {
           await holder.query('DELETE FROM invoices WHERE id = $1', [draft.id]);
         },
@@ -488,12 +455,13 @@ describe('customer correction on open drafts', () => {
     it('a draft issued first keeps the recipient it was issued with', async () => {
       const { customer, draft } = await mintDraft();
       const [issued, corrected] = await withHolder(
+        pool,
         async (holder) => {
           await holder.query('SELECT 1 FROM invoices WHERE id = $1 FOR UPDATE', [draft.id]);
         },
         async () => {
           const issuing = issue(draft.id, draft.version);
-          await waitForBlocked(1);
+          await waitForBlocked(pool, 1);
           return Promise.all([issuing, correct(customer)]);
         },
         { blocked: 2 },
@@ -533,12 +501,13 @@ describe('customer correction on open drafts', () => {
     expect((await authDelete(ownerToken, `/api/projects/${projectId}`)).statusCode).toBe(200);
 
     const [edited, deleted] = await withHolder(
+      pool,
       async (holder) => {
         await holder.query('SELECT 1 FROM customers WHERE id = $1 FOR UPDATE', [customer.id]);
       },
       async () => {
         const editing = correct(customer);
-        await waitForBlocked(1);
+        await waitForBlocked(pool, 1);
         return Promise.all([editing, authDelete(ownerToken, `/api/customers/${customer.id}`)]);
       },
       { blocked: 2 },

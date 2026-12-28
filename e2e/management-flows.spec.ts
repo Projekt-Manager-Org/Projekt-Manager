@@ -512,4 +512,50 @@ test.describe('Management flows', () => {
       }
     });
   });
+
+  // ---------------------------------------------------------------
+  // The defect of #1510: correcting the customer of one project used to
+  // change the customer, and with it every project of theirs.
+  // ---------------------------------------------------------------
+  test('#1510: a project created for the wrong customer gets the right one, and nothing else changes', async ({
+    page,
+  }) => {
+    const wrong = await apiPost<ApiCustomer>(page, '/api/customers', { name: 'E2E Hubert GmbH' });
+    const right = await apiPost<ApiCustomer>(page, '/api/customers', { name: 'E2E Huber GmbH' });
+    const other = await apiPost<ApiProject>(page, '/api/projects', {
+      number: 'E2E-1510-B',
+      title: 'Treppenhaus',
+      customerId: wrong.id,
+    });
+    const untouched = () =>
+      Promise.all(
+        [`customers/${wrong.id}`, `customers/${right.id}`, `projects/${other.id}`].map((path) =>
+          apiGet(page, `/api/${path}`),
+        ),
+      );
+    const before = await untouched();
+
+    await page.getByTestId('view-toggle-projekte').click();
+    await page.getByTestId('project-create-button').click();
+    await page.getByTestId('project-number-input').fill('E2E-1510-A');
+    await page.getByTestId('project-title-input').fill('Fassade 1510');
+    const field = page.getByTestId('project-customer-select').getByRole('combobox');
+    await field.fill('e2e hube');
+    await page.getByRole('option', { name: wrong.name }).click();
+    await page.getByTestId('project-submit').click();
+    await page.getByTestId('project-table').getByText('Fassade 1510').click();
+
+    const customer = page.getByTestId('project-detail-customer');
+    await customer.getByRole('button', { name: wrong.name }).click();
+    await field.fill('e2e huber');
+    await field.press('ArrowDown');
+    await field.press('Enter');
+    await expect(field).toHaveValue(right.name);
+    await page.getByTestId('project-customer-save').click();
+
+    await expect(customer.getByRole('button', { name: right.name })).toBeVisible();
+    await page.reload();
+    await expect(customer.getByRole('button', { name: right.name })).toBeVisible();
+    expect(await untouched()).toEqual(before);
+  });
 });

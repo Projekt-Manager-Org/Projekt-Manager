@@ -1,5 +1,6 @@
 .button {
   width: fit-content;
+  max-width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--color-border);
   border-radius: 4px;
@@ -7,6 +8,8 @@
   font-size: 0.85rem;
   background: var(--color-surface-raised);
   color: var(--color-text-strong);
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 

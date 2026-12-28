@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import type { ApiResult } from '@/api/client';
 import type { Customer } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
@@ -172,12 +173,12 @@ const rows = () =>
     );
 
 async function openCreate(): Promise<void> {
-  render(<CustomerManagement />);
+  render(<CustomerManagement />, { wrapper: MemoryRouter });
   await userEvent.click(screen.getByTestId('customer-create-button'));
 }
 
 async function openEdit(name: string): Promise<void> {
-  render(<CustomerManagement />);
+  render(<CustomerManagement />, { wrapper: MemoryRouter });
   await userEvent.click(await screen.findByText(name));
 }
 
@@ -284,14 +285,14 @@ describe('AC-539: the list after a create', () => {
   const names = () => rows().map(([name]) => name);
 
   it('shows the new customer', async () => {
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await createNeu();
 
     expect(names()).toEqual(['Ada', 'Berta', 'Neu']);
   });
 
   it('keeps to the active search', async () => {
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await userEvent.type(screen.getByTestId('customer-search'), 'Ada');
     await waitFor(() => expect(names()).toEqual(['Ada']));
     await createNeu();
@@ -464,7 +465,7 @@ describe('AC-865: CustomerManagement — a second customer of the same name', ()
         : emptyList();
     });
     customerCreateMock.mockResolvedValue(ok({ id: 'srv-1', name } as Customer));
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByTestId('customer-create-button'));
     fireEvent.change(screen.getByTestId('customer-name-input'), { target: { value: name } });
     fireEvent.submit(screen.getByTestId('customer-submit').closest('form')!);
@@ -494,7 +495,7 @@ describe('AC-865: CustomerManagement — a second customer of the same name', ()
       customerListMock.mockResolvedValue(ok({ customers: [args[0] as Customer], total: 1 }));
       return networkError();
     });
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByTestId('customer-create-button'));
     await userEvent.type(screen.getByTestId('customer-name-input'), STORED);
     await userEvent.click(screen.getByTestId('customer-submit'));
@@ -526,7 +527,7 @@ describe('AC-865: CustomerManagement — a second customer of the same name', ()
   });
 
   it('creates nothing and shows the error when the stored names cannot be read', async () => {
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByTestId('customer-create-button'));
     customerListMock.mockResolvedValue(networkError());
     fireEvent.change(screen.getByTestId('customer-name-input'), { target: { value: STORED } });
@@ -542,7 +543,7 @@ describe('CustomerManagement — open name matches', () => {
     customerListMock.mockResolvedValue(
       ok({ customers: [{ id: 'c-1', name: 'Ada Lovelace' } as Customer], total: 1 }),
     );
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByTestId('customer-create-button'));
     await userEvent.type(screen.getByTestId('customer-name-input'), 'Ada');
     await screen.findByTestId('customer-match-dropdown');
@@ -562,7 +563,7 @@ describe('AC-757: CustomerManagement — a dialog is locked while its save is in
       ok({ customers: [{ id: 'c-1', name: 'Adalbert' } as Customer], total: 1 }),
     );
 
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByTestId('customer-create-button'));
     // Enter submits with the match list open; picking a match would close the form.
     await userEvent.type(screen.getByTestId('customer-name-input'), 'Ada');
@@ -582,7 +583,7 @@ describe('AC-757: CustomerManagement — a dialog is locked while its save is in
     vi.mocked(customerApi.update).mockReturnValue(update.promise);
     customerListMock.mockResolvedValue(ok({ customers: [stored], total: 1 }));
 
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await userEvent.click(await screen.findByText('Ada'));
     await userEvent.click(screen.getByTestId('customer-save'));
     await waitFor(() => expect(customerApi.update).toHaveBeenCalledTimes(1));
@@ -595,7 +596,7 @@ describe('AC-757: CustomerManagement — a dialog is locked while its save is in
 
 describe('the customer list', () => {
   it('AC-524: shows only the customers the search text matches', async () => {
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await screen.findByText('Ada');
 
     // A trailing space is no part of the search.
@@ -605,7 +606,7 @@ describe('the customer list', () => {
   });
 
   it('AC-524: a late answer for an earlier text does not replace the list', async () => {
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await screen.findByText('Ada');
     const late = deferred<CustomerListResult>();
     customerListMock.mockImplementationOnce(() => late.promise);
@@ -628,7 +629,7 @@ describe('the customer list', () => {
     [STRINGS.ui.city, 'city', 'name'],
   ] as const)('AC-869: a click on %s sorts by that column', async (header, sortBy, before) => {
     useCustomerStore.setState({ sortBy: before });
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     await screen.findByText('Ada');
     customerListMock.mockResolvedValue(ok({ customers: [BERTA, ADA], total: 2 }));
 
@@ -648,7 +649,7 @@ describe('the customer list', () => {
 
   it('AC-872: a failed load shows the error, not an empty list', async () => {
     customerListMock.mockResolvedValue(failed('Laden fehlgeschlagen'));
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText('Laden fehlgeschlagen')).toBeInTheDocument();
     expect(screen.queryByText(STRINGS.ui.noResults)).not.toBeInTheDocument();
@@ -661,7 +662,7 @@ describe('deleting a customer', () => {
     customerGetMock.mockImplementation(async (id) =>
       ok({ ...stored.find((c) => c.id === id)!, archivedProjectCount }),
     );
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
     const row = (await screen.findByText('Berta')).closest('tr')!;
     await userEvent.click(within(row).getByRole('button', { name: STRINGS.ui.delete }));
     await waitFor(() => expect(useConfirmStore.getState().isOpen).toBe(true));
@@ -723,7 +724,7 @@ describe('AC-533: CustomerManagement — archived-project count fails to load', 
       sessionExpired: false,
     });
 
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
 
     await userEvent.click(await screen.findByRole('button', { name: STRINGS.ui.delete }));
 
@@ -893,7 +894,7 @@ describe('CustomerManagement — IDEMPOTENCY_CONFLICT (AC-762)', () => {
     });
     customerListMock.mockResolvedValue(ok({ customers: [], total: 0 }));
 
-    render(<CustomerManagement />);
+    render(<CustomerManagement />, { wrapper: MemoryRouter });
 
     await userEvent.click(screen.getByTestId('customer-create-button'));
     await userEvent.type(screen.getByTestId('customer-name-input'), 'Xyz');

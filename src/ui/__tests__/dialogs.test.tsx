@@ -24,6 +24,7 @@ import {
   ADDRESS,
   CUSTOMER,
   openAs,
+  OTHER_CUSTOMER,
   PROJECTS,
   reloadAsks,
   stubServer,
@@ -52,6 +53,12 @@ interface Dialog {
   neverAsks?: boolean;
 }
 
+const customerField = () =>
+  within(screen.getByTestId('project-customer-select')).getByRole('combobox');
+const pickCustomer = async (name: string) => {
+  await userEvent.click(customerField());
+  await userEvent.click(await screen.findByRole('option', { name: new RegExp(name) }));
+};
 const openUser = () => clickCell('Name aktiv');
 const typePasswords = async (...testIds: string[]) => {
   for (const testId of testIds) await type(testId, 'Lange Passphrase 1');
@@ -122,10 +129,7 @@ const DIALOGS: Dialog[] = [
     fill: async () => {
       await type('project-number-input', 'P-neu');
       await type('project-title-input', 'Neu');
-      await userEvent.click(screen.getByLabelText(`${STRINGS.ui.customer} *`));
-      await userEvent.click(
-        within(screen.getByTestId('project-customer-options')).getByText(CUSTOMER.name),
-      );
+      await pickCustomer(CUSTOMER.name);
     },
     submit: () => click('project-submit'),
   },
@@ -164,6 +168,15 @@ const DIALOGS: Dialog[] = [
     inside: 'notification-rule-event-select',
     fill: () => click('notification-rule-enabled-toggle'),
     submit: () => click('notification-rule-submit'),
+  },
+  {
+    dialog: 'customer change form',
+    role: 'office',
+    path: '/projects/geplant',
+    open: () => click('project-detail-customer-edit'),
+    inside: 'project-customer-save',
+    fill: () => pickCustomer(OTHER_CUSTOMER.name),
+    submit: () => click('project-customer-save'),
   },
   {
     dialog: 'site address form',
@@ -410,17 +423,20 @@ describe('AC-877: going back in the browser asks before it drops unsaved input',
 });
 
 describe('AC-877: every field counts, until it is put back to its original value', () => {
-  // Searches for a person to add; the added person counts.
+  // Searches for a person or customer to pick; what is picked counts, see below.
   const SEARCH = 'notification-rule-user-search';
+  const isSearch = (field: HTMLElement) =>
+    field.dataset.testid === SEARCH || field.role === 'combobox';
+  const ONLY_SEARCH = ['customer change form'];
 
-  it.each(ASKING)('$dialog', async (row) => {
+  it.each(ASKING.filter((row) => !ONLY_SEARCH.includes(row.dialog)))('$dialog', async (row) => {
     stubServer();
     const inside = await show(row);
     const fields = [
       ...(inside.closest('form') ?? boxOf(inside)).querySelectorAll<HTMLInputElement>(
         'input:enabled:not([readonly]), select, textarea',
       ),
-    ].filter((field) => field.dataset.testid !== SEARCH);
+    ].filter((field) => !isSearch(field));
     expect(fields).not.toEqual([]);
 
     for (const field of fields) {
@@ -450,12 +466,24 @@ describe('AC-877: every field counts, until it is put back to its original value
     stubServer();
     await show(DIALOGS.find((row) => row.dialog === 'project create form')!);
 
-    await userEvent.click(screen.getByLabelText(`${STRINGS.ui.customer} *`));
-    await userEvent.click(
-      within(screen.getByTestId('project-customer-options')).getByText(CUSTOMER.name),
-    );
-
+    await userEvent.type(customerField(), 'getippt');
+    expect(reloadAsks()).toBe(false);
+    await userEvent.tab();
+    await pickCustomer(CUSTOMER.name);
     expect(reloadAsks()).toBe(true);
+  });
+
+  it('customer change form, customer', async () => {
+    stubServer();
+    await show(DIALOGS.find((row) => row.dialog === 'customer change form')!);
+
+    await userEvent.type(customerField(), 'getippt');
+    expect(reloadAsks()).toBe(false);
+    await userEvent.tab();
+    await pickCustomer(OTHER_CUSTOMER.name);
+    expect(reloadAsks()).toBe(true);
+    await pickCustomer(CUSTOMER.name);
+    expect(reloadAsks()).toBe(false);
   });
 
   it('project create form, site address', async () => {

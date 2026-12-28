@@ -151,7 +151,9 @@ async function openFilledCreateForm(): Promise<void> {
   await userEvent.click(screen.getByTestId('project-create-button'));
   await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
   await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
-  await userEvent.click(within(screen.getByTestId('project-customer-select')).getByRole('textbox'));
+  await userEvent.click(
+    within(screen.getByTestId('project-customer-select')).getByRole('combobox'),
+  );
   await userEvent.click(await screen.findByText('Kunde Eins'));
 }
 
@@ -226,7 +228,7 @@ describe('ProjectManagement — customer field of the create form', () => {
     await openFilledCreateForm();
 
     await userEvent.type(
-      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
+      within(screen.getByTestId('project-customer-select')).getByRole('combobox'),
       '{Enter}',
     );
 
@@ -242,7 +244,7 @@ it('AC-870: the create form offers every customer, one created since it was last
   const openForm = async () => {
     await userEvent.click(screen.getByTestId('project-create-button'));
     await userEvent.click(
-      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
+      within(screen.getByTestId('project-customer-select')).getByRole('combobox'),
     );
   };
   stored('Alte Firma');
@@ -262,7 +264,7 @@ describe('ProjectManagement — open customer list of the create form', () => {
   it('Escape closes the list and keeps the form with its input (AC-856, #1457)', async () => {
     await openFilledCreateForm();
     await userEvent.click(
-      within(screen.getByTestId('project-customer-select')).getByRole('textbox'),
+      within(screen.getByTestId('project-customer-select')).getByRole('combobox'),
     );
     expect(screen.getByTestId('project-customer-options')).toBeInTheDocument();
 

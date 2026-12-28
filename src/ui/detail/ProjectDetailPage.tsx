@@ -11,9 +11,11 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { STRINGS } from '@/config/strings';
 import { STATE_CONFIG_MAP } from '@/config/stateConfig';
+import { pathFromView, routeByView } from '@/config/routes';
+import { useAuthStore } from '@/state/authStore';
 import { useProjectStore, type FetchProjectOutcome } from '@/state/projectStore';
 import { useAttachmentStore } from '@/state/attachmentStore';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
@@ -27,7 +29,6 @@ import { buildProjectBundleFilename } from '@/domain/filename';
 import { ActivityFeed } from '@/ui/audit/ActivityFeed';
 import { FieldSaveState } from '@/ui/common/FieldSaveState';
 import { NotPermittedView } from '@/ui/common/NotPermittedView';
-import { CustomerEditForm } from '@/ui/management/CustomerEditForm';
 import { decimalInputValue, parseDecimalInput } from '@/ui/utils/decimalInput';
 import { PhotoGallery } from './PhotoGallery';
 import { BinaryList } from './BinaryList';
@@ -35,6 +36,8 @@ import { Papierkorb } from './Papierkorb';
 import { AssignedWorkerEditor } from './AssignedWorkerEditor';
 import { UploadCta } from './UploadCta';
 import { SiteAddressLine } from './SiteAddressLine';
+import { DetailFieldButton } from './DetailFieldButton';
+import { ProjectCustomerEditModal } from './ProjectCustomerEditModal';
 import { SiteAddressEditModal } from './SiteAddressEditModal';
 import { ProjectDatesButton } from './ProjectDatesButton';
 import { ProjectDatesEditModal } from './ProjectDatesEditModal';
@@ -97,7 +100,8 @@ function ProjectPage({ projectId }: { projectId: string }) {
   const canUpdateDates = usePermission('project:dates');
   const canDelete = usePermission('project:delete');
   const canPurge = usePermission('project:purge');
-  const canEditCustomer = usePermission('customer:write');
+  const authUser = useAuthStore((s) => s.authUser);
+  const canOpenCustomers = authUser !== null && routeByView('kunden').canAccess(authUser);
 
   const fetchProject = useProjectStore((s) => s.fetchProject);
   const updateProject = useProjectStore((s) => s.updateProject);
@@ -120,10 +124,8 @@ function ProjectPage({ projectId }: { projectId: string }) {
   // — same level of persistence as the gallery / list scroll position.
   const [attachmentTab, setAttachmentTab] = useState<'attachments' | 'papierkorb'>('attachments');
 
-  // Modal-open flags for the Kunde and Baustelle cards and the Termine
-  // button. The modals own their form state and submit lifecycle (see
-  // CustomerEditForm, SiteAddressEditModal, ProjectDatesEditModal); the
-  // page just holds the open/closed bit.
+  // The dialogs of Kunde, Baustelle and Termine own their form state and
+  // submit lifecycle; the page just holds the open/closed bit.
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [siteAddressModalOpen, setSiteAddressModalOpen] = useState(false);
   const [datesModalOpen, setDatesModalOpen] = useState(false);
@@ -209,27 +211,6 @@ function ProjectPage({ projectId }: { projectId: string }) {
 
   const config = STATE_CONFIG_MAP[project.status];
   const customer = project.customer;
-
-  // A click anywhere on a clickable detail card opens the corresponding
-  // modal — EXCEPT when the click lands on an inner anchor (tel: /
-  // mailto: / map link). Those anchors should follow their native
-  // behaviour; the modal-open click is delegated rather than wired onto
-  // each child to avoid nested-interactive markup.
-  const cardClickShouldOpen = (e: React.MouseEvent | React.KeyboardEvent): boolean => {
-    const target = e.target as HTMLElement | null;
-    if (!target) return true;
-    return target.closest('a') === null;
-  };
-
-  const cardKeyToggle = (onOpen: () => void) => (e: React.KeyboardEvent) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    if (!cardClickShouldOpen(e)) return;
-    e.preventDefault();
-    onOpen();
-  };
-
-  const customerCardClickable = canEditCustomer && customer !== null && !isArchived;
-  const siteAddressCardClickable = canUpdate && !isArchived;
 
   // Archive, purge and restore run through the project list's store, which
   // keeps a failure in its own `error`. This page shows it in the banner
@@ -453,28 +434,18 @@ function ProjectPage({ projectId }: { projectId: string }) {
         className={styles.coreSection}
       >
         <div className={styles.coreGrid}>
-          {/* KUNDE card — name + phone + email (matching the panel).
-              Clickable when the user has customer:write and the project
-              is not archived; opens the same CustomerEditForm modal the
-              Kunden tab uses. Inner tel:/mailto: anchors are delegated
-              past the card-open handler so a tap still places a call. */}
-          <div
-            className={customerCardClickable ? styles.coreFieldClickable : styles.coreField}
-            data-testid="project-detail-customer"
-            {...(customerCardClickable
-              ? {
-                  role: 'button',
-                  tabIndex: 0,
-                  'aria-label': `${STRINGS.ui.customer} ${STRINGS.ui.edit}`,
-                  onClick: (e: React.MouseEvent) => {
-                    if (cardClickShouldOpen(e)) setCustomerModalOpen(true);
-                  },
-                  onKeyDown: cardKeyToggle(() => setCustomerModalOpen(true)),
-                }
-              : {})}
-          >
+          <div className={styles.coreField} data-testid="project-detail-customer">
             <span className={styles.coreLabel}>{STRINGS.ui.customer}</span>
-            <span className={styles.coreValue}>{customer?.name ?? '—'}</span>
+            {canUpdate && !isArchived ? (
+              <DetailFieldButton
+                onClick={() => setCustomerModalOpen(true)}
+                testId="project-detail-customer-edit"
+              >
+                {customer?.name ?? '—'}
+              </DetailFieldButton>
+            ) : (
+              <span className={styles.coreValue}>{customer?.name ?? '—'}</span>
+            )}
             {customer?.phone && (
               <a
                 className={styles.coreContactLink}
@@ -493,29 +464,20 @@ function ProjectPage({ projectId }: { projectId: string }) {
                 {customer.email}
               </a>
             )}
+            {canOpenCustomers && (
+              <Link
+                className={styles.coreContactLink}
+                to={`${pathFromView('kunden')}?editCustomer=${project.customerId}`}
+              >
+                {STRINGS.projects.openCustomer}
+              </Link>
+            )}
           </div>
-          {/* Baustelle (work-site address) — read-only line via
-              SiteAddressLine (shared with the panel; AC-489, AC-283).
-              Wrapped in a clickable surface when the user can edit so
-              the whole row taps through to SiteAddressEditModal. The
-              inner map anchor is delegated past the card-open handler. */}
-          {siteAddressCardClickable ? (
-            <div
-              className={styles.coreCardWrapClickable}
-              role="button"
-              tabIndex={0}
-              aria-label={`${STRINGS.projects.siteAddressLabel} ${STRINGS.ui.edit}`}
-              data-testid="project-detail-site-address-edit"
-              onClick={(e) => {
-                if (cardClickShouldOpen(e)) setSiteAddressModalOpen(true);
-              }}
-              onKeyDown={cardKeyToggle(() => setSiteAddressModalOpen(true))}
-            >
-              <SiteAddressLine project={project} variant="page" />
-            </div>
-          ) : (
-            <SiteAddressLine project={project} variant="page" />
-          )}
+          <SiteAddressLine
+            project={project}
+            variant="page"
+            onEdit={canUpdate && !isArchived ? () => setSiteAddressModalOpen(true) : undefined}
+          />
           <div className={styles.coreField}>
             <span className={styles.coreLabel}>{STRINGS.ui.dates}</span>
             {canUpdateDates && !isArchived ? (
@@ -555,20 +517,8 @@ function ProjectPage({ projectId }: { projectId: string }) {
         </div>
       </section>
 
-      {customerModalOpen && customer && (
-        <CustomerEditForm
-          customer={customer}
-          onClose={() => setCustomerModalOpen(false)}
-          // Refresh the project so the embedded customer snapshot —
-          // which is what the page renders — picks up the new values,
-          // after a save and after a stale write alike.
-          onSaved={() => {
-            void fetchProject(project.id);
-          }}
-          onConflict={() => {
-            void fetchProject(project.id);
-          }}
-        />
+      {customerModalOpen && (
+        <ProjectCustomerEditModal project={project} onClose={() => setCustomerModalOpen(false)} />
       )}
 
       {siteAddressModalOpen && (
