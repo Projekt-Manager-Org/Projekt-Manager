@@ -33,6 +33,7 @@ vi.mock('@/api/client', async (importActual) => {
       list: (...args: unknown[]) =>
         projectListMock(...(args as Parameters<typeof projectListMock>)),
       get: (...args: unknown[]) => projectGetMock(...(args as Parameters<typeof projectGetMock>)),
+      nextNumber: async () => ({ ok: true, data: { number: '2026-900' } }),
       create: (...args: unknown[]) =>
         projectCreateMock(...(args as Parameters<typeof projectCreateMock>)),
       update: (...args: unknown[]) =>
@@ -190,7 +191,7 @@ async function openCreateForm() {
     </MemoryRouter>,
   );
   await userEvent.click(screen.getByTestId('project-create-button'));
-  await userEvent.type(screen.getByTestId('project-number-input'), '2026-900');
+  await waitFor(() => expect(screen.getByTestId('project-number-input')).toHaveValue('2026-900'));
   await userEvent.type(screen.getByTestId('project-title-input'), 'Dachsanierung');
   const customerSelect = within(screen.getByTestId('project-customer-select'));
   await userEvent.click(customerSelect.getByRole('combobox'));

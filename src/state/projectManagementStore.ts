@@ -11,6 +11,7 @@ import {
   projectApi,
   customerApi,
   workerApi,
+  type ApiError,
   type ProjectSortKey,
   type SortDir,
 } from '@/api/client';
@@ -31,9 +32,15 @@ let projectFetchSeq = 0;
 
 /**
  * Result of `createProject`. Mirrors `CreateCustomerOutcome` — see that
- * type's comment for the meaning of `'conflict'`.
+ * type's comment for the meaning of `'conflict'`. `'number_taken'`: another
+ * project already has the number (AC-476).
  */
-export type CreateProjectOutcome = { status: 'ok' } | { status: 'error' } | { status: 'conflict' };
+export type CreateProjectOutcome = {
+  status: 'ok' | 'error' | 'conflict' | 'number_taken';
+};
+
+/** A project create is refused as a plain conflict only for its number (AC-476). */
+export const isNumberTaken = (error: ApiError) => error.code === 'CONFLICT';
 
 interface ProjectManagementState {
   projects: Project[];
@@ -88,6 +95,9 @@ interface ProjectManagementState {
   /** Projects matching `search`, archived ones included; `null` when the
    * lookup failed, so a caller never mistakes a failure for no match. */
   searchProjects: (search: string) => Promise<Project[] | null>;
+  /** The next project number (data-model.md §5.1); `null` when there is none
+   * or the lookup failed: the user then types one. */
+  fetchNextNumber: () => Promise<string | null>;
   fetchCustomers: () => Promise<void>;
   fetchWorkers: () => Promise<void>;
   setShowArchived: (v: boolean) => void;
@@ -234,6 +244,15 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
     return result.data.data;
   },
 
+  fetchNextNumber: async () => {
+    const result = await projectApi.nextNumber();
+    if (!result.ok) {
+      if (result.sessionExpired) handleSessionExpired();
+      return null;
+    }
+    return result.data.number;
+  },
+
   createProject: async (data) => {
     set({ error: null });
     const result = await projectApi.create(data);
@@ -251,7 +270,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
         return { status: 'conflict' };
       }
       set({ error: result.error.message });
-      return { status: 'error' };
+      return { status: isNumberTaken(result.error) ? 'number_taken' : 'error' };
     }
 
     // Refetch management list and also refresh the kanban store

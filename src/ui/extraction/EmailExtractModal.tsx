@@ -15,12 +15,12 @@ import {
 } from '@/state/extractionActions';
 import { useCustomerStore } from '@/state/customerStore';
 import { confirmNewCustomerName } from '@/state/duplicateCustomer';
-import { useProjectManagementStore } from '@/state/projectManagementStore';
+import { isNumberTaken, useProjectManagementStore } from '@/state/projectManagementStore';
 import { useProjectStore } from '@/state/projectStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
-import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
+import { useProjectNumber } from '@/hooks/useProjectNumber';
 import { STRINGS } from '@/config/strings';
 import type { ExtractedAddress } from '@/state/extractionActions';
 import type { Address, Customer } from '@/domain/types';
@@ -62,12 +62,8 @@ export function EmailExtractModal({ onClose }: Props) {
 
   // Project fields
   const [projectTitle, setProjectTitle] = useState('');
-  const [projectNumber, setProjectNumber] = useState('');
-  // Generated once, so the number shown while the field is empty is the
-  // number saved.
-  const [generatedNumber] = useState(generateProjectNumber);
-  const numberToSave = projectNumber.trim() || generatedNumber;
-  const numberPreflight = useProjectNumberPreflight();
+  const numberField = useProjectNumber(extracted);
+  const projectNumber = numberField.number.trim();
   // Extracted Baustelle (work-site address) seed for the SiteAddressGroup
   // below. Set once when extraction completes; the group owns its own
   // editable draft from that point on. Null seeds the group with toggle ON
@@ -165,7 +161,6 @@ export function EmailExtractModal({ onClose }: Props) {
     setProjectTitle(project.title ?? '');
     setExtractedSiteAddress(project.siteAddress);
     setExtracted(true);
-    void numberPreflight.check(numberToSave);
   };
 
   // Customer address fed to SiteAddressGroup as the disabled-toggle-ON
@@ -202,6 +197,11 @@ export function EmailExtractModal({ onClose }: Props) {
       selectedCustomerId !== null && selectedCustomerId !== customerCreateIdRef.current;
     if (!projectTitle.trim() && (existingSelected || siteResult.value)) {
       setError(STRINGS.projects.titleRequired);
+      return;
+    }
+    // AC-866: checked before the customer is stored.
+    if (projectTitle.trim() && !projectNumber) {
+      setError(STRINGS.projects.numberRequired);
       return;
     }
 
@@ -253,7 +253,7 @@ export function EmailExtractModal({ onClose }: Props) {
       if (projectTitle.trim()) {
         const projResult = await createProjectFromExtraction({
           id: projectCreateIdRef.current,
-          number: numberToSave,
+          number: projectNumber,
           title: projectTitle.trim(),
           customerId: custId,
           siteAddress: siteResult.value,
@@ -261,6 +261,7 @@ export function EmailExtractModal({ onClose }: Props) {
 
         if (!projResult.ok) {
           setError(projResult.error.message);
+          if (isNumberTaken(projResult.error)) await numberField.replaceTaken();
           // Customer was already created — that's fine, it's a real customer
           return;
         }
@@ -486,17 +487,12 @@ export function EmailExtractModal({ onClose }: Props) {
                 <input
                   id={`${fieldId}-number`}
                   className={styles.formInput}
-                  value={projectNumber}
-                  onChange={(e) => {
-                    setProjectNumber(e.target.value);
-                    // The verdict re-runs on the next blur.
-                    numberPreflight.reset();
-                  }}
-                  onBlur={() => void numberPreflight.check(numberToSave)}
-                  placeholder={generatedNumber}
+                  value={numberField.number}
+                  onChange={(e) => numberField.type(e.target.value)}
+                  onBlur={numberField.check}
                   data-testid="extract-project-number"
                 />
-                <ProjectNumberVerdict status={numberPreflight.status} number={numberToSave} />
+                <ProjectNumberVerdict status={numberField.status} number={projectNumber} />
               </div>
 
               <div className={styles.formGroup}>
@@ -548,10 +544,4 @@ export function EmailExtractModal({ onClose }: Props) {
       </form>
     </div>
   );
-}
-
-function generateProjectNumber(): string {
-  const year = new Date().getFullYear();
-  const rand = String(Math.floor(Math.random() * 900) + 100);
-  return `${year}-${rand}`;
 }

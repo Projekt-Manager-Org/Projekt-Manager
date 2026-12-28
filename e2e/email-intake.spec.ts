@@ -12,6 +12,9 @@ import { STORAGE_STATES } from './storage-states';
 
 test.use({ storageState: STORAGE_STATES.owner });
 
+/** The form of the number filled in (data-model.md §5.1). */
+const NEXT_NUMBER = /^\d{4}-\d{3,}$/;
+
 test('AC-815: the review form checks the number it would save', async ({ page }) => {
   // The entry shows only while extraction is configured; e2e has no key.
   await page.route('**/api/extract/status', (route) =>
@@ -43,19 +46,11 @@ test('AC-815: the review form checks the number it would save', async ({ page })
   const verdict = page
     .getByTestId('project-number-available')
     .or(page.getByTestId('project-number-taken'));
-  await test.step('AC-815 leaving the empty field checks the generated number it would save', async () => {
-    const generated = await numberInput.getAttribute('placeholder');
-    expect(generated, 'the empty field shows the generated number').toBeTruthy();
-    // Opening the form checks once; wait for it, so only the blur below
-    // can send the request awaited next.
-    await expect(verdict).toBeVisible();
-    const blurCheck = page.waitForRequest((req) => {
-      const url = new URL(req.url());
-      return url.pathname === '/api/projects' && url.searchParams.get('search') === generated;
-    });
+  await test.step('AC-815 leaving the field checks the number filled in', async () => {
+    await expect(numberInput).toHaveValue(NEXT_NUMBER);
     await numberInput.focus();
     await page.getByTestId('extract-project-title').focus();
-    await blurCheck;
+    // Either one: the test below may save this number meanwhile.
     await expect(verdict).toBeVisible();
   });
 
@@ -102,6 +97,9 @@ test('AC-735: the customer and project found in an email are stored', async ({ p
   await page.getByTestId('extract-button').click();
   await page.getByTestId('extract-email-input').fill(text);
   await page.getByTestId('extract-submit').click();
+  const numberInput = page.getByTestId('extract-project-number');
+  await expect(numberInput).toHaveValue(NEXT_NUMBER);
+  const number = await numberInput.inputValue();
   await page.getByTestId('extract-save').click();
   await expect(page.getByTestId('extract-save')).toHaveCount(0);
 
@@ -110,7 +108,9 @@ test('AC-735: the customer and project found in an email are stored', async ({ p
     expect.objectContaining({ name, phone, email, address: { street, zip, city } }),
   ]);
   const { data } = await (await page.request.get(`/api/projects?search=${stamp}`)).json();
-  expect(data).toEqual([expect.objectContaining({ ...project, customerId: customers[0].id })]);
+  expect(data).toEqual([
+    expect.objectContaining({ ...project, number, customerId: customers[0].id }),
+  ]);
 
   // Later specs see the board they expect.
   expect((await page.request.delete(`/api/projects/${data[0].id}`)).ok()).toBe(true);

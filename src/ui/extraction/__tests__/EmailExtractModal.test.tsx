@@ -19,6 +19,7 @@ type ListResult = ApiResult<{ customers: Customer[]; total: number }>;
 const extractMock = vi.fn<(text: string) => Promise<ApiResult<ExtractionResult>>>();
 const customerListMock = vi.fn<(params?: { search?: string }) => Promise<ListResult>>();
 const customerCreateMock = vi.fn<(body: Partial<Customer>) => Promise<ApiResult<Customer>>>();
+const nextNumberMock = vi.fn<() => Promise<ApiResult<{ number: string | null }>>>();
 const projectCreateMock = vi.fn<(body: Partial<Project>) => Promise<ApiResult<Project>>>();
 
 vi.mock('@/api/client', () => ({
@@ -29,6 +30,7 @@ vi.mock('@/api/client', () => ({
   },
   projectApi: {
     list: async () => ok({ data: projects, total: projects.length }),
+    nextNumber: () => nextNumberMock(),
     create: (body: Partial<Project>) => projectCreateMock(body),
   },
   authApi: { me: vi.fn(), login: vi.fn(), logout: vi.fn() },
@@ -68,6 +70,7 @@ const FOUND = {
     siteAddress: { street: 'Goethestr. 18', zip: '51103', city: 'Köln' },
   },
 };
+const NEXT_NUMBER = '2026-020';
 const NOTHING: ExtractionResult = {
   customer: { name: null, phone: null, email: null, street: null, zip: null, city: null },
   project: { title: null, siteAddress: null },
@@ -95,6 +98,7 @@ beforeEach(() => {
     customers = [...customers, body as Customer];
     return ok(body as Customer);
   });
+  nextNumberMock.mockReset().mockResolvedValue(ok({ number: NEXT_NUMBER }));
   projectCreateMock.mockReset().mockImplementation(async (body) => {
     projects = [...projects, body as Project];
     return ok(body as Project);
@@ -139,6 +143,7 @@ async function review(result: ExtractionResult) {
   extractMock.mockResolvedValue(ok(result));
   const onClose = await startExtraction();
   await screen.findByTestId('extract-save');
+  await waitFor(() => expect(field.number()).toHaveValue(NEXT_NUMBER));
   return onClose;
 }
 const save = () => userEvent.click(screen.getByTestId('extract-save'));
@@ -151,12 +156,12 @@ async function pick(name: string): Promise<void> {
 }
 
 describe('AC-732: the review form', () => {
+  /** Every field but the number, which is not found but filled in (AC-894). */
   const shows = () =>
     Object.fromEntries(
-      (Object.keys(field) as Field[]).map((name) => [
-        name,
-        (field[name]() as HTMLInputElement).value,
-      ]),
+      (Object.keys(field) as Field[])
+        .filter((name) => name !== 'number')
+        .map((name) => [name, (field[name]() as HTMLInputElement).value]),
     );
 
   it('shows everything the extraction found in the pasted text', async () => {
@@ -167,7 +172,6 @@ describe('AC-732: the review form', () => {
     expect(shows()).toEqual({
       ...FOUND.customer,
       search: FOUND.customer.name,
-      number: '',
       title,
       siteStreet: siteAddress.street,
       siteZip: siteAddress.zip,
@@ -260,7 +264,7 @@ describe('AC-735: saving', () => {
       {
         id: expect.any(String),
         customerId: customers[0]!.id,
-        number: entered.number ?? expect.stringMatching(/^\d{4}-\d{3}$/),
+        number: entered.number ?? NEXT_NUMBER,
         ...expected.project,
       },
     ]);
@@ -310,18 +314,6 @@ describe('AC-735: saving', () => {
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(projects).toEqual([expect.objectContaining({ customerId: customers[2]!.id })]);
     });
-  });
-
-  it('saves the generated number it shows while the field is left empty (#1017)', async () => {
-    await review(FOUND);
-    const shown = field.number().getAttribute('placeholder');
-    // Re-renders must not change the number shown.
-    await userEvent.type(field.title(), ' Nord');
-    expect(field.number()).toHaveAttribute('placeholder', shown);
-    await save();
-
-    await waitFor(() => expect(projects).toHaveLength(1));
-    expect(projects[0]!.number).toBe(shown);
   });
 
   it('AC-539, AC-833: the open lists show the new customer and project', async () => {
@@ -404,6 +396,16 @@ describe('an existing customer', () => {
     expect(await screen.findByText('Netzwerkfehler')).toBeInTheDocument();
     expect([customers, projects]).toEqual([[STORED], []]);
   });
+});
+
+it('AC-866: a title without a number is refused, naming the number, and nothing is stored', async () => {
+  const onClose = await review(FOUND);
+  await enter({ number: '' });
+  await save();
+
+  expect(await screen.findByText(STRINGS.projects.numberRequired)).toBeInTheDocument();
+  expect([customers, projects]).toEqual([[], []]);
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 describe('AC-866: without a title, saving stores nothing and names the title', () => {

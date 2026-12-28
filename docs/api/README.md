@@ -24,6 +24,7 @@ Both read the routes through `scripts/lib/route-introspection.ts`. An access gat
 | POST    | `/api/auth/change-password`                         | session | `auth:change-password` | 5 / 1 minute  |
 | GET     | `/api/projects`                                     | session | `project:read`         | none          |
 | POST    | `/api/projects`                                     | session | `project:create`       | none          |
+| GET     | `/api/projects/next-number`                         | session | `project:create`       | none          |
 | GET     | `/api/projects/:id`                                 | session | `project:read`         | none          |
 | POST    | `/api/projects/:id/transition/forward`              | session | `project:transition`   | none          |
 | POST    | `/api/projects/:id/transition/backward`             | session | `project:transition`   | none          |

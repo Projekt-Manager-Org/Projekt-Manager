@@ -44,6 +44,7 @@ vi.mock('@/api/client', () => ({
       projectCreateMock(...(args as Parameters<typeof projectCreateMock>)),
     delete: (...args: unknown[]) =>
       projectDeleteMock(...(args as Parameters<typeof projectDeleteMock>)),
+    nextNumber: async () => ok({ number: 'P-7' }),
     purge: (...args: unknown[]) =>
       projectPurgeMock(...(args as Parameters<typeof projectPurgeMock>)),
     update: vi.fn(),
@@ -149,7 +150,7 @@ async function openFilledCreateForm(): Promise<void> {
   );
   renderWithRouter(<ProjectManagement />);
   await userEvent.click(screen.getByTestId('project-create-button'));
-  await userEvent.type(screen.getByTestId('project-number-input'), 'P-7');
+  await waitFor(() => expect(screen.getByTestId('project-number-input')).toHaveValue('P-7'));
   await userEvent.type(screen.getByTestId('project-title-input'), 'Dach');
   await userEvent.click(
     within(screen.getByTestId('project-customer-select')).getByRole('combobox'),

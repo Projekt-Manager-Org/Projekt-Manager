@@ -293,6 +293,15 @@
         ]
       }
     },
+    "/api/projects/next-number": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/projects/{id}": {
       "get": {
         "parameters": [
