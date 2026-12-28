@@ -1,7 +1,7 @@
 # ADR-0005: Session management — HttpOnly cookies with SameSite=Strict
 
 - **Status:** Accepted
-- **Date:** 2026-04-05 (token storage 2026-12-24)
+- **Date:** 2026-04-05 (token storage 2026-12-24, lifetime 2026-12-28)
 - **Confidence:** High
 
 ## Context
@@ -20,9 +20,10 @@ Key forces:
 
 Session tokens live in an `HttpOnly; Secure; SameSite=Strict` cookie set by the server. The frontend never sees or manages the token.
 
-- **Login:** Server sets `Set-Cookie: session=<token>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=86400`. Response body has user info only.
+- **Login:** Server sets `Set-Cookie: session=<token>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=<seconds until the session ends>`. Response body has user info only.
 - **Requests:** Frontend uses `credentials: 'same-origin'`; browser attaches the cookie automatically.
 - **Logout:** Server clears the cookie and deletes the session row.
+- **Lifetime:** A session ends at a fixed hour of the night, whether or not it is used. A fixed duration ends in the middle of work: 24 hours after a morning sign-in is the next morning. Extending a used session would need an absolute limit too, which can fall into working hours as well.
 - **Storage:** The database holds only the token's SHA-256, so a leaked table, dump or backup opens no session. A fast, unsalted hash is enough: the token is 256 random bits, not a guessable password.
 - **CSRF protection:** `SameSite=Strict` blocks the cookie on any cross-origin request (including form submissions and top-level navigations). Combined with CORS `origin: false` and CSP `default-src 'self'` — three independent CSRF barriers.
 

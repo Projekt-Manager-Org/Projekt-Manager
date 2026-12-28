@@ -26,7 +26,7 @@ import {
   deleteSessionsByUserId,
   findSession,
 } from '../repositories/session.js';
-import { isSessionExpired } from '../../domain/session.js';
+import { isSessionExpired, sessionEndAfter } from '../../domain/session.js';
 import { deletePushSubscriptionsByUserId } from '../repositories/pushSubscription.js';
 import { hashPassword, verifyPassword } from '../password.js';
 import { checkPasswordPolicy } from '../config/password-policy.js';
@@ -63,7 +63,7 @@ export class AuthService {
     }
 
     // Create session
-    const expiresAt = new Date(Date.now() + AUTH_CONFIG.sessionDurationMs);
+    const expiresAt = sessionEndAfter(new Date(), AUTH_CONFIG.sessionEndHour);
     const token = await createSession(this.db, user.id, expiresAt);
 
     // Update last login
@@ -73,6 +73,7 @@ export class AuthService {
 
     return {
       token,
+      expiresAt,
       user: {
         id: user.id,
         username: user.username,

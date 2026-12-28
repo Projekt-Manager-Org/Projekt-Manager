@@ -10,7 +10,7 @@ import { STRINGS } from '@/config/strings';
 // than silently inheriting the host TZ.
 // `tz` computes the wall clock in the zone itself; the host's DST gaps
 // cannot shift it (#1188).
-const inBerlin = tz('Europe/Berlin');
+export const inBerlin = tz('Europe/Berlin');
 
 /**
  * Format a `Date` as YYYY-MM-DD using its LOCAL components.

@@ -9,7 +9,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/connection.js';
 import { createAuthMiddleware, requirePermission } from '../middleware/auth.js';
-import { AUTH_CONFIG, getRateLimit, getCookieSecure } from '../config/index.js';
+import { getRateLimit, getCookieSecure } from '../config/index.js';
 import { AuthService } from '../services/AuthService.js';
 import { BackupStatusService } from '../services/BackupStatusService.js';
 import { PUSH_ENDPOINT_MAX_LENGTH } from '../services/PushSubscriptionService.js';
@@ -55,7 +55,8 @@ export function authRoutes(db: Database) {
           secure: getCookieSecure(),
           sameSite: 'strict',
           path: '/',
-          maxAge: AUTH_CONFIG.cookieMaxAgeSec,
+          // Relative, unlike `expires`: a wrong device clock does not matter.
+          maxAge: Math.ceil((result.expiresAt.getTime() - Date.now()) / 1000),
         });
 
         // Mirror /api/auth/me: owner callers get `backupStatus` in the

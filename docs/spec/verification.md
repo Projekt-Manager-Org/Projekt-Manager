@@ -76,7 +76,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-572** `[crit]`: If a request carries an expired session token, the system refuses it as an authentication error.
 - **AC-28** `[crit]`: If a request carries a valid session token of a deactivated user, the system refuses it as an authentication error.
 - **AC-395** `[crit]`: While a session is valid, reloading the app keeps the user signed in.
-- **AC-39** `[crit]`: When a user signs in, the system issues a session that lasts the session duration **[C]** ([data-model.md §5.4](data-model.md#54-session)).
+- **AC-39** `[crit]`: When a user signs in, the system issues a session that lasts until the next nightly session end **[C]** ([data-model.md §5.4](data-model.md#54-session)).
 - **AC-396** `[crit]`: If a login attempt fails — unknown username, wrong password, or deactivated account — the system returns the same error.
 - **AC-566** `[crit]`: When a user submits valid credentials, the system signs them in and shows the landing view of their role ([ui/index.md §8.7.1](ui/index.md#871-views)).
 - **AC-547** `[crit]`: When a user submits their correct current password and a new one, the system stores the new password.

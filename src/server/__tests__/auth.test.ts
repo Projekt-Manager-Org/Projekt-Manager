@@ -105,9 +105,9 @@ describe('Authentication & Session Management', () => {
       expect(body.user).not.toHaveProperty('passwordHash');
     });
 
-    // The cookie and the stored session, each against the configured duration.
-    it('AC-39: the session lasts the configured duration', async () => {
-      const { AUTH_CONFIG } = await import('../config/index.js');
+    // The cookie and the stored session, each against the nightly end; which
+    // night, and the clock changes: `src/domain/__tests__/session.test.ts`.
+    it('AC-39: the session and its cookie last until 03:00 in Germany', async () => {
       const loginAt = Date.now();
       const res = await getApp().inject({
         method: 'POST',
@@ -122,7 +122,6 @@ describe('Authentication & Session Management', () => {
 
       const maxAgeMatch = /Max-Age=(\d+)/.exec(cookieStr!);
       expect(maxAgeMatch).not.toBeNull();
-      expect(Number(maxAgeMatch![1]) * 1000).toBe(AUTH_CONFIG.sessionDurationMs);
 
       // The server-side expiry is what ends the session (AC-572); the
       // cookie alone would let a hardcoded expiry slip through.
@@ -135,10 +134,14 @@ describe('Authentication & Session Management', () => {
            WHERE u.username = $1 ORDER BY s.expires_at DESC LIMIT 1`,
           [SEED_USERS.owner.username],
         );
-        const expiresAt = row.rows[0]!.expires_at.getTime();
-        expect(Math.abs(expiresAt - (loginAt + AUTH_CONFIG.sessionDurationMs))).toBeLessThan(
-          60_000,
-        );
+        const expiresAt = row.rows[0]!.expires_at;
+        const germanTime = new Intl.DateTimeFormat('de-DE', {
+          timeZone: 'Europe/Berlin',
+          timeStyle: 'medium',
+        });
+        expect(germanTime.format(expiresAt)).toBe('03:00:00');
+        const cookieEndsAt = loginAt + Number(maxAgeMatch![1]) * 1000;
+        expect(Math.abs(cookieEndsAt - expiresAt.getTime())).toBeLessThan(60_000);
       } finally {
         await client.end();
       }

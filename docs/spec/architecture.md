@@ -38,7 +38,7 @@ The `[C]` values. A deployment changes one through the env var or the place its 
 - German UI and error strings.
 - Date and locale display settings.
 - Password policy — [data-model.md §5.3](data-model.md#53-user-entity).
-- Session duration — [data-model.md §5.4](data-model.md#54-session).
+- Nightly session end — [data-model.md §5.4](data-model.md#54-session).
 - Role set and per-role permission matrix — [index.md §4.2](index.md#42-roles), [api.md §14.3](api.md#143-authorization-rules).
 - Restore confirmation phrase — typed to confirm an import that replaces business data; matched case-sensitively, ignoring surrounding whitespace ([AC-592](verification.md#1514-data-exchange)).
 - Backup and drill schedule — the times backups and drills start ([AC-616](verification.md#1522-backup-and-recovery)).
