@@ -207,7 +207,7 @@ Maps spec `[C]` markers (values that vary per deployment) to files. For how oper
 | German UI and error strings                                                         | `src/config/strings.ts`                |
 | Date and locale display settings                                                    | `src/config/localeConfig.ts`           |
 | Password policy (min length, max bytes, blocklist)                                  | `src/server/config/password-policy.ts` |
-| Session duration, rate limits                                                       | `src/server/config/index.ts`           |
+| Nightly session end, rate limits                                                    | `src/server/config/index.ts`           |
 | Role set and per-role permission matrix                                             | `src/config/permissions.ts`            |
 | Per-view nav + route-guard rules (URL ↔ view ↔ access rule)                         | `src/config/routes.ts`                 |
 | Backup-freshness thresholds (amber/red days for backup and drill)                   | `src/config/backupThresholds.ts`       |

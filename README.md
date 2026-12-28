@@ -69,7 +69,7 @@ _The above scary statement actually lays the groundwork for decisions and workfl
 - Business data is stored in encrypted form on the external object storage providers;
 - Everything that leaves the box is encrypted before it does (attachment ciphertext, backup dumps), as are the deployment secrets at rest on it. The live VPS itself is inside the trust circle: the Postgres data directory is plaintext, protected by VPN isolation rather than at-rest encryption — root on the box is a full compromise regardless ([ADR-0008](docs/adr/0008-vpn-first-network-access.md));
 - Deployment and server restart are operator-driven;
-- Authentication is username + password, bcrypt-hashed under a NIST SP 800-63B policy with a local common-password blocklist; sessions are server-side records in Postgres (24h, `HttpOnly; Secure; SameSite=Strict`). Login is rate-limited;
+- Authentication is username + password, bcrypt-hashed under a NIST SP 800-63B policy with a local common-password blocklist; sessions are server-side records in Postgres (end nightly at 03:00, `HttpOnly; Secure; SameSite=Strict`). Login is rate-limited;
 - Authorization is two-layered: route-level RBAC across four roles (owner, office, worker, bookkeeper) and resource-level scoping enforced as SQL predicates - for example workers see only their assigned projects;
 - Every domain-entity mutation goes through a single write path that records an audit log entry.
 
