@@ -83,7 +83,7 @@ export async function findSession(db: Database, token: string): Promise<SessionW
 /**
  * Delete a session by token (logout).
  */
-export async function deleteSession(db: Database, token: string): Promise<void> {
+export async function deleteSession(db: TransactionalDatabase, token: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.tokenHash, hashSessionToken(token)));
 }
 

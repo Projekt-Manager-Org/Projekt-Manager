@@ -18,6 +18,7 @@ export const STRINGS = {
     logout: 'Abmelden',
     logoutDuringUploadConfirm: 'Es laufen noch Uploads. Trotzdem abmelden?',
     staySignedIn: 'Angemeldet bleiben',
+    logoutFailed: 'Abmelden fehlgeschlagen – Sie sind noch angemeldet. Bitte erneut versuchen.',
     loginFailed: 'Anmeldung fehlgeschlagen.',
     unauthenticated: 'Nicht angemeldet.',
     sessionExpired: 'Sitzung abgelaufen.',

@@ -10,11 +10,7 @@ import { authApi, type AuthUser } from '@/api/client';
 import { STRINGS } from '@/config/strings';
 import { THEME_PREFERENCE_KEY, type ThemePreference } from '@/config/themeStorage';
 import { applyThemePreference } from '@/styles/themeRuntime';
-import {
-  dropSubscriptionNotRegisteredForUser,
-  getCurrentSubscription,
-  unsubscribeFromPush,
-} from '@/pwa/pushClient';
+import { dropSubscriptionNotRegisteredForUser, getCurrentSubscription } from '@/pwa/pushClient';
 import type { BackupStatus } from '@/domain/backupBadge';
 import { useAttachmentStore } from './attachmentStore';
 import { useCompanyProfileStore } from './companyProfileStore';
@@ -182,11 +178,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
-    // Unregister this device while the session still authorizes the
-    // server call (AC-655). Revoking the browser subscription alone stops
-    // the pushes, so a failure here never blocks signing out.
-    await unsubscribeFromPush().catch(() => undefined);
-    await authApi.logout();
+    useProjectStore.getState().clearMutationError();
+    // The server ends the session and this device's push registration
+    // together (AC-655).
+    const subscription = await getCurrentSubscription().catch(() => null);
+    const result = await authApi.logout(subscription?.endpoint);
+    // Only the server can remove the cookie, so the login screen must not
+    // show while the session may still be valid (AC-883).
+    if (!result.ok && !result.sessionExpired) {
+      // The session may have ended meanwhile; the next user must not see this.
+      if (get().authUser) {
+        useProjectStore.setState({ mutationError: STRINGS.auth.logoutFailed });
+      }
+      return;
+    }
+    await subscription?.unsubscribe().catch(() => undefined);
     set({
       authUser: null,
       authError: null,

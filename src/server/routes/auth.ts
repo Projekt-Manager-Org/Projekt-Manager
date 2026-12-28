@@ -78,12 +78,35 @@ export function authRoutes(db: Database) {
     // ---------------------------------------------------------------
     // POST /api/auth/logout
     // ---------------------------------------------------------------
-    app.post('/api/auth/logout', { preHandler: authenticate }, async (request, reply) => {
-      const token = request.cookies.session;
-      await authService.logout(token!, request.user!.id, request.ip, request.log);
-      reply.clearCookie('session', { path: '/' });
-      return reply.code(200).send({ success: true });
-    });
+    app.post(
+      '/api/auth/logout',
+      {
+        preHandler: authenticate,
+        schema: {
+          body: {
+            type: ['object', 'null'],
+            additionalProperties: false,
+            properties: {
+              // This device's push endpoint, if it is registered (AC-655).
+              pushEndpoint: { type: 'string', minLength: 1, maxLength: PUSH_ENDPOINT_MAX_LENGTH },
+            },
+          },
+        },
+      },
+      async (request, reply) => {
+        const token = request.cookies.session;
+        const body = request.body as { pushEndpoint?: string } | null;
+        await authService.logout(
+          token!,
+          request.user!.id,
+          request.ip,
+          request.log,
+          body?.pushEndpoint,
+        );
+        reply.clearCookie('session', { path: '/' });
+        return reply.code(200).send({ success: true });
+      },
+    );
 
     // ---------------------------------------------------------------
     // GET /api/auth/me

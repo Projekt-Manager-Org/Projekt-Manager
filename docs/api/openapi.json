@@ -44,6 +44,24 @@
     },
     "/api/auth/logout": {
       "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "properties": {
+                  "pushEndpoint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  }
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "sessionCookie": []

@@ -132,6 +132,18 @@ describe("AC-654: no caller changes another user's registrations", () => {
 
     expect(await holdersOf(endpoint)).toEqual([holder.id]);
   });
+
+  it("naming another user's device when signing out leaves it registered", async () => {
+    const holder = await createUser();
+    const caller = await createUser();
+    const endpoint = newEndpoint('signout');
+    await register(holder.token, endpoint);
+
+    const res = await authPost(caller.token, '/api/auth/logout', { pushEndpoint: endpoint });
+    expect(res.statusCode).toBe(200);
+
+    expect(await holdersOf(endpoint)).toEqual([holder.id]);
+  });
 });
 
 it('AC-674: the registration the client sends registers the device for the user', async () => {
@@ -231,6 +243,50 @@ describe("AC-678: an owner password reset removes all the user's devices", () =>
 
     expect(await endpointsOf(user.id)).toEqual([]);
     expect(await holdersOf(bystanderDevice)).toEqual([bystander.id]);
+  });
+});
+
+describe('AC-655: signing out ends the registration of that device', () => {
+  it("removes the named device and leaves the user's others", async () => {
+    const user = await createUser();
+    const here = newEndpoint('here');
+    const elsewhere = newEndpoint('elsewhere');
+    await register(user.token, here);
+    await register(user.token, elsewhere);
+
+    const res = await authPost(user.token, '/api/auth/logout', { pushEndpoint: here });
+    expect(res.statusCode).toBe(200);
+
+    expect(await endpointsOf(user.id)).toEqual([elsewhere]);
+  });
+
+  it('keeps the device registered and the session valid if one cannot be ended', async () => {
+    const user = await createUser();
+    const endpoint = newEndpoint('kept');
+    await register(user.token, endpoint);
+    await getDb().execute(
+      sql.raw(`
+        CREATE FUNCTION test_fail_push_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'forced registration delete failure'; END $$;
+        CREATE TRIGGER test_fail_push_delete BEFORE DELETE ON push_subscriptions
+        FOR EACH ROW WHEN (OLD.user_id = '${user.id}')
+        EXECUTE FUNCTION test_fail_push_delete();
+      `),
+    );
+    try {
+      const res = await authPost(user.token, '/api/auth/logout', { pushEndpoint: endpoint });
+      expect(res.statusCode).toBe(500);
+    } finally {
+      await getDb().execute(
+        sql.raw(`
+          DROP TRIGGER test_fail_push_delete ON push_subscriptions;
+          DROP FUNCTION test_fail_push_delete();
+        `),
+      );
+    }
+
+    expect(await endpointsOf(user.id)).toEqual([endpoint]);
+    expect((await authGet(user.token, '/api/auth/me')).statusCode).toBe(200);
   });
 });
 

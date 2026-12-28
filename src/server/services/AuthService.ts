@@ -27,7 +27,10 @@ import {
   findSession,
 } from '../repositories/session.js';
 import { isSessionExpired, sessionEndAfter } from '../../domain/session.js';
-import { deletePushSubscriptionsByUserId } from '../repositories/pushSubscription.js';
+import {
+  deletePushSubscriptionByEndpoint,
+  deletePushSubscriptionsByUserId,
+} from '../repositories/pushSubscription.js';
 import { hashPassword, verifyPassword } from '../password.js';
 import { checkPasswordPolicy } from '../config/password-policy.js';
 import { STRINGS } from '../../config/strings.js';
@@ -131,10 +134,22 @@ export class AuthService {
     return toUserResponse(row);
   }
 
-  async logout(token: string, userId: string, ip: string, log: ServiceLogger) {
-    if (token) {
-      await deleteSession(this.db, token);
-    }
+  /**
+   * End this session, and with it the push registration of the device at
+   * `pushEndpoint`: both or neither (AC-655).
+   */
+  async logout(
+    token: string,
+    userId: string,
+    ip: string,
+    log: ServiceLogger,
+    pushEndpoint?: string,
+  ) {
+    await this.db.transaction(async (tx) => {
+      // The session first, as a password change does: the other order could deadlock.
+      await deleteSession(tx, token);
+      if (pushEndpoint) await deletePushSubscriptionByEndpoint(tx, userId, pushEndpoint);
+    });
     log.info({ userId, ip }, 'logout');
   }
 
