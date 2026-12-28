@@ -147,9 +147,11 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   const [urlEditDraft, setUrlEditDraft] = useState<Invoice | null>(null);
   if ((urlEditDraft?.id ?? null) !== urlEditDraftId) {
     const draft =
-      invoices?.find(
-        (inv) => inv.id === urlEditDraftId && inv.status === 'draft' && !inv.cancellationOf,
-      ) ?? null;
+      (canWrite &&
+        invoices?.find(
+          (inv) => inv.id === urlEditDraftId && inv.status === 'draft' && !inv.cancellationOf,
+        )) ||
+      null;
     if (draft !== urlEditDraft) setUrlEditDraft(draft);
   }
 
@@ -349,7 +351,8 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
         </Link>
       </div>
 
-      {canWrite && (formOpen || urlEditDraft !== null) && (
+      {/* Opened by who may write; archiving the project meanwhile keeps it. */}
+      {(formOpen || urlEditDraft !== null) && (
         <InvoiceDraftForm
           projectId={projectId}
           draft={editingDraft ?? urlEditDraft}

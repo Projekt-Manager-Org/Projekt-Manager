@@ -13,7 +13,7 @@ export interface HeldInput {
   saving?: boolean;
   /**
    * Saves a field that saves when left, instead of asking. Resolves to `false`
-   * if the save failed.
+   * if the save failed. Returns the same promise until newer text is sent.
    */
   leave?: () => Promise<boolean> | undefined;
   /** Closes a dialog that would stay open after a view change. */
@@ -49,9 +49,9 @@ export function holdInput(input: HeldInput): () => void {
   };
 }
 
-/** Whether leaving has to ask. */
+/** Whether leaving has to wait for `confirmLeave`. */
 export function hasUnsavedInput(): boolean {
-  return questions > 0 || [...held].some((input) => !input.leave);
+  return questions > 0 || held.size > 0;
 }
 
 /**
@@ -75,19 +75,22 @@ export async function confirmDiscard(): Promise<boolean> {
   }
 }
 
-/** Saves the fields that save when left; `false` if a save failed. */
-export async function leaveFields(): Promise<boolean> {
-  const saves = await Promise.all([...held].map((input) => input.leave?.()));
-  return !saves.includes(false);
-}
-
 /** Whether the user may leave: nothing is unsaved, or they gave it up. */
 export async function confirmLeave(): Promise<boolean> {
-  if (!(await leaveFields())) return false;
-  while ([...held].some((input) => input.saving)) {
-    await new Promise<void>((resolve) => waiting.push(resolve));
+  const outcomes = new Map<Promise<boolean>, boolean>();
+  let saves: Promise<boolean>[];
+  // While one save is waited for, the user can type on, here or elsewhere.
+  for (;;) {
+    saves = [...held].flatMap((input) => input.leave?.() ?? []);
+    const next = saves.find((save) => !outcomes.has(save));
+    if (next) outcomes.set(next, await next);
+    else if ([...held].some((input) => input.saving)) {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    } else break;
   }
-  if (!hasUnsavedInput()) return true;
+  const fieldsSaved = saves.every((save) => outcomes.get(save));
+  // A field just saved is still held until its next render.
+  if (fieldsSaved && questions === 0 && [...held].every((input) => input.leave)) return true;
   if (!(await confirmDiscard())) return false;
   [...held].forEach((input) => input.onDiscard?.());
   return true;

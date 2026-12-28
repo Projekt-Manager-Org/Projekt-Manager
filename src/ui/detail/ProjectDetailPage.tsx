@@ -25,6 +25,7 @@ import { ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
 import { formatDateRange } from '@/domain/dateFormat';
 import { buildProjectBundleFilename } from '@/domain/filename';
 import { ActivityFeed } from '@/ui/audit/ActivityFeed';
+import { FieldSaveState } from '@/ui/common/FieldSaveState';
 import { NotPermittedView } from '@/ui/common/NotPermittedView';
 import { CustomerEditForm } from '@/ui/management/CustomerEditForm';
 import { decimalInputValue, parseDecimalInput } from '@/ui/utils/decimalInput';
@@ -668,9 +669,7 @@ function ProjectPage({ projectId }: { projectId: string }) {
 
 /**
  * Inline editable title. Renders a borderless textarea that looks like
- * a heading until it gets focus. Commits on blur or Enter. Reads fresh
- * from props so a store-driven update (reflecting the server response)
- * swaps in without leaving the user's half-typed draft untouched.
+ * a heading until it gets focus. Commits on blur or Enter.
  *
  * `<textarea>` instead of `<input>` — titles like "Malerarbeiten Praxis
  * Dr. Braun" exceed the available width on phones; an `<input>` clips
@@ -689,23 +688,16 @@ function InlineTitle({
   readOnly: boolean;
   onCommit: (next: string) => Promise<boolean>;
 }) {
-  // "Adjust state during render" pattern — re-seed the draft when the
-  // underlying prop changes (server-commit, store refetch) without a
-  // useEffect cascade.
-  const [draft, setDraft] = useState(value);
-  const [lastSeen, setLastSeen] = useState(value);
-  // The stored value at settle time, not at blur: a refetch may land while
-  // the save is in flight, and the field must not revert to an older value.
-  const stored = useRef(value);
-  useEffect(() => {
-    stored.current = value;
-  });
-  if (value !== lastSeen) {
-    setLastSeen(value);
-    setDraft(value);
-  }
-
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const field = useFieldSavedWhenLeft(ref, {
+    stored: value,
+    save: onCommit,
+    // Paste can inject newlines; collapse any internal whitespace runs
+    // (including the paste-introduced newlines) to a single space so
+    // a stray \n doesn't land in the stored title.
+    normalize: (text) => text.replace(/\s+/g, ' ').trim(),
+    required: true,
+  });
 
   // Auto-resize to content height. `useLayoutEffect` runs before paint
   // so the textarea never flashes at its default 2-row height before
@@ -717,45 +709,32 @@ function InlineTitle({
     if (!node) return;
     node.style.height = 'auto';
     node.style.height = `${node.scrollHeight}px`;
-  }, [draft]);
-
-  const commit = () => {
-    // Paste can inject newlines; collapse any internal whitespace runs
-    // (including the paste-introduced newlines) to a single space so
-    // a stray \n doesn't land in the stored title.
-    const normalized = draft.replace(/\s+/g, ' ').trim();
-    if (!normalized || normalized === value) {
-      setDraft(value);
-      return;
-    }
-    // A failed save shows the stored value again (AC-754).
-    return onCommit(normalized).then((saved) => {
-      if (!saved) setDraft(stored.current);
-      return saved;
-    });
-  };
-  const { onBlur } = useFieldSavedWhenLeft(ref, draft !== value, commit);
+  }, [field.value]);
 
   return (
-    <textarea
-      ref={ref}
-      className={styles.titleInput}
-      rows={1}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={onBlur}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          // Titles are single-line — Enter commits rather than inserting
-          // a newline, matching the prior input-element behaviour.
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-      }}
-      readOnly={readOnly}
-      data-testid="project-title-edit"
-      aria-label={STRINGS.ui.title}
-    />
+    <>
+      <textarea
+        ref={ref}
+        className={styles.titleInput}
+        rows={1}
+        value={field.value}
+        onChange={(e) => field.edit(e.target.value)}
+        onBlur={field.onBlur}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            // Titles are single-line — Enter commits rather than inserting
+            // a newline, matching the prior input-element behaviour.
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        readOnly={readOnly}
+        data-testid="project-title-edit"
+        aria-label={STRINGS.ui.title}
+        aria-describedby={field.describedBy}
+      />
+      <FieldSaveState field={field} />
+    </>
   );
 }
 
@@ -772,60 +751,46 @@ function InlineNumberField({
   onCommit: (next: number | null) => Promise<boolean>;
   onUnreadable: () => void;
 }) {
-  const initialText = initial != null ? decimalInputValue(initial) : '';
-  const [draft, setDraft] = useState(initialText);
-  const [lastSeen, setLastSeen] = useState(initialText);
-  const stored = useRef(initialText);
-  useEffect(() => {
-    stored.current = initialText;
-  });
-  if (initialText !== lastSeen) {
-    setLastSeen(initialText);
-    setDraft(initialText);
-  }
-
-  const commit = () => {
-    const trimmed = draft.trim();
-    if (trimmed === lastSeen) return;
-    const parsed = trimmed ? parseDecimalInput(trimmed) : null;
-    if (trimmed && parsed === null) {
-      // Not a number: a failed change (AC-754, AC-755).
-      setDraft(lastSeen);
-      onUnreadable();
-      return Promise.resolve(false);
-    }
-    if (parsed === initial) {
-      setDraft(lastSeen);
-      return;
-    }
-    // A failed save shows the stored value again (AC-754).
-    return onCommit(parsed).then((saved) => {
-      if (!saved) setDraft(stored.current);
-      return saved;
-    });
-  };
   const ref = useRef<HTMLInputElement>(null);
-  const { onBlur } = useFieldSavedWhenLeft(ref, draft.trim() !== lastSeen, commit);
+  const field = useFieldSavedWhenLeft(ref, {
+    stored: initial != null ? decimalInputValue(initial) : '',
+    normalize: (text) => {
+      const parsed = parseDecimalInput(text);
+      return parsed === null ? text.trim() : decimalInputValue(parsed);
+    },
+    save: (text) => {
+      const parsed = parseDecimalInput(text);
+      if (text && parsed === null) {
+        onUnreadable();
+        return Promise.resolve(false);
+      }
+      return onCommit(parsed);
+    },
+  });
 
   return (
-    <input
-      ref={ref}
-      className={styles.valueInput}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={onBlur}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-      }}
-      readOnly={readOnly}
-      data-testid={testId}
-      placeholder="0,00"
-      inputMode="decimal"
-      aria-label={STRINGS.ui.estimatedValue}
-    />
+    <>
+      <input
+        ref={ref}
+        className={styles.valueInput}
+        value={field.value}
+        onChange={(e) => field.edit(e.target.value)}
+        onBlur={field.onBlur}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        readOnly={readOnly}
+        data-testid={testId}
+        placeholder="0,00"
+        inputMode="decimal"
+        aria-label={STRINGS.ui.estimatedValue}
+        aria-describedby={field.describedBy}
+      />
+      <FieldSaveState field={field} />
+    </>
   );
 }
 
@@ -840,42 +805,27 @@ function InlineTextareaField({
   testId: string;
   onCommit: (next: string | null) => Promise<boolean>;
 }) {
-  const initialText = initial ?? '';
-  const [draft, setDraft] = useState(initialText);
-  const [lastSeen, setLastSeen] = useState(initialText);
-  const stored = useRef(initialText);
-  useEffect(() => {
-    stored.current = initialText;
-  });
-  if (initialText !== lastSeen) {
-    setLastSeen(initialText);
-    setDraft(initialText);
-  }
-
-  const commit = () => {
-    const trimmed = draft.trim();
-    const normalized = trimmed || null;
-    if ((normalized ?? '') === (initial ?? '')) return;
-    // A failed save shows the stored value again (AC-754).
-    return onCommit(normalized).then((saved) => {
-      if (!saved) setDraft(stored.current);
-      return saved;
-    });
-  };
   const ref = useRef<HTMLTextAreaElement>(null);
-  const { onBlur } = useFieldSavedWhenLeft(ref, draft.trim() !== initialText, commit);
+  const field = useFieldSavedWhenLeft(ref, {
+    stored: initial ?? '',
+    save: (text) => onCommit(text || null),
+  });
 
   return (
-    <textarea
-      ref={ref}
-      className={styles.notesInput}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={onBlur}
-      readOnly={readOnly}
-      data-testid={testId}
-      aria-label={STRINGS.ui.notes}
-      rows={4}
-    />
+    <>
+      <textarea
+        ref={ref}
+        className={styles.notesInput}
+        value={field.value}
+        onChange={(e) => field.edit(e.target.value)}
+        onBlur={field.onBlur}
+        readOnly={readOnly}
+        data-testid={testId}
+        aria-label={STRINGS.ui.notes}
+        aria-describedby={field.describedBy}
+        rows={4}
+      />
+      <FieldSaveState field={field} />
+    </>
   );
 }

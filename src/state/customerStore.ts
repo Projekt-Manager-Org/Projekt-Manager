@@ -79,8 +79,7 @@ interface CustomerState {
   }) => Promise<CreateCustomerOutcome>;
   /**
    * Update from an edit that started at `startVersion` (AC-379).
-   * `'conflict'` carries the refetched customer the form resets to;
-   * `error` holds the stale-write message.
+   * `'conflict'` carries the refetched customer; `error` holds the message.
    */
   updateCustomer: (
     id: string,
@@ -199,11 +198,11 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
         if (fresh.ok) {
           set((s) => ({
             customers: s.customers.map((c) => (c.id === id ? fresh.data : c)),
-            error: result.error.message,
+            error: STRINGS.errors.changedMeanwhile,
           }));
           return { status: 'conflict', customer: fresh.data };
         }
-        // Nothing was reloaded — the stale-write message would say it was.
+        // The form shows no current values: the message would ask to check them.
         set({ error: STRINGS.errors.mutationFailed });
         return { status: 'failed' };
       }

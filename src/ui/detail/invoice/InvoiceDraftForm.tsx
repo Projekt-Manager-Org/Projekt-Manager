@@ -39,19 +39,23 @@ import {
   type InvoiceRecipientSnapshot,
   type TaxMode,
 } from '@/domain/invoice';
-import { formatCurrencyDE } from '@/domain/dateFormat';
+import { formatCalendarDateDE, formatCurrencyDE } from '@/domain/dateFormat';
+import { useFormValues } from '@/hooks/useFormValues';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { LockFieldset } from '@/ui/common/LockFieldset';
+import { StoredHint } from '@/ui/common/StoredHint';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
 import { useCompanyProfileStore } from '@/state/companyProfileStore';
 import { useInvoiceStore } from '@/state/invoiceStore';
 import { decimalInputValue, parseDecimalInput } from '@/ui/utils/decimalInput';
 import { dateInputValue } from '../dateInputValue';
 import { InvoiceLineNumberInput } from './InvoiceLineNumberInput';
+import { StoredInvoiceLines } from './StoredInvoiceLines';
 import styles from './InvoiceSection.module.css';
 
 const TITLE_ID = 'invoice-draft-form-title';
+const STORED_LINES_ID = 'invoice-stored-lines';
 
 /**
  * Default VAT percentage pre-filled on every new line. 19 % is the
@@ -76,7 +80,7 @@ interface Props {
   onClose: () => void;
 }
 
-interface LineDraft {
+export interface LineDraft {
   description: string;
   quantity: string;
   unit: string;
@@ -113,15 +117,34 @@ function linesFromInvoice(inv: Invoice): LineDraft[] {
   }));
 }
 
-function recipientFromInvoice(inv: Invoice): RecipientDraft {
+/** What the user can change; the lines count as one field (AC-379). */
+interface FormValues extends RecipientDraft {
+  lines: LineDraft[];
+  /** `undefined` in a new draft until the user picks one. */
+  taxMode: TaxMode | undefined;
+  performanceDate: string;
+}
+
+function valuesFromInvoice(inv: Invoice, defaultPerformanceDate: string | null): FormValues {
   return {
     name: inv.recipient.name,
     street: inv.recipient.address?.street ?? '',
     zip: inv.recipient.address?.zip ?? '',
     city: inv.recipient.address?.city ?? '',
     ustId: inv.recipient.ustId ?? '',
+    lines: linesFromInvoice(inv),
+    taxMode: inv.taxMode,
+    performanceDate: dateInputValue(inv.performanceDate ?? defaultPerformanceDate),
   };
 }
+
+const RECIPIENT_FIELDS: { key: keyof RecipientDraft; id: string; label: string }[] = [
+  { key: 'name', id: 'invoice-recipient-name', label: STRINGS.invoices.formRecipientName },
+  { key: 'street', id: 'invoice-recipient-street', label: STRINGS.invoices.formRecipientStreet },
+  { key: 'zip', id: 'invoice-recipient-zip', label: STRINGS.invoices.formRecipientZip },
+  { key: 'city', id: 'invoice-recipient-city', label: STRINGS.invoices.formRecipientCity },
+  { key: 'ustId', id: 'invoice-recipient-ustid', label: STRINGS.invoices.formRecipientUstId },
+];
 
 /**
  * A typed quantity or unit price; `null` is no number (AC-822). Empty counts as
@@ -187,11 +210,23 @@ export function InvoiceDraftForm({
   const createDraft = useInvoiceStore((s) => s.createDraft);
   const updateDraft = useInvoiceStore((s) => s.updateDraft);
 
-  const [recipient, setRecipient] = useState<RecipientDraft>(
-    draft ? recipientFromInvoice(draft) : fallbackRecipient,
+  // The draft as the form opened, whose version the save sends (AC-379).
+  // A background refresh never moves it; only the refetch after a stale
+  // write does.
+  const [loaded, setLoaded] = useState(draft);
+  const { values, stored, setValue, storedInstead, storedHint } = useFormValues<FormValues>(
+    loaded
+      ? // A date removed meanwhile is not filled in again.
+        valuesFromInvoice(loaded, draft?.performanceDate ? null : defaultPerformanceDate)
+      : {
+          ...fallbackRecipient,
+          lines: [emptyLine()],
+          taxMode: undefined,
+          performanceDate: dateInputValue(defaultPerformanceDate),
+        },
+    loaded?.version ?? null,
   );
-  const prefilledRecipient = useRef(recipient);
-  const [lines, setLines] = useState<LineDraft[]>(draft ? linesFromInvoice(draft) : [emptyLine()]);
+  const { lines, performanceDate } = values;
   // A new draft follows the company's default until the user picks a mode
   // (AC-683). While that default is not loaded, the form says so, shows no
   // totals, and the create leaves the mode to the server.
@@ -201,25 +236,10 @@ export function InvoiceDraftForm({
   useEffect(() => {
     if (isNewDraft) void fetchProfile();
   }, [isNewDraft, fetchProfile]);
-  const [chosenTaxMode, setTaxMode] = useState<TaxMode | undefined>(draft?.taxMode);
-  const taxMode = chosenTaxMode ?? defaultTaxMode;
-  const [performanceDate, setPerformanceDate] = useState<string>(
-    dateInputValue(draft?.performanceDate ?? defaultPerformanceDate),
-  );
+  const taxMode = values.taxMode ?? defaultTaxMode;
   const { inFlight, run, whenIdle } = useInFlight();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Track the server-assigned id so consecutive saves PATCH the same row
-  // rather than POSTing a fresh one, together with the edit's start
-  // version — the draft version the form opened with (AC-379).
-  // A background refresh never moves it; only this form's own save or the
-  // refetch after a stale write does. `useRef` (not `useState`) because the
-  // value is read inside `handleSave` and we don't need a re-render on
-  // update; a setState here would have to be flushed before the next
-  // `handleSave` call could see it.
-  const savedDraftRef = useRef<{ id: string; version: number } | null>(
-    draft ? { id: draft.id, version: draft.version } : null,
-  );
   // Every create from this form instance carries the same id (AC-811).
   const createIdRef = useRef(crypto.randomUUID());
 
@@ -227,15 +247,10 @@ export function InvoiceDraftForm({
   // Same hook the cancel dialog uses so the two surfaces match.
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstFieldRef = useRef<HTMLInputElement>(null);
-  const { askFirst, rebase } = useUnsavedInput(
-    [
-      recipient,
-      lines,
-      // Picking the default in a new draft leaves the form as it opened.
-      isNewDraft && chosenTaxMode === defaultTaxMode ? null : (chosenTaxMode ?? null),
-      performanceDate,
-    ],
-    { saving: inFlight },
+  const { askFirst } = useUnsavedInput(
+    // Picking the default in a new draft leaves the form as it opened.
+    isNewDraft && values.taxMode === defaultTaxMode ? { ...values, taxMode: undefined } : values,
+    { stored, saving: inFlight },
   );
   const close = whenIdle(askFirst(onClose));
   const onOpenedFocus = useCallback(() => firstFieldRef.current?.focus(), []);
@@ -286,59 +301,52 @@ export function InvoiceDraftForm({
       return;
     }
 
-    const saved = savedDraftRef.current;
     const outcome = await run(() =>
-      saved
-        ? updateDraft(saved.id, projectId, saved.version, {
+      loaded
+        ? updateDraft(loaded.id, projectId, loaded.version, {
             lines: wireLines,
-            recipient: toWireRecipient(recipient),
+            recipient: toWireRecipient(values),
             taxMode,
             performanceDate: wirePerformanceDate,
           })
         : createDraft(projectId, {
             id: createIdRef.current,
             lines: wireLines,
-            recipient: changedRecipientFields(recipient, prefilledRecipient.current),
+            recipient: changedRecipientFields(values, stored),
             taxMode,
             performanceDate: wirePerformanceDate,
           }),
     );
     if (!outcome) return; // refused: a save is already in flight
 
-    if (outcome.status === 'ok') {
-      // Capture the draft's id so if the user somehow re-opens
-      // the same form instance the next save PATCHes; in the current UI
-      // the form closes immediately on success, but the ref hand-off
-      // is correct either way.
-      if (outcome.invoice) {
-        savedDraftRef.current = { id: outcome.invoice.id, version: outcome.invoice.version };
-      }
-      onClose();
-      return;
-    }
-    if (outcome.status === 'idempotencyConflict') {
-      // The store refreshed the invoices and shows the message (AC-762).
+    // After an idempotency conflict the store has refreshed the invoices and
+    // shows the message (AC-762).
+    if (outcome.status === 'ok' || outcome.status === 'idempotencyConflict') {
       onClose();
       return;
     }
     if (outcome.status === 'conflict' && outcome.invoice) {
-      // Show the refetched draft; the user redoes the edit from there.
-      const fresh = outcome.invoice;
-      setRecipient(recipientFromInvoice(fresh));
-      setLines(linesFromInvoice(fresh));
-      setTaxMode(fresh.taxMode);
-      setPerformanceDate(dateInputValue(fresh.performanceDate ?? defaultPerformanceDate));
-      savedDraftRef.current = { id: fresh.id, version: fresh.version };
-      rebase();
+      setLoaded(outcome.invoice);
+      setErrorMessage(STRINGS.errors.changedMeanwhile);
+      return;
     }
     setErrorMessage(outcome.errorMessage);
   };
 
-  const addLine = () => setLines((ls) => [...ls, emptyLine()]);
+  const addLine = () => setValue('lines', [...lines, emptyLine()]);
   const removeLine = (idx: number) =>
-    setLines((ls) => (ls.length === 1 ? ls : ls.filter((_, i) => i !== idx)));
+    setValue(
+      'lines',
+      lines.filter((_, i) => i !== idx),
+    );
   const updateLine = (idx: number, patch: Partial<LineDraft>) =>
-    setLines((ls) => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
+    setValue(
+      'lines',
+      lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)),
+    );
+
+  const storedLines = storedInstead('lines');
+  const storedDate = storedHint('performanceDate');
 
   return (
     <div className={styles.formOverlay} data-testid="invoice-form-overlay">
@@ -365,71 +373,36 @@ export function InvoiceDraftForm({
               <h3 className={styles.formSectionHeading}>{STRINGS.invoices.formRecipientHeading}</h3>
               <p className={styles.formHint}>{STRINGS.invoices.formRecipientFrozenHint}</p>
               <div className={styles.formGrid}>
-                <div className={styles.formField}>
-                  <label className={styles.formLabel} htmlFor="invoice-recipient-name">
-                    {STRINGS.invoices.formRecipientName}
-                  </label>
-                  <input
-                    ref={firstFieldRef}
-                    id="invoice-recipient-name"
-                    className={styles.formInput}
-                    value={recipient.name}
-                    onChange={(e) => setRecipient((r) => ({ ...r, name: e.target.value }))}
-                    data-testid="invoice-recipient-name-input"
-                  />
-                </div>
-                <div className={styles.formField}>
-                  <label className={styles.formLabel} htmlFor="invoice-recipient-street">
-                    {STRINGS.invoices.formRecipientStreet}
-                  </label>
-                  <input
-                    id="invoice-recipient-street"
-                    className={styles.formInput}
-                    value={recipient.street}
-                    onChange={(e) => setRecipient((r) => ({ ...r, street: e.target.value }))}
-                  />
-                </div>
-                <div className={styles.formField}>
-                  <label className={styles.formLabel} htmlFor="invoice-recipient-zip">
-                    {STRINGS.invoices.formRecipientZip}
-                  </label>
-                  <input
-                    id="invoice-recipient-zip"
-                    className={styles.formInput}
-                    value={recipient.zip}
-                    onChange={(e) => setRecipient((r) => ({ ...r, zip: e.target.value }))}
-                  />
-                </div>
-                <div className={styles.formField}>
-                  <label className={styles.formLabel} htmlFor="invoice-recipient-city">
-                    {STRINGS.invoices.formRecipientCity}
-                  </label>
-                  <input
-                    id="invoice-recipient-city"
-                    className={styles.formInput}
-                    value={recipient.city}
-                    onChange={(e) => setRecipient((r) => ({ ...r, city: e.target.value }))}
-                  />
-                </div>
-                <div className={styles.formField}>
-                  <label className={styles.formLabel} htmlFor="invoice-recipient-ustid">
-                    {STRINGS.invoices.formRecipientUstId}
-                  </label>
-                  <input
-                    id="invoice-recipient-ustid"
-                    className={styles.formInput}
-                    value={recipient.ustId}
-                    onChange={(e) => setRecipient((r) => ({ ...r, ustId: e.target.value }))}
-                    data-testid="invoice-recipient-ustid-input"
-                  />
-                </div>
+                {RECIPIENT_FIELDS.map(({ key, id, label }) => {
+                  const hint = storedHint(key);
+                  return (
+                    <div className={styles.formField} key={key}>
+                      <label className={styles.formLabel} htmlFor={id}>
+                        {label}
+                      </label>
+                      <input
+                        ref={key === 'name' ? firstFieldRef : undefined}
+                        id={id}
+                        className={styles.formInput}
+                        value={values[key]}
+                        onChange={(e) => setValue(key, e.target.value)}
+                        aria-describedby={hint?.id}
+                        data-testid={`${id}-input`}
+                      />
+                      <StoredHint hint={hint} />
+                    </div>
+                  );
+                })}
               </div>
             </section>
 
             <section className={styles.formSection}>
               <h3 className={styles.formSectionHeading}>{STRINGS.invoices.formLinesHeading}</h3>
               <div className={styles.lineTableScroll}>
-                <table className={styles.lineTable}>
+                <table
+                  className={styles.lineTable}
+                  aria-describedby={storedLines ? STORED_LINES_ID : undefined}
+                >
                   <thead>
                     <tr>
                       <th>{STRINGS.invoices.formLineDescription}</th>
@@ -530,6 +503,7 @@ export function InvoiceDraftForm({
                   </tbody>
                 </table>
               </div>
+              {storedLines && <StoredInvoiceLines id={STORED_LINES_ID} lines={storedLines} />}
               <button type="button" className={styles.addLineButton} onClick={addLine}>
                 {STRINGS.invoices.formAddLine}
               </button>
@@ -544,7 +518,7 @@ export function InvoiceDraftForm({
                   id="invoice-tax-mode"
                   className={styles.formSelect}
                   value={taxMode ?? ''}
-                  onChange={(e) => setTaxMode(e.target.value as TaxMode)}
+                  onChange={(e) => setValue('taxMode', e.target.value as TaxMode)}
                   data-testid="invoice-tax-mode-select"
                 >
                   {!taxMode && <option value="">{STRINGS.companyProfile.defaultTaxMode}</option>}
@@ -567,8 +541,17 @@ export function InvoiceDraftForm({
                   type="date"
                   className={styles.formInput}
                   value={performanceDate}
-                  onChange={(e) => setPerformanceDate(e.target.value)}
+                  onChange={(e) => setValue('performanceDate', e.target.value)}
+                  aria-describedby={storedDate?.id}
                   data-testid="invoice-performance-date-input"
+                />
+                <StoredHint
+                  hint={
+                    storedDate && {
+                      ...storedDate,
+                      text: storedDate.text && formatCalendarDateDE(storedDate.text),
+                    }
+                  }
                 />
               </div>
             </div>

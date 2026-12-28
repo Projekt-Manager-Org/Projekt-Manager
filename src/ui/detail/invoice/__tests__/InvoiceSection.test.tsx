@@ -34,7 +34,8 @@
  * (ARCHITECTURE.md). AC-762: a create refused as an idempotency conflict
  * closes the form and refreshes the invoices.
  *
- * AC-379: a draft saved from a stale form shows the current values.
+ * AC-379: a draft saved from a stale form keeps the user's entries beside the
+ * current values.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -1046,62 +1047,172 @@ describe('InvoiceSection — retrying a new draft', () => {
   });
 });
 
-describe('InvoiceSection — stale draft', () => {
-  it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
-    const line = (description: string, unitPrice: number) =>
-      ({
-        description,
-        quantity: 1,
-        unit: 'm²',
-        unitPrice,
-        taxRate: 19,
-      }) as Invoice['lines'][number];
-    const opened = makeDraft({ version: 1, lines: [line('Anstrich', 100)] });
-    const current = makeDraft({
-      version: 2,
-      taxMode: 'reverse_charge',
-      performanceDate: '2026-02-03',
-      recipient: {
-        name: 'Neue GmbH',
-        address: { street: 'Neue Str. 2', zip: '50667', city: 'Köln' },
-        ustId: 'DE222222222',
-      },
-      lines: [{ ...line('Lack', 200), quantity: 7, unit: 'Stück' }],
-    });
+describe('InvoiceSection — a draft changed elsewhere while its form is open', () => {
+  type Line = Invoice['lines'][number];
+  const line = (description: string, unitPrice: number, overrides: Partial<Line> = {}) =>
+    ({ description, quantity: 1, unit: 'm²', unitPrice, taxRate: 19, ...overrides }) as Line;
+  const OPENED = makeDraft({ version: 1, lines: [line('Anstrich', 100)] });
+  const THEIRS = makeDraft({
+    version: 2,
+    taxMode: 'reverse_charge',
+    performanceDate: '2026-02-03',
+    recipient: {
+      name: 'Neue GmbH',
+      address: { street: 'Neue Str. 2', zip: '50667', city: 'Köln' },
+      ustId: 'DE222222222',
+    },
+    lines: [line('Lack', 200.5, { quantity: 7, unit: 'Stück' }), line('Grundierung', 5)],
+  });
+  const REFUSED = { ok: false as const, category: 'server_error' as const, sessionExpired: false };
+  const name = () => screen.getByTestId('invoice-recipient-name-input');
+  const date = () => screen.getByTestId('invoice-performance-date-input');
+  const taxMode = () => screen.getByTestId('invoice-tax-mode-select');
+  const enter = (input: HTMLElement, value: string) =>
+    fireEvent.change(input, { target: { value } });
+  const save = () => userEvent.click(screen.getByTestId('invoice-form-save'));
+  const sent = () => vi.mocked(invoicesApi.updateDraft).mock.calls;
+
+  /** Opens the draft; the first save is refused as stale, `theirs` being stored. */
+  async function openStale(theirs: Invoice, opened = OPENED) {
     listByProjectMock.mockResolvedValue({ ok: true, data: { data: [opened], total: 1 } });
-    vi.mocked(invoicesApi.updateDraft).mockReset();
-    vi.mocked(invoicesApi.updateDraft).mockResolvedValue({
-      ok: false,
-      error: { code: 'VERSION_CONFLICT', message: 'Inzwischen geändert.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
+    vi.mocked(invoicesApi.updateDraft)
+      .mockReset()
+      .mockResolvedValue({ ok: true, data: theirs })
+      .mockResolvedValueOnce({
+        ...REFUSED,
+        error: { code: 'VERSION_CONFLICT', message: 'Veraltet' },
+      });
     renderSection({ search: '' });
     await userEvent.click(await screen.findByTestId('invoice-draft-edit'));
-    const description = screen.getByTestId('invoice-line-description-input');
-    await userEvent.type(description, ' innen');
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [theirs], total: 1 } });
+  }
 
+  it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
+    await openStale(THEIRS);
+    enter(name(), 'Meine GmbH');
     // A live refresh behind the open form brings the other user's change.
-    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [current], total: 1 } });
     await act(async () => useInvoiceStore.getState().fetchByProject('proj-abc'));
-    expect(description).toHaveValue('Anstrich innen');
-    await userEvent.click(screen.getByTestId('invoice-form-save'));
+    expect(name()).toHaveValue('Meine GmbH');
+    await save();
 
-    expect(await screen.findByText('Inzwischen geändert.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Inzwischen geändert – Ihre Eingaben sind noch nicht gespeichert. Bitte prüfen und erneut speichern.',
+      ),
+    ).toBeInTheDocument();
+    expect(name()).toHaveAccessibleDescription('Gespeichert: Neue GmbH');
+    expect(screen.getAllByText(/^Gespeichert/)).toHaveLength(1);
     const values = [
       ...screen.getByTestId('invoice-form').querySelectorAll<HTMLInputElement>('input, select'),
     ].map((field) => field.value);
-    expect(values).toEqual(
-      expect.arrayContaining([
-        ...['Neue GmbH', 'Neue Str. 2', '50667', 'Köln', 'DE222222222', '2026-02-03'],
-        ...['Lack', '7', 'Stück', '200', 'reverse_charge'],
-      ]),
-    );
-    const sentVersions = () =>
-      vi.mocked(invoicesApi.updateDraft).mock.calls.map(([, version]) => version);
-    expect(sentVersions()).toEqual([1]);
+    expect(values).toEqual([
+      ...['Meine GmbH', 'Neue Str. 2', '50667', 'Köln', 'DE222222222'],
+      ...['Lack', '7', 'Stück', '200,5', '19'],
+      ...['Grundierung', '1', 'm²', '5', '19'],
+      ...['reverse_charge', '2026-02-03'],
+    ]);
+    expect(sent().map(([, version]) => version)).toEqual([1]);
 
-    await userEvent.click(screen.getByTestId('invoice-form-save'));
-    await waitFor(() => expect(sentVersions()).toEqual([1, 2]));
+    await save();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual([
+      'draft-1',
+      2,
+      {
+        recipient: { ...THEIRS.recipient, name: 'Meine GmbH' },
+        lines: THEIRS.lines,
+        taxMode: 'reverse_charge',
+        performanceDate: '2026-02-03',
+      },
+    ]);
+  });
+
+  it('AC-379: keeps the whole address the user changed a part of, the stored one below', async () => {
+    await openStale(THEIRS);
+    enter(screen.getByLabelText(STRINGS.invoices.formRecipientStreet), 'Meine Str. 3');
+    await save();
+
+    await screen.findByText('Gespeichert: Neue Str. 2, 50667 Köln');
+    const { zip, city } = OPENED.recipient.address!;
+    for (const [label, value] of [
+      [STRINGS.invoices.formRecipientStreet, 'Meine Str. 3'],
+      [STRINGS.invoices.formRecipientZip, zip],
+      [STRINGS.invoices.formRecipientCity, city],
+    ] as const) {
+      expect(screen.getByLabelText(label)).toHaveValue(value);
+      expect(screen.getByLabelText(label)).toHaveAccessibleDescription(
+        'Gespeichert: Neue Str. 2, 50667 Köln',
+      );
+    }
+  });
+
+  it('AC-379: keeps the lines, tax mode and date the user changed, the stored ones below', async () => {
+    await openStale({ ...THEIRS, taxMode: 'standard' }, { ...OPENED, taxMode: 'standard' });
+    enter(screen.getByTestId('invoice-line-unit-price-input'), '150');
+    enter(taxMode(), 'reverse_charge');
+    enter(date(), '2026-04-12');
+    await save();
+
+    const stored = await screen.findByTestId('invoice-stored-lines');
+    expect(
+      within(stored)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['7 Stück Lack · 200,50\u00a0€ · 19 %', '1 m² Grundierung · 5,00\u00a0€ · 19 %']);
+    expect(within(stored).queryAllByRole('textbox')).toEqual([]);
+    expect(screen.getByRole('table')).toHaveAccessibleDescription(/^Gespeicherte Positionen/);
+    expect(screen.getByTestId('invoice-line-unit-price-input')).toHaveValue('150');
+    expect(screen.queryByTestId('invoice-line-unit-price-input-1')).not.toBeInTheDocument();
+    expect(taxMode()).toHaveValue('reverse_charge');
+    expect(taxMode()).not.toHaveAccessibleDescription();
+    expect(date()).toHaveValue('2026-04-12');
+    expect(date()).toHaveAccessibleDescription('Gespeichert: 03.02.2026');
+  });
+
+  // The form fills an empty date with the planned end; that date is not stored.
+  it.each([
+    { opened: '2026-04-10', stored: null, kept: '2026-04-12', hint: 'Gespeichert: (leer)' },
+    { opened: null, stored: null, kept: '2026-04-12', hint: '' },
+  ])('AC-379: date $opened, now stored $stored', async ({ opened, stored, kept, hint }) => {
+    await openStale(
+      { ...OPENED, performanceDate: stored, version: 2 },
+      { ...OPENED, performanceDate: opened },
+    );
+    enter(date(), kept);
+    await save();
+
+    await screen.findByText(/^Inzwischen geändert/);
+    expect(date()).toHaveValue(kept);
+    expect(date()).toHaveAccessibleDescription(hint);
+  });
+
+  it.each([
+    ['issued', { code: 'INVOICE_FROZEN', message: '' }, STRINGS.invoices.errorFrozen],
+    ['discarded', { code: 'NOT_FOUND', message: 'Nicht gefunden.' }, 'Nicht gefunden.'],
+  ])('#1508: a draft %s meanwhile keeps the input', async (_, error, message) => {
+    await openStale(OPENED);
+    vi.mocked(invoicesApi.updateDraft)
+      .mockReset()
+      .mockResolvedValue({ ...REFUSED, error });
+    enter(name(), 'Meine GmbH');
+    await save();
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(name()).toHaveValue('Meine GmbH');
+  });
+
+  it('#1508: archiving the project meanwhile keeps the form and its input', async () => {
+    const section = (archived: boolean) => (
+      <MemoryRouter>
+        <InvoiceSection projectId="proj-abc" projectStatus="rechnung_faellig" archived={archived} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(section(false));
+    await userEvent.click(await screen.findByTestId('invoice-draft-edit'));
+    enter(name(), 'Meine GmbH');
+
+    rerender(section(true));
+
+    expect(name()).toHaveValue('Meine GmbH');
   });
 });

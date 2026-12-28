@@ -98,7 +98,7 @@ const user = (id: string, overrides: Partial<User> = {}): User => ({
   lastLoginAt: null,
   ...overrides,
 });
-const USERS = [
+export const USERS = [
   user('aktiv', { email: 'aktiv@firma.de', roles: ['worker', 'office'] }),
   user('inaktiv', { active: false }),
 ];
@@ -162,7 +162,8 @@ const ANSWERS: Record<string, unknown> = {
 let signedIn: AuthUser;
 
 /**
- * Stubs `fetch`. `write` answers every change; without it a change stays open.
+ * Stubs `fetch`. `write` answers every change, given its body; without it a
+ * change stays open.
  * Returns the changes sent, as `<method> <path>`.
  */
 export function stubServer({
@@ -170,7 +171,7 @@ export function stubServer({
   write,
 }: {
   answers?: Record<string, unknown>;
-  write?: () => Response | Promise<Response>;
+  write?: (body: Record<string, unknown>) => Response | Promise<Response>;
 } = {}): string[] {
   const all: Record<string, unknown> = { ...ANSWERS, ...answers };
   const changes: string[] = [];
@@ -181,7 +182,8 @@ export function stubServer({
       const method = init?.method ?? 'GET';
       if (method !== 'GET') {
         changes.push(`${method} ${path}`);
-        return write?.() ?? new Promise(() => {});
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        return write?.(body) ?? new Promise(() => {});
       }
       const answer = path === '/api/auth/me' ? { user: signedIn } : all[path];
       if (answer === undefined) return new Promise(() => {});

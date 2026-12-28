@@ -3,16 +3,17 @@
  * and sends every entered one. The server reads a missing optional field as
  * empty (`company-profile.test.ts`), so only this test notices a lost one.
  *
- * AC-379: a stale save shows the current values.
+ * AC-379: a stale save keeps the user's entries beside the current values.
  *
  * The API client is stubbed at module boundary; the real store runs.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult, AuthUser, companyProfileApi } from '@/api/client';
 import type { CompanyProfile } from '@/domain/invoice';
+import { deferred } from '@/test/dialogInFlight';
 
 const getMock = vi.fn<() => Promise<ApiResult<CompanyProfile>>>();
 const putMock = vi.fn<typeof companyProfileApi.put>();
@@ -122,25 +123,89 @@ describe('AC-722: CompanyProfileSection — saves what was entered', () => {
   });
 });
 
-it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
-  putMock.mockResolvedValue({
-    ok: false,
-    error: { code: 'VERSION_CONFLICT', message: 'Inzwischen geändert.' },
-    category: 'server_error',
-    sessionExpired: false,
-  });
-  await renderForm();
-  getMock.mockResolvedValue({
-    ok: true,
-    data: { ...PROFILE, companyName: 'Andere GmbH', version: 4 },
-  });
-  await userEvent.type(screen.getByTestId('company-profile-companyName-input'), ' & Co.');
-  await save();
+describe('CompanyProfileSection — changed elsewhere while the form is open', () => {
+  const input = (key: string) => screen.getByTestId(`company-profile-${key}-input`);
+  const taxMode = () => screen.getByTestId('company-profile-defaultTaxMode-select');
+  const THEIRS: CompanyProfile = {
+    ...PROFILE,
+    companyName: 'Andere GmbH',
+    taxId: '11/111/11111',
+    defaultTaxMode: 'standard',
+    version: 4,
+  };
+  const sentVersions = () => putMock.mock.calls.map(([version]) => version);
 
-  expect(await screen.findByText('Inzwischen geändert.')).toBeInTheDocument();
-  expect(screen.getByTestId('company-profile-companyName-input')).toHaveValue('Andere GmbH');
-  expect(putMock.mock.calls.map(([version]) => version)).toEqual([3]);
+  it('AC-379: a stale save keeps what the user changed, shows what else changed, and sends nothing more', async () => {
+    putMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'VERSION_CONFLICT', message: 'Veraltet' },
+      category: 'server_error',
+      sessionExpired: false,
+    });
+    await renderForm();
+    getMock.mockResolvedValue({ ok: true, data: THEIRS });
+    await userEvent.type(input('companyName'), ' & Co.');
+    await userEvent.type(input('iban'), '99');
+    await save();
 
-  await save();
-  expect(putMock.mock.calls.map(([version]) => version)).toEqual([3, 4]);
+    expect(
+      await screen.findByText(
+        'Inzwischen geändert – Ihre Eingaben sind noch nicht gespeichert. Bitte prüfen und erneut speichern.',
+      ),
+    ).toBeInTheDocument();
+    expect(input('companyName')).toHaveValue('Muster GmbH & Co.');
+    expect(input('companyName')).toHaveAccessibleDescription('Gespeichert: Andere GmbH');
+    expect(input('iban')).toHaveValue(`${STORED.iban}99`);
+    expect(input('taxId')).toHaveValue('11/111/11111');
+    expect(taxMode()).toHaveValue('standard');
+    expect(screen.getAllByText(/^Gespeichert:/)).toHaveLength(1);
+    expect(sentVersions()).toEqual([3]);
+
+    await save();
+    expect(sentVersions()).toEqual([3, 4]);
+  });
+
+  it('AC-379: keeps the whole address the user changed a part of, the stored one below', async () => {
+    useCompanyProfileStore.setState({ data: PROFILE });
+    const load = deferred<ApiResult<CompanyProfile>>();
+    getMock.mockReturnValue(load.promise);
+    await renderForm();
+    await userEvent.type(input('city'), ' Mitte');
+    const address = { street: 'Lindenweg 5', zip: '20095', city: 'Hamburg' };
+
+    await act(async () => load.resolve({ ok: true, data: { ...THEIRS, address } }));
+
+    const { street, zip, city } = STORED.address;
+    for (const [key, value] of Object.entries({ street, zip, city: `${city} Mitte` })) {
+      expect(input(key)).toHaveValue(value);
+      expect(input(key)).toHaveAccessibleDescription('Gespeichert: Lindenweg 5, 20095 Hamburg');
+    }
+    expect(screen.getAllByText(/^Gespeichert:/)).toHaveLength(1);
+  });
+
+  // The form opens with the profile of an earlier visit while it loads again.
+  it('AC-379: a newer profile that loads while the user types keeps the input', async () => {
+    useCompanyProfileStore.setState({ data: PROFILE });
+    const load = deferred<ApiResult<CompanyProfile>>();
+    getMock.mockReturnValue(load.promise);
+    await renderForm();
+    await userEvent.type(input('companyName'), ' & Co.');
+
+    await act(async () => load.resolve({ ok: true, data: THEIRS }));
+
+    expect(input('companyName')).toHaveValue('Muster GmbH & Co.');
+    expect(input('companyName')).toHaveAccessibleDescription('Gespeichert: Andere GmbH');
+    expect(input('taxId')).toHaveValue('11/111/11111');
+  });
+
+  it('#1508: shows the values as stored after its own save', async () => {
+    putMock.mockResolvedValue({ ok: true, data: { ...PROFILE, companyName: 'Neu', version: 4 } });
+    await renderForm();
+    await userEvent.clear(input('companyName'));
+    await userEvent.type(input('companyName'), ' Neu ');
+    await save();
+
+    await waitFor(() => expect(input('companyName')).toHaveValue('Neu'));
+    expect(screen.queryByText(/^Gespeichert:/)).not.toBeInTheDocument();
+  });
 });

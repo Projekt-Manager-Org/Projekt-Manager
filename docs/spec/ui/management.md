@@ -52,7 +52,7 @@ Fields: [data-model.md §5.6](../data-model.md#56-customer-entity). Behavior: [A
 
 ### 8.9.3 Edit Customer
 
-The same fields with the customer's values, reached from a row or the Project Detail Page. Without `customer:write` every field is read-only and no save is offered. Behavior: [AC-868](../verification.md#1511-customer-management), [AC-520](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-543](../verification.md#1530-invoices), [AC-688](../verification.md#1530-invoices).
+The same fields with the customer's values, reached from a row or the Project Detail Page. Without `customer:write` every field is read-only and no save is offered. Behavior: [AC-868](../verification.md#1511-customer-management), [AC-379](../verification.md#1517-data-integrity), [AC-520](../verification.md#1511-customer-management), [AC-538](../verification.md#1511-customer-management), [AC-521](../verification.md#1511-customer-management), [AC-543](../verification.md#1530-invoices), [AC-688](../verification.md#1530-invoices).
 
 ### 8.9.5 Delete Customer
 
@@ -74,7 +74,7 @@ Fields: username, display name, password with confirmation, roles (multi-select 
 
 ### 8.10.3 User Panel
 
-Shows the username and the status. Display name, roles and email can be edited ([AC-553](../verification.md#1513-user-management)); each of these saves on its own, outside a dialog ([AC-754](../verification.md#1515-navigation-and-interaction)). Actions:
+Shows the username and the status. Display name, roles and email can be edited ([AC-553](../verification.md#1513-user-management)); each of these saves on its own, outside a dialog ([AC-754](../verification.md#1515-navigation-and-interaction), [AC-882](../verification.md#1515-navigation-and-interaction)). Actions:
 
 - **Passwort zurücksetzen** — dialog: new password with confirmation; no submission until both match.
 - **Deaktivieren / Reaktivieren** — confirmation dialog.

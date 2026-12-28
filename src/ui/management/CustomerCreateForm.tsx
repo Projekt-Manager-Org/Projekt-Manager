@@ -11,6 +11,7 @@ import { useCustomerStore } from '@/state/customerStore';
 import { confirmNewCustomerName } from '@/state/duplicateCustomer';
 import { confirmDiscard } from '@/state/unsavedInput';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import type { StoredHint } from '@/hooks/useFormValues';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
@@ -18,6 +19,7 @@ import type { Customer } from '@/domain/types';
 import { readAddressDraft } from '@/domain/address';
 import { LockFieldset } from '../common/LockFieldset';
 import { MenuBackdrop } from '../common/MenuBackdrop';
+import { CustomerField } from './CustomerField';
 import styles from './Management.module.css';
 
 const AUTOCOMPLETE_DEBOUNCE_MS = 300;
@@ -260,53 +262,40 @@ interface CustomerFieldsProps {
   addressError: string | null;
   /** Read-only view for a user without write permission. */
   disabled?: boolean;
+  /** What another user stored instead of the entry (AC-379). */
+  storedHint?: (
+    field: 'street' | 'zip' | 'city' | 'phone' | 'email' | 'ustId' | 'notes',
+  ) => StoredHint | undefined;
 }
 
 export function CustomerFields(props: CustomerFieldsProps) {
-  const fieldId = useId();
+  const { disabled, storedHint } = props;
   return (
     <>
-      <div className={styles.formGroup}>
-        <label className={styles.formLabel} htmlFor={`${fieldId}-street`}>
-          {STRINGS.ui.street}
-        </label>
-        <input
-          id={`${fieldId}-street`}
-          className={styles.formInput}
-          value={props.street}
-          onChange={(e) => props.setStreet(e.target.value)}
-          disabled={props.disabled}
-          data-testid="customer-street-input"
-        />
-      </div>
-
-      <div className={styles.formGroup}>
-        <label className={styles.formLabel} htmlFor={`${fieldId}-zip`}>
-          {STRINGS.ui.zip}
-        </label>
-        <input
-          id={`${fieldId}-zip`}
-          className={styles.formInput}
-          value={props.zip}
-          onChange={(e) => props.setZip(e.target.value)}
-          disabled={props.disabled}
-          data-testid="customer-zip-input"
-        />
-      </div>
-
-      <div className={styles.formGroup}>
-        <label className={styles.formLabel} htmlFor={`${fieldId}-city`}>
-          {STRINGS.ui.city}
-        </label>
-        <input
-          id={`${fieldId}-city`}
-          className={styles.formInput}
-          value={props.city}
-          onChange={(e) => props.setCity(e.target.value)}
-          disabled={props.disabled}
-          data-testid="customer-city-input"
-        />
-      </div>
+      <CustomerField
+        label={STRINGS.ui.street}
+        value={props.street}
+        onChange={props.setStreet}
+        storedHint={storedHint?.('street')}
+        disabled={disabled}
+        testId="customer-street-input"
+      />
+      <CustomerField
+        label={STRINGS.ui.zip}
+        value={props.zip}
+        onChange={props.setZip}
+        storedHint={storedHint?.('zip')}
+        disabled={disabled}
+        testId="customer-zip-input"
+      />
+      <CustomerField
+        label={STRINGS.ui.city}
+        value={props.city}
+        onChange={props.setCity}
+        storedHint={storedHint?.('city')}
+        disabled={disabled}
+        testId="customer-city-input"
+      />
 
       {props.addressError && (
         <div className={styles.fieldHintError} data-testid="customer-address-error" role="status">
@@ -314,59 +303,37 @@ export function CustomerFields(props: CustomerFieldsProps) {
         </div>
       )}
 
-      <div className={styles.formGroup}>
-        <label className={styles.formLabel} htmlFor={`${fieldId}-phone`}>
-          {STRINGS.ui.phone}
-        </label>
-        <input
-          id={`${fieldId}-phone`}
-          className={styles.formInput}
-          value={props.phone}
-          onChange={(e) => props.setPhone(e.target.value)}
-          disabled={props.disabled}
-        />
-      </div>
-
-      <div className={styles.formGroup}>
-        <label className={styles.formLabel} htmlFor={`${fieldId}-email`}>
-          {STRINGS.ui.email}
-        </label>
-        <input
-          id={`${fieldId}-email`}
-          className={styles.formInput}
-          value={props.email}
-          onChange={(e) => props.setEmail(e.target.value)}
-          disabled={props.disabled}
-        />
-      </div>
-
-      <div className={styles.formGroup}>
-        <label className={styles.formLabel} htmlFor={`${fieldId}-ustId`}>
-          {STRINGS.companyProfile.ustId}
-        </label>
-        <input
-          id={`${fieldId}-ustId`}
-          className={styles.formInput}
-          value={props.ustId}
-          onChange={(e) => props.setUstId(e.target.value)}
-          disabled={props.disabled}
-          data-testid="customer-ustid-input"
-        />
-      </div>
-
-      <div className={styles.formGroup}>
-        <label className={styles.formLabel} htmlFor={`${fieldId}-notes`}>
-          {STRINGS.ui.notes}
-        </label>
-        <textarea
-          id={`${fieldId}-notes`}
-          className={styles.formTextarea}
-          value={props.notes}
-          onChange={(e) => props.setNotes(e.target.value)}
-          disabled={props.disabled}
-          data-testid="customer-notes-input"
-        />
-      </div>
+      <CustomerField
+        label={STRINGS.ui.phone}
+        value={props.phone}
+        onChange={props.setPhone}
+        storedHint={storedHint?.('phone')}
+        disabled={disabled}
+      />
+      <CustomerField
+        label={STRINGS.ui.email}
+        value={props.email}
+        onChange={props.setEmail}
+        storedHint={storedHint?.('email')}
+        disabled={disabled}
+      />
+      <CustomerField
+        label={STRINGS.companyProfile.ustId}
+        value={props.ustId}
+        onChange={props.setUstId}
+        storedHint={storedHint?.('ustId')}
+        disabled={disabled}
+        testId="customer-ustid-input"
+      />
+      <CustomerField
+        label={STRINGS.ui.notes}
+        value={props.notes}
+        onChange={props.setNotes}
+        storedHint={storedHint?.('notes')}
+        multiline
+        disabled={disabled}
+        testId="customer-notes-input"
+      />
     </>
   );
 }

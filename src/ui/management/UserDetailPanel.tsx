@@ -9,7 +9,7 @@ import { useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { useUserStore } from '@/state/userStore';
 import { useConfirmStore } from '@/state/confirmStore';
-import { confirmDiscard } from '@/state/unsavedInput';
+import { confirmDiscard, confirmLeave } from '@/state/unsavedInput';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useFieldSavedWhenLeft } from '@/hooks/useFieldSavedWhenLeft';
@@ -18,6 +18,7 @@ import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import { hasPermission } from '@/config/permissions';
 import type { User } from '@/domain/types';
+import { FieldSaveState } from '../common/FieldSaveState';
 import { LockFieldset } from '../common/LockFieldset';
 import styles from './Management.module.css';
 
@@ -51,8 +52,6 @@ export function UserDetailPanel({ user, onClose }: Props) {
   const [resetPw, setResetPw] = useState('');
   const [resetPwConfirm, setResetPwConfirm] = useState('');
   const [resetSuccess, setResetSuccess] = useState(false);
-  const [emailDraft, setEmailDraft] = useState(user.email ?? '');
-  const [nameDraft, setNameDraft] = useState(user.displayName);
   const [rolesDraft, setRolesDraft] = useState(user.roles);
   const [savingRoles, setSavingRoles] = useState(false);
   const isSelf = user.id === authUser?.id;
@@ -68,35 +67,17 @@ export function UserDetailPanel({ user, onClose }: Props) {
     return ok;
   };
 
-  const saveDisplayName = () => {
-    const trimmed = nameDraft.trim();
-    if (!trimmed) {
-      setNameDraft(user.displayName);
-      return;
-    }
-    if (trimmed === user.displayName) return;
-    return saveUser({ displayName: trimmed }).then((ok) => {
-      if (!ok) setNameDraft(user.displayName);
-      return ok;
-    });
-  };
   const nameRef = useRef<HTMLInputElement>(null);
-  const nameField = useFieldSavedWhenLeft(
-    nameRef,
-    nameDraft.trim() !== user.displayName,
-    saveDisplayName,
-  );
-
-  const nextEmail = emailDraft.trim() || null;
-  const saveEmail = () => {
-    if (nextEmail === user.email) return;
-    return saveUser({ email: nextEmail }).then((ok) => {
-      if (!ok) setEmailDraft(user.email ?? '');
-      return ok;
-    });
-  };
+  const nameField = useFieldSavedWhenLeft(nameRef, {
+    stored: user.displayName,
+    save: (displayName) => saveUser({ displayName }),
+    required: true,
+  });
   const emailRef = useRef<HTMLInputElement>(null);
-  const emailField = useFieldSavedWhenLeft(emailRef, nextEmail !== user.email, saveEmail);
+  const emailField = useFieldSavedWhenLeft(emailRef, {
+    stored: user.email ?? '',
+    save: (email) => saveUser({ email: email || null }),
+  });
 
   const nextRoles = (role: string) =>
     rolesDraft.includes(role) ? rolesDraft.filter((r) => r !== role) : [...rolesDraft, role];
@@ -120,13 +101,10 @@ export function UserDetailPanel({ user, onClose }: Props) {
 
   const { askFirst } = useUnsavedInput([resetPw, resetPwConfirm], { saving: inFlight });
   const close = whenIdle(() => {
-    // Escape does not leave the field, so closing would drop the text.
-    if (!nameField.isTyping() && !emailField.isTyping()) {
-      askFirst(onClose)();
-      return;
-    }
-    void confirmDiscard().then((discard) => {
-      if (discard) onClose();
+    // Escape does not leave the field, so it must not save the text.
+    const isTyping = nameField.isTyping() || emailField.isTyping();
+    void (isTyping ? confirmDiscard() : confirmLeave()).then((leave) => {
+      if (leave) onClose();
     });
   });
 
@@ -213,14 +191,16 @@ export function UserDetailPanel({ user, onClose }: Props) {
                 id={`${fieldId}-displayName`}
                 ref={nameRef}
                 className={styles.formInput}
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
+                value={nameField.value}
+                onChange={(e) => nameField.edit(e.target.value)}
                 onBlur={nameField.onBlur}
+                aria-describedby={nameField.describedBy}
                 data-testid="user-panel-displayname-input"
               />
             ) : (
               <div>{user.displayName}</div>
             )}
+            <FieldSaveState field={nameField} />
           </div>
 
           <div className={styles.formGroup}>
@@ -255,15 +235,17 @@ export function UserDetailPanel({ user, onClose }: Props) {
                 ref={emailRef}
                 className={styles.formInput}
                 type="email"
-                value={emailDraft}
-                onChange={(e) => setEmailDraft(e.target.value)}
+                value={emailField.value}
+                onChange={(e) => emailField.edit(e.target.value)}
                 onBlur={emailField.onBlur}
+                aria-describedby={emailField.describedBy}
                 data-testid="user-email-input"
                 autoComplete="email"
               />
             ) : (
               <div>{user.email ?? '—'}</div>
             )}
+            <FieldSaveState field={emailField} />
           </div>
 
           <div className={styles.formGroup}>

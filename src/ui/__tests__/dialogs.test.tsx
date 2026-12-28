@@ -20,7 +20,15 @@ import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import { STRINGS } from '@/config/strings';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useUIStore } from '@/state/uiStore';
-import { ADDRESS, CUSTOMER, openAs, PROJECTS, reloadAsks, stubServer } from '@/test/stubbedApp';
+import {
+  ADDRESS,
+  CUSTOMER,
+  openAs,
+  PROJECTS,
+  reloadAsks,
+  stubServer,
+  USERS,
+} from '@/test/stubbedApp';
 
 const click = async (testId: string) => userEvent.click((await screen.findAllByTestId(testId))[0]!);
 const clickCell = async (name: string) =>
@@ -533,7 +541,7 @@ describe('AC-877: Escape asks before it drops the text of a field that saves whe
 
 describe('AC-856: the close button of the user panel', () => {
   const openPanel = async () => {
-    const changes = stubServer();
+    const changes = stubServer({ write: () => new Response(JSON.stringify(USERS[0])) });
     openAs('owner', '/users');
     await openUser();
     return changes;
@@ -546,7 +554,9 @@ describe('AC-856: the close button of the user panel', () => {
 
     await close();
 
-    expect(screen.queryByTestId('user-panel-displayname-input')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByTestId('user-panel-displayname-input')).not.toBeInTheDocument(),
+    );
     expect(changes).toEqual(['PATCH /api/users/aktiv']);
   });
 

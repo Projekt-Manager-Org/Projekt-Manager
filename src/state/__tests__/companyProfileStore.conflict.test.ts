@@ -2,9 +2,8 @@
  * `companyProfileStore` — stale-write recovery (AC-379).
  *
  * A `VERSION_CONFLICT` refetches the profile, so the form shows the current
- * values with the stale-write message. When that refetch fails nothing was
- * reloaded, so the outcome is a generic error — never the message claiming
- * the current version was loaded.
+ * values with the message that they changed. When that refetch fails nothing
+ * was reloaded, so the outcome is a generic error.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -57,14 +56,14 @@ beforeEach(() => {
 });
 
 describe('companyProfileStore — VERSION_CONFLICT recovery', () => {
-  it('AC-379: loads the current profile and keeps the stale-write message', async () => {
+  it('AC-379: loads the current profile and says that it changed', async () => {
     getMock.mockResolvedValue({ ok: true, data: profile(2, 'Neu') });
 
     const outcome = await useCompanyProfileStore.getState().save(1, PAYLOAD);
 
     expect(outcome).toEqual({ status: 'conflict' });
     expect(useCompanyProfileStore.getState().data).toEqual(profile(2, 'Neu'));
-    expect(useCompanyProfileStore.getState().saveError).toBe('stale');
+    expect(useCompanyProfileStore.getState().saveError).toBe(STRINGS.errors.changedMeanwhile);
   });
 
   it('AC-379: reports a generic error, not the stale-write message, when the refetch fails', async () => {
