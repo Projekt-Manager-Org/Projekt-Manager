@@ -1,0 +1,206 @@
+/**
+ * `Übersicht.html` of the export archive: the business data as a page a
+ * browser opens without the application (data-model.md §5.8 "Overview").
+ *
+ * Rendered with React for its escaping (AC-912): everything from the data is a
+ * child or an attribute value, and a link leads into the archive only.
+ */
+
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { ReactNode } from 'react';
+
+import { STATE_CONFIG_MAP } from '../../../config/stateConfig.js';
+import { STRINGS } from '../../../config/strings.js';
+import type { EnvelopeCustomer } from '../../../domain/dataExchange.js';
+import {
+  formatCalendarDateDE,
+  formatCurrencyDE,
+  formatMessageTimeDE,
+} from '../../../domain/dateFormat.js';
+import { OVERVIEW_CSS, OVERVIEW_SEARCH } from './assets.js';
+import { indexed, type ExportOverviewInput, type OverviewData } from './data.js';
+import { Field, formatAddress, InvoiceLink, Project, ProjectLink } from './project.js';
+
+const T = STRINGS.exportOverview;
+
+function Customer({ data, customer }: { data: OverviewData; customer: EnvelopeCustomer }) {
+  const projects = data.projectsOf.get(customer.id) ?? [];
+  return (
+    <section className="customer" id={`k-${customer.id}`} data-find="">
+      <h3>{customer.name}</h3>
+      <dl>
+        <Field name={T.phone} value={customer.phone ?? T.none} />
+        <Field name={T.email} value={customer.email ?? T.none} />
+        <Field name={T.address} value={formatAddress(customer.address) ?? T.none} />
+        <Field name={STRINGS.invoices.formRecipientUstId} value={customer.ustId} />
+        <Field name={T.notes} value={customer.notes} />
+      </dl>
+      {projects.map((project) => (
+        <Project key={project.id} data={data} project={project} />
+      ))}
+      {projects.length === 0 && <p className="meta">{T.noProjects}</p>}
+    </section>
+  );
+}
+
+function OpenInvoices({ data }: { data: OverviewData }) {
+  const open = data.invoices.filter(
+    (i) =>
+      i.status === 'issued' &&
+      !i.cancellationOf &&
+      data.projects.get(i.projectId)!.status !== 'erledigt',
+  );
+  return (
+    <div className="part">
+      <h2 id="rechnungen">{T.openInvoices}</h2>
+      <p className="meta">{T.openInvoicesHint}</p>
+      {open.length === 0 ? (
+        <p>{T.noOpenInvoices}</p>
+      ) : (
+        <Table head={[T.invoice, T.date, T.customer, T.project, T.projectState]} amount={T.amount}>
+          {open.map((invoice) => {
+            const project = data.projects.get(invoice.projectId)!;
+            const customer = data.customers.get(project.customerId)!;
+            return (
+              <tr key={invoice.id} data-find="">
+                <td>
+                  <InvoiceLink data={data} invoice={invoice} />
+                </td>
+                <td>{invoice.issueDate && formatCalendarDateDE(invoice.issueDate)}</td>
+                <td>
+                  <a href={`#k-${customer.id}`}>{customer.name}</a>
+                </td>
+                <td>
+                  <ProjectLink project={project} />
+                </td>
+                <td>{STATE_CONFIG_MAP[project.status].label}</td>
+                <td className="num">{formatCurrencyDE(invoice.totals.grossGrandTotal)}</td>
+              </tr>
+            );
+          })}
+        </Table>
+      )}
+    </div>
+  );
+}
+
+function Table(props: { head: string[]; amount?: string; children: ReactNode }) {
+  return (
+    <div className="scroll">
+      <table>
+        <thead>
+          <tr>
+            {props.head.map((name) => (
+              <th key={name}>{name}</th>
+            ))}
+            {props.amount && <th className="num">{props.amount}</th>}
+          </tr>
+        </thead>
+        <tbody>{props.children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function ProjectIndex({ data }: { data: OverviewData }) {
+  return (
+    <div className="part">
+      <h2 id="projekte">{T.projectsCount(data.projects.size)}</h2>
+      <Table head={[T.number, T.project, T.customer, T.state]}>
+        {[...data.projects.values()].map((project) => (
+          <tr key={project.id} data-find="">
+            <td>{project.number}</td>
+            <td>
+              <a href={`#p-${project.id}`}>{project.title}</a>
+            </td>
+            <td>{data.customers.get(project.customerId)!.name}</td>
+            <td>{STATE_CONFIG_MAP[project.status].label}</td>
+          </tr>
+        ))}
+      </Table>
+    </div>
+  );
+}
+
+function Missing({ data }: { data: OverviewData }) {
+  if (data.missing.length === 0) return null;
+  return (
+    <div className="gaps">
+      <p className="gap">
+        {STRINGS.dataExchange.exportMissing(
+          data.missing.length,
+          data.pathById.size + data.missing.length,
+        )}
+      </p>
+      <ul>
+        {data.missing.map((file) => (
+          <li key={file.attachmentId}>
+            {file.fileName} – <ProjectLink project={data.projects.get(file.projectId)!} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Page({ data }: { data: OverviewData }) {
+  const title = T.title(data.envelope.company_profile[0]!.companyName);
+  return (
+    <html lang="de">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>{title}</title>
+        <style dangerouslySetInnerHTML={{ __html: OVERVIEW_CSS }} />
+      </head>
+      <body>
+        <header>
+          <div>
+            <h1>{title}</h1>
+            <p className="asOf">
+              {T.asOfLabel}{' '}
+              <strong>{T.asOf(formatMessageTimeDE(data.envelope.exported_at))}</strong>.{' '}
+              {T.asOfHint}
+            </p>
+            <p className="meta">{T.unpackHint}</p>
+          </div>
+        </header>
+        <main>
+          <Missing data={data} />
+          <div className="bar">
+            <input
+              id="suche"
+              type="search"
+              placeholder={T.searchPlaceholder}
+              aria-label={T.search}
+            />
+            <a href="#rechnungen">{T.openInvoices}</a>
+            <a href="#kunden">{T.customers}</a>
+            <a href="#projekte">{T.projects}</a>
+          </div>
+          <p id="nichts" hidden>
+            {T.nothingFound}
+          </p>
+          <OpenInvoices data={data} />
+          <div className="part">
+            <h2 id="kunden">{T.customersCount(data.customers.size)}</h2>
+            {[...data.customers.values()].map((customer) => (
+              <Customer key={customer.id} data={data} customer={customer} />
+            ))}
+          </div>
+          <ProjectIndex data={data} />
+          <footer className="meta">
+            <p>{T.notIncluded}</p>
+            <p>{STRINGS.dataExchange.exportUnencryptedNotice}</p>
+            <p>{T.technical}</p>
+          </footer>
+        </main>
+        <script dangerouslySetInnerHTML={{ __html: OVERVIEW_SEARCH }} />
+      </body>
+    </html>
+  );
+}
+
+export function renderExportOverview(input: ExportOverviewInput): string {
+  return `<!DOCTYPE html>${renderToStaticMarkup(<Page data={indexed(input)} />)}`;
+}

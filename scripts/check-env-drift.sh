@@ -39,7 +39,8 @@ fi
 # container has no code path that reads it. If this list grows, document
 # the reason inline so future drift does not become "just add it to the
 # exclude list" by reflex.
-EXCLUDE_PATTERN='^(DOMAIN)$'
+# GIT_SHA is baked into the image (Dockerfile); forwarding it would blank it.
+EXCLUDE_PATTERN='^(DOMAIN|GIT_SHA)$'
 
 # --- Extract env var names from the Zod schema ----------------------------
 # Matches lines like `  BOOTSTRAP_ADMIN_USERNAME: z.string().optional(),` —
@@ -267,6 +268,7 @@ SCHEMA_DOC_EXCLUDE=$(cat <<'EOF'
 DATABASE_URL          # compose builds from POSTGRES_PASSWORD (documented in secrets.manifest.txt)
 NODE_ENV              # compose hardcodes "production"; an operator override is the wrong surface to expose
 PORT                  # compose hardcodes "3000"; not an operator-tunable surface
+GIT_SHA               # baked into the image by the build (Dockerfile)
 LISTEN_HOST           # compose hardcodes "0.0.0.0"; not an operator-tunable surface
 BACKUP_STORAGE_ENDPOINT # compose builds from STORAGE_ENDPOINT — same B2 account (documented in .env.production.example)
 BACKUP_STORAGE_REGION # compose builds from STORAGE_REGION — same B2 account (documented in .env.production.example)

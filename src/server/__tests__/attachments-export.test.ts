@@ -1,5 +1,5 @@
 /**
- * API integration tests — attachment export envelope (AC-431, post-#163).
+ * API integration tests — attachment export envelope (AC-909, post-#163).
  *
  * Pins the export-envelope extension from data-model.md §5.8:
  *
@@ -74,7 +74,7 @@ async function seedAttachment(spec: AttachmentSeed): Promise<string> {
     const originalKey = `attachments/${spec.projectId}/${id}.orig`;
     const thumbKey = kind === 'photo' ? `attachments/${spec.projectId}/${id}.thumb` : null;
     // Synthetic wrapped envelopes — the seeded rows do not need to be
-    // unwrappable; AC-431 pins that the column never reaches the export
+    // unwrappable; AC-909 pins that the column never reaches the export
     // envelope. Real envelope shape is the `age` X25519
     // KEM output wrapped in base64 — the seed uses base64 of opaque
     // bytes (length differs per blob to detect a regression that
@@ -107,7 +107,7 @@ async function seedAttachment(spec: AttachmentSeed): Promise<string> {
 
 /**
  * Wire shape for entries on the export envelope (post-#163,
- * data-model.md §5.8 / AC-431). The metadata-only descriptor: crypto
+ * data-model.md §5.8 / AC-909). The metadata-only descriptor: crypto
  * fields, opaque storage keys, and ciphertext sizes are off the wire.
  */
 interface AttachmentInEnvelope {
@@ -123,7 +123,7 @@ interface AttachmentInEnvelope {
   createdBy: string | null;
 }
 
-describe('Attachment export envelope (AC-431)', () => {
+describe('Attachment export envelope (AC-909)', () => {
   let ownerToken: string;
   let projectId: string;
   let readyIds: string[];
@@ -188,7 +188,7 @@ describe('Attachment export envelope (AC-431)', () => {
   });
 
   // -------------------------------------------------------------------
-  // AC-431 Part 1 — Envelope shape + ready/pending filtering
+  // AC-909 Part 1 — Envelope shape + ready/pending filtering
   // -------------------------------------------------------------------
   it('includes every ready row with the documented metadata fields', async () => {
     const env = (await exportEnvelope()) as unknown as { attachments: AttachmentInEnvelope[] };
@@ -211,7 +211,7 @@ describe('Attachment export envelope (AC-431)', () => {
   });
 
   // -------------------------------------------------------------------
-  // AC-431 (post-#163) — crypto fields, opaque storage keys, and
+  // AC-909 (post-#163) — crypto fields, opaque storage keys, and
   // ciphertext sizes MUST NOT appear on envelope entries. They are not
   // consumable on the importing instance and the wrapped envelopes
   // additionally remain inside the exporting instance's confidentiality
@@ -269,5 +269,5 @@ describe('Attachment export envelope (AC-431)', () => {
   // route-schema guard with no service-layer equivalent (ImportService
   // ignores the key — it never inserts attachment rows), and the override
   // truncate (AC-594) is owned by `data-exchange-import-envelope.test.ts`. Both went with
-  // the route; this file is now purely the AC-431 export envelope.
+  // the route; this file is now purely the AC-909 export envelope.
 });

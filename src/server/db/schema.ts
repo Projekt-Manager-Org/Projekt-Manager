@@ -7,6 +7,7 @@
  */
 
 import { sql } from 'drizzle-orm';
+import type { MissingFile } from '../../domain/dataExchange.js';
 import {
   pgTable,
   uuid,
@@ -347,6 +348,8 @@ export const dataExchangeJob = pgTable(
     archiveRef: text('archive_ref'),
     // Failure detail for the summary view. Nullable; set only on `failed`.
     errorDetail: text('error_detail'),
+    // The attachments the archive lacks (AC-907, AC-911); set on `ready`.
+    missingFiles: jsonb('missing_files').$type<MissingFile[]>().notNull().default([]),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

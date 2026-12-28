@@ -15,6 +15,7 @@ import { STRINGS } from '@/config/strings';
 import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import type { DataExchangeJobDto } from '@/state/importJobStore';
 import { formatBytes } from '@/ui/utils/formatBytes';
+import { MissingFiles } from './MissingFiles';
 import styles from './VollstaendigerImportDialog.module.css';
 
 interface DialogShellProps {
@@ -287,9 +288,15 @@ export function SummaryView(props: SummaryViewProps) {
       bodyId="import-job-summary-body"
       title={STRINGS.dataExchange.importSummaryTitle}
       body={
-        <div className={styles.readoutLine} data-testid="import-job-restored">
-          {STRINGS.dataExchange.importSummaryCommitted(job.filesDone)}
-        </div>
+        <>
+          <div className={styles.readoutLine} data-testid="import-job-restored">
+            {STRINGS.dataExchange.importSummaryCommitted(job.filesDone)}
+          </div>
+          <MissingFiles
+            heading={STRINGS.dataExchange.importMissing(job.missingFiles.length)}
+            files={job.missingFiles}
+          />
+        </>
       }
       actions={
         <button

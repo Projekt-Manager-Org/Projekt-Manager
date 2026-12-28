@@ -16,11 +16,11 @@
  * `DataExchangeJobService` (`pending → running → ready | failed`) and the
  * `buildExportArchive` builder; the browser follows it through `GET` latest,
  * refetched on each `data_exchange_job_changed` frame.
- * A per-row attachment failure fails the build (AC-585) — no partial
- * archive is ever served. At the terminal transition (and only there) the
- * runner writes EXACTLY ONE `audit_log` row with `entityType='data_import'`
- * (AC-332), mirroring the single `data_import` row `ImportService` writes
- * (the business-data import's own row). Progress updates write no audit rows.
+ * An attachment that cannot be read is left out and named (AC-907). At the
+ * terminal transition (and only there) the runner writes EXACTLY ONE
+ * `audit_log` row with `entityType='data_import'` (AC-332), mirroring
+ * the single `data_import` row `ImportService` writes (the business-data
+ * import's own row). Progress updates write no audit rows.
  *
  * One active per kind (AC-331): a create colliding with a `pending`/
  * `running` export job returns `409 EXPORT_JOB_ACTIVE` carrying the active
@@ -176,6 +176,7 @@ export function exportJobRoutes(db: Database) {
           binaryAgeRecipient: env.BINARY_AGE_RECIPIENT ?? '',
           binaryAgeIdentityPath: env.BINARY_AGE_IDENTITY_PATH,
           stagingDir: env.TAKEOUT_STAGING_DIR,
+          appVersion: env.GIT_SHA ?? null,
         });
 
         // Strip server-internal fields (archiveRef / createdBy) — Finding F1.

@@ -35,6 +35,8 @@
 #   src/styles/tokens.css        — single source of palette + semantic tokens
 #   src/config/stateConfig.ts    — data-driven state colors (documented exception)
 #   src/config/brandingConfig.ts — brand accent + brand-mark color values
+#   src/server/services/export-overview/assets.ts — a page read outside the
+#     application, without its stylesheet
 #
 # The script is intentionally strict: any new file that needs raw hex values
 # must be justified and added here, not silently added to src/.
@@ -68,6 +70,7 @@ ALLOWLIST=(
   "src/styles/tokens.css"
   "src/config/stateConfig.ts"
   "src/config/brandingConfig.ts"
+  "src/server/services/export-overview/assets.ts"
 )
 
 # --- Hex literal pattern --------------------------------------------------

@@ -225,6 +225,7 @@ import type {
 } from '@/domain/types';
 import type { WorkflowState } from '@/config/stateConfig';
 import type { BackupStatus } from '@/domain/backupBadge';
+import type { MissingFile } from '@/domain/dataExchange';
 import type { AuditEntry, AuditListParams, AuditListResponse } from '@/domain/audit';
 import type { NotificationRule, NotificationRuleInput } from '@/domain/notifications';
 import type {
@@ -1018,6 +1019,8 @@ export interface DataExchangeJobDto {
   finishedAt: string | null;
   /** Whether the job's staged archive exists: false before it is built and after it is deleted (AC-823). */
   archiveAvailable: boolean;
+  /** The attachments the archive lacks; empty unless `ready` (AC-908, AC-911). */
+  missingFiles: MissingFile[];
 }
 
 /**

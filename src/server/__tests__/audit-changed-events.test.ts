@@ -269,7 +269,7 @@ describe('audit_changed: SSE emission per audit-row commit', () => {
 
       const conn = subscribeFake(bus);
       try {
-        if (terminal === 'ready') await jobs.markReady(job.id, null, audit);
+        if (terminal === 'ready') await jobs.markReady(job.id, null, [], audit);
         else await jobs.markFailed(job.id, 'simulated', audit);
 
         expect(countAuditChanged(conn)).toBe(1);

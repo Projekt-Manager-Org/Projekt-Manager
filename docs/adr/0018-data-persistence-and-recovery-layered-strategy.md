@@ -1,8 +1,10 @@
 # ADR-0018: Data persistence and recovery — layered strategy
 
 - **Status:** Accepted
-- **Date:** 2026-04-15 (Layer 3 status update 2026-04-29; Layer 1 content set expanded 2026-05-22; takeout export/import moved to a server-side job 2026-05-24; Layer 2 verification amended 2026-07-21; import dry-run removed 2026-10-23)
+- **Date:** 2026-04-15 (Layer 3 status update 2026-04-29; Layer 1 content set expanded 2026-05-22; takeout export/import moved to a server-side job 2026-05-24; Layer 2 verification amended 2026-07-21; import dry-run removed 2026-10-23; export made to be read 2026-12-28)
 - **Confidence:** High
+
+> **2026-12-28 update — the export is made to be read.** The system is presumed unreliable, so the export is the owner's way out with their data (issue [#1540](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/1540)). Two consequences for the archive ([data-model.md §5.8](../spec/data-model.md#58-export-archive)): it opens as a page with folders per project, `data.json` beside it for the import; and an attachment that cannot be read no longer fails the export. The archive then names it as missing, and the import accepts exactly the gaps the archive names. A withheld export would cost the owner everything over one file.
 
 > **2026-10-23 update — import dry-run removed.** No caller used it — the import job always commits, and the import dialog has no dry-run. The **Dry-run mode** bullet in **Decision** is removed in place (issue [#555](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/555)).
 

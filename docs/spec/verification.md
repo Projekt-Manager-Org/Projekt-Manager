@@ -217,7 +217,10 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 Export and import of the whole deployment. Archive format: [data-model.md §5.8](data-model.md#58-export-archive); job states: [§5.18](data-model.md#518-data-exchange-job); screens: [ui/daten.md §8.11](ui/daten.md#811-daten-view).
 
 - **AC-583** `[crit]`: When a user starts an export, the system builds an archive of the deployment in the format of [data-model.md §5.8](data-model.md#58-export-archive).
-- **AC-585** `[crit]`: If an attachment's content cannot be read while an export is built, the system ends the export as failed, naming the attachment by its file name and project, and offers no archive.
+- **AC-907** `[crit]`: If an attachment's content cannot be read while an export is built, the system exports everything else and names the attachment as missing in the archive's overview and manifest ([data-model.md §5.8](data-model.md#58-export-archive)).
+- **AC-908** `[crit]`: While the archive of a ready export lacks attachments ([AC-907](#1514-data-exchange)), the Daten view says so wherever it offers the download, naming each by file name and project.
+- **AC-910** `[crit]`: If an attachment's content cannot be read while an export is built, the system writes a line to the operational log naming the attachment and the technical cause.
+- **AC-912** `[crit]`: The archive's overview shows what users entered as plain text; none of it runs as code.
 - **AC-586** `[crit]`: When an export is ready, the Daten view offers its archive for download.
 - **AC-823** `[crit]`: When an export's archive has been deleted, the Daten view no longer offers its download.
 - **AC-587** `[crit]`: When an export or import fails, the Daten view shows the failure reason.
@@ -243,6 +246,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-369** `[crit]`: When an import restores invoice numbering, the system never lowers it: per year and kind, the next number is the higher of the deployment's and the archive's, and a year and kind the archive lacks keeps the deployment's ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)).
 - **AC-365** `[crit]`: When an import restores an invoice with a rendered PDF, the system restores the PDF byte-equal as that invoice's document.
 - **AC-595** `[crit]`: If an import cannot restore every attachment of the archive, the system ends it as failed, saying that the deployment's earlier data is already replaced.
+- **AC-911** `[crit]`: When an import restores an archive that names attachments as missing, the system shows them, by file name and project, in the import's result.
 - **AC-596** `[crit]`: When an import restores a photo, the system generates its thumbnail anew.
 - **AC-597** `[crit]`: When an import replaces the users, the system ends every session.
 - **AC-598** `[crit]`: When an import ends the importing user's session, the system continues the import.
@@ -490,7 +494,7 @@ Audit, project lifecycle, export:
 - **AC-428** `[crit]`: When a project is purged, the system deletes its attachments and hides their stored objects ([ADR-0022](../adr/0022-binary-storage-b2-compliance-object-lock.md)).
 - **AC-429** `[crit]`: If hiding a stored object fails during a project purge, the system completes the purge anyway.
 - **AC-430** `[crit]`: When a project is archived, its attachments stay unchanged.
-- **AC-431** `[crit]`: An export includes every complete, non-hidden attachment (fields per [data-model.md §5.8](data-model.md#58-export-archive)) and no incomplete or hidden one.
+- **AC-909** `[crit]`: An export includes every attachment that is complete and non-hidden when it starts, or names it as missing ([AC-907](#1514-data-exchange)), and no other.
 - **AC-432** `[crit]`: The export preflight ([ui/daten.md §8.11.1](ui/daten.md#8111-export)) states that the Papierkorb is not exported, and the restore confirmation ([§8.11.2](ui/daten.md#8112-import)) states that a full-account restore (import) deletes it.
 
 Storage safety and recovery:

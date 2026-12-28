@@ -1,7 +1,8 @@
 /**
  * Integration tests: the archive an export builds — its files, its manifest
- * (AC-583, data-model.md §5.8) and its completeness (AC-585). `data.json`
- * itself: `data-exchange-export-envelope.test.ts`.
+ * (AC-583, data-model.md §5.8) and what it says it lacks (AC-907). `data.json`
+ * itself: `data-exchange-export-envelope.test.ts`; the overview page:
+ * `services/__tests__/export-overview.test.ts`.
  *
  * The build decrypts every attachment, so a fixture needs a real ciphertext
  * object in storage and a real wrapped DEK on its row; `seedReadyAttachment`
@@ -12,22 +13,34 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import crypto from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
-import { startApp, stopApp, login, authGet, authPost } from '../../test/api-helpers.js';
+import {
+  startApp,
+  stopApp,
+  login,
+  authGet,
+  authPost,
+  expectedVersion,
+  projectIdsInStatus,
+} from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase, type Database } from '../db/connection.js';
 import { type StorageClient, type AttachmentStorageClient } from '../storage/client.js';
 import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
-import { buildExportArchive } from '../services/takeout-export-builder.js';
-import { stagedArtifactPath } from '../services/takeout-staging.js';
+import {
+  buildExportArchive,
+  type BuildExportArchiveDeps,
+} from '../services/takeout-export-builder.js';
 import type { ServiceLogger } from '../services/Logger.js';
 import { getEnv } from '../config/env.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
-import { STRINGS } from '../../config/strings.js';
+import type { MissingFile } from '../../domain/dataExchange.js';
+import type { Manifest, ManifestFileEntry } from '../services/takeout-archive-layout.js';
 
 // ---------------------------------------------------------------------
 // Job row wire shape — the subset this file reads (camelCase, §5.18).
@@ -37,23 +50,9 @@ interface ExportJobRow {
   status: 'pending' | 'running' | 'ready' | 'failed';
   errorDetail: string | null;
   archiveAvailable: boolean;
-}
-
-// ---------------------------------------------------------------------
-// Manifest wire shape — data-model.md §5.8 / AC-583.
-// ---------------------------------------------------------------------
-interface ManifestFile {
-  zipPath: string;
-  sizeBytes: number;
-  sha256: string;
-  attachmentId?: string;
-}
-interface Manifest {
-  manifestVersion: number;
-  exportedAt: string;
-  totalFiles: number;
-  totalBytes: number;
-  files: ManifestFile[];
+  filesTotal: number;
+  filesDone: number;
+  missingFiles: MissingFile[];
 }
 
 const POLL_TIMEOUT_MS = 10_000;
@@ -78,7 +77,7 @@ async function pollUntilTerminal(token: string, jobId: string): Promise<ExportJo
 /** Drive a job to `ready` and return the unzipped (entry → bytes) map + parsed manifest. */
 async function buildAndUnzip(
   token: string,
-): Promise<{ entries: Map<string, Buffer>; manifest: Manifest }> {
+): Promise<{ entries: Map<string, Buffer>; manifest: Manifest; job: ExportJobRow }> {
   const created = await authPost(token, '/api/export-jobs');
   expect(created.statusCode).toBe(201);
   const job = await pollUntilTerminal(token, (created.json() as ExportJobRow).id);
@@ -94,10 +93,10 @@ async function buildAndUnzip(
     entries.set(name, Buffer.from(bytes));
   }
 
-  const manifestBuf = entries.get('manifest.json');
-  if (!manifestBuf) throw new Error('manifest.json missing from archive');
+  const manifestBuf = entries.get('Technik/manifest.json');
+  if (!manifestBuf) throw new Error('manifest missing from archive');
   const manifest = JSON.parse(manifestBuf.toString('utf-8')) as Manifest;
-  return { entries, manifest };
+  return { entries, manifest, job };
 }
 
 function sha256Hex(bytes: Buffer): string {
@@ -106,16 +105,19 @@ function sha256Hex(bytes: Buffer): string {
 
 /** The attachment ids `data.json` lists. */
 function envelopeAttachmentIds(entries: Map<string, Buffer>): string[] {
-  const envelope = JSON.parse(entries.get('data.json')!.toString('utf-8')) as {
+  const envelope = JSON.parse(entries.get('Technik/data.json')!.toString('utf-8')) as {
     attachments: { id: string }[];
   };
   return envelope.attachments.map((a) => a.id);
 }
 
-/** Holds `/` and `"`, which the file-name rules forbid in a path component. */
+/** Holds `/` and `"`, which Windows forbids in a name. */
 const PROJECT_TITLE = 'Hof / "Süd"';
 
+const APP_VERSION = '0123456789abcdef0123456789abcdef01234567';
+
 describe('Export archive', () => {
+  let previousVersion: string | undefined;
   let db: Database;
   let pool: import('pg').Pool;
   let storage: StorageClient;
@@ -132,7 +134,7 @@ describe('Export archive', () => {
    * Seed one `status='ready'` attachment with REAL backing ciphertext.
    * Returns the row id, the original plaintext (for byte-equality), and
    * the row's filename. When `corruptDek` is set the persisted
-   * `wrappedDek` is replaced with bytes that fail to unwrap (AC-585).
+   * `wrappedDek` is replaced with bytes that fail to unwrap (AC-907).
    */
   async function seedReadyAttachment(opts: {
     plaintext: Buffer;
@@ -186,7 +188,26 @@ describe('Export archive', () => {
     return { id, plaintext: opts.plaintext, fileName: opts.fileName };
   }
 
+  /** Build an archive past the job, with the given parts replaced. */
+  function build(over: Partial<BuildExportArchiveDeps>) {
+    return buildExportArchive({
+      db,
+      storage: storage as AttachmentStorageClient,
+      logger: { info: () => {}, error: () => {} } as unknown as ServiceLogger,
+      caller,
+      binaryAgeRecipient: recipient,
+      binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH!,
+      stagingDir: getEnv().TAKEOUT_STAGING_DIR,
+      jobId: crypto.randomUUID(),
+      appVersion: null,
+      onProgress: async () => {},
+      ...over,
+    });
+  }
+
   beforeAll(async () => {
+    previousVersion = process.env.GIT_SHA;
+    process.env.GIT_SHA = APP_VERSION;
     await startApp({ logStream: { write: (line) => void logLines.push(line) } });
     const conn = createDatabase();
     db = conn.db;
@@ -238,6 +259,8 @@ describe('Export archive', () => {
   afterAll(async () => {
     await stopApp();
     await pool.end();
+    if (previousVersion === undefined) delete process.env.GIT_SHA;
+    else process.env.GIT_SHA = previousVersion;
   });
 
   beforeEach(async () => {
@@ -245,86 +268,170 @@ describe('Export archive', () => {
     // deterministic set and re-creates a single active job.
     await db.execute(sql`DELETE FROM attachments`);
     await db.execute(sql`DELETE FROM data_exchange_job`);
+    // The issued invoices went with their PDFs: the export would name those as
+    // missing. Past the delete guard on purpose
+    // (docs/ops/remove-protected-data.md).
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`ALTER TABLE invoices DISABLE TRIGGER invoices_block_delete`);
+      await tx.execute(sql`DELETE FROM invoices WHERE status <> 'draft'`);
+      await tx.execute(sql`ALTER TABLE invoices ENABLE TRIGGER invoices_block_delete`);
+    });
   });
 
-  it('AC-583: holds data.json, a manifest describing every file, and each attachment as uploaded', async () => {
-    const plain = { short: crypto.randomBytes(321), long: crypto.randomBytes(654) };
-    const short = await seedReadyAttachment({ plaintext: plain.short, fileName: 'angebot.pdf' });
-    // `<attachment-id>-<dateiname>` of this one is over the 255-character limit.
-    const long = await seedReadyAttachment({
-      plaintext: plain.long,
-      fileName: `${'l'.repeat(251)}.pdf`,
-    });
+  it('AC-583, AC-909: holds the overview, data.json, a manifest describing every file, and each attachment as uploaded', async () => {
+    const plain = { first: crypto.randomBytes(321), second: crypto.randomBytes(654) };
+    // Phones name photos alike; letter case does not tell files apart on Windows.
+    const first = await seedReadyAttachment({ plaintext: plain.first, fileName: 'image.pdf' });
+    const second = await seedReadyAttachment({ plaintext: plain.second, fileName: 'Image.PDF' });
 
-    const { entries, manifest } = await buildAndUnzip(ownerToken);
+    const { entries, manifest, job } = await buildAndUnzip(ownerToken);
 
-    // The project title carries characters the file-name rules forbid.
-    const folder = `attachments/${projectNumber}-Hof _ _Süd_`;
-    const shortPath = `${folder}/${short.id}-angebot.pdf`;
-    const longPath = [...entries.keys()].find((name) => name.includes(long.id))!;
-    expect(longPath.startsWith(`${folder}/${long.id}-`)).toBe(true);
-    expect(longPath.slice(folder.length + 1).length).toBeLessThanOrEqual(255);
-
+    const folder = `Projekte/${projectNumber} Hof Süd`;
+    const [firstPath, secondPath] = [`${folder}/image.pdf`, `${folder}/Image (2).PDF`];
+    const [overviewPath, dataPath] = ['Übersicht.html', 'Technik/data.json'];
     expect([...entries.keys()].sort()).toEqual(
-      ['data.json', 'manifest.json', shortPath, longPath].sort(),
+      ['Technik/manifest.json', overviewPath, dataPath, firstPath, secondPath].sort(),
     );
-    expect(entries.get(shortPath)!.equals(plain.short)).toBe(true);
-    expect(entries.get(longPath)!.equals(plain.long)).toBe(true);
+    expect(entries.get(firstPath)!.equals(plain.first)).toBe(true);
+    expect(entries.get(secondPath)!.equals(plain.second)).toBe(true);
+    const overview = entries.get(overviewPath)!.toString('utf-8');
+    expect(overview).toContain(encodeURIComponent('Image (2).PDF'));
+    expect(overview).not.toContain('In diesem Export fehl');
 
-    const listed = (zipPath: string, attachmentId?: string): ManifestFile => ({
+    const listed = (zipPath: string, attachmentId?: string): ManifestFileEntry => ({
       zipPath,
       sizeBytes: entries.get(zipPath)!.length,
       sha256: sha256Hex(entries.get(zipPath)!),
       ...(attachmentId ? { attachmentId } : {}),
     });
-    const { files, exportedAt, ...totals } = manifest;
-    expect(files[0]).toEqual(listed('data.json'));
-    expect(files.slice(1)).toHaveLength(2);
-    expect(files.slice(1)).toEqual(
-      expect.arrayContaining([listed(shortPath, short.id), listed(longPath, long.id)]),
+    const { files, exportedAt, ...rest } = manifest;
+    expect(files).toHaveLength(4);
+    expect(files).toEqual(
+      expect.arrayContaining([
+        listed(overviewPath),
+        listed(dataPath),
+        listed(firstPath, first.id),
+        listed(secondPath, second.id),
+      ]),
     );
-    expect(totals).toEqual({
-      manifestVersion: 1,
-      totalFiles: 3,
-      totalBytes: entries.get('data.json')!.length + 321 + 654,
+    expect(rest).toEqual({
+      manifestVersion: 2,
+      appVersion: APP_VERSION,
+      totalFiles: 4,
+      totalBytes: files.reduce((sum, f) => sum + f.sizeBytes, 0),
+      missing: [],
     });
     expect(new Date(exportedAt).toISOString()).toBe(exportedAt);
-    expect(envelopeAttachmentIds(entries).sort()).toEqual([short.id, long.id].sort());
+    expect(envelopeAttachmentIds(entries).sort()).toEqual([first.id, second.id].sort());
+    expect(job.missingFiles).toEqual([]);
   });
 
-  it('AC-585, AC-810: an unreadable attachment fails the export, named by file and project and logged with its cause; no archive is offered or left behind (ARCHITECTURE.md § Directory Notes)', async () => {
-    await seedReadyAttachment({ plaintext: crypto.randomBytes(512), fileName: 'good.pdf' });
-    const bad = await seedReadyAttachment({
+  it('AC-583: the overview shows every customer, project, worker, message, invoice and file of the database', async () => {
+    const created = async (url: string, body: Record<string, unknown>) => {
+      const res = await authPost(ownerToken, url, body);
+      expect(res.statusCode).toBe(201);
+      return (res.json() as { id: string }).id;
+    };
+    await created('/api/customers', { name: 'Noch ohne "Projekt" & Söhne' });
+    await created(`/api/projects/${projectId}/messages`, { text: 'Gerüst <steht>\nseit heute' });
+    await seedReadyAttachment({ plaintext: crypto.randomBytes(64), fileName: 'Aufmaß & Plan.pdf' });
+    // Someone without a message, whose name shows nowhere else.
+    const assigned = await db.execute(sql`
+      INSERT INTO project_workers (project_id, user_id)
+      SELECT ${projectId}, id FROM users
+      WHERE id NOT IN (SELECT created_by FROM project_messages WHERE created_by IS NOT NULL)
+      LIMIT 1 RETURNING user_id`);
+    expect(assigned.rows).toHaveLength(1);
+    // A mistyped year must not stop the export.
+    await db.execute(sql`
+      UPDATE projects SET planned_start = '0026-05-01', planned_end = NULL WHERE id = ${projectId}`);
+    const [billed] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+    const line = { description: 'Anstrich', quantity: 1, unit: 'm²', unitPrice: 100, taxRate: 19 };
+    const draft = { projectId: billed, lines: [line], performanceDate: '2026-04-10' };
+    const invoice = `/api/invoices/${await created('/api/invoices', draft)}`;
+    const version = await expectedVersion(ownerToken, invoice);
+    expect((await authPost(ownerToken, `${invoice}/issue`, version)).statusCode).toBe(200);
+
+    const { entries, job } = await buildAndUnzip(ownerToken);
+    expect(job.missingFiles).toEqual([]);
+    const overview = entries.get('Übersicht.html')!.toString('utf-8');
+
+    const { rows } = await db.execute(sql`
+      SELECT 'customer' AS kind, name AS value FROM customers
+      UNION ALL SELECT 'project', number FROM projects
+      UNION ALL SELECT 'project title', title FROM projects
+      UNION ALL SELECT 'worker', display_name FROM users
+        WHERE id IN (SELECT user_id FROM project_workers)
+      UNION ALL SELECT 'message', text FROM project_messages
+      UNION ALL SELECT 'invoice', number FROM invoices WHERE status <> 'draft'
+      UNION ALL SELECT 'file', filename FROM attachments WHERE id NOT IN
+        (SELECT rendered_pdf_binary_descriptor_id FROM invoices WHERE status <> 'draft')`);
+    const expected = rows as { kind: string; value: string }[];
+    expect(new Set(expected.map((r) => r.kind)).size).toBe(7);
+    expect(expected.filter((r) => !overview.includes(renderToStaticMarkup(r.value)))).toEqual([]);
+    expect(overview).toContain('01.05.0026');
+  });
+
+  it('AC-907, AC-908, AC-909, AC-910: attachments that cannot be read are named as missing in the overview, the manifest and the job, and logged with their cause; the rest is exported', async () => {
+    const good = await seedReadyAttachment({
       plaintext: crypto.randomBytes(512),
-      fileName: 'bad.pdf',
+      fileName: 'good.pdf',
+    });
+    const badKey = await seedReadyAttachment({
+      plaintext: crypto.randomBytes(512),
+      fileName: 'bad-key.pdf',
       corruptDek: true,
     });
-
-    const created = await authPost(ownerToken, '/api/export-jobs');
-    expect(created.statusCode).toBe(201);
-    const failed = await pollUntilTerminal(ownerToken, (created.json() as ExportJobRow).id);
-
-    expect(failed).toMatchObject({
-      status: 'failed',
-      archiveAvailable: false,
-      errorDetail: STRINGS.dataExchange.exportAttachmentUnreadable(
-        'bad.pdf',
-        `${projectNumber} ${PROJECT_TITLE}`,
-      ),
+    const gone = await seedReadyAttachment({
+      plaintext: crypto.randomBytes(512),
+      fileName: 'gone.pdf',
     });
-    const download = await authGet(ownerToken, `/api/export-jobs/${failed.id}/download`);
-    expect(download.statusCode).toBe(409);
-    expect(download.json().code).toBe('EXPORT_JOB_NOT_READY');
+    await db.execute(sql`
+      UPDATE attachments SET original_key = original_key || '.gone' WHERE id = ${gone.id}`);
+    logLines.length = 0;
 
-    // Its deletion follows the change to `failed`.
-    const partial = stagedArtifactPath(getEnv().TAKEOUT_STAGING_DIR, 'export', failed.id);
-    await expect.poll(() => existsSync(partial)).toBe(false);
+    const { entries, manifest, job } = await buildAndUnzip(ownerToken);
 
-    // The technical cause names the row.
-    const line = logLines
-      .map((l) => JSON.parse(l) as { event?: string; jobId?: string; error_hint?: string })
-      .find((l) => l.event === 'takeout-export-build-failed' && l.jobId === failed.id);
-    expect(line?.error_hint).toContain(bad.id);
+    expect(envelopeAttachmentIds(entries)).toEqual([good.id]);
+    expect(manifest.files.flatMap((f) => f.attachmentId ?? [])).toEqual([good.id]);
+    const missing = [badKey, gone].map(({ id, fileName }) => ({
+      attachmentId: id,
+      projectId,
+      fileName,
+    }));
+    expect(manifest.missing).toHaveLength(2);
+    expect(manifest.missing).toEqual(expect.arrayContaining(missing));
+
+    const project = `${projectNumber} ${PROJECT_TITLE}`;
+    expect(job).toMatchObject({ filesTotal: 3, filesDone: 1 });
+    expect(job.missingFiles).toHaveLength(2);
+    expect(job.missingFiles).toEqual(
+      expect.arrayContaining([
+        { fileName: 'bad-key.pdf', project },
+        { fileName: 'gone.pdf', project },
+      ]),
+    );
+
+    const overview = entries.get('Übersicht.html')!.toString('utf-8');
+    expect(overview).toContain('In diesem Export fehlen 2 von 3 Dateien.');
+    expect(overview).toContain('bad-key.pdf');
+    expect(overview).toContain('gone.pdf');
+
+    const logged = logLines
+      .map((l) => JSON.parse(l) as { event?: string; attachment_id?: string; error_hint?: string })
+      .filter((l) => l.event === 'takeout-export-row-failed');
+    expect(logged.map((l) => l.attachment_id).sort()).toEqual([badKey.id, gone.id].sort());
+    for (const line of logged) expect(line.error_hint).toBeTruthy();
+  });
+
+  it('#1540: progress shows the total although no file can be read', async () => {
+    await seedReadyAttachment({ plaintext: crypto.randomBytes(64), fileName: 'gone.pdf' });
+    await db.execute(sql`UPDATE attachments SET original_key = original_key || '.gone'`);
+    const frames: { filesTotal: number; filesDone: number; currentItem: string | null }[] = [];
+
+    await build({ onProgress: async (frame) => void frames.push(frame) });
+
+    expect(frames[0]).toMatchObject({ filesTotal: 1, filesDone: 0, currentItem: 'gone.pdf' });
   });
 
   // The import refuses an archive whose files and `data.json` disagree. The
@@ -359,25 +466,18 @@ describe('Export archive', () => {
       },
     }) as Database;
 
-    const result = await buildExportArchive({
-      db: racingDb,
-      storage: storage as AttachmentStorageClient,
-      logger: { info: () => {}, error: () => {} } as unknown as ServiceLogger,
-      caller,
-      binaryAgeRecipient: recipient,
-      binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH!,
-      stagingDir: getEnv().TAKEOUT_STAGING_DIR,
-      jobId: crypto.randomUUID(),
-      onProgress: async () => {},
-    });
+    const result = await build({ db: racingDb });
 
     expect(racedId, 'the race window never opened — the proxy did not fire').not.toBe('');
     const decoded = unzipSync(new Uint8Array(await readFile(result.archiveRef)));
     const entries = new Map<string, Buffer>();
     for (const [name, bytes] of Object.entries(decoded)) entries.set(name, Buffer.from(bytes));
-    const manifest = JSON.parse(entries.get('manifest.json')!.toString('utf-8')) as Manifest;
+    const manifest = JSON.parse(
+      entries.get('Technik/manifest.json')!.toString('utf-8'),
+    ) as Manifest;
 
     expect(envelopeAttachmentIds(entries)).toEqual([original.id]);
-    expect(manifest.files.map((f) => f.attachmentId)).toEqual([undefined, original.id]);
+    expect(manifest.files.flatMap((f) => f.attachmentId ?? [])).toEqual([original.id]);
+    expect(manifest.missing).toEqual([]);
   });
 });

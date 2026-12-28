@@ -1,0 +1,24 @@
+.missing {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: var(--color-warning-bg, var(--color-surface-muted));
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-warning-text, var(--color-text));
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.heading {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* A failed storage can leave hundreds of files out. */
+.list {
+  max-height: 200px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}

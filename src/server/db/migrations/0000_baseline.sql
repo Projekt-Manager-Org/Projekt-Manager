@@ -111,6 +111,7 @@ CREATE TABLE "data_exchange_job" (
 	"current_item" text,
 	"archive_ref" text,
 	"error_detail" text,
+	"missing_files" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

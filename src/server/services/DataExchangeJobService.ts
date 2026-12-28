@@ -39,6 +39,7 @@ import {
   type DataExchangeJobPatch,
   type DataExchangeJobRow,
 } from '../repositories/dataExchangeJob.js';
+import type { MissingFile } from '../../domain/dataExchange.js';
 import { emitDataExchangeJobChanged } from '../sse/emitters.js';
 import { dispatchAuditRows, toAuditLogRow } from './mutate.js';
 
@@ -195,15 +196,21 @@ export class DataExchangeJobService {
   }
 
   /**
-   * Terminal `ready`: record the staged archive location (VPS-local) and the
-   * single terminal audit row, atomically. See {@link TerminalAuditRow}.
+   * Terminal `ready`: record the staged archive location (VPS-local), the
+   * attachments the archive lacks and the single terminal audit row,
+   * atomically. See {@link TerminalAuditRow}.
    */
   async markReady(
     id: string,
     archiveRef: string | null,
+    missingFiles: MissingFile[],
     audit: TerminalAuditRow,
   ): Promise<DataExchangeJob> {
-    return this.terminalAndEmit(id, { status: 'ready', archiveRef, finishedAt: new Date() }, audit);
+    return this.terminalAndEmit(
+      id,
+      { status: 'ready', archiveRef, missingFiles, finishedAt: new Date() },
+      audit,
+    );
   }
 
   /**

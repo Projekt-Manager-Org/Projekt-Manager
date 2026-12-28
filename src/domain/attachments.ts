@@ -31,6 +31,27 @@ export const ATTACHMENT_MIME_WHITELIST = [
 
 export type AttachmentMime = (typeof ATTACHMENT_MIME_WHITELIST)[number];
 
+/** The file extensions of each type, the usual one first. */
+const EXTENSIONS: Record<AttachmentMime, readonly [string, ...string[]]> = {
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+  'image/webp': ['.webp'],
+  'application/pdf': ['.pdf'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+};
+
+/**
+ * `fileName` as stem and extension, the extension being one of the type's: a
+ * name that ends otherwise is all stem (`Rechnung.html`, a PDF, gives
+ * `Rechnung.html` and `.pdf`).
+ */
+export function splitFileName(fileName: string, mime: AttachmentMime): [string, string] {
+  const own = EXTENSIONS[mime].find((e) => fileName.toLowerCase().endsWith(e));
+  if (!own) return [fileName, EXTENSIONS[mime][0]];
+  const cut = fileName.length - own.length;
+  return [fileName.slice(0, cut), fileName.slice(cut)];
+}
+
 /**
  * Envelope-format version every writer stamps (ADR-0024 § Envelope format
  * version): 2, the envelope in the object's body header. Version 1 —

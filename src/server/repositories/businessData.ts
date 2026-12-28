@@ -58,7 +58,7 @@ export async function readBusinessSnapshot(db: Database) {
         .select()
         .from(invoiceSequence)
         .orderBy(asc(invoiceSequence.year), asc(invoiceSequence.kind));
-      // AC-431: only ready rows travel in the envelope. Pending rows
+      // AC-909: only ready rows travel in the envelope. Pending rows
       // represent uncommitted uploads and are excluded by design.
       const attachmentRows = await tx
         .select()

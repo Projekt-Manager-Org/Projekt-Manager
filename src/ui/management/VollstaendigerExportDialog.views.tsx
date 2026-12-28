@@ -15,6 +15,7 @@ import { STRINGS } from '@/config/strings';
 import type { DataExchangeJobDto } from '@/state/exportJobStore';
 import { formatBytes } from '@/ui/utils/formatBytes';
 import { exportDownloadFilename } from '@/ui/utils/exportDownloadFilename';
+import { MissingFiles } from './MissingFiles';
 import styles from './VollstaendigerExportDialog.module.css';
 
 interface DialogShellProps {
@@ -188,7 +189,7 @@ export interface ReadyViewProps {
 }
 
 export function ReadyView(props: ReadyViewProps) {
-  const { downloadHref, dialogRef, initialFocusRef, onClose } = props;
+  const { job, downloadHref, dialogRef, initialFocusRef, onClose } = props;
   return (
     <DialogShell
       dialogRef={dialogRef}
@@ -198,6 +199,10 @@ export function ReadyView(props: ReadyViewProps) {
       title={STRINGS.dataExchange.exportReadyTitle}
       body={
         <>
+          <MissingFiles
+            heading={STRINGS.dataExchange.exportMissing(job.missingFiles.length, job.filesTotal)}
+            files={job.missingFiles}
+          />
           {/* Range-capable authenticated download. The browser's native
               download manager handles the stream (cookies ride along on the
               same-origin GET); an interrupted download resumes via Range. */}

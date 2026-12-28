@@ -59,6 +59,11 @@ import {
 import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import { STRINGS } from '../../config/strings.js';
 import type { Envelope } from '../../domain/dataExchange.js';
+import type {
+  Manifest,
+  ManifestFileEntry,
+  MissingAttachment,
+} from '../services/takeout-archive-layout.js';
 
 interface JobRow {
   id: string;
@@ -78,17 +83,12 @@ interface AttachmentRow {
   ciphertext_thumb_size_bytes: number | null;
 }
 
-interface ManifestFile {
-  zipPath: string;
-  sizeBytes: number;
-  sha256: string;
-  attachmentId?: string;
-}
-
 /** An opened archive a test edits. */
 interface OpenArchive {
+  manifest: Manifest;
   data: Envelope;
-  files: ManifestFile[];
+  files: ManifestFileEntry[];
+  missing: MissingAttachment[];
   entries: Record<string, Uint8Array>;
 }
 
@@ -101,24 +101,29 @@ const TTL_MINUTES = 1440;
 const sha256 = (bytes: Uint8Array): string =>
   crypto.createHash('sha256').update(bytes).digest('hex');
 
+const DATA = 'Technik/data.json';
+const MANIFEST = 'Technik/manifest.json';
+
 /** Edit an archive; `data.json`'s size and hash in the manifest follow the edit. */
 function edit(archive: Buffer, change: (archive: OpenArchive) => void): Buffer {
   const entries = unzipSync(new Uint8Array(archive));
   const json = (name: string) => JSON.parse(Buffer.from(entries[name]!).toString('utf-8'));
-  const manifest = json('manifest.json') as { files: ManifestFile[] };
-  const open: OpenArchive = { data: json('data.json') as Envelope, files: manifest.files, entries };
-  const data = open.files.find((f) => f.zipPath === 'data.json')!;
+  const manifest = json(MANIFEST) as Manifest;
+  const { files, missing } = manifest;
+  const open: OpenArchive = { manifest, data: json(DATA) as Envelope, files, missing, entries };
+  const data = open.files.find((f) => f.zipPath === DATA)!;
 
   const dataBytes = Buffer.from(JSON.stringify(open.data));
   change(open);
   const changed = Buffer.from(JSON.stringify(open.data));
   if (!changed.equals(dataBytes)) {
-    entries['data.json'] = new Uint8Array(changed);
+    entries[DATA] = new Uint8Array(changed);
     data.sizeBytes = changed.length;
     data.sha256 = sha256(changed);
   }
   manifest.files = open.files;
-  entries['manifest.json'] = new Uint8Array(Buffer.from(JSON.stringify(manifest)));
+  manifest.missing = open.missing;
+  entries[MANIFEST] = new Uint8Array(Buffer.from(JSON.stringify(manifest)));
   return Buffer.from(zipSync(entries));
 }
 
@@ -442,7 +447,7 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
       );
     });
 
-    it('AC-594, AC-431: the Papierkorb is not exported; it and everything added since are gone after the import', async () => {
+    it('AC-594, AC-909: the Papierkorb is not exported; it and everything added since are gone after the import', async () => {
       const add = (fileName: string) =>
         seedReadyAttachment({ plaintext: crypto.randomBytes(256), fileName });
       const kept = await add('behalten.pdf');
@@ -653,6 +658,47 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
     });
   });
 
+  it('AC-911, AC-907: an archive that names files as missing restores the rest and lists them; the next export still names the invoice PDF', async () => {
+    const { id: invoiceId, descriptorId, number } = await issueInvoice(ownerToken);
+    const lost = await seedReadyAttachment({
+      plaintext: crypto.randomBytes(64),
+      fileName: 'a.pdf',
+    });
+    const kept = await seedReadyAttachment({
+      plaintext: crypto.randomBytes(64),
+      fileName: 'b.pdf',
+    });
+    await db.execute(sql`
+      UPDATE attachments SET original_key = original_key || '.gone'
+      WHERE id IN (${lost.id}, ${descriptorId})`);
+    const nameOf = async (id: string) => {
+      const { rows } = await db.execute(sql`
+        SELECT a.filename AS "fileName", p.number || ' ' || p.title AS project
+        FROM attachments a JOIN projects p ON p.id = a.project_id WHERE a.id = ${id}`);
+      return rows[0] as { fileName: string; project: string };
+    };
+    const [pdf, file] = [await nameOf(descriptorId), await nameOf(lost.id)];
+    expect(pdf.fileName).toContain(number);
+    const missingOf = async (id: string) =>
+      (await new DataExchangeJobService(db).get(id))!.missingFiles;
+
+    const first = await runImport(await exportArchive());
+
+    expect(first).toMatchObject({ status: 'ready', errorDetail: null });
+    const listed = await missingOf(first.id);
+    expect(listed).toHaveLength(2);
+    expect(listed).toEqual(expect.arrayContaining([pdf, file]));
+    const { rows } = await db.execute(sql`SELECT id FROM attachments`);
+    expect(rows).toEqual([{ id: kept.id }]);
+
+    // The deployment holds the invoice, but no row for its PDF.
+    ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
+    expect((await authGet(ownerToken, `/api/invoices/${invoiceId}/pdf`)).statusCode).toBe(404);
+    const second = await runImport(await exportArchive());
+    expect(second.status).toBe('ready');
+    expect(await missingOf(second.id)).toEqual([pdf]);
+  });
+
   /** The audit entries (action and the system's reason) since the job began, whatever they are about. */
   async function auditActions(jobId: string): Promise<string[]> {
     const { rows } = await db.execute(sql`
@@ -713,9 +759,14 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
 
     it.each<[string, (open: OpenArchive) => void, string]>([
       [
+        'an archive in another layout',
+        ({ manifest }) => (manifest.manifestVersion = 1),
+        'manifest version 1',
+      ],
+      [
         'data.json that does not match its hash',
-        ({ files }) => (files.find((f) => f.zipPath === 'data.json')!.sha256 = '0'.repeat(64)),
-        'data.json SHA-256',
+        ({ files }) => (files.find((f) => f.zipPath === DATA)!.sha256 = '0'.repeat(64)),
+        'SHA-256 mismatch',
       ],
       [
         'a file that does not match its hash',
@@ -725,7 +776,22 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
       [
         'a listed file missing from the zip',
         (open) => delete open.entries[fileOf(open, PDF).zipPath],
-        'missing attachment entry',
+        'missing listed file',
+      ],
+      [
+        'an overview that does not match its hash',
+        (open) => (open.entries['Übersicht.html'] = new Uint8Array(512)),
+        'SHA-256 mismatch',
+      ],
+      [
+        'a missing file of an unknown project',
+        ({ missing }) =>
+          missing.push({
+            attachmentId: crypto.randomUUID(),
+            projectId: crypto.randomUUID(),
+            fileName: 'x.pdf',
+          }),
+        'references project',
       ],
       [
         'an attachment without a listed file',
@@ -776,7 +842,7 @@ describe('Import archive', { timeout: TEST_TIMEOUT_MS }, () => {
         'unsafe fileName',
       ],
       [
-        'a cancelled invoice whose PDF is missing (#879)',
+        'a cancelled invoice whose PDF is missing, unnamed (#879)',
         (open) => dropAttachment(open, cancelled.descriptorId),
         'references PDF attachment',
       ],

@@ -489,7 +489,7 @@ export const STRINGS = {
   dataExchange: {
     exportHeading: 'Export',
     exportDescription:
-      'Eine Kopie zum Aufbewahren: Fotos, Dokumente und Rechnungen als Dateien, nach Projekten geordnet.',
+      'Eine Kopie zum Aufbewahren, lesbar ohne dieses Programm: das Archiv entpacken und „Übersicht.html“ öffnen.',
     exportAction: 'Export',
     exportPreflightTitle: 'Daten exportieren',
     exportPreflightCount: (n: number) => `${n} Anhänge`,
@@ -506,8 +506,11 @@ export const STRINGS = {
     exportSummaryFile: (name: string) => `Datei: ${name}`,
     exportSummaryClose: 'Schließen',
     exportError: 'Export fehlgeschlagen.',
-    exportAttachmentUnreadable: (fileName: string, project: string) =>
-      `Der Anhang „${fileName}“ in Projekt ${project} konnte nicht gelesen werden.`,
+    /** AC-907, AC-908. */
+    exportMissing: (missing: number, total: number) =>
+      `In diesem Export ${missing === 1 ? 'fehlt 1' : `fehlen ${missing}`} von ${total} Dateien. ${
+        missing < total ? 'Alles andere ist enthalten.' : 'Die übrigen Daten sind enthalten.'
+      }`,
     exportRestarted:
       'Der Server wurde während des Exports neu gestartet. Bitte den Export erneut starten.',
     /** The reason of a job failure inside the system; its cause goes to the log only. */
@@ -539,6 +542,9 @@ export const STRINGS = {
     importCancel: 'Abbrechen',
     importSummaryTitle: 'Import abgeschlossen',
     importSummaryCommitted: (n: number) => `${n} Anhänge wiederhergestellt`,
+    /** AC-911. */
+    importMissing: (n: number) =>
+      n === 1 ? 'Im Archiv fehlt 1 Datei.' : `Im Archiv fehlen ${n} Dateien.`,
     importSummaryClose: 'Schließen',
     importError: 'Import fehlgeschlagen.',
     importValidationFailed: 'ZIP-Datei ungültig oder unvollständig.',
@@ -577,6 +583,54 @@ export const STRINGS = {
     // A picked file whose size is not the total of the upload in progress.
     importFileSizeMismatch: 'Diese Datei gehört nicht zum laufenden Import.',
     importProcessingTitle: 'Wiederherstellung läuft',
+  },
+
+  /** `Übersicht.html` in the export archive (data-model.md §5.8). */
+  exportOverview: {
+    title: (company: string) =>
+      [company, 'Kunden, Projekte und Rechnungen'].filter(Boolean).join(': '),
+    asOfLabel: 'Stand:',
+    asOf: (time: string) => `${time} Uhr`,
+    asOfHint: 'Spätere Änderungen fehlen.',
+    unpackHint:
+      'Dateien öffnen sich nicht? Zuerst das ZIP-Archiv entpacken: Rechtsklick auf das Archiv, „Alle extrahieren…“.',
+    search: 'Suchen',
+    searchPlaceholder: 'Suchen: Kunde, Projekt, Rechnungsnummer …',
+    nothingFound: 'Nichts gefunden.',
+
+    openInvoices: 'Offene Rechnungen',
+    openInvoicesHint:
+      'Ausgestellt, nicht storniert, Projekt noch nicht erledigt. Zahlungseingänge sind hier nicht erfasst.',
+    noOpenInvoices: 'Keine offenen Rechnungen',
+    invoice: 'Rechnung',
+    date: 'Datum',
+    customer: 'Kunde',
+    project: 'Projekt',
+    projectState: 'Projektstand',
+    amount: 'Betrag',
+
+    customers: 'Kunden',
+    customersCount: (n: number) => `Kunden (${n})`,
+    phone: 'Telefon',
+    email: 'E-Mail',
+    address: 'Adresse',
+    notes: 'Notizen',
+    none: '–',
+    noProjects: 'Keine Projekte',
+
+    projects: 'Projekte',
+    projectsCount: (n: number) => `Projekte (${n})`,
+    number: 'Nummer',
+    state: 'Stand',
+    plannedDates: 'Termin',
+    invoices: 'Rechnungen',
+    recipient: 'Empfänger',
+    documents: 'Dokumente',
+    photosCount: (n: number) => `Fotos (${n})`,
+    missingFile: (fileName: string) => `Fehlt in diesem Export: ${fileName}`,
+
+    notIncluded: 'Nicht enthalten: Papierkorb, Aktivität und Benachrichtigungsregeln.',
+    technical: 'Der Ordner „Technik“ ist nur für die Wiederherstellung durch Fachleute.',
   },
 
   /**

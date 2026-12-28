@@ -39,6 +39,7 @@ function makeJob(overrides: Partial<DataExchangeJobDto>): DataExchangeJobDto {
     startedAt: null,
     finishedAt: null,
     archiveAvailable: true,
+    missingFiles: [],
     ...overrides,
   };
 }
