@@ -251,7 +251,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-878** `[crit]`: When the user goes back in the browser, switches the view, signs out or presses the close button of the user panel while typing in a field that saves when the user leaves it, the system saves the input without asking.
 - **AC-879** `[crit]`: If the user reloads, closes or otherwise leaves the page while a form, dialog or field that saves when the user leaves it holds input that is not saved yet, or an upload to a project is running, the browser asks before it is lost; otherwise it does not ask.
 - **AC-881** `[crit]`: If another user's change to a field that saves when the user leaves it arrives while the field holds changed text, the system keeps the text and shows the value now stored below it ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) until the text is saved or equals that value.
-- **AC-882** `[crit]`: If the input of a field that saves when the user leaves it is not a number where one is needed, or saving it fails, the system keeps it, marks it as not saved and offers to save it again. It counts as unsaved ([AC-877](#1515-navigation-and-interaction), [AC-879](#1515-navigation-and-interaction)) until it is saved or equals the stored value.
+- **AC-882** `[crit]`: Unless [AC-27](#154-authentication) shows the login screen, if the input of a field that saves when the user leaves it is not a number where one is needed, or saving it fails, the system keeps it, marks it as not saved and offers to save it again. It counts as unsaved ([AC-877](#1515-navigation-and-interaction), [AC-879](#1515-navigation-and-interaction)) until it is saved or equals the stored value.
 
 ### 15.17 Data Integrity
 

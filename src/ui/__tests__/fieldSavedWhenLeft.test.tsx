@@ -136,6 +136,9 @@ describe("AC-881: another user's change to the field being edited", () => {
     await waitFor(() => expect(input).not.toHaveAccessibleDescription());
     expect(bodies).toEqual([{ [row.key]: row.sent }]);
     expect(reloadAsks()).toBe(false);
+
+    enter(`${row.text}1`);
+    expect(input).not.toHaveAccessibleDescription();
   });
 
   it.each(FIELDS)('$field: text put to their value is not sent', async (row) => {
@@ -195,6 +198,19 @@ describe("AC-881: another user's change to the field being edited", () => {
     await waitFor(() => expect(input).not.toHaveAccessibleDescription());
     expect(reloadAsks()).toBe(true);
   });
+});
+
+it('AC-879: the stored number written with a separator is no unsaved input', async () => {
+  const value = FIELDS.find((f) => f.key === 'estimatedValue')!;
+  const row = { ...value, record: { ...PROJECT, estimatedValue: 12500 } };
+  const bodies = stubSaving(row);
+  const { enter } = await open(row);
+
+  enter('12.500');
+
+  expect(reloadAsks()).toBe(false);
+  await userEvent.tab();
+  expect(bodies).toEqual([]);
 });
 
 describe('AC-878: a field whose save takes long', () => {
@@ -380,11 +396,31 @@ describe('AC-882: a field whose save fails', () => {
     expect(input).toHaveAccessibleDescription(`${hint(TITLE.shown)} Nicht gespeichert`);
   });
 
-  it('discarded by going to another project, it does not show there', async () => {
+  it("another user's change while the save still runs shows once it failed (AC-881)", async () => {
+    const answer = deferred<Response>();
+    stubServer({ write: () => answer.promise });
+    const { input, enter } = await open(TITLE);
+    enter(TITLE.text);
+    await userEvent.tab();
+    await theirsArrives(TITLE, TITLE.theirs);
+
+    await act(async () => answer.resolve(refused()));
+
+    expect(input).toHaveValue(TITLE.text);
+    expect(input).toHaveAccessibleDescription(`${hint(TITLE.shown)} Nicht gespeichert`);
+  });
+
+  it.each([
+    { ...TITLE, there: 'Projekt faellig' },
+    ...FIELDS.filter((f) => ['estimatedValue', 'notes'].includes(f.key)).map((f) => ({
+      ...f,
+      there: '',
+    })),
+  ])('$field: discarded by going to another project, it does not show there', async (row) => {
     // Both projects are loaded, so the page does not start anew.
     stubServer({ write: refused });
-    const { enter, router } = await open(TITLE);
-    enter(TITLE.text);
+    const { enter, router } = await open(row);
+    enter(row.text);
     await userEvent.tab();
     await screen.findByText('Nicht gespeichert');
 
@@ -392,7 +428,7 @@ describe('AC-882: a field whose save fails', () => {
     await userEvent.click(await screen.findByTestId('confirm-ok'));
 
     await screen.findByText('P-faellig');
-    expect(screen.getByTestId('project-title-edit')).toHaveValue('Projekt faellig');
+    expect(screen.getByTestId(row.field)).toHaveValue(row.there);
     expectNoMark();
   });
 });
