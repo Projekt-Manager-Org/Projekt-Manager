@@ -4,16 +4,16 @@
  * onClose when the user cancels or a successful/conflict create lands.
  */
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
+import type { Customer } from '@/domain/types';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { LockFieldset } from '../common/LockFieldset';
-import { MenuBackdrop } from '../common/MenuBackdrop';
-import { ignoreEnter } from '../utils/ignoreEnter';
+import { CustomerPicker } from './CustomerPicker';
 import { ProjectNumberVerdict } from './ProjectNumberVerdict';
 import { SiteAddressGroup, type SiteAddressGroupHandle } from './SiteAddressGroup';
 import styles from './Management.module.css';
@@ -24,17 +24,14 @@ interface Props {
 
 export function ProjectCreateForm({ onClose }: Props) {
   const fieldId = useId();
-  const customers = useProjectManagementStore((s) => s.customers);
-  const fetchCustomers = useProjectManagementStore((s) => s.fetchCustomers);
   const createProject = useProjectManagementStore((s) => s.createProject);
   const error = useProjectManagementStore((s) => s.error);
   const clearError = useProjectManagementStore((s) => s.clearError);
 
   const [number, setNumber] = useState('');
   const [title, setTitle] = useState('');
-  const [customerId, setCustomerId] = useState('');
+  const [customer, setCustomer] = useState<Customer | null>(null);
   const [siteAddressChanged, setSiteAddressChanged] = useState(false);
-  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const { inFlight, run, whenIdle } = useInFlight();
   // Surfaces the AC-485 all-or-none Baustelle validation. Cleared on
   // every fresh submit attempt; only set when read() returns `partial`.
@@ -50,13 +47,8 @@ export function ProjectCreateForm({ onClose }: Props) {
 
   const numberPreflight = useProjectNumberPreflight();
 
-  // On each opening: a customer may have been created since the last one.
-  useEffect(() => {
-    void fetchCustomers();
-  }, [fetchCustomers]);
-
   const handleCreate = async () => {
-    if (!number.trim() || !title.trim() || !customerId) return;
+    if (!number.trim() || !title.trim() || !customer) return;
 
     // AC-485: all-or-none on the Baustelle group. `read()` distinguishes
     // a valid value (null OR full triple) from a partial fill; partial
@@ -73,7 +65,7 @@ export function ProjectCreateForm({ onClose }: Props) {
         id: createIdRef.current,
         number: number.trim(),
         title: title.trim(),
-        customerId,
+        customerId: customer.id,
         siteAddress: siteResult.value,
       }),
     );
@@ -83,7 +75,7 @@ export function ProjectCreateForm({ onClose }: Props) {
     }
   };
 
-  const { askFirst } = useUnsavedInput([number, title, customerId, siteAddressChanged], {
+  const { askFirst } = useUnsavedInput([number, title, customer?.id, siteAddressChanged], {
     saving: inFlight,
   });
   const close = whenIdle(
@@ -95,9 +87,6 @@ export function ProjectCreateForm({ onClose }: Props) {
   );
 
   useEscapeKey(close);
-
-  const customerListOpen = customerDropdownOpen && !inFlight;
-  useEscapeKey(() => setCustomerDropdownOpen(false), customerListOpen);
 
   return (
     <div className={styles.formOverlay}>
@@ -146,45 +135,15 @@ export function ProjectCreateForm({ onClose }: Props) {
             />
           </div>
 
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${fieldId}-customer`}>
-              {STRINGS.ui.customer} *
-            </label>
-            <div className={styles.selectWrapper} data-testid="project-customer-select">
-              <input
-                id={`${fieldId}-customer`}
-                className={styles.formInput}
-                value={customerId ? (customers.find((c) => c.id === customerId)?.name ?? '') : ''}
-                readOnly
-                onKeyDown={ignoreEnter}
-                onClick={() => setCustomerDropdownOpen(!customerDropdownOpen)}
-                placeholder={STRINGS.ui.search}
-              />
-              {customerListOpen && (
-                <>
-                  <MenuBackdrop onClose={() => setCustomerDropdownOpen(false)} />
-                  <div className={styles.selectDropdown} data-testid="project-customer-options">
-                    {customers.map((c) => (
-                      <div
-                        key={c.id}
-                        className={styles.selectOption}
-                        onClick={() => {
-                          setCustomerId(c.id);
-                          setCustomerDropdownOpen(false);
-                        }}
-                      >
-                        {c.name}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
+          <CustomerPicker
+            label={`${STRINGS.ui.customer} *`}
+            selected={customer}
+            onSelect={setCustomer}
+          />
 
           <SiteAddressGroup
             initial={null}
-            customerAddress={customers.find((c) => c.id === customerId)?.address ?? null}
+            customerAddress={customer?.address ?? null}
             handleRef={siteAddressRef}
             onChanged={setSiteAddressChanged}
           />
@@ -207,7 +166,7 @@ export function ProjectCreateForm({ onClose }: Props) {
             <button
               type="submit"
               className={styles.submitButton}
-              disabled={!number.trim() || !title.trim() || !customerId}
+              disabled={!number.trim() || !title.trim() || !customer}
               data-testid="project-submit"
             >
               {STRINGS.ui.create}

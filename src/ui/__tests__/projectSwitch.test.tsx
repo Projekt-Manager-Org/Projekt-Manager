@@ -12,14 +12,10 @@ import { STRINGS } from '@/config/strings';
 import { useProjectStore } from '@/state/projectStore';
 import { ADDRESS, openAs, PROJECTS, stubServer } from '@/test/stubbedApp';
 
-const CUSTOMER_FORM = { card: 'project-detail-customer', input: 'customer-name-input' };
-const SITE_FORM = {
-  card: 'project-detail-site-address-edit',
-  input: 'project-site-street-input',
-};
+const SITE_INPUT = 'project-site-street-input';
 
 /** Opens the form on the second of two projects; Back leads to the first. */
-async function openForm({ card, input }: typeof SITE_FORM) {
+async function openForm() {
   const [first, second] = PROJECTS;
   const withAddress = { ...second!, siteAddress: ADDRESS };
   stubServer({
@@ -32,8 +28,8 @@ async function openForm({ card, input }: typeof SITE_FORM) {
   await screen.findByText('P-geplant');
   await act(async () => void router.navigate('/projects/faellig'));
   await screen.findByText('P-faellig');
-  await userEvent.click(screen.getByTestId(card));
-  const field = await screen.findByTestId(input);
+  await userEvent.click(screen.getByTestId('project-detail-site-address-edit'));
+  const field = await screen.findByTestId(SITE_INPUT);
   return { field, goBack: () => act(async () => void router.navigate(-1)) };
 }
 
@@ -42,11 +38,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([
-  { form: 'customer', ...CUSTOMER_FORM },
-  { form: 'site address', ...SITE_FORM },
-])('AC-877: a discarded $form form closes', async (row) => {
-  const { field, goBack } = await openForm(row);
+it('AC-877: a discarded site address form closes', async () => {
+  const { field, goBack } = await openForm();
   await userEvent.type(field, ' neu');
 
   await goBack();
@@ -54,14 +47,14 @@ it.each([
   await userEvent.click(screen.getByTestId('confirm-ok'));
 
   await screen.findByText('P-geplant');
-  expect(screen.queryByTestId(row.input)).not.toBeInTheDocument();
+  expect(screen.queryByTestId(SITE_INPUT)).not.toBeInTheDocument();
 });
 
 it('#1508: an unchanged site address form closes', async () => {
-  const { goBack } = await openForm(SITE_FORM);
+  const { goBack } = await openForm();
 
   await goBack();
 
   await screen.findByText('P-geplant');
-  expect(screen.queryByTestId(SITE_FORM.input)).not.toBeInTheDocument();
+  expect(screen.queryByTestId(SITE_INPUT)).not.toBeInTheDocument();
 });

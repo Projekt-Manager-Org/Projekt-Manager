@@ -10,7 +10,7 @@
  * live in ProjectDatesService.
  */
 
-import type { Database, TransactionalDatabase } from '../db/connection.js';
+import type { Database, TransactionalDatabase, TxHandle } from '../db/connection.js';
 import {
   listProjects as listProjectsRepo,
   getProject as getProjectRepo,
@@ -32,6 +32,7 @@ import {
 } from '../repositories/project.js';
 import { listKeysForProject } from '../repositories/attachment.js';
 import {
+  lockProjectCustomer,
   PROJECT_SORT_KEYS,
   type ListProjectsOpts,
   type ProjectRow,
@@ -43,7 +44,7 @@ import {
 // (ARCHITECTURE.md § Architecture Overview).
 export { PROJECT_SORT_KEYS };
 export type { ProjectSortKey };
-import { getCustomerRow } from '../repositories/customer.js';
+import { getCustomerRow, getCustomerRowForShare } from '../repositories/customer.js';
 import { STATE_KEYS } from '../../config/stateConfig.js';
 import type { WorkflowState } from '../../config/stateConfig.js';
 import { STRINGS } from '../../config/strings.js';
@@ -56,7 +57,11 @@ import {
   extractSqlState,
   projectHasInvoices,
 } from '../errors.js';
-import { countIssuedOrCancelledForProject } from '../repositories/invoice-read.js';
+import {
+  countIssuedOrCancelledForProject,
+  getProjectDraftsForMutation,
+  hasStandingInvoice,
+} from '../repositories/invoice-read.js';
 import { filterAssignableWorkerIds } from '../repositories/user.js';
 import { projectMatches, createIdempotent } from './idempotency.js';
 import type { ServiceLogger } from './Logger.js';
@@ -66,6 +71,7 @@ import { mutate, mutateInTx, dispatchAuditRows } from './mutate.js';
 import type { AuditLogRow } from './audit-publisher.js';
 import { projectAuditLabel } from '../../domain/audit.js';
 import { endAssignment } from './projectAssignment.js';
+import { applyCustomerCorrectionToDrafts } from './draftRecipientCorrection.js';
 import { bestEffortHideStorageKeys } from './AttachmentService.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
 import {
@@ -99,6 +105,25 @@ async function assertAssignableWorkers(db: TransactionalDatabase, ids: string[])
   if (ids.some((id) => !assignable.has(id))) {
     throw validationError(STRINGS.projects.workerNotAssignable);
   }
+}
+
+/**
+ * Checks and locks what another customer for `project` touches; null when it
+ * is the customer it already has. Lock order: the project's customer lock
+ * (held by the caller), both customers, the drafts, then the project row with
+ * its update. Issuing locks the draft before the project row too.
+ */
+async function prepareCustomerChange(tx: TxHandle, project: ProjectRow, customerId: string) {
+  const next = await getCustomerRowForShare(tx, customerId);
+  if (next?.id === project.customerId) return null;
+  const previous = await getCustomerRowForShare(tx, project.customerId);
+  if (!previous || !next) throw validationError(STRINGS.projects.foreignKeyViolation);
+  const drafts = await getProjectDraftsForMutation(tx, project.id);
+  // After the draft locks: a draft issued while this waited counts (AC-546).
+  if (await hasStandingInvoice(tx, project.id)) {
+    throw conflict(STRINGS.projects.customerChangeInvoiced);
+  }
+  return { previous, next, drafts };
 }
 
 export interface ProjectCrudServiceDeps {
@@ -423,8 +448,9 @@ export class ProjectCrudService {
   /**
    * PATCH /api/projects/:id — field update and/or worker reassignment.
    *
-   * Field updates (title/siteAddress/estimatedValue/notes) produce a
-   * single `update` audit row carrying the diff.
+   * Field updates (title/customer/siteAddress/estimatedValue/notes) produce
+   * a single `update` audit row carrying the diff; another customer adds one
+   * per draft that follows it (AC-889).
    *
    * Worker reassignment produces one `project_worker` row per actual
    * add and one per actual remove — ids present in both sides are
@@ -438,6 +464,7 @@ export class ProjectCrudService {
     id: string,
     data: {
       title?: string;
+      customerId?: string;
       siteAddress?: { street: string; zip: string; city: string } | null;
       assignedWorkerIds?: string[];
       estimatedValue?: number | null;
@@ -453,10 +480,11 @@ export class ProjectCrudService {
       correlationId: correlationId ?? null,
     };
     const collected: AuditLogRow[] = [];
+    let draftAuditRows: AuditLogRow[] = [];
     // PATCH semantics: presence of `siteAddress` (even as null) counts as a
     // field update — null clears the stored value, mirroring the customer-
     // address rule. `'siteAddress' in data` distinguishes from omission.
-    const hasFieldUpdate =
+    const hasPlainFieldUpdate =
       data.title !== undefined ||
       'siteAddress' in data ||
       data.estimatedValue !== undefined ||
@@ -464,18 +492,24 @@ export class ProjectCrudService {
 
     try {
       const project = await this.db.transaction(async (tx) => {
+        if (data.customerId !== undefined) await lockProjectCustomer(tx, id, 'change');
         const priorRow = await getProjectForMutation(tx, id);
         if (!priorRow) throw new ProjectNotFoundError();
 
         let currentRow: ProjectRow = priorRow;
+        const customerChange =
+          data.customerId !== undefined
+            ? await prepareCustomerChange(tx, priorRow, data.customerId)
+            : null;
 
-        if (hasFieldUpdate) {
+        if (hasPlainFieldUpdate || customerChange) {
           const fieldUpdate = await mutateInTx(tx, ctx, {
             entityType: 'project',
             action: 'update',
             run: async (innerTx) => {
               const updated = await updateProjectFields(innerTx, id, userId, {
                 title: data.title,
+                customerId: customerChange?.next.id,
                 // Pass through with `'siteAddress' in data` semantics so the
                 // repo's set-clause distinguishes "clear" (null) from
                 // "leave unchanged" (omitted).
@@ -484,6 +518,17 @@ export class ProjectCrudService {
                 notes: data.notes,
               });
               if (!updated) throw new ProjectNotFoundError();
+              if (customerChange) {
+                const { previous, next, drafts } = customerChange;
+                draftAuditRows = await applyCustomerCorrectionToDrafts(
+                  innerTx,
+                  ctx,
+                  userId,
+                  drafts,
+                  previous,
+                  next,
+                );
+              }
 
               const before: Record<string, unknown> = {};
               const after: Record<string, unknown> = {};
@@ -502,6 +547,11 @@ export class ProjectCrudService {
               if (data.title !== undefined) {
                 before.title = priorDiff.title;
                 after.title = updatedDiff.title;
+              }
+              if (customerChange) {
+                const { previous, next } = customerChange;
+                Object.assign(before, { customerId: previous.id, customerName: previous.name });
+                Object.assign(after, { customerId: next.id, customerName: next.name });
               }
               if ('siteAddress' in data) {
                 before.siteAddress = priorDiff.siteAddress;
@@ -529,7 +579,7 @@ export class ProjectCrudService {
               };
             },
           });
-          collected.push(fieldUpdate.auditRow);
+          collected.push(fieldUpdate.auditRow, ...draftAuditRows);
           currentRow = fieldUpdate.value;
         }
 
@@ -577,6 +627,7 @@ export class ProjectCrudService {
 
       log.info({ projectId: id }, 'project_updated');
       emitProjectChanged();
+      if (draftAuditRows.length > 0) emitInvoiceChanged();
       return project;
     } catch (err) {
       if (err instanceof ProjectNotFoundError) throw notFound(STRINGS.entities.project);

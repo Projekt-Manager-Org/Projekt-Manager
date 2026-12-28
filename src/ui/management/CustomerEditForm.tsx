@@ -11,7 +11,7 @@ import { useFormValues } from '@/hooks/useFormValues';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
-import type { Customer, CustomerSummary } from '@/domain/types';
+import type { Customer } from '@/domain/types';
 import { readAddressDraft } from '@/domain/address';
 import { LockFieldset } from '../common/LockFieldset';
 import { CustomerFields } from './CustomerCreateForm';
@@ -19,20 +19,12 @@ import { CustomerField } from './CustomerField';
 import styles from './Management.module.css';
 
 interface Props {
-  // Accept the narrower CustomerSummary so the project detail page can
-  // pass its embedded `project.customer` directly. The summary must carry
-  // every field the form edits: a save sends them all, so a missing one
-  // would be wiped. A full Customer still satisfies this type (superset).
-  customer: Customer | CustomerSummary;
+  customer: Customer;
   onClose: () => void;
-  /** Optional hook fired after a successful save, before close. */
-  onSaved?: () => void;
-  /** Optional hook fired after a stale write loaded the customer again. */
-  onConflict?: () => void;
 }
 
 /** The fields of the form. */
-const valuesOf = ({ name, phone, email, address, ustId, notes }: Customer | CustomerSummary) => ({
+const valuesOf = ({ name, phone, email, address, ustId, notes }: Customer) => ({
   name,
   phone: phone ?? '',
   email: email ?? '',
@@ -43,7 +35,7 @@ const valuesOf = ({ name, phone, email, address, ustId, notes }: Customer | Cust
   notes: notes ?? '',
 });
 
-export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Props) {
+export function CustomerEditForm({ customer, onClose }: Props) {
   const updateCustomer = useCustomerStore((s) => s.updateCustomer);
   const error = useCustomerStore((s) => s.error);
   const canWrite = usePermission('customer:write');
@@ -80,11 +72,9 @@ export function CustomerEditForm({ customer, onClose, onSaved, onConflict }: Pro
     );
 
     if (outcome?.status === 'ok') {
-      onSaved?.();
       onClose();
     } else if (outcome?.status === 'conflict') {
       setLoaded(outcome.customer);
-      onConflict?.();
     }
   };
 

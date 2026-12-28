@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useCustomerStore, type CustomerSortKey } from '@/state/customerStore';
 import { usePermission } from '@/hooks/usePermission';
 import { useConfirmStore } from '@/state/confirmStore';
@@ -36,6 +37,21 @@ export function CustomerManagement() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editCustomer, setEditCustomer] = useState<Customer | null>(null);
+
+  // `?editCustomer=<id>` opens that customer's form: the link on the project
+  // page. A failed load shows its message above the list.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedCustomerId = searchParams.get('editCustomer');
+  useEffect(() => {
+    if (!linkedCustomerId) return;
+    let cancelled = false;
+    void fetchCustomerDetail(linkedCustomerId).then((customer) => {
+      if (customer && !cancelled) setEditCustomer(customer);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [linkedCustomerId, fetchCustomerDetail]);
 
   // Mount fetch — uses whatever search/sort the store already holds
   // (defaults to name asc + empty search on fresh load).
@@ -86,6 +102,14 @@ export function CustomerManagement() {
   const handleRowClick = (customer: Customer) => {
     clearError();
     setEditCustomer(customer);
+  };
+
+  const closeEditForm = () => {
+    setEditCustomer(null);
+    if (!linkedCustomerId) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('editCustomer');
+    setSearchParams(next, { replace: true });
   };
 
   const openCreateForm = () => {
@@ -202,7 +226,7 @@ export function CustomerManagement() {
       )}
 
       {editCustomer && !formOpen && (
-        <CustomerEditForm customer={editCustomer} onClose={() => setEditCustomer(null)} />
+        <CustomerEditForm customer={editCustomer} onClose={closeEditForm} />
       )}
     </div>
   );

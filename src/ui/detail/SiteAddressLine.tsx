@@ -1,8 +1,8 @@
 /**
- * Read-only `Baustelle` line — shared between the quick-glance Project
- * Detail Panel ([workflow-views.md §8.4]) and the Project Detail Page
- * ([project-detail.md §8.15.2]). Both surfaces MUST render this line
- * identically; the component is the single source of truth.
+ * `Baustelle` line — shared between the quick-glance Project Detail
+ * Panel ([workflow-views.md §8.4]) and the Project Detail Page
+ * ([project-detail.md §8.15.2]), so that both show the same address. On the
+ * page the address is a button for a user who may change it.
  *
  * Render rules (AC-489, AC-490, AC-283):
  *   - `project.siteAddress` non-null → `street, zip city` from
@@ -18,6 +18,7 @@
 
 import { STRINGS } from '@/config/strings';
 import type { Address, Project } from '@/domain/types';
+import { DetailFieldButton } from './DetailFieldButton';
 import panelStyles from './ProjectDetailPanel.module.css';
 import pageStyles from './ProjectDetail.module.css';
 
@@ -28,10 +29,11 @@ interface Props {
   /**
    * Surface picker — drives the wrapper testid AND which CSS-module
    * classnames the line uses (panel = `.section/.sectionLabel/...`,
-   * page = `.coreField/.coreLabel/...`). The DOM/text contents are
-   * identical across surfaces by construction.
+   * page = `.coreField/.coreLabel/...`).
    */
   variant: Variant;
+  /** Makes the address the button that opens its dialog. */
+  onEdit?: () => void;
 }
 
 interface SurfaceClasses {
@@ -67,7 +69,7 @@ function mapsUrlFor(address: Address): string {
   )}`;
 }
 
-export function SiteAddressLine({ project, variant }: Props) {
+export function SiteAddressLine({ project, variant, onEdit }: Props) {
   const classes = variant === 'panel' ? PANEL_CLASSES : PAGE_CLASSES;
   const testId = TEST_IDS[variant];
 
@@ -79,27 +81,35 @@ export function SiteAddressLine({ project, variant }: Props) {
   const shown: Address | null = site ?? customerAddress;
   const isFallback = site === null && customerAddress !== null;
 
-  if (!shown) {
-    return (
-      <div className={classes.wrapper} data-testid={testId}>
-        <div className={classes.label}>{STRINGS.projects.siteAddressLabel}</div>
-        <div className={classes.value}>{STRINGS.projects.siteAddressNone}</div>
-      </div>
-    );
-  }
-
-  const mapsUrl = mapsUrlFor(shown);
+  const text = shown ? (
+    <>
+      {shown.street}, {shown.zip} {shown.city}
+      {isFallback && <> {STRINGS.projects.siteAddressFallbackHint}</>}
+    </>
+  ) : (
+    STRINGS.projects.siteAddressNone
+  );
+  const mapLink = shown && (
+    <a className={classes.link} href={mapsUrlFor(shown)} target="_blank" rel="noopener noreferrer">
+      {STRINGS.ui.openMaps}
+    </a>
+  );
 
   return (
     <div className={classes.wrapper} data-testid={testId}>
       <div className={classes.label}>{STRINGS.projects.siteAddressLabel}</div>
-      <div className={classes.value}>
-        {shown.street}, {shown.zip} {shown.city}
-        {isFallback && <> {STRINGS.projects.siteAddressFallbackHint}</>}{' '}
-        <a className={classes.link} href={mapsUrl} target="_blank" rel="noopener noreferrer">
-          {STRINGS.ui.openMaps}
-        </a>
-      </div>
+      {onEdit ? (
+        <>
+          <DetailFieldButton onClick={onEdit} testId={`${testId}-edit`}>
+            {text}
+          </DetailFieldButton>
+          {mapLink}
+        </>
+      ) : (
+        <div className={classes.value}>
+          {text} {mapLink}
+        </div>
+      )}
     </div>
   );
 }

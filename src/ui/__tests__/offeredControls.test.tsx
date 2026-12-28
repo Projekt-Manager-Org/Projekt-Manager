@@ -31,7 +31,7 @@ const click = async (element: Promise<HTMLElement>) => userEvent.click(await ele
 const row = (name: string) => screen.findByRole('cell', { name });
 
 /** A control, by test ID or by what it is called. */
-type Control = string | { button: RegExp | string } | { select: string };
+type Control = string | { button: string } | { link: string } | { select: string };
 
 interface View {
   view: string;
@@ -82,7 +82,8 @@ const VIEWS: View[] = [
     path: '/projects/geplant',
     shown: [
       'project-detail-archive',
-      { button: 'Kunde Bearbeiten' },
+      'project-detail-customer-edit',
+      { link: 'Kundendaten öffnen' },
       'project-detail-site-address-edit',
       'project-detail-dates-edit',
       'worker-editor-add',
@@ -113,10 +114,10 @@ const VIEWS: View[] = [
     ],
   },
   {
-    view: 'the invoices of a project',
+    view: 'a project page with invoices',
     role: 'bookkeeper',
     path: '/projects/faellig',
-    shown: ['invoice-row-issued', 'invoice-download-pdf'],
+    shown: [{ link: 'Kundendaten öffnen' }, 'invoice-row-issued', 'invoice-download-pdf'],
   },
   {
     view: 'an archived project page',
@@ -244,7 +245,10 @@ function find(control: Control): Promise<HTMLElement> {
   if (typeof control === 'string') {
     return screen.findAllByTestId(control).then(([first]) => first!);
   }
-  if ('button' in control) return screen.findByRole('button', { name: control.button });
+  if ('button' in control) {
+    return screen.findAllByRole('button', { name: control.button }).then(([first]) => first!);
+  }
+  if ('link' in control) return screen.findByRole('link', { name: control.link });
   return screen.findByRole('option', { name: control.select });
 }
 

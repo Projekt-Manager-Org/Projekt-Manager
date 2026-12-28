@@ -74,6 +74,12 @@ const DIALOGS: {
     last: 'customer-submit',
   },
   {
+    dialog: 'the change of a project’s customer',
+    path: () => `/projects/${projectId}`,
+    open: press('project-detail-customer-edit'),
+    last: 'project-customer-save',
+  },
+  {
     dialog: 'the password change',
     path: () => '/kanban',
     open: async (page) => {

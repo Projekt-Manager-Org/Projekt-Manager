@@ -37,7 +37,11 @@ export type CreateProjectOutcome = { status: 'ok' } | { status: 'error' } | { st
 
 interface ProjectManagementState {
   projects: Project[];
+  /** Every customer, for the customer field (`CustomerPicker`). */
   customers: Customer[];
+  customersLoading: boolean;
+  /** Failure of the last customer load; the next one clears it (AC-872). */
+  customersError: string | null;
   /**
    * Assignable-worker pool for the Mitarbeiter filter dropdown. Loaded
    * once via `fetchWorkers` (lazy — only when the filter is opened or
@@ -119,6 +123,8 @@ interface ProjectManagementState {
 export const useProjectManagementStore = create<ProjectManagementState>((set, get) => ({
   projects: [],
   customers: [],
+  customersLoading: false,
+  customersError: null,
   workers: [],
   loading: false,
   loadError: null,
@@ -202,12 +208,17 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
   },
 
   fetchCustomers: async () => {
+    set({ customersLoading: true, customersError: null });
     const result = await customerApi.list();
     if (!result.ok) {
-      if (result.sessionExpired) handleSessionExpired();
+      if (result.sessionExpired) {
+        handleSessionExpired();
+        return;
+      }
+      set({ customersLoading: false, customersError: result.error.message });
       return;
     }
-    set({ customers: result.data.customers });
+    set({ customers: result.data.customers, customersLoading: false });
   },
 
   searchProjects: async (search) => {

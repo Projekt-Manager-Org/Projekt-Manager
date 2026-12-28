@@ -433,24 +433,6 @@ describe('Project CRUD Operations', () => {
       fixtureId = res.json().id;
     });
 
-    it('refuses a customerId change via update (immutable)', async () => {
-      const customers = (await authGet(ownerToken, '/api/customers')).json().customers as {
-        id: string;
-      }[];
-      const otherCustomerId = customers.find((c) => c.id !== seededCustomerId)!.id;
-      const before = (await authGet(ownerToken, `/api/projects/${fixtureId}`)).json();
-
-      const res = await authPatch(ownerToken, `/api/projects/${fixtureId}`, {
-        customerId: otherCustomerId,
-        title: 'Kundenwechsel',
-      });
-
-      expectValidationError(res);
-      const after = (await authGet(ownerToken, `/api/projects/${fixtureId}`)).json();
-      expect(after.customerId).toBe(before.customerId);
-      expect(after.title).toBe(before.title);
-    });
-
     it('refuses an assigned worker listed twice on create and update', async () => {
       const workerId = (await authGet(workerToken, '/api/auth/me')).json().user.id as string;
       const number = 'DUP-WORKER';

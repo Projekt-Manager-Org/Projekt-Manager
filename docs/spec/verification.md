@@ -129,6 +129,9 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-528** `[crit]`: Unless [AC-877](#1515-navigation-and-interaction) asks first, when a user picks a customer listed in the create form, the system closes the form and opens that customer's edit form.
 - **AC-865** `[crit]`: When a user saves a new customer in the create form or the email intake review form and an existing customer has the same name, ignoring letter case and surrounding whitespace, the system creates the customer only after the user confirms.
 - **AC-870** `[crit]`: The Create Project form offers every existing customer.
+- **AC-891** `[crit]`: When a user types in the customer field of the Create Project form or of the `Kunde ändern` dialog, the system offers only customers whose name contains the text, ignoring letter case.
+- **AC-892** `[crit]`: If a user leaves the customer field of [AC-891](#1511-customer-management) without picking an offered customer, the system drops the typed text and keeps the customer picked before, or none.
+- **AC-893** `[crit]`: The customer field of [AC-891](#1511-customer-management) shows each offered customer with its address, if it has one.
 - **AC-530** `[crit]`: When a user deletes a customer with no active project and no issued or cancelled invoice, the system removes it.
 - **AC-531** `[crit]`: When the system removes a customer ([AC-530](#1511-customer-management)), it permanently deletes the customer's archived projects with it, with their worker assignments and draft invoices ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md)); their attachments go per [AC-428](#1526-attachments).
 - **AC-92** `[crit]`: If a customer has an active project, the system refuses deleting the customer as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
@@ -147,6 +150,9 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 - **AC-480** `[crit]`: When a user edits the title, a planned date, the estimated value or the notes on the Project Detail Page, the system stores the change.
 - **AC-482** `[crit]`: If a date change would leave a planned end without a planned start, or before it, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-873** `[crit]`: When a user has changed both planned dates of a project and saves them, the system stores exactly the entered range, in whatever order the dates were entered.
+- **AC-887** `[crit]`: When a user changes a project's customer, the system stores it for that project, keeps the project's other values and leaves every other project and every customer as they were.
+- **AC-888** `[crit]`: If a user changes the customer of a project that has an issued invoice which is neither cancelled nor a Storno, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message saying why and that the invoice must be cancelled first, and changes nothing.
+- **AC-890** `[crit]`: If a project create or edit names a customer that does not exist, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-481** `[crit]`: When a user adds or removes an assigned worker on the Project Detail Page, the system stores the new assignment.
 - **AC-812** `[crit]`: If a project create or edit would newly assign a user who is not an active worker, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-483** `[crit]`: When a user saves the Baustelle group with "Identisch mit Kundenadresse" on, the system stores no site address for the project.
@@ -264,7 +270,7 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-379** `[crit]`: If the save of a customer, invoice draft or company profile form is refused as in [AC-375](#1517-data-integrity), the form keeps each field the user changed, shows the current value in the others and, below a field another user changed too, the stored value ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)), and sends nothing until the user saves again.
 - **AC-381** `[crit]`: If two saves, discards or issues of the same customer, invoice draft or company profile run at once from the same loaded state, the system applies exactly one and refuses the other, which changes nothing.
 - **AC-763** `[crit]`: If a stale change is also refused because its target is archived ([AC-826](#1512-projects)) or frozen ([AC-709](#1530-invoices)), the system reports that refusal, not the stale one.
-- **AC-770** `[crit]`: If another user changed a project after a user loaded it, the system applies the user's later edit of its title, site address, estimated value, notes, planned dates or assigned workers rather than refusing it as stale.
+- **AC-770** `[crit]`: If another user changed a project after a user loaded it, the system applies the user's later edit of its title, customer, site address, estimated value, notes, planned dates or assigned workers rather than refusing it as stale.
 - **AC-96** `[crit]`: The system never holds a project whose status is not a workflow state.
 - **AC-97** `[crit]`: The system never holds a project whose planned end precedes its planned start.
 - **AC-99** `[crit]`: If a create, edit or delete of a customer or project fails part-way, the system changes nothing.
@@ -533,7 +539,7 @@ Drafts:
 
 - **AC-683** `[crit]`: When a user creates an invoice draft for a project, the system stores it without a number or issue date, with the tax mode the user chose or, failing that, the company profile's default tax mode.
 - **AC-523** `[crit]`: When a user creates an invoice draft, each recipient field the user did not set — name, address, USt-IdNr. — holds the project customer's current value.
-- **AC-545** `[crit]`: If a user creates an invoice draft while a customer edit is uncommitted, each recipient field the user did not set holds the customer's committed value: the edited one if the edit commits, the prior one if it rolls back.
+- **AC-545** `[crit]`: If a user creates an invoice draft while a customer edit or a change of the project's customer is uncommitted, each recipient field the user did not set holds the value of the project's customer as committed: the new one if the change commits, the prior one if it rolls back.
 - **AC-684** `[crit]`: When a user saves an invoice draft, the system stores its recipient, lines, tax mode and performance date as entered.
 - **AC-685** `[crit]`: The system derives each line total and the totals of an invoice from its lines and tax mode, as [data-model.md §5.15](data-model.md#515-invoice-entity) defines.
 - **AC-686** `[crit]`: If a draft save violates an invoice field constraint ([data-model.md §5.15](data-model.md#515-invoice-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
@@ -543,8 +549,9 @@ Drafts:
 Customer corrections:
 
 - **AC-543** `[crit]`: When a customer edit changes `name`, `address` or `ustId`, each draft on the customer's projects, archived ones included, then holds the new value of each such field where it held the customer's previous value, and keeps every other value ([data-model.md §5.15](data-model.md#515-invoice-entity)).
+- **AC-889** `[crit]`: When a user changes a project's customer, each of the project's drafts then holds the new customer's `name`, `address` and `ustId` where it held the previous customer's, field by field, and keeps every other value ([data-model.md §5.15](data-model.md#515-invoice-entity)).
 - **AC-688** `[crit]`: If correcting a customer's drafts ([AC-543](#1530-invoices)) fails, the system refuses the customer edit and changes neither the customer nor its drafts.
-- **AC-546** `[crit]`: The correction of [AC-543](#1530-invoices) serializes with saving, discarding and issuing the same draft ([data-model.md §6.4](data-model.md#64-concurrency)): a value saved before it that differs from the customer's previous one stays; a draft discarded or issued before it is untouched; saving, discarding or issuing the draft at its pre-correction version is refused as a conflict.
+- **AC-546** `[crit]`: A correction by [AC-543](#1530-invoices) or [AC-889](#1530-invoices) serializes with saving, discarding and issuing the same draft ([data-model.md §6.4](data-model.md#64-concurrency)): a value saved before it that differs from the one to be replaced stays; a draft discarded or issued before it is untouched; saving, discarding or issuing the draft at its pre-correction version is refused as a conflict.
 
 Issuance:
 
