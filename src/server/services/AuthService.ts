@@ -43,7 +43,14 @@ import type { AuthUser } from '../middleware/auth.js';
 export class AuthService {
   constructor(private db: Database) {}
 
-  async login(username: string, password: string, ip: string, log: ServiceLogger) {
+  /** `replacedToken`: the session the browser held until now; it ends (AC-886). */
+  async login(
+    username: string,
+    password: string,
+    ip: string,
+    log: ServiceLogger,
+    replacedToken?: string,
+  ) {
     const user = await findByUsername(this.db, username);
 
     // Timing side-channel mitigation: burn the same bcrypt time
@@ -68,6 +75,7 @@ export class AuthService {
     // Create session
     const expiresAt = sessionEndAfter(new Date(), AUTH_CONFIG.sessionEndHour);
     const token = await createSession(this.db, user.id, expiresAt);
+    if (replacedToken) await deleteSession(this.db, replacedToken);
 
     // Update last login
     await this.db.transaction((tx) => updateLastLogin(exemptFromAudit(tx, 'last-login'), user.id));

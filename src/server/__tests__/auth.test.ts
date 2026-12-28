@@ -316,6 +316,27 @@ describe('Authentication & Session Management', () => {
     });
   });
 
+  it('AC-886: a sign-in ends the session it replaces, and no other', async () => {
+    const { username } = SEED_USERS.owner;
+    const replaced = await login(username, SEED_DEFAULT_PASSWORD);
+    const elsewhere = await login(username, SEED_DEFAULT_PASSWORD);
+    const signIn = (password: string) =>
+      getApp().inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        cookies: { session: replaced },
+        payload: { username: SEED_USERS.worker1.username, password },
+      });
+
+    // A refused sign-in replaces nothing.
+    expect((await signIn('falsch')).statusCode).toBe(401);
+    expect((await authGet(replaced, '/api/auth/me')).statusCode).toBe(200);
+
+    expect((await signIn(SEED_DEFAULT_PASSWORD)).statusCode).toBe(200);
+    expect((await authGet(replaced, '/api/auth/me')).statusCode).toBe(401);
+    expect((await authGet(elsewhere, '/api/auth/me')).statusCode).toBe(200);
+  });
+
   describe('AC-568: Self-update reaches only own preferences', () => {
     it.each([
       ['roles', { roles: ['owner'] }],

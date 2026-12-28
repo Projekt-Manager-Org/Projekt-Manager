@@ -30,6 +30,7 @@ import { LoginForm } from '@/ui/auth/LoginForm';
 import { ConfirmDialog } from '@/ui/common/ConfirmDialog';
 import { ToastContainer } from '@/ui/common/ToastContainer';
 import { NotPermittedView } from '@/ui/common/NotPermittedView';
+import { ServerUnreachablePage } from '@/ui/common/ServerUnreachablePage';
 import type { ViewMode } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
 import styles from './App.module.css';
@@ -125,7 +126,9 @@ export function App() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const selectProject = useUIStore((s) => s.selectProject);
   const authUser = useAuthStore((s) => s.authUser);
+  const userId = authUser?.id;
   const sessionChecked = useAuthStore((s) => s.sessionChecked);
+  const serverUnreachable = useAuthStore((s) => s.serverUnreachable);
   const mutationError = useProjectStore((s) => s.mutationError);
   const clearMutationError = useProjectStore((s) => s.clearMutationError);
   const projects = useActiveProjects();
@@ -138,32 +141,26 @@ export function App() {
   useEffect(() => {
     if (!authUser && !sessionCheckFired.current) {
       sessionCheckFired.current = true;
-      useAuthStore
-        .getState()
-        .checkSession()
-        .then(() => {
-          if (useAuthStore.getState().authUser) {
-            useProjectStore.getState().fetchProjects();
-          }
-        });
+      void useAuthStore.getState().checkSession();
     }
   }, [authUser]);
 
   // Cross-cutting `project_changed` SSE subscription (ADR-0025, AC-833).
   // Auth-gated: opening `/api/events` before the session cookie is set
   // yields 401, and the client's recovery would read that as an expired
-  // session. The cleanup runs on logout (authUser → null) so the
+  // session. The cleanup runs on logout (userId → undefined) so the
   // server-side connection is released promptly instead of waiting for
-  // the heartbeat re-validation tick.
+  // the heartbeat re-validation tick. Keyed by the user, not the object a
+  // session check replaces: resubscribing would lose a reconnect's refetch.
   useEffect(() => {
-    if (!authUser) return;
+    if (!userId) return;
     return subscribeProjectStoresToSse();
-  }, [authUser]);
+  }, [userId]);
 
   useEffect(() => {
-    if (!authUser) return;
+    if (!userId) return;
     return subscribeInvoiceStoreToSse();
-  }, [authUser]);
+  }, [userId]);
 
   // Cross-cutting `attachment_changed` SSE subscription (ADR-0025, AC-833).
   // Same auth-gated lifecycle as the project / invoice subscriptions
@@ -171,9 +168,9 @@ export function App() {
   // gallery / Papierkorb reflects another user's add / hide / restore /
   // purge (#237).
   useEffect(() => {
-    if (!authUser) return;
+    if (!userId) return;
     return subscribeAttachmentStoreToSse();
-  }, [authUser]);
+  }, [userId]);
 
   if (authUser) {
     // View content — either router-managed or store-managed.
@@ -202,8 +199,10 @@ export function App() {
       <NotPermittedView />
     );
 
+    // The key drops all view state, typed text included, when another user's
+    // session takes over (AC-885).
     return (
-      <div className={styles.app}>
+      <div key={userId} className={styles.app}>
         {hasRouter && <UrlStoreSync />}
         <Header />
         <main className={styles.main}>
@@ -235,6 +234,10 @@ export function App() {
         <ToastContainer />
       </div>
     );
+  }
+
+  if (serverUnreachable) {
+    return <ServerUnreachablePage />;
   }
 
   if (!sessionChecked) {

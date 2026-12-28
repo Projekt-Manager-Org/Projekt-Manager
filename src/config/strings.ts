@@ -299,6 +299,8 @@ export const STRINGS = {
     storedInstead: (value: string) => `Gespeichert: ${value || '(leer)'}`,
     crashed: 'Es ist ein Fehler aufgetreten.',
     reload: 'Neu laden',
+    serverUnreachable: 'Der Server ist gerade nicht erreichbar.',
+    checkAgain: 'Erneut versuchen',
     clearFilter: 'Filter aufheben',
     close: 'Schließen',
     closeError: 'Fehlermeldung schließen',

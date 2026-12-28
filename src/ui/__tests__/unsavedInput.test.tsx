@@ -85,7 +85,8 @@ describe('AC-877: unsaved company data', () => {
     await click('confirm-ok');
     await waitFor(() => expect(name).not.toBeInTheDocument());
     expect(pathOf(router)).toBe('/kanban');
-    expect(useUIStore.getState().activeView).toBe('kanban');
+    // The store follows the address one render later.
+    await waitFor(() => expect(useUIStore.getState().activeView).toBe('kanban'));
   });
 
   it('signing out asks', async () => {

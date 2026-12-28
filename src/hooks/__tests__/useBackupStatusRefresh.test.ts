@@ -44,14 +44,14 @@ function setHidden(hidden: boolean) {
 }
 
 describe('useBackupStatusRefresh', () => {
-  let checkSession: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  let checkSession: ReturnType<typeof vi.fn<typeof realCheckSession>>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     setHidden(false);
     // A spy, so the cadence tests count calls without running the real
     // checkSession (the AC-615 test restores it).
-    checkSession = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    checkSession = vi.fn<typeof realCheckSession>().mockResolvedValue('confirmed');
     useAuthStore.setState({ checkSession });
   });
 
