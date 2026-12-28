@@ -82,8 +82,12 @@ function inferMimeFromFile(file: File): string {
 }
 
 export function ProjectDetailPage() {
-  const { id } = useParams<{ id: string }>();
-  const projectId = id ?? '';
+  const { id = '' } = useParams<{ id: string }>();
+  // Another project is another page: an open dialog must not end up on it.
+  return <ProjectPage key={id} projectId={id} />;
+}
+
+function ProjectPage({ projectId }: { projectId: string }) {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const canReadAudit = usePermission('audit:read');
   const canWrite = usePermission('attachment:write');
@@ -149,7 +153,7 @@ export function ProjectDetailPage() {
   // The last copy seen bridges the reload below.
   const [lastSeen, setLastSeen] = useState(storeProject);
   if (storeProject && storeProject !== lastSeen) setLastSeen(storeProject);
-  const project = storeProject ?? (lastSeen?.id === projectId ? lastSeen : null);
+  const project = storeProject ?? lastSeen ?? null;
 
   // The live refetch lists active projects the caller may see. A project that
   // leaves the list was archived, deleted or unassigned, one that returns while
