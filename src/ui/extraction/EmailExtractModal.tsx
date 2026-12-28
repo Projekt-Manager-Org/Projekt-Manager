@@ -278,7 +278,7 @@ export function EmailExtractModal({ onClose }: Props) {
   return (
     <div className={styles.formOverlay}>
       <form
-        className={styles.formPanel}
+        className={`${styles.formPanel} ${styles.formPanelTall}`}
         onSubmit={(e) => {
           e.preventDefault();
           if (!extracted) {
@@ -353,169 +353,172 @@ export function EmailExtractModal({ onClose }: Props) {
             </>
           ) : (
             <>
-              {/* Customer section */}
-              <h3>{STRINGS.ui.customerData}</h3>
+              <div className={styles.formFields}>
+                {/* Customer section */}
+                <h3>{STRINGS.ui.customerData}</h3>
 
-              {/* Existing customer search */}
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel} htmlFor={`${fieldId}-existingCustomer`}>
-                  {STRINGS.ui.existingCustomer}
-                </label>
-                <div className={styles.selectWrapper}>
-                  <input
-                    id={`${fieldId}-existingCustomer`}
-                    className={styles.formInput}
-                    value={
-                      selectedCustomerId
-                        ? (effectiveMatchResults.find((c) => c.id === selectedCustomerId)?.name ??
-                          matchSearch)
-                        : matchSearch
-                    }
-                    onChange={(e) => {
-                      setMatchSearch(e.target.value);
-                      setSelectedCustomerId(null);
-                      setMatchDropdownOpen(true);
-                    }}
-                    onKeyDown={ignoreEnter}
-                    onClick={() => effectiveMatchResults.length > 0 && setMatchDropdownOpen(true)}
-                    placeholder={STRINGS.ui.search}
-                    data-testid="extract-customer-search"
-                  />
-                  {matchListOpen && (
-                    <>
-                      <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
-                      <div className={styles.selectDropdown}>
-                        {effectiveMatchResults.map((c) => (
-                          <div
-                            key={c.id}
-                            className={styles.selectOption}
-                            onClick={() => {
-                              setSelectedCustomerId(c.id);
-                              setMatchSearch(c.name);
-                              setMatchDropdownOpen(false);
-                            }}
-                          >
-                            {c.name}
-                            {c.phone ? ` — ${c.phone}` : ''}
-                          </div>
-                        ))}
-                      </div>
-                    </>
-                  )}
+                {/* Existing customer search */}
+                <div className={styles.formGroup}>
+                  <label className={styles.formLabel} htmlFor={`${fieldId}-existingCustomer`}>
+                    {STRINGS.ui.existingCustomer}
+                  </label>
+                  <div className={styles.selectWrapper}>
+                    <input
+                      id={`${fieldId}-existingCustomer`}
+                      className={styles.formInput}
+                      value={
+                        selectedCustomerId
+                          ? (effectiveMatchResults.find((c) => c.id === selectedCustomerId)?.name ??
+                            matchSearch)
+                          : matchSearch
+                      }
+                      onChange={(e) => {
+                        setMatchSearch(e.target.value);
+                        setSelectedCustomerId(null);
+                        setMatchDropdownOpen(true);
+                      }}
+                      onKeyDown={ignoreEnter}
+                      onClick={() => effectiveMatchResults.length > 0 && setMatchDropdownOpen(true)}
+                      placeholder={STRINGS.ui.search}
+                      data-testid="extract-customer-search"
+                    />
+                    {matchListOpen && (
+                      <>
+                        <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
+                        <div className={styles.selectDropdown}>
+                          {effectiveMatchResults.map((c) => (
+                            <div
+                              key={c.id}
+                              className={styles.selectOption}
+                              onClick={() => {
+                                setSelectedCustomerId(c.id);
+                                setMatchSearch(c.name);
+                                setMatchDropdownOpen(false);
+                              }}
+                            >
+                              {c.name}
+                              {c.phone ? ` — ${c.phone}` : ''}
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              {!selectedCustomerId && (
-                <>
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel} htmlFor={`${fieldId}-name`}>
-                      {STRINGS.ui.name} *
-                    </label>
-                    <input
-                      id={`${fieldId}-name`}
-                      className={styles.formInput}
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      data-testid="extract-customer-name"
-                    />
-                  </div>
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel} htmlFor={`${fieldId}-street`}>
-                      {STRINGS.ui.street}
-                    </label>
-                    <input
-                      id={`${fieldId}-street`}
-                      className={styles.formInput}
-                      value={street}
-                      onChange={(e) => setStreet(e.target.value)}
-                    />
-                  </div>
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel} htmlFor={`${fieldId}-zip`}>
-                      {STRINGS.ui.zip}
-                    </label>
-                    <input
-                      id={`${fieldId}-zip`}
-                      className={styles.formInput}
-                      value={zip}
-                      onChange={(e) => setZip(e.target.value)}
-                    />
-                  </div>
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel} htmlFor={`${fieldId}-city`}>
-                      {STRINGS.ui.city}
-                    </label>
-                    <input
-                      id={`${fieldId}-city`}
-                      className={styles.formInput}
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                    />
-                  </div>
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel} htmlFor={`${fieldId}-phone`}>
-                      {STRINGS.ui.phone}
-                    </label>
-                    <input
-                      id={`${fieldId}-phone`}
-                      className={styles.formInput}
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                    />
-                  </div>
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel} htmlFor={`${fieldId}-email`}>
-                      {STRINGS.ui.email}
-                    </label>
-                    <input
-                      id={`${fieldId}-email`}
-                      className={styles.formInput}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </div>
-                </>
-              )}
+                {!selectedCustomerId && (
+                  <>
+                    <div className={styles.formGroup}>
+                      <label className={styles.formLabel} htmlFor={`${fieldId}-name`}>
+                        {STRINGS.ui.name} *
+                      </label>
+                      <input
+                        id={`${fieldId}-name`}
+                        className={styles.formInput}
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        data-testid="extract-customer-name"
+                      />
+                    </div>
+                    <div className={styles.formGroup}>
+                      <label className={styles.formLabel} htmlFor={`${fieldId}-street`}>
+                        {STRINGS.ui.street}
+                      </label>
+                      <input
+                        id={`${fieldId}-street`}
+                        className={styles.formInput}
+                        value={street}
+                        onChange={(e) => setStreet(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.formGroup}>
+                      <label className={styles.formLabel} htmlFor={`${fieldId}-zip`}>
+                        {STRINGS.ui.zip}
+                      </label>
+                      <input
+                        id={`${fieldId}-zip`}
+                        className={styles.formInput}
+                        value={zip}
+                        onChange={(e) => setZip(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.formGroup}>
+                      <label className={styles.formLabel} htmlFor={`${fieldId}-city`}>
+                        {STRINGS.ui.city}
+                      </label>
+                      <input
+                        id={`${fieldId}-city`}
+                        className={styles.formInput}
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.formGroup}>
+                      <label className={styles.formLabel} htmlFor={`${fieldId}-phone`}>
+                        {STRINGS.ui.phone}
+                      </label>
+                      <input
+                        id={`${fieldId}-phone`}
+                        className={styles.formInput}
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.formGroup}>
+                      <label className={styles.formLabel} htmlFor={`${fieldId}-email`}>
+                        {STRINGS.ui.email}
+                      </label>
+                      <input
+                        id={`${fieldId}-email`}
+                        className={styles.formInput}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
 
-              {/* Project section */}
-              <h3>{STRINGS.ui.projectData}</h3>
+                {/* Project section */}
+                <h3>{STRINGS.ui.projectData}</h3>
 
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel} htmlFor={`${fieldId}-number`}>
-                  {STRINGS.ui.number}
-                </label>
-                <input
-                  id={`${fieldId}-number`}
-                  className={styles.formInput}
-                  value={numberField.number}
-                  onChange={(e) => numberField.type(e.target.value)}
-                  onBlur={numberField.check}
-                  data-testid="extract-project-number"
+                <div className={styles.formGroup}>
+                  <label className={styles.formLabel} htmlFor={`${fieldId}-number`}>
+                    {STRINGS.ui.number}
+                  </label>
+                  <input
+                    id={`${fieldId}-number`}
+                    className={styles.formInput}
+                    value={numberField.number}
+                    onChange={(e) => numberField.type(e.target.value)}
+                    onBlur={numberField.check}
+                    data-testid="extract-project-number"
+                  />
+                  <ProjectNumberVerdict status={numberField.status} number={projectNumber} />
+                </div>
+
+                <div className={styles.formGroup}>
+                  <label className={styles.formLabel} htmlFor={`${fieldId}-title`}>
+                    {STRINGS.ui.title}
+                  </label>
+                  <input
+                    id={`${fieldId}-title`}
+                    className={styles.formInput}
+                    value={projectTitle}
+                    onChange={(e) => setProjectTitle(e.target.value)}
+                    data-testid="extract-project-title"
+                  />
+                </div>
+
+                <SiteAddressGroup
+                  initial={extractedSiteAddress}
+                  customerAddress={customerAddressPreview}
+                  handleRef={siteAddressRef}
                 />
-                <ProjectNumberVerdict status={numberField.status} number={projectNumber} />
               </div>
 
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel} htmlFor={`${fieldId}-title`}>
-                  {STRINGS.ui.title}
-                </label>
-                <input
-                  id={`${fieldId}-title`}
-                  className={styles.formInput}
-                  value={projectTitle}
-                  onChange={(e) => setProjectTitle(e.target.value)}
-                  data-testid="extract-project-title"
-                />
-              </div>
-
-              <SiteAddressGroup
-                initial={extractedSiteAddress}
-                customerAddress={customerAddressPreview}
-                handleRef={siteAddressRef}
-              />
               {siteAddressError && (
                 <div
-                  className={styles.fieldHintError}
+                  className={styles.error}
                   data-testid="extract-project-site-address-error"
                   role="status"
                 >

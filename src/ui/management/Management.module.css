@@ -155,6 +155,27 @@
   overflow: visible;
 }
 
+/* For a form taller than the screen: its fields scroll in `.formFields`, its
+   error and buttons stay in view. */
+.formPanelTall {
+  display: flex;
+  flex-direction: column;
+}
+
+.formFields {
+  overflow-y: auto;
+  /* Where an error leaves less room (a phone in landscape), the panel scrolls too. */
+  min-height: 120px;
+  /* The scrollbar goes into the panel's padding. */
+  margin: 0 -16px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.formFields + .error {
+  margin-top: 12px;
+}
+
 .formTitle {
   font-size: 1.125rem;
   font-weight: 600;

@@ -136,7 +136,7 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
   return (
     <div className={styles.formOverlay}>
       <form
-        className={styles.formPanel}
+        className={`${styles.formPanel} ${styles.formPanelTall}`}
         onSubmit={(e) => {
           e.preventDefault();
           void handleCreate();
@@ -147,79 +147,81 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
             {STRINGS.entities.customer} {STRINGS.ui.create}
           </h2>
 
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${fieldId}-name`}>
-              {STRINGS.ui.name} *
-            </label>
-            <div className={styles.selectWrapper}>
-              <input
-                id={`${fieldId}-name`}
-                className={styles.formInput}
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setMatchDropdownOpen(true);
-                }}
-                onFocus={() => {
-                  if (effectiveMatches.length > 0) setMatchDropdownOpen(true);
-                }}
-                onBlur={() => {
-                  // Tab-away path: closes the dropdown when keyboard focus
-                  // leaves the input. Mouse outside-click is handled by
-                  // MenuBackdrop instead. The 150 ms delay allows a click
-                  // on an option (which prevent-defaults its mousedown to
-                  // suppress this blur) to commit even if the order of
-                  // events flips on some browsers.
-                  window.setTimeout(() => setMatchDropdownOpen(false), 150);
-                }}
-                data-testid="customer-name-input"
-                autoFocus
-                autoComplete="off"
-              />
-              {effectiveDropdownOpen && (
-                <>
-                  <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
-                  <div className={styles.selectDropdown} data-testid="customer-match-dropdown">
-                    {effectiveMatches.map((c) => (
-                      <div
-                        key={c.id}
-                        className={styles.selectOption}
-                        onMouseDown={(e) => {
-                          // Prevent the input's blur from firing before click.
-                          e.preventDefault();
-                        }}
-                        onClick={() => void pickMatch(c)}
-                        data-testid={`customer-match-${c.id}`}
-                      >
-                        {c.name}
-                        {c.phone ? (
-                          <span className={styles.selectOptionSecondary}> — {c.phone}</span>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
+          <div className={styles.formFields}>
+            <div className={styles.formGroup}>
+              <label className={styles.formLabel} htmlFor={`${fieldId}-name`}>
+                {STRINGS.ui.name} *
+              </label>
+              <div className={styles.selectWrapper}>
+                <input
+                  id={`${fieldId}-name`}
+                  className={styles.formInput}
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setMatchDropdownOpen(true);
+                  }}
+                  onFocus={() => {
+                    if (effectiveMatches.length > 0) setMatchDropdownOpen(true);
+                  }}
+                  onBlur={() => {
+                    // Tab-away path: closes the dropdown when keyboard focus
+                    // leaves the input. Mouse outside-click is handled by
+                    // MenuBackdrop instead. The 150 ms delay allows a click
+                    // on an option (which prevent-defaults its mousedown to
+                    // suppress this blur) to commit even if the order of
+                    // events flips on some browsers.
+                    window.setTimeout(() => setMatchDropdownOpen(false), 150);
+                  }}
+                  data-testid="customer-name-input"
+                  autoFocus
+                  autoComplete="off"
+                />
+                {effectiveDropdownOpen && (
+                  <>
+                    <MenuBackdrop onClose={() => setMatchDropdownOpen(false)} />
+                    <div className={styles.selectDropdown} data-testid="customer-match-dropdown">
+                      {effectiveMatches.map((c) => (
+                        <div
+                          key={c.id}
+                          className={styles.selectOption}
+                          onMouseDown={(e) => {
+                            // Prevent the input's blur from firing before click.
+                            e.preventDefault();
+                          }}
+                          onClick={() => void pickMatch(c)}
+                          data-testid={`customer-match-${c.id}`}
+                        >
+                          {c.name}
+                          {c.phone ? (
+                            <span className={styles.selectOptionSecondary}> — {c.phone}</span>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
 
-          <CustomerFields
-            street={street}
-            setStreet={setStreet}
-            zip={zip}
-            setZip={setZip}
-            city={city}
-            setCity={setCity}
-            phone={phone}
-            setPhone={setPhone}
-            email={email}
-            setEmail={setEmail}
-            ustId={ustId}
-            setUstId={setUstId}
-            notes={notes}
-            setNotes={setNotes}
-            addressError={addressError}
-          />
+            <CustomerFields
+              street={street}
+              setStreet={setStreet}
+              zip={zip}
+              setZip={setZip}
+              city={city}
+              setCity={setCity}
+              phone={phone}
+              setPhone={setPhone}
+              email={email}
+              setEmail={setEmail}
+              ustId={ustId}
+              setUstId={setUstId}
+              notes={notes}
+              setNotes={setNotes}
+              addressError={addressError}
+            />
+          </div>
 
           {(nameCheckError ?? error) && (
             <div className={styles.error}>{nameCheckError ?? error}</div>
