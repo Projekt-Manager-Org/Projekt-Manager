@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { importJobApi, type ApiResult } from '@/api/client';
 import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import { useImportJobStore, type DataExchangeJobDto } from '@/state/importJobStore';
@@ -81,14 +81,17 @@ describe('VollstaendigerImportDialog — confirmation', () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it('warns that the restore purges the Papierkorb (AC-432)', () => {
-    // Distinct from the generic destructive notice: "the existing data is
-    // deleted" does not tell an operator that the archive holds no `hidden`
-    // rows, so the trash cannot come back. No surprises at the gate.
+  it('AC-432: warns that the restore deletes the Papierkorb', () => {
     render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
-    const confirm = screen.getByTestId('import-job-confirm');
-    expect(within(confirm).getByTestId('import-job-papierkorb-notice')).toHaveTextContent(
-      /Papierkorb ist nicht Teil des Archivs.* endgültig verloren/,
+    expect(screen.getByTestId('import-job-confirm')).toHaveTextContent(
+      /unwiderruflich gelöscht, auch Benutzer und Papierkorb/,
+    );
+  });
+
+  it('#1516: says before the confirmation that a newer issued or cancelled invoice gets the import refused', () => {
+    render(<VollstaendigerImportDialog file={makeFile()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('import-job-confirm')).toHaveTextContent(
+      /hier seit dem Export eine Rechnung ausgestellt oder storniert.* Import abgelehnt.*Zur Bestätigung/,
     );
   });
 

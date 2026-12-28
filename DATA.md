@@ -20,6 +20,8 @@ Each class of data has different size, portability, and durability properties, s
 
 ## Layer 1 — Business data (portability, not DR)
 
+Two uses: the export is a copy to keep, whose files open without the system; the import moves the deployment to a new server. The archive is no restore point: the import takes only the current archive version and refuses to drop an invoice issued since the export ([AC-367](docs/spec/verification.md#1514-data-exchange)).
+
 Human-triggered full-account export/import via the **Daten** view, run as a **server-side asynchronous job** — `data.json` (the unified text envelope) plus every `status='ready'` attachment as a plaintext zip entry, with a `manifest.json` carrying per-entry SHA-256 for offline verification. Restore-only semantics (empty target → proceed; non-empty → refuse unless confirmed with the destructive phrase). IDs preserved; the business-data leg is a single transaction. The server builds the export archive (decrypt → assemble) and processes the import archive (validate → restore → re-encrypt each attachment to B2); the browser triggers, polls, and uploads/downloads over a resumable channel but never handles bulk plaintext crypto. The plaintext archive stages only on the VPS, inside the trust radius — never on B2, per [ADR-0024](docs/adr/0024-client-side-encryption-of-binary-attachments.md).
 
 - **Rationale and scope:** [ADR-0018](docs/adr/0018-data-persistence-and-recovery-layered-strategy.md) (text + envelope), [ADR-0024](docs/adr/0024-client-side-encryption-of-binary-attachments.md) (full-account takeout — server-side attachment re-encryption)
