@@ -182,6 +182,7 @@ export const MANIFEST_TABLES: ReadonlyArray<{
   { name: 'invoices', pkColumns: ['id'] },
   { name: 'meta_backup_status', pkColumns: ['singleton'] },
   { name: 'notification_rule', pkColumns: ['id'] },
+  { name: 'project_messages', pkColumns: ['id'] },
   { name: 'project_storage_usage', pkColumns: ['project_id'] },
   { name: 'project_workers', pkColumns: ['project_id', 'user_id'] },
   { name: 'projects', pkColumns: ['id'] },

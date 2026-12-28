@@ -133,6 +133,16 @@ export type AttachmentKind = 'photo' | 'binary';
 export type AttachmentLabel =
   'angebot' | 'auftragsbestaetigung' | 'rechnung' | 'aufmass' | 'foto' | 'sonstiges';
 
+/** A message on a project (data-model.md §5.19). */
+export interface ProjectMessage {
+  id: string;
+  projectId: string;
+  text: string;
+  createdAt: string;
+  /** Null once the author's user is deleted (AC-567). */
+  createdBy: { id: string; displayName: string } | null;
+}
+
 export interface Attachment {
   id: string;
   projectId: string;

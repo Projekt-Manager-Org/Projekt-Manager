@@ -25,6 +25,7 @@ import { notificationRuleRoutes } from './routes/notification-rules.js';
 import { pushSubscriptionRoutes } from './routes/push-subscriptions.js';
 import { pushPublicRoutes } from './routes/push.js';
 import { attachmentRoutes } from './routes/attachments.js';
+import { projectMessageRoutes } from './routes/project-messages.js';
 import { storageUsageRoutes } from './routes/storage-usage.js';
 import { eventsRoutes } from './routes/events.js';
 import { healthRoutes, type HealthDeps } from './routes/health.js';
@@ -356,6 +357,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
     app.register(notificationRuleRoutes(opts.db));
     app.register(pushSubscriptionRoutes(opts.db));
     app.register(attachmentRoutes(opts.db));
+    app.register(projectMessageRoutes(opts.db));
     app.register(storageUsageRoutes(opts.db));
     app.register(invoiceRoutes(opts.db));
     app.register(companyProfileRoutes(opts.db));

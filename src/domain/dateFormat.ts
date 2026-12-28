@@ -54,6 +54,11 @@ export function formatDateTimeDE(isoDate: string): string {
   return format(parseISO(isoDate), 'dd.MM.yyyy HH:mm', { in: inBerlin, locale: LOCALE.dateFns });
 }
 
+/** Format an ISO timestamp to German `DD.MM.YYYY, HH:mm`, as beside a name. */
+export function formatMessageTimeDE(isoDate: string): string {
+  return format(parseISO(isoDate), 'dd.MM.yyyy, HH:mm', { in: inBerlin, locale: LOCALE.dateFns });
+}
+
 /**
  * Format an ISO timestamp for the backup-freshness badge tooltip:
  * `HH:mm EEE dd.MM.yyyy` — e.g. `14:00 So. 26.04.2026`.

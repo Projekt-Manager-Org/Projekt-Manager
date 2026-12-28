@@ -105,6 +105,8 @@ export const WORKER_ROUTE_SCOPE: Record<string, RouteScope> = {
     childInBody: true,
     invalidInputRefusal: 'AC-414',
   },
+  'GET /api/projects/:id/messages': { probe: 'by-id' },
+  'POST /api/projects/:id/messages': { probe: 'by-id', body: () => ({ text: 'Fremd' }) },
   'GET /api/company-profile': { probe: 'leak' },
   'GET /api/auth/me': { probe: 'leak' },
   'GET /api/events': { exempt: 'SSE stream; events carry no payload (ADR-0025)' },

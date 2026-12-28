@@ -145,6 +145,7 @@ const ANSWERS: Record<string, unknown> = {
     PROJECTS.flatMap((p) => [
       [`/api/projects/${p.id}/attachments`, { data: [] }],
       [`/api/projects/${p.id}/attachments/trash`, { data: [] }],
+      [`/api/projects/${p.id}/messages`, { data: [] }],
     ]),
   ),
   '/api/customers': { customers: [CUSTOMER, OTHER_CUSTOMER], total: 2 },

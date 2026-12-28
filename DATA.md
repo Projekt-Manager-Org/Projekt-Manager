@@ -10,11 +10,11 @@ The kickoff commits to automated DB backup ([kickoff § Done when](docs/project/
 
 Each class of data has different size, portability, and durability properties, so each gets its own tool and its own verification story. The layers are **complementary, not substitutes** — see [ADR-0018](docs/adr/0018-data-persistence-and-recovery-layered-strategy.md) for why.
 
-| Layer                      | Captures                                                                          | Trigger                    | Off-site                                                                                          | Status  |
-| -------------------------- | --------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------- | ------- |
-| **1 — Business data**      | Users, company profile, customers, projects, assignments, invoices, archived rows | Manual UI export / restore | No (file download)                                                                                | Shipped |
-| **2 — Full DB state**      | Everything in PostgreSQL (the Layer 1 set plus sessions, audit log, schema)       | Scheduled, automatic       | Yes (encrypted with `age`, B2)                                                                    | Shipped |
-| **3 — Binary attachments** | Uploaded files (photos, Aufmaß, PDFs, DOCX)                                       | Continuous (presigned PUT) | Provider-owned (B2 versioning + Object Lock), client-side encryption per blob (`age`-wrapped DEK) | Shipped |
+| Layer                      | Captures                                                                                    | Trigger                    | Off-site                                                                                          | Status  |
+| -------------------------- | ------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------- | ------- |
+| **1 — Business data**      | Users, company profile, customers, projects, assignments, messages, invoices, archived rows | Manual UI export / restore | No (file download)                                                                                | Shipped |
+| **2 — Full DB state**      | Everything in PostgreSQL (the Layer 1 set plus sessions, audit log, schema)                 | Scheduled, automatic       | Yes (encrypted with `age`, B2)                                                                    | Shipped |
+| **3 — Binary attachments** | Uploaded files (photos, Aufmaß, PDFs, DOCX)                                                 | Continuous (presigned PUT) | Provider-owned (B2 versioning + Object Lock), client-side encryption per blob (`age`-wrapped DEK) | Shipped |
 
 ---
 

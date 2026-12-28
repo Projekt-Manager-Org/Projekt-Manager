@@ -170,6 +170,15 @@ describe('AC-192, AC-643, AC-648, AC-649, AC-652: a change of a project in Beauf
       body: (label) => `Neue Datei in ${label}`,
       recipients: ['owner', 'worker1'],
     },
+    {
+      change: 'a message',
+      make: async (id) =>
+        succeeded(await authPost(officeToken, `${path(id)}/messages`, { text: 'Gerüst steht.' })),
+      eventClass: 'project.message_added',
+      title: 'Nachricht hinzugefügt',
+      body: (label) => `Neue Nachricht in ${label}`,
+      recipients: ['owner', 'worker1'],
+    },
   ])('$change fires one event', async ({ make, eventClass, title, body, recipients }) => {
     const { id, label } = await createProject(ownerToken, 'beauftragt', [ids.worker1]);
 
@@ -255,6 +264,13 @@ describe('AC-643: nothing fires without the change', () => {
     [
       'a save that only renames',
       async (id) => succeeded(await authPatch(officeToken, path(id), { title: 'Keller' })),
+    ],
+    [
+      'a refused message',
+      async (id) => {
+        const res = await authPost(officeToken, `${path(id)}/messages`, { text: ' ' });
+        expect(res.statusCode).toBe(422);
+      },
     ],
     ['an upload that is not completed', (id) => initAttachment(officeToken, id, binaryInitBody())],
   ])('%s', async (_, make) => {

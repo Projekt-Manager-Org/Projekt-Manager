@@ -12,6 +12,7 @@ import {
   AUDIT_CHANGED,
   DATA_EXCHANGE_JOB_CHANGED,
   INVOICE_CHANGED,
+  MESSAGE_CHANGED,
   PROJECT_CHANGED,
   STORAGE_USAGE_CHANGED,
 } from '../../config/sseEvents.js';
@@ -35,6 +36,11 @@ export function emitStorageUsageChanged(): void {
  */
 export function emitAttachmentChanged(): void {
   broadcast(ATTACHMENT_CHANGED);
+}
+
+/** Broadcast `message_changed`. Emit AFTER the surrounding transaction commits. */
+export function emitMessageChanged(): void {
+  broadcast(MESSAGE_CHANGED);
 }
 
 /**

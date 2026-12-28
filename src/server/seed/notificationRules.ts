@@ -11,6 +11,7 @@
  *   - project.archived            → owner
  *   - project.assignment_changed  → assigned workers
  *   - project.attachment_added    → owner + office
+ *   - project.message_added       → owner + office + assigned workers
  *   - backup.failed               → owner
  *   - disk.threshold_reached      → owner
  *
@@ -27,6 +28,9 @@
  * worker uploads a site photo or a signed form), so it is not missed
  * between active feed sessions. Unlike the high-frequency transition /
  * assignment events, an upload is a discrete arrival worth a push.
+ *
+ * A message is addressed to everyone on the project, so it reaches the
+ * assigned workers as well.
  *
  * This is a direct-DB INSERT path — the seed hydrates administrative
  * config, not a normal rule edit, so the `audit_log` row would be noise
@@ -87,6 +91,15 @@ const SEED_RULES: readonly SeedRuleSpec[] = [
     recipientSpec: {
       roles: ['owner', 'office'],
       includeAssignedWorkers: false,
+      userIds: [],
+    },
+  },
+  {
+    eventClass: 'project.message_added',
+    stateFilter: null,
+    recipientSpec: {
+      roles: ['owner', 'office'],
+      includeAssignedWorkers: true,
       userIds: [],
     },
   },

@@ -12,12 +12,15 @@
  * (AC-827, AC-828); the open page follows an archive, a permanent delete or a
  * changed assignment by another user (#1401).
  *
+ * Estimated value and notes are plain text for whoever may not edit them
+ * (AC-906).
+ *
  * Network surface is mocked at the API-client boundary; real stores
  * and router context run.
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import type { ApiResult } from '@/api/client';
@@ -62,6 +65,7 @@ vi.mock('@/api/client', async (importActual) => {
       me: vi.fn().mockResolvedValue({ ok: false }),
       changePassword: vi.fn(),
     },
+    messageApi: { list: vi.fn().mockResolvedValue({ ok: true, data: { data: [] } }) },
     attachmentApi: {
       list: () => attachmentListMock(),
       initUpload: vi.fn(),
@@ -448,6 +452,26 @@ describe('ProjectDetailPage — estimated value entry (AC-821)', () => {
     await userEvent.tab();
 
     expect(input).toHaveValue('15000');
+  });
+});
+
+describe('ProjectDetailPage — estimated value and notes for a reader (AC-906)', () => {
+  const notes = 'Schlüssel beim Nachbarn.\nHund im Garten.';
+
+  it.each([
+    { who: 'a worker', role: 'worker', deleted: false },
+    { who: 'a bookkeeper', role: 'bookkeeper', deleted: false },
+    { who: 'the owner on an archived project', role: 'owner', deleted: true },
+  ])('AC-906: $who sees text, not input fields', async ({ role, deleted }) => {
+    projectGetMock.mockResolvedValue({ ok: true, data: makeProject({ notes, deleted }) });
+    setAuthUser([role]);
+    renderAt('/projects/p-42');
+    const fields = within(await screen.findByTestId('project-detail-core'));
+
+    expect(fields.getByText(/^15\.000,00\s€$/)).toBeInTheDocument();
+    const shown = fields.getByText((_, element) => element?.textContent === notes);
+    expect(shown).toHaveStyle({ whiteSpace: 'pre-wrap' });
+    expect(fields.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });
 

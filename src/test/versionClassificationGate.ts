@@ -73,6 +73,7 @@ export const VERSION_CLASSIFICATION: Record<string, Classification> = {
   'DELETE /api/projects/:id/attachments/:attId': { exempt: 'ownStateCheck' },
   'POST /api/projects/:id/attachments/:attId/restore': { exempt: 'ownStateCheck' },
   'POST /api/projects/:id/attachments/bulk-fetch': { exempt: 'readOnly' },
+  'POST /api/projects/:id/messages': { exempt: 'create' },
   'POST /api/invoices': { exempt: 'create' },
   'PATCH /api/invoices/:id': 'versioned',
   'DELETE /api/invoices/:id': 'versioned',

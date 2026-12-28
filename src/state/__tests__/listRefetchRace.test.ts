@@ -29,6 +29,7 @@ const invoicesByProjectMock = vi.fn();
 const invoiceByIdMock = vi.fn();
 const attachmentListMock = vi.fn();
 const trashListMock = vi.fn();
+const messageListMock = vi.fn();
 const storageUsageMock = vi.fn();
 
 vi.mock('@/api/client', () => ({
@@ -61,6 +62,7 @@ vi.mock('@/api/client', () => ({
     list: (...args: unknown[]) => attachmentListMock(...args),
     listTrash: (...args: unknown[]) => trashListMock(...args),
   },
+  messageApi: { list: (...args: unknown[]) => messageListMock(...args) },
   storageUsageApi: { getGlobal: () => storageUsageMock() },
   workerApi: { list: vi.fn() },
   userApi: { list: vi.fn() },
@@ -72,6 +74,7 @@ const { useInvoiceListStore } = await import('@/state/invoiceListStore');
 const { useInvoiceStore } = await import('@/state/invoiceStore');
 const { useInvoiceDetailStore } = await import('@/state/invoiceDetailStore');
 const { useAttachmentStore } = await import('@/state/attachmentStore');
+const { useMessageStore } = await import('@/state/messageStore');
 const { useStorageUsageStore } = await import('@/state/storageUsageStore');
 
 beforeEach(() => {
@@ -317,6 +320,7 @@ describe('#1401: live refetches — the newer answer stays', () => {
 
   beforeEach(() => {
     useAttachmentStore.setState(useAttachmentStore.getInitialState(), true);
+    useMessageStore.setState(useMessageStore.getInitialState(), true);
     useInvoiceStore.setState(useInvoiceStore.getInitialState(), true);
     useInvoiceDetailStore.setState(useInvoiceDetailStore.getInitialState(), true);
   });
@@ -337,6 +341,14 @@ describe('#1401: live refetches — the newer answer stays', () => {
       fetch: () => useAttachmentStore.getState().fetchTrashForProject('p-1'),
       shown: () => useAttachmentStore.getState().hiddenByProject['p-1'].map((a) => a.id),
       error: () => undefined,
+    },
+    {
+      name: 'messages of a project',
+      mock: messageListMock,
+      answer: rows,
+      fetch: () => useMessageStore.getState().fetchForProject('p-1'),
+      shown: () => useMessageStore.getState().byProject['p-1'].map((m) => m.id),
+      error: () => useMessageStore.getState().loadErrorByProject['p-1'],
     },
     {
       name: 'invoices of a project',

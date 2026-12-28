@@ -346,6 +346,7 @@
 }
 
 .coreSection,
+.messagesSection,
 .workersSection,
 .photoSection,
 .binarySection,
@@ -429,6 +430,11 @@
   padding: 6px 0;
 }
 
+.notesValue {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .valueInput {
   padding: 6px 8px;
   border: 1px solid var(--color-border);
@@ -444,12 +450,6 @@
 .valueInput:focus {
   outline: none;
   border-color: var(--color-focus-ring);
-}
-
-.valueInput[readonly] {
-  background: var(--color-surface-muted);
-  color: var(--color-text-subtle);
-  cursor: default;
 }
 
 .notesInput {
@@ -471,11 +471,103 @@
   border-color: var(--color-focus-ring);
 }
 
-.notesInput[readonly] {
-  background: var(--color-surface-muted);
+/* Messages */
+
+.messagesEmpty {
+  margin: 0;
+  font-size: 0.9rem;
   color: var(--color-text-subtle);
-  cursor: default;
-  resize: none;
+}
+
+.messageList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.message,
+.ownMessage {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Beside `(Sie)`, not instead of it (AC-900). */
+.ownMessage {
+  background: var(--color-surface-sunken);
+  border-left: 3px solid var(--color-accent);
+}
+
+.messageMeta {
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.messageText {
+  margin-top: 2px;
+  font-size: 0.9rem;
+  color: var(--color-text);
+  white-space: pre-wrap;
+}
+
+.messageForm {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.messageInput {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface-base);
+  color: var(--color-text);
+  font-size: 0.9rem;
+  font-family: inherit;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.messageInput:focus {
+  outline: none;
+  border-color: var(--color-focus-ring);
+}
+
+.messageSend {
+  padding: 8px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface-raised);
+  color: var(--color-text-strong);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.messageSend:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+}
+
+.messageSend:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.messageHint {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--color-danger-text);
+}
+
+.messageHint:empty {
+  display: none;
 }
 
 /* Chips (worker assignment) */

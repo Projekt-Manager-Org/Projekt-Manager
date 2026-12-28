@@ -7,6 +7,7 @@ import { useUIStore } from '@/state/uiStore';
 import { subscribeProjectStoresToSse } from '@/state/projectSseSubscription';
 import { subscribeInvoiceStoreToSse } from '@/state/invoiceSseSubscription';
 import { subscribeAttachmentStoreToSse } from '@/state/attachmentSseSubscription';
+import { subscribeMessageStoreToSse } from '@/state/messageSseSubscription';
 import { viewFromPath } from '@/hooks/useRouterNav';
 import { ROUTES, routeByPath, landingPathForUser } from '@/config/routes';
 import { Header } from '@/ui/layout/Header';
@@ -170,6 +171,11 @@ export function App() {
   useEffect(() => {
     if (!userId) return;
     return subscribeAttachmentStoreToSse();
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    return subscribeMessageStoreToSse();
   }, [userId]);
 
   if (authUser) {

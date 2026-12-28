@@ -1266,6 +1266,7 @@
                 "customer",
                 "user",
                 "project_worker",
+                "project_message",
                 "attachment",
                 "invoice",
                 "company_profile",
@@ -1293,6 +1294,7 @@
                 "customer",
                 "user",
                 "project_worker",
+                "project_message",
                 "attachment",
                 "invoice",
                 "company_profile",
@@ -1369,6 +1371,7 @@
                 "attachment:hide",
                 "attachment:restore",
                 "attachment:purge",
+                "message:add",
                 "invoice:delete",
                 "invoice:issue",
                 "invoice:cancel",
@@ -1948,6 +1951,67 @@
                       "type": "string",
                       "format": "uuid"
                     }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{id}/messages": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "text": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 2000
                   }
                 }
               }

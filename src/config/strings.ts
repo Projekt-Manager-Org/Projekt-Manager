@@ -803,6 +803,7 @@ export const STRINGS = {
     entityCustomer: 'Kunde',
     entityUser: 'Benutzer',
     entityProjectWorker: 'Zuweisung',
+    entityProjectMessage: 'Nachricht',
     entityAttachment: 'Anhang',
     entityInvoice: 'Rechnung',
     entityCompanyProfile: 'Firmenprofil',
@@ -824,6 +825,7 @@ export const STRINGS = {
     dataImportCountCustomers: (n: number) => (n === 1 ? '1 Kunde' : `${n} Kunden`),
     dataImportCountProjects: (n: number) => (n === 1 ? '1 Projekt' : `${n} Projekte`),
     dataImportCountProjectWorkers: (n: number) => (n === 1 ? '1 Zuweisung' : `${n} Zuweisungen`),
+    dataImportCountProjectMessages: (n: number) => (n === 1 ? '1 Nachricht' : `${n} Nachrichten`),
     dataImportCountInvoices: (n: number) => (n === 1 ? '1 Rechnung' : `${n} Rechnungen`),
     dataImportCountInvoiceSequence: (n: number) =>
       n === 1 ? '1 Rechnungs-Sequenz' : `${n} Rechnungs-Sequenzen`,
@@ -1042,6 +1044,17 @@ export const STRINGS = {
     colUploaded: 'Hochgeladen am',
     /** Papierkorb-only column: timestamp the row was hidden (not uploaded). */
     colHidden: 'Gelöscht am',
+  },
+
+  messages: {
+    heading: 'Nachrichten',
+    empty: 'Noch keine Nachrichten',
+    write: 'Nachricht schreiben',
+    send: 'Senden',
+    /** After the name of the user's own messages. */
+    own: '(Sie)',
+    tooLong: (max: number, length: number) =>
+      `Eine Nachricht hat höchstens ${max.toLocaleString('de-DE')} Zeichen, diese hat ${length.toLocaleString('de-DE')}.`,
   },
 
   backup: {

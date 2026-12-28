@@ -93,13 +93,19 @@ const VIEWS: View[] = [
       'attachment-tab-papierkorb',
       'project-detail-activity-feed',
     ],
-    editable: ['project-title-edit', 'project-value-edit', 'project-notes-input'],
+    editable: [
+      'project-title-edit',
+      'project-value-edit',
+      'project-notes-input',
+      'project-message-input',
+    ],
   },
   {
     view: 'a project page',
     role: 'worker',
     path: '/projects/geplant',
     shown: ['project-detail-upload-cta', 'detail-camera-capture'],
+    editable: ['project-message-input'],
   },
   {
     view: 'the invoices of a project ready to invoice',
@@ -118,6 +124,7 @@ const VIEWS: View[] = [
     role: 'bookkeeper',
     path: '/projects/faellig',
     shown: [{ link: 'Kundendaten öffnen' }, 'invoice-row-issued', 'invoice-download-pdf'],
+    editable: ['project-message-input'],
   },
   {
     view: 'an archived project page',

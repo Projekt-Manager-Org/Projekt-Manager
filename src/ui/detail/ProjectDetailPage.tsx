@@ -21,10 +21,11 @@ import { useAttachmentStore } from '@/state/attachmentStore';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useToastStore } from '@/state/toastStore';
+import { confirmLeave, hasUnsavedInput } from '@/state/unsavedInput';
 import { useFieldSavedWhenLeft } from '@/hooks/useFieldSavedWhenLeft';
 import { usePermission } from '@/hooks/usePermission';
 import { ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
-import { formatDateRange } from '@/domain/dateFormat';
+import { formatCurrencyDE, formatDateRange } from '@/domain/dateFormat';
 import { buildProjectBundleFilename } from '@/domain/filename';
 import { ActivityFeed } from '@/ui/audit/ActivityFeed';
 import { FieldSaveState } from '@/ui/common/FieldSaveState';
@@ -34,6 +35,7 @@ import { PhotoGallery } from './PhotoGallery';
 import { BinaryList } from './BinaryList';
 import { Papierkorb } from './Papierkorb';
 import { AssignedWorkerEditor } from './AssignedWorkerEditor';
+import { ProjectMessages } from './ProjectMessages';
 import { UploadCta } from './UploadCta';
 import { SiteAddressLine } from './SiteAddressLine';
 import { DetailFieldButton } from './DetailFieldButton';
@@ -224,10 +226,16 @@ function ProjectPage({ projectId }: { projectId: string }) {
     const confirmed = await requestConfirm(
       STRINGS.projects.archiveConfirm(`${project.number} — ${project.title}`),
     );
-    if (!confirmed) return;
-    const ok = await deleteProject(project.id);
-    if (ok) navigate('/projects');
-    else reportActionFailure();
+    // Asked before archiving: an archived project cannot take the input any more.
+    if (!confirmed || !(await confirmLeave())) return;
+    if (!(await deleteProject(project.id))) {
+      reportActionFailure();
+      return;
+    }
+    // Discarded input goes once the page shows the project as archived. Leaving
+    // before that would ask again.
+    if (hasUnsavedInput()) await fetchProject(project.id);
+    navigate('/projects');
   };
 
   const handlePurge = async () => {
@@ -278,6 +286,8 @@ function ProjectPage({ projectId }: { projectId: string }) {
           <div className={styles.headerIdentity}>
             <div className={styles.projectNumber}>{project.number}</div>
             <InlineTitle
+              // Archiving drops an unsaved title, as it does the other fields.
+              key={String(isArchived)}
               value={project.title}
               readOnly={!canUpdate || isArchived}
               onCommit={(next) => updateProject(project.id, { title: next })}
@@ -497,22 +507,30 @@ function ProjectPage({ projectId }: { projectId: string }) {
           </div>
           <div className={styles.coreField}>
             <span className={styles.coreLabel}>{STRINGS.ui.estimatedValue}</span>
-            <InlineNumberField
-              initial={project.estimatedValue}
-              readOnly={!canUpdate || isArchived}
-              testId="project-value-edit"
-              onCommit={(value) => updateProject(project.id, { estimatedValue: value })}
-              onUnreadable={() => reportMutationError(STRINGS.errors.invalidNumber)}
-            />
+            {canUpdate && !isArchived ? (
+              <InlineNumberField
+                initial={project.estimatedValue}
+                testId="project-value-edit"
+                onCommit={(value) => updateProject(project.id, { estimatedValue: value })}
+                onUnreadable={() => reportMutationError(STRINGS.errors.invalidNumber)}
+              />
+            ) : (
+              <span className={styles.coreValue}>{formatCurrencyDE(project.estimatedValue)}</span>
+            )}
           </div>
           <div className={styles.coreFieldFull}>
             <span className={styles.coreLabel}>{STRINGS.ui.notes}</span>
-            <InlineTextareaField
-              initial={project.notes}
-              readOnly={!canUpdate || isArchived}
-              testId="project-notes-input"
-              onCommit={(notes) => updateProject(project.id, { notes })}
-            />
+            {canUpdate && !isArchived ? (
+              <InlineTextareaField
+                initial={project.notes}
+                testId="project-notes-input"
+                onCommit={(notes) => updateProject(project.id, { notes })}
+              />
+            ) : (
+              <span className={`${styles.coreValue} ${styles.notesValue}`}>
+                {project.notes || '—'}
+              </span>
+            )}
           </div>
         </div>
       </section>
@@ -533,6 +551,8 @@ function ProjectPage({ projectId }: { projectId: string }) {
       {datesModalOpen && (
         <ProjectDatesEditModal project={project} onClose={() => setDatesModalOpen(false)} />
       )}
+
+      <ProjectMessages projectId={project.id} archived={isArchived} />
 
       <AssignedWorkerEditor projectId={project.id} archived={isArchived} />
 
@@ -690,13 +710,11 @@ function InlineTitle({
 
 function InlineNumberField({
   initial,
-  readOnly,
   testId,
   onCommit,
   onUnreadable,
 }: {
   initial: number | null;
-  readOnly: boolean;
   testId: string;
   onCommit: (next: number | null) => Promise<boolean>;
   onUnreadable: () => void;
@@ -732,7 +750,6 @@ function InlineNumberField({
             e.currentTarget.blur();
           }
         }}
-        readOnly={readOnly}
         data-testid={testId}
         placeholder="0,00"
         inputMode="decimal"
@@ -746,12 +763,10 @@ function InlineNumberField({
 
 function InlineTextareaField({
   initial,
-  readOnly,
   testId,
   onCommit,
 }: {
   initial: string | null;
-  readOnly: boolean;
   testId: string;
   onCommit: (next: string | null) => Promise<boolean>;
 }) {
@@ -769,7 +784,6 @@ function InlineTextareaField({
         value={field.value}
         onChange={(e) => field.edit(e.target.value)}
         onBlur={field.onBlur}
-        readOnly={readOnly}
         data-testid={testId}
         aria-label={STRINGS.ui.notes}
         aria-describedby={field.describedBy}

@@ -96,6 +96,9 @@ const USER = {
   password: PASSWORD,
 };
 
+// Words no other entry holds.
+const MESSAGE = 'Nebeneingang Quarzsand Xylophon';
+
 const LINE = { description: 'Anstrich', quantity: 1, unit: 'm²', unitPrice: 100, taxRate: 19 };
 
 async function draft(projectId: string): Promise<string> {
@@ -436,6 +439,23 @@ const CHANGES: Record<string, () => Promise<Change>> = {
       ],
     };
   },
+  'message written': async () => {
+    const project = await createProject(owner, 'anfrage');
+    return {
+      run: () => authPost(owner, `/api/projects/${project.id}/messages`, { text: MESSAGE }),
+      leaves: ({ id }) => [
+        {
+          entityType: 'project_message',
+          action: 'message:add',
+          id: id as string,
+          name: null,
+          project,
+          before: {},
+          after: {},
+        },
+      ],
+    };
+  },
   'file moved to the Papierkorb': async () => {
     const project = await createProject(owner, 'anfrage');
     const id = await file(project.id);
@@ -752,6 +772,15 @@ describe('AC-623, AC-624, AC-630, AC-631: one entry per change, with who, what, 
       const own = entries.filter((e) => e.ancestorEntityLabel === project.label);
       expect(feed.data.map((e) => e.id)).toEqual(expect.arrayContaining(own.map((e) => e.id)));
     }
+  });
+
+  it('AC-905: no part of the text of a message is in the audit log', async () => {
+    const { run } = await CHANGES['message written']!();
+    succeeded((await run()) as Parameters<typeof succeeded>[0]);
+    const hits = await getDb().execute(
+      sql`SELECT a.* FROM audit_log a WHERE a::text ~* 'nebeneingang|quarz|xylophon'`,
+    );
+    expect(hits.rows).toEqual([]);
   });
 
   it('a change that fails part-way leaves no entry', async () => {

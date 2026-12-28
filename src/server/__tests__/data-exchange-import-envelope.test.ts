@@ -8,6 +8,7 @@
  * plus one user and one attachment of its own.
  */
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -210,6 +211,22 @@ function buildEnvelope(): Envelope {
       },
     ],
     project_workers: [{ projectId: PROJECT, userId: WORKER }],
+    project_messages: [
+      {
+        id: id(61),
+        projectId: PROJECT,
+        text: 'Gerüst steht.\n\n  Nordseite ist noch feucht. ',
+        createdAt: '2026-01-12T06:42:00.000Z',
+        createdBy: WORKER,
+      },
+      {
+        id: id(62),
+        projectId: id(22),
+        text: '.',
+        createdAt: '2026-01-11T06:42:00.000Z',
+        createdBy: null,
+      },
+    ],
     invoices: [
       {
         ...invoice,
@@ -340,6 +357,14 @@ describe('ImportService', () => {
     },
   );
 
+  it('AC-593: refuses version 4, which had no messages', async () => {
+    const error = await expectRefused((env) => {
+      env.schema_version = 4;
+      delete (env as Partial<Envelope>).project_messages;
+    });
+    expect(error.code).toBe('SCHEMA_VERSION_MISMATCH');
+  });
+
   it.each<[string, Mutate, string]>([
     [
       'two customers with one id',
@@ -360,6 +385,32 @@ describe('ImportService', () => {
       'one worker assigned twice to a project',
       (env) => env.project_workers.push({ ...env.project_workers[0]! }),
       'project_workers[1]',
+    ],
+    [
+      'two messages with one id',
+      (env) => env.project_messages.push({ ...env.project_messages[0]! }),
+      'project_messages[2].id',
+    ],
+    [
+      'a message of a missing project',
+      (env) => (env.project_messages[0]!.projectId = id(99)),
+      'project_messages[0].projectId',
+    ],
+    ['an empty message', (env) => (env.project_messages[0]!.text = ''), 'project_messages[0].text'],
+    [
+      'a blank message',
+      (env) => (env.project_messages[0]!.text = ' \n\u00a0'),
+      'project_messages[0].text',
+    ],
+    [
+      'a message of 2,001 characters',
+      (env) => (env.project_messages[0]!.text = 'a'.repeat(2001)),
+      'project_messages[0].text',
+    ],
+    [
+      'a message without a text',
+      (env) => Object.assign(env.project_messages[0]!, { text: null }),
+      'project_messages[0].text',
     ],
     ['no company profile', (env) => (env.company_profile = []), 'company_profile'],
     [
@@ -404,6 +455,10 @@ describe('ImportService', () => {
     ['projects[0].createdBy', (env) => (env.projects[0]!.createdBy = TARGET_ONLY_USER)],
     ['projects[0].updatedBy', (env) => (env.projects[0]!.updatedBy = TARGET_ONLY_USER)],
     ['project_workers[0].userId', (env) => (env.project_workers[0]!.userId = TARGET_ONLY_USER)],
+    [
+      'project_messages[0].createdBy',
+      (env) => (env.project_messages[0]!.createdBy = TARGET_ONLY_USER),
+    ],
     ['invoices[0].createdBy', (env) => (env.invoices[0]!.createdBy = TARGET_ONLY_USER)],
     ['invoices[0].updatedBy', (env) => (env.invoices[0]!.updatedBy = TARGET_ONLY_USER)],
     [
@@ -706,6 +761,29 @@ describe('ImportService', () => {
     await importEnvelope(envelope, REPLACE);
 
     expect((await deployment()).invoices).toEqual(envelope.invoices);
+  });
+
+  it('AC-594: restores a message of 2,000 characters', async () => {
+    const envelope = buildEnvelope();
+    envelope.project_messages[0]!.text = '🎨'.repeat(2000);
+
+    await importEnvelope(envelope, REPLACE);
+
+    expect((await deployment()).project_messages).toEqual(envelope.project_messages);
+  });
+
+  // One insert statement takes 65,535 parameters, five per message.
+  it('AC-594: restores more messages than one statement holds', async () => {
+    const envelope = buildEnvelope();
+    const [message] = envelope.project_messages;
+    envelope.project_messages = Array.from({ length: 14_000 }, () => ({
+      ...message!,
+      id: randomUUID(),
+    }));
+
+    await importEnvelope(envelope, REPLACE);
+
+    expect((await deployment()).project_messages).toHaveLength(14_000);
   });
 
   it('AC-369: the next number is the higher of both, and a key the archive lacks keeps its own', async () => {

@@ -17,6 +17,7 @@ import {
   customers,
   invoices,
   invoiceSequence,
+  projectMessages,
   projects,
   projectWorkers,
   users,
@@ -39,6 +40,7 @@ const SLOTS: Array<[slot: string, table: PgTable, leftOut: string[]]> = [
   ['customers', customers, ['version']],
   ['projects', projects, []],
   ['project_workers', projectWorkers, ['createdAt']],
+  ['project_messages', projectMessages, []],
   ['invoices', invoices, ['version']],
   ['invoice_sequence', invoiceSequence, []],
 ];
@@ -110,7 +112,7 @@ describe('Export envelope (data.json)', () => {
     expect(Object.keys(envelope).sort()).toEqual(
       ['schema_version', 'exported_at', 'attachments', ...SLOTS.map(([slot]) => slot)].sort(),
     );
-    expect(envelope.schema_version).toBe(4);
+    expect(envelope.schema_version).toBe(5);
     expect(new Date(envelope.exported_at).toISOString()).toBe(envelope.exported_at);
   });
 

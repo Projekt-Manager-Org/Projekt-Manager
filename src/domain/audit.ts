@@ -29,6 +29,7 @@ export type AuditEntityType =
   | 'customer'
   | 'user'
   | 'project_worker'
+  | 'project_message'
   | 'attachment'
   | 'invoice'
   | 'company_profile'
