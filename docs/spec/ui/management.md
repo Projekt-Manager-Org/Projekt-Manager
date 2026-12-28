@@ -19,7 +19,7 @@ A table of projects. Behavior: [verification.md §15.12](../verification.md#1512
 
 A form with:
 
-- **Number** — free text, with its free / taken verdict ([AC-815](../verification.md#1512-projects)).
+- **Number** — free text, filled in with the next project number ([AC-894](../verification.md#1512-projects), [AC-895](../verification.md#1512-projects)), empty if that cannot be loaded; with its free / taken verdict ([AC-815](../verification.md#1512-projects)).
 - **Title**.
 - **Customer** — a search field over the existing customers ([AC-870](../verification.md#1511-customer-management), [AC-891](../verification.md#1511-customer-management), [AC-892](../verification.md#1511-customer-management), [AC-893](../verification.md#1511-customer-management)).
 - **Baustelle** — the toggle `Identisch mit Kundenadresse` over street, zip and city ([AC-483](../verification.md#1512-projects), [AC-484](../verification.md#1512-projects), [AC-485](../verification.md#1512-projects), [AC-816](../verification.md#1512-projects)).

@@ -1,7 +1,7 @@
 /**
- * Create form for a new project. Owns its own field state plus the
- * number-preflight and idempotent-UUID machinery. Returns control via
- * onClose when the user cancels or a successful/conflict create lands.
+ * Create form for a new project. Owns its own field state and the
+ * idempotent-UUID machinery. Returns control via onClose when the user
+ * cancels or a successful/idempotency-conflict create lands.
  */
 
 import { useId, useRef, useState } from 'react';
@@ -10,7 +10,7 @@ import type { Customer } from '@/domain/types';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
-import { useProjectNumberPreflight } from '@/hooks/useProjectNumberPreflight';
+import { useProjectNumber } from '@/hooks/useProjectNumber';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
 import { LockFieldset } from '../common/LockFieldset';
 import { CustomerPicker } from './CustomerPicker';
@@ -28,7 +28,6 @@ export function ProjectCreateForm({ onClose }: Props) {
   const error = useProjectManagementStore((s) => s.error);
   const clearError = useProjectManagementStore((s) => s.clearError);
 
-  const [number, setNumber] = useState('');
   const [title, setTitle] = useState('');
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [siteAddressChanged, setSiteAddressChanged] = useState(false);
@@ -45,10 +44,11 @@ export function ProjectCreateForm({ onClose }: Props) {
   // group owns its draft and the parent never reaches into its internals.
   const siteAddressRef = useRef<SiteAddressGroupHandle | null>(null);
 
-  const numberPreflight = useProjectNumberPreflight();
+  const numberField = useProjectNumber(true);
+  const number = numberField.number.trim();
 
   const handleCreate = async () => {
-    if (!number.trim() || !title.trim() || !customer) return;
+    if (!number || !title.trim() || !customer) return;
 
     // AC-485: all-or-none on the Baustelle group. `read()` distinguishes
     // a valid value (null OR full triple) from a partial fill; partial
@@ -60,24 +60,28 @@ export function ProjectCreateForm({ onClose }: Props) {
     }
     setSiteAddressError(null);
 
-    const outcome = await run(() =>
-      createProject({
+    const outcome = await run(async () => {
+      const result = await createProject({
         id: createIdRef.current,
-        number: number.trim(),
+        number,
         title: title.trim(),
         customerId: customer.id,
         siteAddress: siteResult.value,
-      }),
-    );
+      });
+      // Inside the lock: the refused number cannot be sent again meanwhile.
+      if (result.status === 'number_taken') await numberField.replaceTaken();
+      return result;
+    });
 
     if (outcome?.status === 'ok' || outcome?.status === 'conflict') {
       onClose();
     }
   };
 
-  const { askFirst } = useUnsavedInput([number, title, customer?.id, siteAddressChanged], {
-    saving: inFlight,
-  });
+  const { askFirst } = useUnsavedInput(
+    [numberField.changed, title, customer?.id, siteAddressChanged],
+    { saving: inFlight },
+  );
   const close = whenIdle(
     askFirst(() => {
       // Cancelling dismisses a failed attempt; the list must not show it.
@@ -109,17 +113,12 @@ export function ProjectCreateForm({ onClose }: Props) {
             <input
               id={`${fieldId}-number`}
               className={styles.formInput}
-              value={number}
-              onChange={(e) => {
-                setNumber(e.target.value);
-                // The verdict re-runs on the next blur.
-                numberPreflight.reset();
-              }}
-              onBlur={() => void numberPreflight.check(number)}
+              value={numberField.number}
+              onChange={(e) => numberField.type(e.target.value)}
+              onBlur={numberField.check}
               data-testid="project-number-input"
-              autoFocus
             />
-            <ProjectNumberVerdict status={numberPreflight.status} number={number.trim()} />
+            <ProjectNumberVerdict status={numberField.status} number={number} />
           </div>
 
           <div className={styles.formGroup}>
@@ -132,6 +131,7 @@ export function ProjectCreateForm({ onClose }: Props) {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               data-testid="project-title-input"
+              autoFocus
             />
           </div>
 
@@ -166,7 +166,7 @@ export function ProjectCreateForm({ onClose }: Props) {
             <button
               type="submit"
               className={styles.submitButton}
-              disabled={!number.trim() || !title.trim() || !customer}
+              disabled={!number || !title.trim() || !customer}
               data-testid="project-submit"
             >
               {STRINGS.ui.create}

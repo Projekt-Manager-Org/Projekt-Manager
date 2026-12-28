@@ -23,6 +23,7 @@ import { useUIStore } from '@/state/uiStore';
 import {
   ADDRESS,
   CUSTOMER,
+  NEXT_NUMBER,
   openAs,
   OTHER_CUSTOMER,
   PROJECTS,
@@ -124,10 +125,14 @@ const DIALOGS: Dialog[] = [
     dialog: 'project create form',
     role: 'office',
     path: '/projects',
-    open: () => click('project-create-button'),
+    open: async () => {
+      await click('project-create-button');
+      // The filled-in number is no input of the user's.
+      await screen.findByDisplayValue(NEXT_NUMBER);
+    },
     inside: 'project-title-input',
     fill: async () => {
-      await type('project-number-input', 'P-neu');
+      await type('project-number-input', '-neu');
       await type('project-title-input', 'Neu');
       await pickCustomer(CUSTOMER.name);
     },

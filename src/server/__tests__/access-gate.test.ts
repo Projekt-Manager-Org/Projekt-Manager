@@ -36,6 +36,7 @@ const NEEDS: Record<string, Need> = {
   // Projects
   'GET /api/projects': 'project:read',
   'GET /api/projects/:id': 'project:read',
+  'GET /api/projects/next-number': 'project:create',
   'GET /api/workers': 'project:read',
   'POST /api/projects': 'project:create',
   'PATCH /api/projects/:id': 'project:update',

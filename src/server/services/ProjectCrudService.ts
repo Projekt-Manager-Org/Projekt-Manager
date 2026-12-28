@@ -15,6 +15,7 @@ import {
   listProjects as listProjectsRepo,
   getProject as getProjectRepo,
   getProjectRowById,
+  getHighestProjectNumber,
   getProjectForMutation,
   insertProject as insertProjectRepo,
   updateProjectFields,
@@ -48,6 +49,7 @@ import { getCustomerRow, getCustomerRowForShare } from '../repositories/customer
 import { STATE_KEYS } from '../../config/stateConfig.js';
 import type { WorkflowState } from '../../config/stateConfig.js';
 import { STRINGS } from '../../config/strings.js';
+import { calendarDateDE } from '../../domain/dateFormat.js';
 import { DB_CONSTRAINTS } from '../db/constraints.js';
 import {
   notFound,
@@ -126,6 +128,11 @@ async function prepareCustomerChange(tx: TxHandle, project: ProjectRow, customer
   return { previous, next, drafts };
 }
 
+/** The most characters a project number may hold (data-model.md §5.1). */
+export const PROJECT_NUMBER_MAX = 20;
+/** The fewest digits after the year in the next project number. */
+const MIN_NUMBER_DIGITS = 3;
+
 export interface ProjectCrudServiceDeps {
   storage?: AttachmentStorageClient;
 }
@@ -155,6 +162,19 @@ export class ProjectCrudService {
     // the body — the UI renders them as a read-only preview. AC-826
     // immutability is enforced by mutation paths via getProjectForMutation.
     return result;
+  }
+
+  /**
+   * The next project number (data-model.md §5.1). Null when it would not fit
+   * the field, which only a typed 15-digit number brings about.
+   */
+  async nextProjectNumber(now: Date = new Date()): Promise<string | null> {
+    const year = calendarDateDE(now).slice(0, 4);
+    const highest = await getHighestProjectNumber(this.db, year);
+    const digits = highest?.slice(year.length + 1) ?? '';
+    const width = Math.max(MIN_NUMBER_DIGITS, digits.length);
+    const next = `${year}-${String(Number(digits) + 1).padStart(width, '0')}`;
+    return next.length <= PROJECT_NUMBER_MAX ? next : null;
   }
 
   async createProject(

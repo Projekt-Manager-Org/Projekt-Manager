@@ -26,7 +26,7 @@ Every operation on protected data needs an active session ([AC-574](verification
 | Area               | Operation                                                       | Needs                                                                                                                   |
 | ------------------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Projects           | list, read, list workers                                        | `project:read`                                                                                                          |
-|                    | create                                                          | `project:create`                                                                                                        |
+|                    | create, read the next number                                    | `project:create`                                                                                                        |
 |                    | edit, assign workers                                            | `project:update`                                                                                                        |
 |                    | change dates                                                    | `project:dates`                                                                                                         |
 |                    | transition                                                      | `project:transition`                                                                                                    |

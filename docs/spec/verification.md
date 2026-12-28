@@ -147,6 +147,8 @@ Fields: [data-model.md §5.1](data-model.md#51-project-entity). What the screens
 - **AC-475** `[crit]`: When a user creates a project with a number, title and customer, the system stores it in the first workflow state.
 - **AC-476** `[crit]`: If a user creates a project with a number another project already has, archived ones included, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) with a message naming the number, and creates nothing.
 - **AC-815** `[crit]`: When a user leaves the number field of the create form or of the email intake review form, the system shows whether another project, archived ones included, already uses the number the form would save.
+- **AC-894** `[crit]`: Unless the user has already typed in its number field, when the create form opens or the email intake reaches its review form, the system fills in the next project number ([data-model.md §5.1](data-model.md#51-project-entity)).
+- **AC-895** `[crit]`: If a save of the create form or of the email intake review form is refused because the number is taken ([AC-476](#1512-projects)), the form stays open with the message and its input, except that a number the user never typed in is replaced by the next project number.
 - **AC-480** `[crit]`: When a user edits the title, a planned date, the estimated value or the notes on the Project Detail Page, the system stores the change.
 - **AC-482** `[crit]`: If a date change would leave a planned end without a planned start, or before it, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-873** `[crit]`: When a user has changed both planned dates of a project and saves them, the system stores exactly the entered range, in whatever order the dates were entered.
@@ -285,12 +287,12 @@ Screen: [ui/email-intake.md §8.12](ui/email-intake.md#812-email-data-intake). W
 
 - **AC-102** `[crit]`: If the email text is blank or longer than 50,000 characters, the system refuses the extraction as a validation error.
 - **AC-737** `[crit]`: When the user extracts, the system sends the extraction service the pasted email text and no stored data ([ADR-0016](../adr/0016-llm-email-extraction-via-server-proxied-openrouter.md)).
-- **AC-732** `[crit]`: When an extraction succeeds, the system fills the review form's fields with what it found in the email and leaves the rest empty.
+- **AC-732** `[crit]`: When an extraction succeeds, the system fills the review form's fields with what it found in the email and, except for the project number ([AC-894](#1512-projects)), leaves the rest empty.
 - **AC-739** `[crit]`: When an extraction succeeds, the system stores nothing until the user saves the review form.
 - **AC-738** `[crit]`: If email extraction is not configured, the system refuses email text within the [AC-102](#1518-email-data-intake) bounds as a server error that names no configuration.
 - **AC-733** `[crit]`: If the extraction service fails or returns an unusable answer, the system refuses the extraction as a server error that names neither the service nor its answer.
 - **AC-735** `[crit]`: When the user saves the review form, the system creates the customer unless an existing one is selected, then a project for that customer if a title is given.
-- **AC-866** `[crit]`: If a user saves the review form without a title but with an existing customer selected or a Baustelle, the system stores nothing, keeps the form open and says that the title is missing.
+- **AC-866** `[crit]`: If a user saves the review form with a title but no project number, or without a title but with an existing customer selected or a Baustelle, the system stores nothing, keeps the form open and says which of the two is missing.
 - **AC-736** `[crit]`: If creating the project fails after the customer was created, the system keeps the customer and uses it when the user saves again.
 
 ### 15.19 Theming

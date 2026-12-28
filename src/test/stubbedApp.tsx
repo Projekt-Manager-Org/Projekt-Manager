@@ -131,9 +131,15 @@ export const PROFILE = {
 
 const list = <T,>(data: T[]) => ({ data, total: data.length });
 
-/** The answers to a GET, by path: a body, or a whole response. Any other GET stays open. */
+export const NEXT_NUMBER = '2026-020';
+
+/**
+ * The answers to a GET, by path: a body, a whole response, or a function that
+ * gives one for each request. Any other GET stays open.
+ */
 const ANSWERS: Record<string, unknown> = {
   '/api/projects': list(PROJECTS),
+  '/api/projects/next-number': { number: NEXT_NUMBER },
   ...Object.fromEntries(PROJECTS.map((p) => [`/api/projects/${p.id}`, p])),
   ...Object.fromEntries(
     PROJECTS.flatMap((p) => [
@@ -187,7 +193,8 @@ export function stubServer({
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
         return write?.(body) ?? new Promise(() => {});
       }
-      const answer = path === '/api/auth/me' ? { user: signedIn } : all[path];
+      const stubbed = path === '/api/auth/me' ? { user: signedIn } : all[path];
+      const answer = typeof stubbed === 'function' ? await stubbed() : stubbed;
       if (answer === undefined) return new Promise(() => {});
       if (answer instanceof Response) return answer.clone();
       return new Response(JSON.stringify(answer), {

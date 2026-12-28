@@ -449,6 +449,20 @@ export async function getProject(
 }
 
 /**
+ * The highest project number of the form `<year>-<digits>`, archived projects
+ * included; null without one. Only rows that pass the filter reach the cast.
+ */
+export async function getHighestProjectNumber(db: Database, year: string): Promise<string | null> {
+  const [row] = await db
+    .select({ number: projects.number })
+    .from(projects)
+    .where(sql`${projects.number} ~ ${`^${year}-[0-9]+$`}`)
+    .orderBy(sql`substring(${projects.number} from ${year.length + 2}::int)::numeric DESC`)
+    .limit(1);
+  return row?.number ?? null;
+}
+
+/**
  * Insert a single project row. Does NOT insert project_workers — the
  * service layer splits the worker-assignment writes into individual
  * `project_worker` audit events via `addProjectWorker` so each

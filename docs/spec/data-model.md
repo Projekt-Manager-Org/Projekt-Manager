@@ -25,6 +25,8 @@ A job for one customer, moving through the workflow states. Behavior: [verificat
 | `createdAt`, `updatedAt`     | Server time                                                                                                                                             |
 | `createdBy`, `updatedBy`     | The acting user; empty for imported rows without a known actor                                                                                          |
 
+The **next project number** is `<year>-<digits>` for the current calendar year in Germany: one more than the highest such number of any project, archived ones included, compared as a number, with at least as many digits as that one and at least three. Without one it is `<year>-001`. It is a suggestion and reserves nothing.
+
 ### 5.3 User Entity
 
 A person who can sign in. A user changes their own `themePreference` and `pushMuted` by self-update ([AC-568](verification.md#154-authentication)) and their own password ([AC-547](verification.md#154-authentication)); the other editable fields are administrative. Behavior: [verification.md §15.13](verification.md#1513-user-management).

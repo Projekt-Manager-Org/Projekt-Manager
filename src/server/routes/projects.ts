@@ -14,6 +14,7 @@ import {
   ProjectCrudService,
   ProjectTransitionService,
   ProjectDatesService,
+  PROJECT_NUMBER_MAX,
   PROJECT_SORT_KEYS,
   type ProjectSortKey,
 } from '../services/project.js';
@@ -103,7 +104,7 @@ export function projectRoutes(db: Database) {
             additionalProperties: false,
             properties: {
               id: { type: 'string', format: 'uuid' },
-              number: { type: 'string', pattern: '\\S', maxLength: 20 },
+              number: { type: 'string', pattern: '\\S', maxLength: PROJECT_NUMBER_MAX },
               title: { type: 'string', pattern: '\\S', maxLength: 500 },
               customerId: { type: 'string', format: 'uuid' },
               // Baustellen-/Leistungsadresse — same JSON shape as customer.address.
@@ -162,6 +163,16 @@ export function projectRoutes(db: Database) {
         );
         return reply.code(201).send(project);
       },
+    );
+
+    // ---------------------------------------------------------------
+    // GET /api/projects/next-number — the next project number, or null
+    // ---------------------------------------------------------------
+    app.get(
+      '/api/projects/next-number',
+      { preHandler: requirePermission('project:create') },
+      async (_request, reply) =>
+        reply.code(200).send({ number: await crudService.nextProjectNumber() }),
     );
 
     // ---------------------------------------------------------------

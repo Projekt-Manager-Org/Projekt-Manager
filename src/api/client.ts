@@ -355,6 +355,9 @@ export const projectApi = {
 
   get: (id: string) => apiCall<Project>(`/api/projects/${id}`),
 
+  /** The next project number (data-model.md §5.1); null when none fits the field. */
+  nextNumber: () => apiCall<{ number: string | null }>('/api/projects/next-number'),
+
   create: (data: {
     id?: string;
     number: string;
