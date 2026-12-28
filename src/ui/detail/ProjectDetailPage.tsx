@@ -3,8 +3,7 @@
  * `/projects/:id`. Primary surface for project work: core fields are
  * editable in place, attachments, activity feed.
  *
- * Title, value and notes commit on blur / enter, each with a local draft
- * that belongs to its project (`key`).
+ * Title, value and notes commit on blur / enter, each with a local draft.
  * Customer, Baustelle and dates open a dialog with its own save.
  *
  * Out-of-scope workers land here via the server returning
@@ -298,7 +297,6 @@ function ProjectPage({ projectId }: { projectId: string }) {
           <div className={styles.headerIdentity}>
             <div className={styles.projectNumber}>{project.number}</div>
             <InlineTitle
-              key={project.id}
               value={project.title}
               readOnly={!canUpdate || isArchived}
               onCommit={(next) => updateProject(project.id, { title: next })}
@@ -538,7 +536,6 @@ function ProjectPage({ projectId }: { projectId: string }) {
           <div className={styles.coreField}>
             <span className={styles.coreLabel}>{STRINGS.ui.estimatedValue}</span>
             <InlineNumberField
-              key={project.id}
               initial={project.estimatedValue}
               readOnly={!canUpdate || isArchived}
               testId="project-value-edit"
@@ -549,7 +546,6 @@ function ProjectPage({ projectId }: { projectId: string }) {
           <div className={styles.coreFieldFull}>
             <span className={styles.coreLabel}>{STRINGS.ui.notes}</span>
             <InlineTextareaField
-              key={project.id}
               initial={project.notes}
               readOnly={!canUpdate || isArchived}
               testId="project-notes-input"
@@ -650,12 +646,7 @@ function ProjectPage({ projectId }: { projectId: string }) {
         </>
       )}
 
-      <InvoiceSection
-        key={project.id}
-        projectId={project.id}
-        projectStatus={project.status}
-        archived={isArchived}
-      />
+      <InvoiceSection projectId={project.id} projectStatus={project.status} archived={isArchived} />
 
       <section
         aria-label={STRINGS.attachments.activity}

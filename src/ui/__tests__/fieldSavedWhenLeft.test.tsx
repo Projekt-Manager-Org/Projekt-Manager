@@ -417,7 +417,6 @@ describe('AC-882: a field whose save fails', () => {
       there: '',
     })),
   ])('$field: discarded by going to another project, it does not show there', async (row) => {
-    // Both projects are loaded, so the page does not start anew.
     stubServer({ write: refused });
     const { enter, router } = await open(row);
     enter(row.text);
