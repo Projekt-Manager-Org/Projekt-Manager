@@ -48,13 +48,15 @@ afterEach(() => {
 });
 
 describe('VollstaendigerExportDialog — preflight', () => {
-  it('states that the Papierkorb is not exported (AC-432)', () => {
-    // The envelope carries only `status='ready'` rows, so the archive holds
-    // no Papierkorb items — and a later restore therefore purges them. The
-    // operator's model of what a backup contains forms at THIS dialog.
+  it('AC-432: states that the Papierkorb is not exported', () => {
     render(<VollstaendigerExportDialog onClose={vi.fn()} />);
-    expect(screen.getByTestId('export-job-papierkorb-notice')).toHaveTextContent(
-      /Papierkorb wird nicht mit exportiert/,
+    expect(screen.getByTestId('export-job-preflight')).toHaveTextContent(/ohne Papierkorb/i);
+  });
+
+  it('#1516: warns that the archive is not encrypted', () => {
+    render(<VollstaendigerExportDialog onClose={vi.fn()} />);
+    expect(screen.getByTestId('export-job-preflight')).toHaveTextContent(
+      /nicht verschlüsselt und enthält alle Kundendaten/,
     );
   });
 });

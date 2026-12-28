@@ -77,13 +77,8 @@ export function PreflightView(props: PreflightViewProps) {
       title={STRINGS.dataExchange.exportPreflightTitle}
       body={
         <>
-          <div className={styles.readoutLine}>{STRINGS.dataExchange.exportPreflightBody}</div>
-          {/* AC-432: only `ready` attachments travel. Said here so the
-              operator's model of "what is in my backup" is right from the
-              start, not corrected at restore time. */}
-          <div className={styles.readoutLine} data-testid="export-job-papierkorb-notice">
-            {STRINGS.dataExchange.exportPapierkorbNotice}
-          </div>
+          <div className={styles.readoutLine}>{STRINGS.dataExchange.exportPapierkorbNotice}</div>
+          <div className={styles.readoutLine}>{STRINGS.dataExchange.exportUnencryptedNotice}</div>
           {startError && (
             <div className={styles.startError} data-testid="export-job-start-error" role="alert">
               {startError}

@@ -489,7 +489,7 @@ export const STRINGS = {
   dataExchange: {
     exportHeading: 'Export',
     exportDescription:
-      'Lädt alle Kunden, Projekte, Zuordnungen und Anhänge als ein ZIP-Archiv herunter.',
+      'Eine Kopie zum Aufbewahren: Fotos, Dokumente und Rechnungen als Dateien, nach Projekten geordnet.',
     exportAction: 'Export',
     exportPreflightTitle: 'Daten exportieren',
     exportPreflightCount: (n: number) => `${n} Anhänge`,
@@ -515,7 +515,7 @@ export const STRINGS = {
 
     importHeading: 'Import',
     importDescription:
-      'Stellt den Datenbestand aus einem zuvor exportierten ZIP-Archiv wieder her.',
+      'Für den Umzug auf einen neuen Server: ersetzt dort alle Daten durch ein Archiv. Zum Zurückholen einzelner Dateien das Archiv einfach öffnen.',
     importAction: 'Import',
     importPreflightTitle: 'Daten importieren',
     importPreflightUsers: (n: number) => `${n} Benutzer`,
@@ -552,24 +552,22 @@ export const STRINGS = {
       'Der Server wurde während des Imports neu gestartet. Die bisherigen Daten wurden möglicherweise bereits ersetzt. Bitte den Import erneut starten.',
     importStalled:
       'Der Upload kam zu lange nicht voran und wurde verworfen. Bitte den Import erneut starten.',
-    restoreDestructiveNotice: 'Die bestehenden Daten werden unwiderruflich gelöscht.',
-    // AC-432: the envelope carries only `ready` attachments, so a restore is
-    // also a Papierkorb purge. Stated at the gate the operator types the
-    // phrase into — the destruction is bounded and usually irrelevant, but it
-    // must never be a surprise.
-    restorePapierkorbNotice:
-      'Der Papierkorb ist nicht Teil des Archivs: gelöschte Anhänge, die dort noch wiederherstellbar sind, gehen dabei endgültig verloren.',
+    // The Papierkorb is not in the archive, so it is lost (AC-432).
+    restoreDestructiveNotice:
+      'Alle Daten auf diesem Server werden unwiderruflich gelöscht, auch Benutzer und Papierkorb, und durch das Archiv ersetzt.',
+    /** AC-367: said before the upload, not only when the import is refused. */
+    restoreNewerInvoiceNotice:
+      'Wurde hier seit dem Export eine Rechnung ausgestellt oder storniert, wird der Import abgelehnt.',
     restorePhrasePrompt: (phrase: string) => `Zur Bestätigung bitte „${phrase}" eingeben:`,
 
     // --- Server-side job flow (ui/daten.md §8.11) ---------------
     // The job model builds/restores on the VPS; the browser triggers, polls,
     // and downloads/uploads. Reuses the export/import Progress* + Summary* keys
     // above for the shared readouts; the keys below are job-specific.
-    exportPreflightBody:
-      'Der vollständige Export wird auf dem Server erstellt und anschließend zum Download angeboten.',
-    // The expectation of what a backup contains forms HERE, not at restore
-    // time — so the exclusion is stated on both legs (AC-432).
-    exportPapierkorbNotice: 'Der Papierkorb wird nicht mit exportiert.',
+    /** AC-432. */
+    exportPapierkorbNotice: 'Ohne Papierkorb, Aktivität und Benachrichtigungsregeln.',
+    exportUnencryptedNotice:
+      'Das Archiv ist nicht verschlüsselt und enthält alle Kundendaten. Bitte sicher aufbewahren.',
     exportReadyTitle: 'Export bereit',
     exportDownloadAction: 'Herunterladen',
     exportArchiveGone: 'Das Archiv ist nicht mehr verfügbar. Starten Sie einen neuen Export.',
