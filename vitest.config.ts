@@ -44,6 +44,9 @@ export default defineConfig({
     exclude: ['e2e/**', 'node_modules/**', '.claude/**'],
     env,
     css: {
+      // Left out, a stylesheet is empty. This one keeps the line breaks of a
+      // text (AC-899, AC-906).
+      include: [/ProjectDetail\.module\.css$/],
       modules: {
         classNameStrategy: 'non-scoped',
       },

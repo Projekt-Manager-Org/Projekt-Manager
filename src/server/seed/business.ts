@@ -1,6 +1,6 @@
 /**
  * Seed business-envelope builder — users, company_profile, customers,
- * projects, project_workers.
+ * projects, project_workers, project_messages.
  *
  * Issue #230: the Layer 1 envelope covers every user-meaningful table
  * (data-model.md §5.8, ADR-0018). The seed assembles the whole envelope
@@ -39,6 +39,7 @@ import {
   type EnvelopeCompanyProfile,
   type EnvelopeCustomer,
   type EnvelopeProject,
+  type EnvelopeProjectMessage,
   type EnvelopeAssignment,
   type EnvelopeUser,
 } from '../../domain/dataExchange.js';
@@ -443,6 +444,53 @@ const ASSIGNMENT_SPECS: readonly AssignmentSpec[] = [
   { projectNumberSuffix: '011', username: 'arbeiter1' },
 ];
 
+// ---------------------------------------------------------------
+// Messages on projects, `hoursAgo` before the seed
+// ---------------------------------------------------------------
+const MESSAGE_SPECS: readonly {
+  projectNumberSuffix: string;
+  username: string;
+  hoursAgo: number;
+  text: string;
+}[] = [
+  {
+    projectNumberSuffix: '007',
+    username: 'buero',
+    hoursAgo: 50,
+    text: 'Das Gerüst kommt am Montag vor Baubeginn.\nBitte vorher die Zufahrt freihalten.',
+  },
+  {
+    projectNumberSuffix: '007',
+    username: 'arbeiter2',
+    hoursAgo: 47,
+    text: 'Alles klar, ich gebe dem Küster Bescheid.',
+  },
+  {
+    projectNumberSuffix: '009',
+    username: 'arbeiter1',
+    hoursAgo: 28,
+    text: 'Behandlungsraum 2 ist fertig. In Raum 3 ist die Decke noch feucht.',
+  },
+  {
+    projectNumberSuffix: '009',
+    username: 'buero',
+    hoursAgo: 27,
+    text: 'Danke. Dr. Braun weiß Bescheid, Raum 3 kann bis Freitag warten.',
+  },
+  {
+    projectNumberSuffix: '009',
+    username: 'inhaber',
+    hoursAgo: 4,
+    text: 'Farbton für den Empfang: RAL 9010, der Kunde hat zugesagt.',
+  },
+  {
+    projectNumberSuffix: '011',
+    username: 'arbeiter1',
+    hoursAgo: 6,
+    text: 'Uns fehlen zwei Rollen Tapete. Kann die jemand mitbringen?',
+  },
+];
+
 /**
  * Build the in-memory envelope that represents the seed's business data.
  * Pure — given the same `(now, hashedPassword)` the output is byte-equal.
@@ -579,6 +627,14 @@ export function buildBusinessEnvelope(now: Date, hashedPassword: string): Envelo
     return { projectId, userId };
   });
 
+  const messages: EnvelopeProjectMessage[] = MESSAGE_SPECS.map((m) => ({
+    id: randomUUID(),
+    projectId: projectIdBySuffix.get(m.projectNumberSuffix)!,
+    text: m.text,
+    createdAt: new Date(now.getTime() - m.hoursAgo * 3_600_000).toISOString(),
+    createdBy: userIdByUsername[m.username]!,
+  }));
+
   return {
     schema_version: SCHEMA_VERSION,
     exported_at: nowIso,
@@ -594,6 +650,7 @@ export function buildBusinessEnvelope(now: Date, hashedPassword: string): Envelo
     customers: Array.from(customerById.values()),
     projects: Array.from(projectById.values()),
     project_workers: assignments,
+    project_messages: messages,
     invoices: [],
     invoice_sequence: [],
     // Seed business data has no attachments — the seed only mints

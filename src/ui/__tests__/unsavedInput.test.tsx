@@ -1,7 +1,7 @@
 /**
  * Leaving with unsaved input, apart from what every dialog shares
- * (`dialogs.test.tsx`): the company data, sign-out, a running save (AC-877),
- * and fields that save when left (AC-878, AC-882).
+ * (`dialogs.test.tsx`): the company data, sign-out, a running save, archiving a
+ * project (AC-877), and fields that save when left (AC-878, AC-882).
  *
  * <App /> with the real stores and API client; only `fetch` is stubbed. What
  * the browser does on Back and reload: `e2e/unsaved-input.spec.ts`.
@@ -50,7 +50,7 @@ const goBack = (router: Router) => act(async () => void router.navigate(-1));
 afterEach(() => {
   if (useConfirmStore.getState().isOpen) useConfirmStore.getState().resolve(false);
   useCompanyProfileStore.setState({ data: null, saveError: null });
-  useProjectStore.setState({ mutationError: null });
+  useProjectStore.setState(useProjectStore.getInitialState(), true);
   useUIStore.setState({ selectedProjectId: null });
   vi.unstubAllGlobals();
 });
@@ -267,6 +267,90 @@ describe('AC-877: discarding', () => {
 
     await waitFor(() => expect(pathOf(router)).toBe('/rechnungen/other'));
     expect(reason).not.toBeInTheDocument();
+  });
+});
+
+describe('AC-877: archiving a project with unsaved input', () => {
+  const PATCH = 'PATCH /api/projects/geplant';
+  const ARCHIVE = 'DELETE /api/projects/geplant';
+  const MESSAGE_INPUT = 'project-message-input';
+  const NOTES = 'project-notes-input';
+
+  /** A server that archives the project; `saveField` answers a change to a field. */
+  function stubArchive(saveField: () => Response | Promise<Response> = refused) {
+    let deleted = false;
+    const project = () => ({ ...PROJECTS[0]!, deleted });
+    return stubServer({
+      answers: {
+        // The page learns of the archiving only after a moment.
+        '/api/projects': async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return { data: deleted ? [] : [project()] };
+        },
+        '/api/projects/geplant': project,
+      },
+      write: (body) => {
+        if ('notes' in body || 'title' in body) return saveField();
+        deleted = true;
+        return json({});
+      },
+    });
+  }
+
+  async function typeAndArchive(field: string) {
+    const router = openAs('office', '/projects/geplant');
+    await userEvent.type(await screen.findByTestId(field), 'Gerüst steht.');
+    await click('project-detail-archive');
+    await click('confirm-ok');
+    return router;
+  }
+
+  const UNSAVED = [
+    { what: 'an unsent message', field: MESSAGE_INPUT, stored: '', before: [] },
+    { what: 'notes whose save fails', field: NOTES, stored: '', before: [PATCH] },
+    {
+      what: 'a title whose save fails',
+      field: 'project-title-edit',
+      stored: PROJECTS[0]!.title,
+      before: [PATCH],
+    },
+  ];
+
+  it.each(UNSAVED)('$what: kept, nothing is archived', async ({ field, stored, before }) => {
+    const changes = stubArchive();
+    const router = await typeAndArchive(field);
+
+    await question();
+    await click('confirm-cancel');
+
+    expect(pathOf(router)).toBe('/projects/geplant');
+    expect(screen.getByTestId(field)).toHaveValue(`${stored}Gerüst steht.`);
+    expect(changes).toEqual(before);
+  });
+
+  it.each(UNSAVED)('$what: discarded, archived, not asked again', async ({ field, before }) => {
+    const changes = stubArchive();
+    const router = await typeAndArchive(field);
+
+    await question();
+    await click('confirm-ok');
+
+    await waitFor(() => expect(pathOf(router)).toBe('/projects'));
+    noQuestion();
+    expect(changes).toEqual([...before, ARCHIVE]);
+  });
+
+  it('AC-878: notes are saved first, without asking', async () => {
+    const saved = deferred<Response>();
+    const changes = stubArchive(() => saved.promise);
+    const router = await typeAndArchive(NOTES);
+    expect(changes).toEqual([PATCH]);
+
+    await act(async () => saved.resolve(json({ ...PROJECTS[0]!, notes: 'Gerüst steht.' })));
+
+    await waitFor(() => expect(pathOf(router)).toBe('/projects'));
+    noQuestion();
+    expect(changes).toEqual([PATCH, ARCHIVE]);
   });
 });
 

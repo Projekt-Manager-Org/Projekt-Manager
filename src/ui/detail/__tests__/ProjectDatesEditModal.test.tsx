@@ -49,6 +49,7 @@ vi.mock('@/api/client', async (importOriginal) => {
       updateDates: (id: string, dates: unknown) => updateDates(id, dates),
     },
     userApi: { list: vi.fn().mockResolvedValue({ ok: true, data: { users: [], total: 0 } }) },
+    messageApi: { list: vi.fn().mockResolvedValue({ ok: true, data: { data: [] } }) },
     attachmentApi: { list: empty, listTrash: empty },
     auditApi: { list: empty },
     invoicesApi: { listByProject: empty },

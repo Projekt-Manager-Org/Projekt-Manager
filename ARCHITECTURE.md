@@ -126,6 +126,7 @@ Entries are cited by partial path (`routes/auth.ts`), so the citation check (`sc
 - `routes/push.ts` — VAPID public key
 - `routes/health.ts` — `GET /api/health`
 - `routes/attachments.ts` — init / complete / delete / list / download-url / bulk-fetch
+- `routes/project-messages.ts` — messages on a project: list, add
 - `routes/storage-usage.ts` — global storage usage
 - `routes/events.ts` — `GET /api/events`, the SSE channel (ADR-0025)
 - `routes/export-jobs.ts` / `routes/import-jobs.ts` — server-side takeout jobs (ADR-0018/0024)
@@ -457,7 +458,7 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 
 Contract: [verification.md §15.28](docs/spec/verification.md#1528-realtime-events); design: [ADR-0025](docs/adr/0025-realtime-ui-invalidation-via-sse.md). One SSE channel (`src/server/routes/events.ts`) carries payload-free invalidation hints; clients refetch.
 
-- **Server:** in-process bus `src/server/sse/bus.ts`; one typed emitter per event in `src/server/sse/emitters.ts`, called post-commit. Every committed change to a project as the API returns it (the project, its workers, its customer, a user's name) emits `project_changed` once; every change of an export or import job but an uploaded chunk emits `data_exchange_job_changed` once.
+- **Server:** in-process bus `src/server/sse/bus.ts`; one typed emitter per event in `src/server/sse/emitters.ts`, called post-commit. Every committed change to a project as the API returns it (the project, its workers, its customer, a user's name) emits `project_changed` once; every change of an export or import job but an uploaded chunk emits `data_exchange_job_changed` once. `message_changed` follows a new message and, for the author's name it shows, a renamed or deleted user.
 - **Catalogue:** `src/config/sseEvents.ts`.
 - **Client:** `src/sse/client.ts` (`onSseEvent`); stores subscribe and refetch. A reconnect checks the session, then re-runs every handler; after a terminal close (a non-200 reconnect) the client checks until it gets an answer, then reopens. The check (`checkSession` in `src/state/authStore.ts`) itself shows the login screen, or the user whose session the browser holds by now ([AC-885](docs/spec/verification.md#154-authentication)).
 - **Session end:** each heartbeat re-validates the stream's session through `AuthService`; an ended session's stream closes (`src/server/routes/events.ts`).
@@ -473,7 +474,7 @@ Contract: [data-model.md §6.4](docs/spec/data-model.md#64-concurrency), [AC-379
 | `expectedVersion` route schema                                                                                  | `src/server/routes/expected-version.ts`                                                                                                                    |
 | Every write route versioned or exempt, with a reason                                                            | `VERSION_CLASSIFICATION` in `src/test/versionClassificationGate.ts` — a new write route needs an entry; a planted unclassified route proves the gate fails |
 | Client: start version, one write at a time                                                                      | Captured on form / dialog open by the editing component; `src/hooks/useInFlight.ts` serializes a form dialog's writes                                      |
-| Create retried after a lost response: replay or `IDEMPOTENCY_CONFLICT`                                          | `createIdempotent` and the per-entity comparators in `src/server/services/idempotency.ts`; a create form holds its id in a ref for its lifetime            |
+| Create retried after a lost response: replay or `IDEMPOTENCY_CONFLICT`                                          | `createIdempotent` and the per-entity comparators in `src/server/services/idempotency.ts`; a create form holds its id in a ref, the message form per text  |
 
 ---
 

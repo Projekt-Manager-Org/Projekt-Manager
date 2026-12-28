@@ -41,6 +41,7 @@ vi.mock('@/api/client', async (importActual) => {
       logout: vi.fn(),
       me: vi.fn().mockResolvedValue({ ok: false }),
     },
+    messageApi: { list: vi.fn().mockResolvedValue({ ok: true, data: { data: [] } }) },
     attachmentApi: {
       list: vi.fn().mockResolvedValue({ ok: true, data: { data: [] } }),
       initUpload: vi.fn(),

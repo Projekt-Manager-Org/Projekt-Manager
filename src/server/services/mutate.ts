@@ -126,6 +126,7 @@ export interface MutateResult<T> {
    * Write-time convention:
    *   - `entityType='project'`        → `('project', entityId, entityLabel)` (self-ancestor).
    *   - `entityType='project_worker'` → `('project', projectId, projectLabel)`.
+   *   - `entityType='project_message'` → `('project', projectId, projectLabel)`.
    *   - `entityType='attachment'`     → `('project', projectId, projectLabel)`.
    *   - `entityType='invoice'`        → `('project', projectId, projectLabel)`.
    *   - `entityType='customer'|'user'|'company_profile'|'data_import'` → omit.

@@ -22,6 +22,7 @@ export type Permission =
   | 'attachment:trash'
   | 'invoice:read'
   | 'invoice:write'
+  | 'message:write'
   | 'auth:change-password';
 
 export type Role = 'owner' | 'office' | 'worker' | 'bookkeeper';
@@ -93,6 +94,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'invoice:read',
     'invoice:write',
     'auth:change-password',
+    'message:write',
   ],
   office: [
     'project:read',
@@ -113,6 +115,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'invoice:read',
     'invoice:write',
     'auth:change-password',
+    'message:write',
   ],
   worker: [
     'project:read',
@@ -121,6 +124,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'attachment:write',
     'attachment:hide',
     'auth:change-password',
+    'message:write',
   ],
   bookkeeper: [
     'project:read',
@@ -128,6 +132,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'attachment:read',
     'invoice:read',
     'auth:change-password',
+    'message:write',
   ],
 };
 

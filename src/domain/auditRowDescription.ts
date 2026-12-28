@@ -32,6 +32,7 @@ interface ImportCounts {
   customers?: number;
   projects?: number;
   project_workers?: number;
+  project_messages?: number;
   invoices?: number;
   invoice_sequence?: number;
   attachments?: number;
@@ -49,6 +50,7 @@ function extractImportCounts(payload: unknown): ImportCounts | null {
     'customers',
     'projects',
     'project_workers',
+    'project_messages',
     'invoices',
     'invoice_sequence',
     'attachments',
@@ -75,6 +77,8 @@ function describeImportRestored(payload: unknown): string {
     parts.push(STRINGS.audit.dataImportCountProjects(counts.projects!));
   if ((counts.project_workers ?? 0) > 0)
     parts.push(STRINGS.audit.dataImportCountProjectWorkers(counts.project_workers!));
+  if ((counts.project_messages ?? 0) > 0)
+    parts.push(STRINGS.audit.dataImportCountProjectMessages(counts.project_messages!));
   if ((counts.invoices ?? 0) > 0)
     parts.push(STRINGS.audit.dataImportCountInvoices(counts.invoices!));
   if ((counts.invoice_sequence ?? 0) > 0)
@@ -240,6 +244,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   customer: STRINGS.audit.entityCustomer,
   user: STRINGS.audit.entityUser,
   project_worker: STRINGS.audit.entityProjectWorker,
+  project_message: STRINGS.audit.entityProjectMessage,
   attachment: STRINGS.audit.entityAttachment,
   invoice: STRINGS.audit.entityInvoice,
   company_profile: STRINGS.audit.entityCompanyProfile,

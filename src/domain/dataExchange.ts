@@ -29,11 +29,12 @@ import type {
  * the schema has carried the field since invoicing landed). Bumped to `4`
  * when `company_profile.logoBinaryDescriptorId` was dropped (issue #189) —
  * the logo moved to the deploy-time branding config, so the column and its
- * envelope slot no longer exist. Envelopes below the current version are
+ * envelope slot no longer exist. Bumped to `5` with the `project_messages`
+ * slot. Envelopes below the current version are
  * not consumable on the importing instance and are rejected via
  * SCHEMA_VERSION_MISMATCH.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export interface EnvelopeCustomer {
   id: string;
@@ -197,6 +198,14 @@ export interface EnvelopeInvoiceSequence {
   updatedAt: string;
 }
 
+export interface EnvelopeProjectMessage {
+  id: string;
+  projectId: string;
+  text: string;
+  createdAt: string;
+  createdBy: string | null;
+}
+
 export interface Envelope {
   schema_version: number;
   exported_at: string;
@@ -218,6 +227,7 @@ export interface Envelope {
   customers: EnvelopeCustomer[];
   projects: EnvelopeProject[];
   project_workers: EnvelopeAssignment[];
+  project_messages: EnvelopeProjectMessage[];
   /**
    * Immutable issued invoice snapshots, ordered by
    * `(cancellation_of NULLS FIRST, id)` so the importer's two-pass insert
@@ -294,6 +304,7 @@ export interface ImportResult {
     customers: number;
     projects: number;
     project_workers: number;
+    project_messages: number;
     invoices: number;
     invoice_sequence: number;
   };

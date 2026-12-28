@@ -380,6 +380,8 @@ describe('AC-567: references to a deleted user', () => {
       sql`INSERT INTO data_exchange_job (kind, status, created_by) VALUES ('export', 'ready', ${userId})`,
     );
 
+    await create(`/api/projects/${projectId}/messages`, { text: 'Referenz' });
+
     /** Records per reference column: those naming the user, and all of them. */
     const count = async () => {
       const columns = [
@@ -391,6 +393,7 @@ describe('AC-567: references to a deleted user', () => {
         ['notification_rule', 'updated_by'],
         ['company_profile', 'updated_by'],
         ['attachments', 'created_by'],
+        ['project_messages', 'created_by'],
         ['data_exchange_job', 'created_by'],
         ['audit_log', 'actor_id'],
       ] as const;

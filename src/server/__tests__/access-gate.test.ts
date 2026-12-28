@@ -64,6 +64,9 @@ const NEEDS: Record<string, Need> = {
   'DELETE /api/projects/:id/attachments/:attId': 'attachment:hide',
   'GET /api/projects/:id/attachments/trash': 'attachment:trash',
   'POST /api/projects/:id/attachments/:attId/restore': 'attachment:trash',
+  // Project messages
+  'GET /api/projects/:id/messages': 'project:read',
+  'POST /api/projects/:id/messages': 'message:write',
   // Invoices
   'GET /api/invoices': 'invoice:read',
   'GET /api/invoices/years': 'invoice:read',

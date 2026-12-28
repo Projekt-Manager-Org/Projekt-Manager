@@ -7,7 +7,8 @@
  *
  * Issue #230 expanded the importable set to all user-meaningful business
  * state: `users`, `company_profile`, `invoices`, `invoice_sequence` join
- * the existing `customers`, `projects`, `project_workers`. Refs
+ * the existing `customers`, `projects`, `project_workers`; later
+ * `project_messages`. Refs
  * (`createdBy`, `updatedBy`, `project_workers.userId`, etc.) resolve
  * strictly against `envelope.users`: after the import the target holds the
  * envelope's users, so the envelope is the sole authoritative source.
@@ -40,6 +41,7 @@ import {
   type EnvelopeInvoice,
   type EnvelopeInvoiceSequence,
   type EnvelopeProject,
+  type EnvelopeProjectMessage,
   type EnvelopeAssignment,
   type EnvelopeUser,
   type ImportOptions,
@@ -48,6 +50,7 @@ import {
   type MissingUserRefsPayload,
   type ValidationIssue,
 } from '../../domain/dataExchange.js';
+import { isMessageText } from '../../domain/projectMessages.js';
 import { listAllKeys } from '../repositories/attachment.js';
 import { insertAuditEntry } from '../repositories/audit.js';
 import {
@@ -82,7 +85,7 @@ function isPartialAddress(a: { street: unknown; zip: unknown; city: unknown }): 
  * Within-envelope structural checks — uniqueness of keys that become DB
  * constraints on insert, plus referential integrity between tables. Row-level
  * column validation is left to the DB, except invoice fields §5.15
- * constrains and the DB does not (AC-593). This pre-check exists so the import fails
+ * constrains and the DB does not, and the text of a message (AC-593). This pre-check exists so the import fails
  * cleanly (422) before TRUNCATE rather than bubbling a 23505 through as a
  * generic 500.
  */
@@ -173,6 +176,19 @@ function validateEnvelope(envelope: Envelope): ValidationIssue[] {
     assignmentKeys.add(key);
   }
 
+  // Uniqueness: message id (pkey)
+  const messageIds = new Set<string>();
+  for (let i = 0; i < envelope.project_messages.length; i++) {
+    const m = envelope.project_messages[i]!;
+    if (messageIds.has(m.id)) {
+      issues.push({
+        path: `project_messages[${i}].id`,
+        message: `duplicate message id ${m.id} within envelope`,
+      });
+    }
+    messageIds.add(m.id);
+  }
+
   // Uniqueness: invoice id (pkey) and invoice number (unique, non-null only).
   // The DB enforces uniqueness with a partial unique index on `number WHERE
   // number IS NOT NULL`; many drafts may share a null number per project.
@@ -220,7 +236,7 @@ function validateEnvelope(envelope: Envelope): ValidationIssue[] {
   }
 
   // Referential integrity: project→customer, assignment→project,
-  // invoice→project, invoice.cancellationOf→invoice.
+  // message→project, invoice→project, invoice.cancellationOf→invoice.
   for (let i = 0; i < envelope.projects.length; i++) {
     const p = envelope.projects[i]!;
     if (!customerIds.has(p.customerId)) {
@@ -293,6 +309,22 @@ function validateEnvelope(envelope: Envelope): ValidationIssue[] {
           message: `cancellationOf ${inv.cancellationOf} is itself a Storno (chains not permitted)`,
         });
       }
+    }
+  }
+
+  for (let i = 0; i < envelope.project_messages.length; i++) {
+    const m = envelope.project_messages[i]!;
+    if (!projectIds.has(m.projectId)) {
+      issues.push({
+        path: `project_messages[${i}].projectId`,
+        message: `projectId ${m.projectId} not present in envelope.projects`,
+      });
+    }
+    if (!isMessageText(m.text)) {
+      issues.push({
+        path: `project_messages[${i}].text`,
+        message: 'text is blank or over its length limit',
+      });
     }
   }
 
@@ -389,6 +421,13 @@ function collectEnvelopeUserRefs(envelope: Envelope): MissingUserReference[] {
   for (let i = 0; i < envelope.project_workers.length; i++) {
     const pw = envelope.project_workers[i]!;
     refs.push({ path: `project_workers[${i}].userId`, userId: pw.userId });
+  }
+
+  for (let i = 0; i < envelope.project_messages.length; i++) {
+    const m = envelope.project_messages[i]!;
+    if (m.createdBy !== null && m.createdBy !== undefined) {
+      refs.push({ path: `project_messages[${i}].createdBy`, userId: m.createdBy });
+    }
   }
 
   for (let i = 0; i < envelope.invoices.length; i++) {
@@ -521,6 +560,16 @@ function toAssignmentInsert(pw: EnvelopeAssignment) {
   return { projectId: pw.projectId, userId: pw.userId };
 }
 
+function toProjectMessageInsert(m: EnvelopeProjectMessage) {
+  return {
+    id: m.id,
+    projectId: m.projectId,
+    text: m.text,
+    createdAt: new Date(m.createdAt),
+    createdBy: m.createdBy,
+  };
+}
+
 function toInvoiceInsert(inv: EnvelopeInvoice) {
   return {
     id: inv.id,
@@ -648,6 +697,11 @@ export class ImportService {
     log?: ServiceLogger,
     caller?: AuthUser | null,
   ): Promise<ImportResult> {
+    // First: another version's envelope lacks fields read below.
+    if (envelope.schema_version !== SCHEMA_VERSION) {
+      throw schemaVersionMismatch(SCHEMA_VERSION, envelope.schema_version);
+    }
+
     // Forensic trail for failed attempts. The success-case audit row at the
     // end of the commit transaction rolls back on any mid-tx throw (FK
     // violation, OOM, confirmation-phrase mismatch, etc.), so a series of
@@ -665,16 +719,13 @@ export class ImportService {
           customers: envelope.customers.length,
           projects: envelope.projects.length,
           project_workers: envelope.project_workers.length,
+          project_messages: envelope.project_messages.length,
           invoices: envelope.invoices.length,
           invoice_sequence: envelope.invoice_sequence.length,
         },
       },
       'data_import.attempt.start',
     );
-
-    if (envelope.schema_version !== SCHEMA_VERSION) {
-      throw schemaVersionMismatch(SCHEMA_VERSION, envelope.schema_version);
-    }
 
     const validationIssues = validateEnvelope(envelope);
     const userRefs = collectEnvelopeUserRefs(envelope);
@@ -701,6 +752,7 @@ export class ImportService {
     const customerRows = envelope.customers.map(toCustomerInsert);
     const projectRows = envelope.projects.map(toProjectInsert);
     const assignmentRows = envelope.project_workers.map(toAssignmentInsert);
+    const messageRows = envelope.project_messages.map(toProjectMessageInsert);
     const invoiceSequenceRows = envelope.invoice_sequence.map(toInvoiceSequenceInsert);
     let sequenceRowsToInsert: InvoiceSequenceRow[] = invoiceSequenceRows;
 
@@ -784,6 +836,7 @@ export class ImportService {
         customers: customerRows,
         projects: projectRows,
         projectWorkers: assignmentRows,
+        projectMessages: messageRows,
         invoiceSequence: sequenceRowsToInsert,
         invoiceOriginals,
         invoiceStornos,
@@ -826,6 +879,7 @@ export class ImportService {
         customers: customerRows.length,
         projects: projectRows.length,
         project_workers: assignmentRows.length,
+        project_messages: messageRows.length,
         invoices: invoiceOriginals.length + invoiceStornos.length,
         invoice_sequence: invoiceSequenceRows.length,
         attachments: 0,
@@ -880,6 +934,7 @@ export class ImportService {
         customers: envelope.customers.length,
         projects: envelope.projects.length,
         project_workers: envelope.project_workers.length,
+        project_messages: envelope.project_messages.length,
         invoices: envelope.invoices.length,
         invoice_sequence: envelope.invoice_sequence.length,
       },

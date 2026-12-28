@@ -350,6 +350,7 @@ function buildOverrideEnvelope(): Record<string, unknown> {
       },
     ],
     project_workers: [],
+    project_messages: [],
     invoices: [],
     invoice_sequence: [],
     confirmation_phrase: EXPECTED_RESTORE_PHRASE,

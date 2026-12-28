@@ -214,7 +214,15 @@ export async function apiCall<T>(url: string, opts: RequestOptions = {}): Promis
 
 // --- Typed API functions -----------------------------------------------------
 
-import type { Address, Project, Customer, User, Attachment, AttachmentLabel } from '@/domain/types';
+import type {
+  Address,
+  Project,
+  ProjectMessage,
+  Customer,
+  User,
+  Attachment,
+  AttachmentLabel,
+} from '@/domain/types';
 import type { WorkflowState } from '@/config/stateConfig';
 import type { BackupStatus } from '@/domain/backupBadge';
 import type { AuditEntry, AuditListParams, AuditListResponse } from '@/domain/audit';
@@ -687,6 +695,17 @@ export interface BulkFetchResponse {
 export interface AttachmentListResponse {
   data: Attachment[];
 }
+
+export const messageApi = {
+  list: (projectId: string) =>
+    apiCall<{ data: ProjectMessage[] }>(`/api/projects/${projectId}/messages`),
+
+  send: (projectId: string, message: { id: string; text: string }) =>
+    apiCall<ProjectMessage>(`/api/projects/${projectId}/messages`, {
+      method: 'POST',
+      body: message,
+    }),
+};
 
 export const attachmentApi = {
   list: (projectId: string) =>

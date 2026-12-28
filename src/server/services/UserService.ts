@@ -47,7 +47,7 @@ import type { ServiceLogger } from './Logger.js';
 import type { AuditLogRow } from './audit-publisher.js';
 import { dispatchAuditRows, mutate, mutateInTx } from './mutate.js';
 import { endAssignment } from './projectAssignment.js';
-import { emitProjectChanged } from '../sse/emitters.js';
+import { emitMessageChanged, emitProjectChanged } from '../sse/emitters.js';
 
 export class UserService {
   constructor(private db: Database) {}
@@ -204,8 +204,12 @@ export class UserService {
         },
       },
     );
-    // Post-commit: project reads carry assigned workers' display names (AC-833).
-    if (data.displayName !== undefined) emitProjectChanged();
+    // Post-commit: project reads carry assigned workers' display names, and
+    // messages their author's (AC-833).
+    if (data.displayName !== undefined) {
+      emitProjectChanged();
+      emitMessageChanged();
+    }
     log.info({ userId: id }, 'user_updated');
     return user;
   }
@@ -336,8 +340,10 @@ export class UserService {
     });
 
     await dispatchAuditRows(toDispatch);
-    // Project reads carry the assigned workers (AC-559, AC-833).
+    // Project reads carry the assigned workers, messages their author
+    // (AC-559, AC-833).
     emitProjectChanged();
+    emitMessageChanged();
     log.info({ userId: id, actorId }, 'user_deleted');
   }
 

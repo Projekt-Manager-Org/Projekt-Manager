@@ -44,6 +44,7 @@ export const AUDIT_ACTION_KEYS = [
   'attachment:hide',
   'attachment:restore',
   'attachment:purge',
+  'message:add',
   // Invoice domain (ADR-0026).
   // - 'invoice:delete' on a draft hard-delete (ADR-0026 §Audit and realtime).
   // - 'invoice:issue'  on the issuance transaction; also on the Storno row's
@@ -104,6 +105,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditActionKey, string> = {
   'attachment:hide': 'In Papierkorb verschoben',
   'attachment:restore': 'Aus Papierkorb wiederhergestellt',
   'attachment:purge': 'Aus Papierkorb endgültig gelöscht',
+  'message:add': 'Nachricht hinzugefügt',
   'invoice:delete': 'Entwurf gelöscht',
   'invoice:issue': 'Rechnung ausgestellt',
   'invoice:cancel': 'Rechnung storniert',

@@ -21,6 +21,7 @@ import { useImportJobStore } from './importJobStore';
 import { useInvoiceDetailStore } from './invoiceDetailStore';
 import { useInvoiceListStore } from './invoiceListStore';
 import { useInvoiceStore } from './invoiceStore';
+import { useMessageStore } from './messageStore';
 import { useNotificationRuleStore } from './notificationRuleStore';
 import { useProjectManagementStore } from './projectManagementStore';
 import { useProjectStore } from './projectStore';
@@ -136,6 +137,7 @@ function clearDownstreamState(): void {
   resetStore(useInvoiceDetailStore);
   resetStore(useInvoiceListStore);
   resetStore(useInvoiceStore);
+  resetStore(useMessageStore);
   resetStore(useNotificationRuleStore);
   resetStore(useProjectManagementStore);
   resetStore(useProjectStore);

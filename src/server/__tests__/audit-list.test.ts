@@ -77,6 +77,7 @@ async function projectWithEveryEvent(assigned: string): Promise<Project> {
   await assign([assigned, ids.worker2]);
   await assign([assigned]);
   await uploadAttachment(owner, project.id, binaryInitBody());
+  succeeded(await authPost(owner, `${url}/messages`, { text: 'Gerüst steht.' }));
   succeeded(await authPatch(owner, url, { notes: 'Leiter' }));
   succeeded(await authDelete(owner, url));
   return project;
@@ -213,6 +214,7 @@ describe('AC-660: only the entries whose events are for the caller under the rul
       'project_worker delete',
     ],
     'project.attachment_added': ['attachment attachment:add'],
+    'project.message_added': ['project_message message:add'],
   } as const;
   const classes = Object.keys(EVENTS) as (keyof typeof EVENTS)[];
 

@@ -17,6 +17,7 @@ import {
   customers,
   invoiceSequence,
   invoices,
+  projectMessages,
   projects,
   projectWorkers,
   users,
@@ -44,6 +45,7 @@ export async function readBusinessSnapshot(db: Database) {
         .select()
         .from(projectWorkers)
         .orderBy(asc(projectWorkers.projectId), asc(projectWorkers.userId));
+      const messageRows = await tx.select().from(projectMessages).orderBy(asc(projectMessages.id));
       // Originals first, Stornos second, `id` ASC as the tiebreaker, so a
       // re-export is byte-stable. The importer re-sorts on its own, since a
       // hand-edited envelope may reorder. DESC on the boolean
@@ -69,6 +71,7 @@ export async function readBusinessSnapshot(db: Database) {
         customerRows,
         projectRows,
         assignmentRows,
+        messageRows,
         invoiceRows,
         invoiceSequenceRows,
         attachmentRows,
@@ -149,6 +152,7 @@ export async function wipeBusinessData(tx: MutatingDatabase, keptUserIds: string
       invoices,
       invoice_sequence,
       project_workers,
+      project_messages,
       project_storage_usage,
       projects,
       customers,
@@ -170,12 +174,15 @@ const ALL_USER_COLUMNS_FROM_INSERT = Object.fromEntries(
   ]),
 );
 
+const MESSAGES_PER_INSERT = 1000;
+
 export interface BusinessDataRows {
   users: (typeof users.$inferInsert)[];
   companyProfile: (typeof companyProfile.$inferInsert)[];
   customers: (typeof customers.$inferInsert)[];
   projects: (typeof projects.$inferInsert)[];
   projectWorkers: (typeof projectWorkers.$inferInsert)[];
+  projectMessages: (typeof projectMessages.$inferInsert)[];
   invoiceSequence: (typeof invoiceSequence.$inferInsert)[];
   /** Originals (`cancellationOf` null) only. */
   invoiceOriginals: (typeof invoices.$inferInsert)[];
@@ -190,7 +197,7 @@ export interface BusinessDataRows {
  *   - company_profile (updatedBy → users.id);
  *   - customers (createdBy/updatedBy);
  *   - projects (customers + users);
- *   - project_workers (projects + users);
+ *   - project_workers and project_messages (projects + users);
  *   - invoice_sequence has no FK; it goes before invoices so the
  *     next-number allocator is ready;
  *   - invoice originals before Stornos, so the self-FK resolves.
@@ -239,6 +246,11 @@ export async function insertBusinessData(
   }
   if (rows.projectWorkers.length > 0) {
     await tx.insert(projectWorkers).values(rows.projectWorkers);
+  }
+  // In parts: one statement takes at most 65,535 parameters, and years of
+  // messages exceed that.
+  for (let i = 0; i < rows.projectMessages.length; i += MESSAGES_PER_INSERT) {
+    await tx.insert(projectMessages).values(rows.projectMessages.slice(i, i + MESSAGES_PER_INSERT));
   }
   if (rows.invoiceSequence.length > 0) {
     await tx.insert(invoiceSequence).values(rows.invoiceSequence);

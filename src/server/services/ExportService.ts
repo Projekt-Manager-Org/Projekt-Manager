@@ -32,8 +32,8 @@ export class ExportService {
    * successive exports after a roundtrip.
    *
    * Issue #230: `users`, `company_profile`, `invoices`, and
-   * `invoice_sequence` ride the envelope alongside the original three
-   * (customers, projects, project_workers) plus the metadata-only
+   * `invoice_sequence` ride the envelope alongside `customers`, `projects`,
+   * `project_workers`, `project_messages` and the metadata-only
    * `attachments` slot, so a snapshot reproduces the full operator-
    * meaningful business state. `readBusinessSnapshot` runs every SELECT
    * inside one `REPEATABLE READ READ ONLY` transaction, so the export is a
@@ -60,6 +60,7 @@ export class ExportService {
       customerRows,
       projectRows,
       assignmentRows,
+      messageRows,
       invoiceRows,
       invoiceSequenceRows,
       attachmentRows,
@@ -136,6 +137,13 @@ export class ExportService {
       project_workers: assignmentRows.map((a) => ({
         projectId: a.projectId,
         userId: a.userId,
+      })),
+      project_messages: messageRows.map((m) => ({
+        id: m.id,
+        projectId: m.projectId,
+        text: m.text,
+        createdAt: m.createdAt.toISOString(),
+        createdBy: m.createdBy,
       })),
       // `issue_date` / `performance_date` are `date` columns; emit as
       // `YYYY-MM-DD` strings via `formatDateOnly` to dodge the UTC-slice

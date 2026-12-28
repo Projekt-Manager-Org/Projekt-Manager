@@ -17,7 +17,8 @@
  *   - Title: `NOTIFICATION_EVENT_LABELS` (config/notificationEvents.ts).
  *   - Status name in transition body: `STATE_CONFIGS` (config/stateConfig.ts).
  *   - Project identifier in body: `entityLabel` on `project` rows,
- *     `ancestorEntityLabel` on nested rows (`project_worker`, `attachment`);
+ *     `ancestorEntityLabel` on nested rows (`project_worker`, `attachment`,
+ *     `project_message`);
  *     both snapshotted at write time via `projectAuditLabel` — survive
  *     rename / archive.
  *   - Backup-condition body: `STRINGS.backup` (config/strings.ts), the
@@ -159,6 +160,13 @@ export function composePushPayload(
       return { title, body, url: projectUrlFromAncestor(auditRow) };
     }
 
+    // Like the attachment above; never the text of the message (AC-649).
+    case 'project.message_added': {
+      const projectLabel = auditRow?.ancestorEntityLabel ?? null;
+      const body = projectLabel ? `Neue Nachricht in ${projectLabel}` : 'Neue Nachricht';
+      return { title, body, url: projectUrlFromAncestor(auditRow) };
+    }
+
     case 'backup.failed': {
       // The monitor publishes the derived badge reason; reuse the badge's
       // own German labels so the push and the badge the owner lands on
@@ -203,11 +211,11 @@ function projectUrl(row: AuditLogRow | null): string {
 /**
  * Resolve `/projects/:id` from the audit row's ANCESTOR link
  * (`ancestorEntityId`) rather than `entityId`. Required for
- * `project.attachment_added`: an `attachment` row's `entityId` is the
- * attachment, while the ancestor is `('project', projectId)`
- * (data-model.md §5.10, AC-652). Falls back to `/` only when the
- * ancestor is absent — a defensive branch the catalog should never hit,
- * since every `attachment:add` row carries a project ancestor (AC-631).
+ * `project.attachment_added` and `project.message_added`: the `entityId` of
+ * their rows is the attachment or message, while the ancestor is
+ * `('project', projectId)` (data-model.md §5.10, AC-652). Falls back to `/`
+ * only when the ancestor is absent — a defensive branch the catalog should
+ * never hit, since every such row carries a project ancestor (AC-631).
  */
 function projectUrlFromAncestor(row: AuditLogRow | null): string {
   if (!row || !row.ancestorEntityId) return '/';

@@ -224,6 +224,7 @@ describe('describeAuditRow', () => {
             customers: 5,
             projects: 7,
             project_workers: 2,
+            project_messages: 40,
             invoices: 12,
             invoice_sequence: 2,
             attachments: 0,
@@ -231,7 +232,7 @@ describe('describeAuditRow', () => {
         },
       });
       expect(out).toBe(
-        'Daten importiert: 3 Benutzer, Firmenprofil, 5 Kunden, 7 Projekte, 2 Zuweisungen, 12 Rechnungen, 2 Rechnungs-Sequenzen',
+        'Daten importiert: 3 Benutzer, Firmenprofil, 5 Kunden, 7 Projekte, 2 Zuweisungen, 40 Nachrichten, 12 Rechnungen, 2 Rechnungs-Sequenzen',
       );
     });
 
@@ -246,6 +247,7 @@ describe('describeAuditRow', () => {
             customers: 1,
             projects: 1,
             project_workers: 1,
+            project_messages: 1,
             invoices: 1,
             invoice_sequence: 1,
             attachments: 0,
@@ -253,7 +255,7 @@ describe('describeAuditRow', () => {
         },
       });
       expect(out).toBe(
-        'Daten importiert: 1 Benutzer, 1 Kunde, 1 Projekt, 1 Zuweisung, 1 Rechnung, 1 Rechnungs-Sequenz',
+        'Daten importiert: 1 Benutzer, 1 Kunde, 1 Projekt, 1 Zuweisung, 1 Nachricht, 1 Rechnung, 1 Rechnungs-Sequenz',
       );
     });
 

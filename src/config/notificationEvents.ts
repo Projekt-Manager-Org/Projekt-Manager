@@ -26,6 +26,7 @@ export const NOTIFICATION_EVENT_CLASSES = [
   'project.archived',
   'project.assignment_changed',
   'project.attachment_added',
+  'project.message_added',
   'backup.failed',
   'disk.threshold_reached',
 ] as const;
@@ -43,6 +44,7 @@ export const PROJECT_SCOPED_EVENT_CLASSES: ReadonlySet<NotificationEventClass> =
   'project.archived',
   'project.assignment_changed',
   'project.attachment_added',
+  'project.message_added',
 ]);
 
 /** Event classes where `stateFilter` is meaningful (transitions only). */
@@ -82,6 +84,7 @@ const AUDIT_TO_EVENT_MAP = new Map<AuditMapKey, NotificationEventClass>([
   // `project.attachment_added` event (AC-643). Init writes no row, so an
   // abandoned upload publishes nothing.
   [key({ entityType: 'attachment', action: 'attachment:add' }), 'project.attachment_added'],
+  [key({ entityType: 'project_message', action: 'message:add' }), 'project.message_added'],
 ]);
 
 export function eventClassForAudit(k: AuditEventKey): NotificationEventClass | null {
@@ -102,6 +105,7 @@ export const NOTIFICATION_EVENT_LABELS: Record<NotificationEventClass, string> =
   'project.archived': 'Projekt archiviert',
   'project.assignment_changed': 'Mitarbeiter-Zuweisung geändert',
   'project.attachment_added': 'Datei hinzugefügt',
+  'project.message_added': 'Nachricht hinzugefügt',
   // Label deliberately broader than the class id. The threshold monitor
   // fires this for ANY non-green backup badge state — a failed run, but
   // also an aging or stale backup and a never-run drill. The id keeps

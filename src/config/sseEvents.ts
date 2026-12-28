@@ -20,6 +20,12 @@ export const STORAGE_USAGE_CHANGED = 'storage_usage_changed' as const;
  */
 export const ATTACHMENT_CHANGED = 'attachment_changed' as const;
 
+/**
+ * Fired post-commit on a new project message, and when an author is renamed
+ * or deleted: the list shows their current name (AC-833).
+ */
+export const MESSAGE_CHANGED = 'message_changed' as const;
+
 export const PROJECT_CHANGED = 'project_changed' as const;
 
 export const INVOICE_CHANGED = 'invoice_changed' as const;
@@ -46,6 +52,7 @@ export const DATA_EXCHANGE_JOB_CHANGED = 'data_exchange_job_changed' as const;
 export const SSE_EVENT_NAMES = [
   STORAGE_USAGE_CHANGED,
   ATTACHMENT_CHANGED,
+  MESSAGE_CHANGED,
   PROJECT_CHANGED,
   INVOICE_CHANGED,
   AUDIT_CHANGED,

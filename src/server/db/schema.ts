@@ -1,8 +1,8 @@
 /**
  * Drizzle ORM schema — PostgreSQL tables for Projekt-Manager.
  *
- * Tables: customers, projects, project_workers, users, sessions, audit_log,
- * notification_rule, push_subscriptions. See data-model.md for entity
+ * Tables: customers, projects, project_workers, project_messages, users, sessions,
+ * audit_log, notification_rule, push_subscriptions. See data-model.md for entity
  * definitions.
  */
 
@@ -54,6 +54,7 @@ export const AUDIT_ENTITY_TYPES = [
   'customer',
   'user',
   'project_worker',
+  'project_message',
   'attachment',
   'invoice',
   'company_profile',
@@ -85,6 +86,7 @@ export const AUDIT_ENTITY_TO_TABLE = {
   customer: { sqlName: 'customers', drizzleExport: 'customers' },
   user: { sqlName: 'users', drizzleExport: 'users' },
   project_worker: { sqlName: 'project_workers', drizzleExport: 'projectWorkers' },
+  project_message: { sqlName: 'project_messages', drizzleExport: 'projectMessages' },
   attachment: { sqlName: 'attachments', drizzleExport: 'attachments' },
   invoice: { sqlName: 'invoices', drizzleExport: 'invoices' },
   company_profile: { sqlName: 'company_profile', drizzleExport: 'companyProfile' },
@@ -254,6 +256,29 @@ export const projectWorkers = pgTable(
 );
 
 // ---------------------------------------------------------------
+// Messages on a project (data-model.md §5.19)
+// ---------------------------------------------------------------
+export const projectMessages = pgTable(
+  'project_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => [
+    index('idx_project_messages_project').on(table.projectId, table.createdAt, table.id),
+    index('idx_project_messages_created_by').on(table.createdBy),
+    // Blank text is refused above the database: its notion of blank space
+    // differs from JavaScript's.
+    check('project_messages_text_length', sql`char_length(${table.text}) BETWEEN 1 AND 2000`),
+  ],
+);
+
+// ---------------------------------------------------------------
 // Backup status (data-model.md §5.9, ADR-0020)
 //
 // Single-row table. The `singleton` primary key is a fixed sentinel
@@ -381,15 +406,15 @@ export const auditLog = pgTable(
     entityLabel: text('entity_label'),
     // Ancestor denormalization — the write-time convention lives here. Per-parent
     // activity feeds (project detail) need rows for the project itself
-    // AND for its nested entities (`project_worker`, `attachment`,
-    // `invoice`). The `ancestorEntityLabel` snapshot additionally powers
+    // AND for its nested entities (`project_worker`,
+    // `project_message`, `attachment`, `invoice`). The `ancestorEntityLabel` snapshot additionally powers
     // the cross-project surfaces (the activity dock and the global
     // Aktivität view's `Projekt` column — AC-641) without a
     // runtime JOIN against `projects`.
     // Write-time convention:
     //   - `project` rows self-ancestor: ancestor = (project, entityId, entityLabel).
-    //   - Nested entities (`project_worker`, `attachment`, `invoice`) set
-    //     ancestor = (project, projectId, projectLabel).
+    //   - Nested entities (`project_worker`, `project_message`, `attachment`,
+    //     `invoice`) set ancestor = (project, projectId, projectLabel).
     //   - Top-level entities (`customer`, `user`, `company_profile`,
     //     `data_import`) leave ancestor NULL on all three columns.
     // Reads use a single indexed predicate (`audit_log_ancestor_idx`)
@@ -426,7 +451,7 @@ export const auditLog = pgTable(
     check('audit_log_actor_kind_valid', sql`${table.actorKind} IN ('user', 'system')`),
     check(
       'audit_log_entity_type_valid',
-      sql`${table.entityType} IN ('project', 'customer', 'user', 'project_worker', 'attachment', 'invoice', 'company_profile', 'data_import')`,
+      sql`${table.entityType} IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_import')`,
     ),
     // Ancestor type must be one of the same closed set, OR NULL (top-
     // level entities). Kept in lock-step with `audit_log_entity_type_valid`
@@ -437,7 +462,7 @@ export const auditLog = pgTable(
     check(
       'audit_log_ancestor_type_valid',
       sql`${table.ancestorEntityType} IS NULL
-          OR ${table.ancestorEntityType} IN ('project', 'customer', 'user', 'project_worker', 'attachment', 'invoice', 'company_profile', 'data_import')`,
+          OR ${table.ancestorEntityType} IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_import')`,
     ),
     // Both ancestor columns must be NULL or both non-NULL — a partial
     // ancestor is meaningless and would break the compound-index lookup.

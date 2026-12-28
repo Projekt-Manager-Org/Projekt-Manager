@@ -2,8 +2,9 @@
  * Integration tests: a create carrying a client-supplied id.
  *
  * AC-811: a create retried after its response was lost stores the record
- * once and reports it as created — one table over the four create
- * endpoints (customer, project, invoice draft, notification rule), each
+ * once and reports it as created — one table over the five create
+ * endpoints (customer, project, project message, invoice draft, notification
+ * rule), each
  * sent twice in a row and twice at once, since the replay is wired per
  * entity (`createIdempotent` plus one comparator each). The per-entity
  * blocks pin the comparator cases: a body that differs from the stored
@@ -118,13 +119,13 @@ describe('Idempotent create with client-supplied id', () => {
    */
   const creates: Array<{
     entity: string;
-    path: string;
+    path: () => string;
     body: (id: string) => Record<string, unknown>;
     stored: (body: Record<string, unknown>) => Promise<number>;
   }> = [
     {
       entity: 'customer',
-      path: '/api/customers',
+      path: () => '/api/customers',
       body: (id) => ({
         id,
         name: `Retry Customer ${id}`,
@@ -142,7 +143,7 @@ describe('Idempotent create with client-supplied id', () => {
     },
     {
       entity: 'project',
-      path: '/api/projects',
+      path: () => '/api/projects',
       body: (id) => ({
         id,
         number: nextProjectNumber('RETRY'),
@@ -165,8 +166,17 @@ describe('Idempotent create with client-supplied id', () => {
       },
     },
     {
+      entity: 'project message',
+      path: () => `/api/projects/${projectId}/messages`,
+      body: (id) => ({ id, text: 'Gerüst steht.' }),
+      stored: async () => {
+        const res = await authGet(ownerToken, `/api/projects/${projectId}/messages`);
+        return res.json().data.length;
+      },
+    },
+    {
       entity: 'invoice draft',
-      path: '/api/invoices',
+      path: () => '/api/invoices',
       body: (id) => draftBody(id),
       stored: async () => {
         const res = await authGet(ownerToken, `/api/invoices?projectId=${projectId}`);
@@ -175,7 +185,7 @@ describe('Idempotent create with client-supplied id', () => {
     },
     {
       entity: 'notification rule',
-      path: '/api/notification-rules',
+      path: () => '/api/notification-rules',
       body: (id) => ruleBody(id),
       stored: async () => {
         const res = await authGet(ownerToken, '/api/notification-rules');
@@ -190,8 +200,8 @@ describe('Idempotent create with client-supplied id', () => {
       const payload = body(id);
       const before = await stored(payload);
 
-      const first = await authPost(ownerToken, path, payload);
-      const second = await authPost(ownerToken, path, payload);
+      const first = await authPost(ownerToken, path(), payload);
+      const second = await authPost(ownerToken, path(), payload);
 
       expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
       expect(first.json().id).toBe(id);
@@ -205,8 +215,8 @@ describe('Idempotent create with client-supplied id', () => {
       const before = await stored(payload);
 
       const [a, b] = await Promise.all([
-        authPost(ownerToken, path, payload),
-        authPost(ownerToken, path, payload),
+        authPost(ownerToken, path(), payload),
+        authPost(ownerToken, path(), payload),
       ]);
 
       expect([a.statusCode, b.statusCode]).toEqual([201, 201]);

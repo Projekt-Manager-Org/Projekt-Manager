@@ -53,10 +53,11 @@ export function extractProjectId(
   //     ProjectCrudService convention (the worker assignment uses the
   //     project id as entity id so the feed renders "Projekt X ·
   //     Mitarbeiter Y zugewiesen" without a second lookup).
-  //   - `attachment` rows: entityId is the ATTACHMENT id; the project id
-  //     lives in the ancestor link (see `auditLog` in schema.ts). Use it so
+  //   - `attachment` / `project_message` rows: entityId is their own id;
+  //     the project id lives in the ancestor link (see `auditLog` in schema.ts). Use it so
   //     `includeAssignedWorkers` rules resolve against the right project.
-  return row.entityType === 'attachment' ? row.ancestorEntityId : row.entityId;
+  const nested = row.entityType === 'attachment' || row.entityType === 'project_message';
+  return nested ? row.ancestorEntityId : row.entityId;
 }
 
 export function ruleMatches(rule: NotificationRuleRow, afterStatus: string | null): boolean {
