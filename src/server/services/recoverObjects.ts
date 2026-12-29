@@ -27,7 +27,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { isKnownWrappedDekVersion } from '../../domain/attachments.js';
-import { decryptInvoicePayload } from './invoice/payloadCrypto.js';
+import { decryptInPlace } from './invoice/payloadCrypto.js';
 import { KeyEnvelopeService } from './KeyEnvelopeService.js';
 import { createS3Client } from '../storage/client.js';
 import { AGE_KEYGEN_BIN } from '../storage/binaryIdentity.js';
@@ -198,7 +198,7 @@ async function recoverVersion(
         ? parseObjectBody(body)
         : { envelope: Buffer.from(meta.legacyWrappedDek!, 'base64'), ciphertext: body };
     const dek = await envelopes.unwrap(envelope);
-    const plaintext = decryptInvoicePayload(ciphertext, dek);
+    const plaintext = decryptInPlace(ciphertext, dek);
 
     await mkdir(path.dirname(target), { recursive: true, mode: DIR_MODE });
     await writeFile(target, plaintext, { mode: FILE_MODE });

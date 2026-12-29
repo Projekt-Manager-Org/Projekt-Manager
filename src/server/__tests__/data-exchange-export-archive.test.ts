@@ -279,7 +279,8 @@ describe('Export archive', () => {
   });
 
   it('AC-583, AC-909: holds the overview, data.json, a manifest describing every file, and each attachment as uploaded', async () => {
-    const plain = { first: crypto.randomBytes(321), second: crypto.randomBytes(654) };
+    // The second is decrypted in several steps (`decryptInPlace`).
+    const plain = { first: crypto.randomBytes(321), second: crypto.randomBytes(200_000) };
     // Phones name photos alike; letter case does not tell files apart on Windows.
     const first = await seedReadyAttachment({ plaintext: plain.first, fileName: 'image.pdf' });
     const second = await seedReadyAttachment({ plaintext: plain.second, fileName: 'Image.PDF' });
