@@ -12,10 +12,10 @@
  *   - Failed mutations say so in a German toast (AC-755).
  *
  * Upload orchestration (`uploadFile` + `retryUpload`) runs the full
- * happy-path: pipeline → MD5 → init → PUT original → PUT thumbnail →
- * complete → refetch. Any failure marks the pending row `failed` with
- * a German message — the UI reads that state to render the file's row.
- * Only the user starts a retry.
+ * happy-path: pipeline → init → MD5 → sign → PUT thumbnail → PUT original →
+ * complete → refetch, a few uploads at a time (`uploadTurns.ts`). Any
+ * failure marks the pending row `failed` with a German message — the UI
+ * reads that state to render the file's row. Only the user starts a retry.
  */
 
 import { create } from 'zustand';
@@ -32,6 +32,7 @@ import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
+import { takeTurn } from './uploadTurns';
 import {
   rememberUpload,
   useUnfinishedUploadStore,
@@ -294,6 +295,14 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     }
   }
 
+  function refuseTooLarge(clientId: string, sizeBytes: number): void {
+    FILES_BY_CLIENT_ID.get(clientId)?.remembered.forget();
+    markFailed(clientId, STRINGS.attachments.uploadFileTooLarge, {
+      stage: 'size-cap',
+      details: { sizeBytes, cap: ATTACHMENT_CONFIG.perFileCapBytes },
+    });
+  }
+
   function removePending(clientId: string): void {
     set((s) => {
       const { [clientId]: _removed, ...rest } = s.pendingUploads;
@@ -313,7 +322,11 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
    * After any terminal state the controller is released via
    * `removePending` or the explicit `delete` on a failed row kept in state.
    */
-  async function runUpload(clientId: string, projectId: string): Promise<void> {
+  async function runUpload(
+    clientId: string,
+    projectId: string,
+    endTurn: () => void,
+  ): Promise<void> {
     const slot = FILES_BY_CLIENT_ID.get(clientId);
     const pending = get().pendingUploads[clientId];
     if (!pending) return;
@@ -335,6 +348,8 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     const aborter = new AbortController();
     ABORTERS_BY_CLIENT_ID.set(clientId, aborter);
     const signal = aborter.signal;
+    // The image pipeline cannot be aborted; the next upload need not wait for it.
+    signal.addEventListener('abort', endTurn);
 
     const wasAborted = (): boolean => signal.aborted;
 
@@ -356,14 +371,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // measured after re-encoding (AC-831). The server enforces the same
       // cap at init (422) and through the signed `Content-Length` on the PUT.
       if (processed.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes) {
-        remembered.forget();
-        markFailed(clientId, STRINGS.attachments.uploadFileTooLarge, {
-          stage: 'post-pipeline-size-cap',
-          details: {
-            sizeBytes: processed.sizeBytes,
-            cap: ATTACHMENT_CONFIG.perFileCapBytes,
-          },
-        });
+        refuseTooLarge(clientId, processed.sizeBytes);
         return;
       }
 
@@ -478,19 +486,9 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       }
       const signed = signResult.data;
 
-      // Step 7 — PUT the original's body. The URL was signed for exactly
-      // these bytes.
-      const originalResp = await putPresigned(signed.originalUpload, originalBody, signal);
-      if (originalResp.aborted || wasAborted()) return;
-      if (!originalResp.ok) {
-        markFailed(clientId, putFailureMessage(originalResp.status), {
-          stage: 'original-upload-put',
-          details: { status: originalResp.status, url: signed.originalUpload.url },
-        });
-        return;
-      }
-
-      // Step 7b — PUT the thumbnail's body (when present).
+      // Step 7 — PUT the thumbnail's body (when present), then the original's.
+      // Both URLs expire together, a minute after signing, and storage checks
+      // that when a PUT starts: the original may take longer than that (#1552).
       if (thumbBody && signed.thumbnailUpload) {
         const thumbResp = await putPresigned(signed.thumbnailUpload, thumbBody, signal);
         if (thumbResp.aborted || wasAborted()) return;
@@ -501,6 +499,16 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           });
           return;
         }
+      }
+
+      const originalResp = await putPresigned(signed.originalUpload, originalBody, signal);
+      if (originalResp.aborted || wasAborted()) return;
+      if (!originalResp.ok) {
+        markFailed(clientId, putFailureMessage(originalResp.status), {
+          stage: 'original-upload-put',
+          details: { status: originalResp.status, url: signed.originalUpload.url },
+        });
+        return;
       }
 
       // Step 8 — complete (server verifies size and header).
@@ -537,6 +545,8 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           .show('success', STRINGS.attachments.uploadSuccessToast(succeeded.fileName));
       }
       removePending(clientId);
+      // The next upload need not wait for the list.
+      endTurn();
       await get().fetchForProject(projectId);
       // Post-mutation: counters moved (pending → ready). Defence in
       // depth alongside the SSE roundtrip — if the channel is
@@ -569,6 +579,16 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       if (ABORTERS_BY_CLIENT_ID.get(clientId) === aborter) {
         ABORTERS_BY_CLIENT_ID.delete(clientId);
       }
+    }
+  }
+
+  /** An upload cancelled while waiting still gets its turn; `runUpload` then finds no row. */
+  async function runInTurn(clientId: string, projectId: string): Promise<void> {
+    const endTurn = await takeTurn();
+    try {
+      await runUpload(clientId, projectId, endTurn);
+    } finally {
+      endTurn();
     }
   }
 
@@ -735,7 +755,13 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         },
       }));
 
-      await runUpload(clientId, projectId);
+      // Only a photo is re-encoded: any other file is known to be too large now,
+      // which the user should not learn only when its turn comes.
+      if (!input.hasThumbnail && file.size > ATTACHMENT_CONFIG.perFileCapBytes) {
+        refuseTooLarge(clientId, file.size);
+        return;
+      }
+      await runInTurn(clientId, projectId);
     },
 
     retryUpload: async (clientId) => {
@@ -745,7 +771,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // progress again during the retry, which restarts the upload from
       // the beginning.
       updatePending(clientId, { status: 'initializing', errorMessage: null });
-      await runUpload(clientId, pending.projectId);
+      await runInTurn(clientId, pending.projectId);
     },
 
     dismissUpload: (clientId) => {

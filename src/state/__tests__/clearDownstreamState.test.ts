@@ -44,7 +44,12 @@ const SIGN_OUTS: [string, () => void | Promise<void>][] = [
 describe.each(SIGN_OUTS)('%s', (_name, signOut) => {
   beforeEach(() => {
     expect(stores).not.toHaveLength(0);
-    initUpload.mockReset().mockReturnValue(new Promise(() => {}));
+    initUpload.mockReset().mockImplementation(
+      (_projectId, _input, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason));
+        }),
+    );
     for (const [, store] of stores) store.setState(store.getInitialState(), true);
   });
 
@@ -57,17 +62,23 @@ describe.each(SIGN_OUTS)('%s', (_name, signOut) => {
     expect(dataOf(store.getState())).toEqual(initial);
   });
 
-  it('stops a running upload', async () => {
-    const file = new File(['x'], 'plan.pdf', { type: 'application/pdf' });
-    void useAttachmentStore
-      .getState()
-      .uploadFile('p-1', file, { label: 'sonstiges', hasThumbnail: false });
-    await vi.waitFor(() => expect(initUpload).toHaveBeenCalled());
-    const signal = initUpload.mock.lastCall![2] as AbortSignal;
+  it('stops the running uploads and starts none that waits for its turn (#1552)', async () => {
+    const uploads = ['a.pdf', 'b.pdf', 'c.pdf'].map((name) =>
+      useAttachmentStore
+        .getState()
+        .uploadFile('p-1', new File(['x'], name, { type: 'application/pdf' }), {
+          label: 'sonstiges',
+          hasThumbnail: false,
+        }),
+    );
+    await vi.waitFor(() => expect(initUpload).toHaveBeenCalledTimes(2));
+    const signals = initUpload.mock.calls.map(([, , signal]) => signal as AbortSignal);
 
     await signOut();
+    await Promise.all(uploads);
 
-    expect(signal.aborted).toBe(true);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    expect(initUpload).toHaveBeenCalledTimes(2);
   });
 
   it('closes an open confirmation unconfirmed', async () => {

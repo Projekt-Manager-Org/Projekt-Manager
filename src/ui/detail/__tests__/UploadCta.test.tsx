@@ -1,7 +1,8 @@
 /**
  * UploadCta with the real attachment store: what a pick or a drop sends to the
- * server (AC-397), the files it refuses (AC-831), uploads that fail (AC-832), and
- * the files that never arrived (AC-875, AC-876; a reload: `e2e/attachment-upload.spec.ts`).
+ * server (AC-397), the files it refuses (AC-831), uploads that fail (AC-832) or take
+ * long (#1552), and the files that never arrived (AC-875, AC-876; a reload:
+ * `e2e/attachment-upload.spec.ts`).
  * The API, object storage and the browser's image decoding and encoding are stubbed.
  */
 
@@ -139,6 +140,7 @@ beforeEach(() => {
 afterEach(() => {
   const { pendingUploads, cancelUpload } = useAttachmentStore.getState();
   Object.keys(pendingUploads).forEach(cancelUpload);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -223,6 +225,91 @@ describe('UploadCta — uploads', () => {
   });
 });
 
+describe('UploadCta — a slow connection (#1552)', () => {
+  it('a photo arrives although its transfer outlasts the upload URLs', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const sign = signMock.getMockImplementation()!;
+    let expiresAt = 0;
+    signMock.mockImplementation((...args) => {
+      expiresAt = Date.now() + 60_000;
+      return sign(...args);
+    });
+    // Storage checks the expiry when a transfer starts.
+    putMock.mockImplementation(async (url) => {
+      if (Date.now() > expiresAt) return new Response(null, { status: 403 });
+      if (url === put('original').url) vi.setSystemTime(Date.now() + 90_000);
+      return new Response(null, { status: 200 });
+    });
+    render(<UploadCta projectId="p-42" />);
+
+    pick('photo', file('dach.jpg', 'image/jpeg'));
+
+    expect(Object.keys(await uploaded(1))).toEqual(['dach.jpg']);
+  });
+
+  it('of ten files, at most two upload at a time, and all arrive', async () => {
+    const names = Array.from({ length: 10 }, (_, i) => `foto-${i}.jpg`);
+    const running = new Set<string>();
+    let most = 0;
+    const init = initMock.getMockImplementation()!;
+    initMock.mockImplementation((projectId, input) => {
+      running.add(`id-of-${input.fileName}`);
+      most = Math.max(most, running.size);
+      return init(projectId, input);
+    });
+    putMock.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return new Response(null, { status: 200 });
+    });
+    completeMock.mockImplementation(async (_projectId, id: string) => {
+      running.delete(id);
+      return { ok: true, data: {} };
+    });
+    render(<UploadCta projectId="p-42" />);
+
+    pick('photo', ...names.map((name) => file(name, 'image/jpeg')));
+
+    expect(Object.keys(await uploaded(10)).sort()).toEqual(names);
+    expect(most).toBe(2);
+  });
+
+  it('of the failed files started again, at most two upload at a time', async () => {
+    initMock.mockResolvedValue(refused('Fehler.'));
+    render(<UploadCta projectId="p-42" />);
+    pick('photo', ...['a.jpg', 'b.jpg', 'c.jpg'].map((name) => file(name, 'image/jpeg')));
+    await waitFor(() => expect(screen.getAllByTestId('upload-failed-row')).toHaveLength(3));
+    initMock.mockClear();
+    initMock.mockImplementation(() => new Promise(() => {}));
+
+    screen.getAllByRole('button', { name: 'Erneut versuchen' }).forEach((b) => fireEvent.click(b));
+
+    await waitFor(() => expect(initMock).toHaveBeenCalledTimes(2));
+    await expect(
+      waitFor(() => expect(initMock).toHaveBeenCalledTimes(3), { timeout: 100 }),
+    ).rejects.toThrow();
+  });
+
+  it('a file that has arrived makes way although the list does not load', async () => {
+    listMock.mockReturnValue(new Promise(() => {}));
+    render(<UploadCta projectId="p-42" />);
+
+    pick('photo', ...['a.jpg', 'b.jpg', 'c.jpg'].map((name) => file(name, 'image/jpeg')));
+
+    expect(Object.keys(await uploaded(3)).sort()).toEqual(['a.jpg', 'b.jpg', 'c.jpg']);
+  });
+
+  it('names a document over the cap at once, not when its turn comes', async () => {
+    initMock.mockImplementation(() => new Promise(() => {}));
+    render(<UploadCta projectId="p-42" />);
+    pick('photo', file('a.jpg', 'image/jpeg'), file('b.jpg', 'image/jpeg'));
+    await waitFor(() => expect(initMock).toHaveBeenCalledTimes(2));
+
+    pick('binary', file('plan.pdf', 'application/pdf', CAP + 1));
+
+    expect(await screen.findByTestId('upload-failed-row')).toHaveTextContent('plan.pdf');
+  });
+});
+
 describe('UploadCta — refused files', () => {
   it.each([
     [
@@ -289,6 +376,15 @@ describe('UploadCta — failed uploads', () => {
   const unreachable = async (): Promise<never> => {
     throw new TypeError('Failed to fetch');
   };
+  /** The first transfer of this object ends so; every other one succeeds. */
+  const failPutOnce = (name: 'original' | 'thumbnail', answer: () => Promise<Response>) => {
+    let failed = false;
+    putMock.mockImplementation(async (url) => {
+      if (failed || url !== put(name).url) return new Response(null, { status: 200 });
+      failed = true;
+      return answer();
+    });
+  };
 
   it.each([
     [
@@ -313,14 +409,15 @@ describe('UploadCta — failed uploads', () => {
     ],
     [
       'the storage refuses the photo',
-      () => putMock.mockResolvedValueOnce(new Response(null, { status: 503 })),
+      () => failPutOnce('original', async () => new Response(null, { status: 503 })),
       'Übertragung fehlgeschlagen',
     ],
     [
-      'the storage cannot be reached',
-      () => putMock.mockImplementationOnce(unreachable),
-      'Netzwerkfehler',
+      'the storage refuses the thumbnail',
+      () => failPutOnce('thumbnail', async () => new Response(null, { status: 503 })),
+      'Übertragung fehlgeschlagen',
     ],
+    ['the storage cannot be reached', () => failPutOnce('original', unreachable), 'Netzwerkfehler'],
     [
       'the server does not complete it',
       () =>
@@ -415,7 +512,8 @@ describe('UploadCta — files that did not arrive (AC-875, AC-876)', () => {
     initMock.mockImplementation(never);
     await open(projectId);
     drop(...names.map(pdf));
-    await inFlight(names.length);
+    // The others wait for their turn (#1552).
+    await inFlight(Math.min(names.length, 2));
     await signInAgain();
   }
 
