@@ -231,7 +231,9 @@ const ERROR_MESSAGE_READ = {
 };
 
 export default tseslint.config(
-  { ignores: ['dist/', '.claude/', 'node_modules/', 'coverage/', 'playwright-report/'] },
+  {
+    ignores: ['dist/', '.claude/', 'node_modules/', 'coverage/', 'playwright-report/', 'docs/wip/'],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
