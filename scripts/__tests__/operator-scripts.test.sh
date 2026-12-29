@@ -68,17 +68,17 @@ B="docker exec projekt-manager-backup-1"
 R="$B node /app/dist/server/backup-runner.js"
 case "$*" in
   "docker inspect --format '{{.Config.Image}}' projekt-manager-backup-1") echo "$STUB_IMAGE" ;;
-  "$B mktemp -d") if [[ "${BAD_REMOTE:-0}" == 1 ]]; then echo '/tmp/op.1; rm -rf ~'; else echo /tmp/op.1; fi ;;
-  "$R fetch /tmp/op.1"*)
+  "$B mktemp -d /tmp/backup-work-XXXXXX") if [[ "${BAD_REMOTE:-0}" == 1 ]]; then echo '/tmp/backup-work-op1; rm -rf ~'; else echo /tmp/backup-work-op1; fi ;;
+  "$R fetch /tmp/backup-work-op1"*)
     [[ "${FETCH_FAIL:-0}" == 1 ]] && { echo "backup-runner: fetch failed: no backup artifacts" >&2; exit 1; }
     echo "$STUB_STAMP"
     ;;
   "$R list") echo "$STUB_STAMP" ;;
-  "$B cat /tmp/op.1/"*)
+  "$B cat /tmp/backup-work-op1/"*)
     [[ "${COPY_FAIL:-0}" == 1 ]] && exit 1
     last="${!#}" && echo "plain ${last##*/}"
     ;;
-  "$B rm -rf /tmp/op.1") : ;;
+  "$B rm -rf /tmp/backup-work-op1") : ;;
   "docker exec projekt-manager-app-1 printenv "*)
     f="$STUB_DIR/vps/env/${!#}"
     [[ -f "$f" ]] || exit 1
@@ -223,7 +223,7 @@ run "$d" drill-backup.sh
 expect_rc 0 "passes"
 check "verify runs without network" called "docker run --rm --network none"
 check "verify restores the decrypted dump" [ "$(cat "$d/verified-dump")" == "plain $STAMP.dump.age" ]
-check "the remote fetch directory is removed" called "ssh docker exec projekt-manager-backup-1 rm -rf /tmp/op.1"
+check "the remote fetch directory is removed" called "ssh docker exec projekt-manager-backup-1 rm -rf /tmp/backup-work-op1"
 check "prints the record line" says "backup drill $STAMP ok (workstation age v1.4.0, image sha-abc)"
 check "never prints the identity" not_says "$IDENTITY"
 check "leaves no working file" no_work_left
@@ -233,7 +233,7 @@ d="$(stage)"
 echo "$IDENTITY" >"$d/stdin"
 run "$d" drill-backup.sh --ts "$STAMP"
 expect_rc 0 "passes"
-check "fetch gets --ts" called "node /app/dist/server/backup-runner.js fetch /tmp/op.1 --ts $STAMP"
+check "fetch gets --ts" called "node /app/dist/server/backup-runner.js fetch /tmp/backup-work-op1 --ts $STAMP"
 
 echo "Case: drill-backup, --ts that is not a timestamp"
 for ts in '2026-04-17' "$STAMP;rm -rf /" "x/$STAMP"; do
@@ -268,7 +268,7 @@ FETCH_FAIL=1 run "$d" drill-backup.sh
 expect_rc 1 "fails"
 check "says so" says "fetch failed"
 check "records FAILED" says "backup drill - FAILED (fetch)"
-check "still removes the remote directory" called "rm -rf /tmp/op.1"
+check "still removes the remote directory" called "rm -rf /tmp/backup-work-op1"
 check "asks for no identity" not_says "Paste"
 check "leaves no working file" no_work_left
 
@@ -278,7 +278,7 @@ echo "$IDENTITY" >"$d/stdin"
 COPY_FAIL=1 run "$d" drill-backup.sh
 expect_rc 1 "fails"
 check "records FAILED" says "backup drill $STAMP FAILED (fetch)"
-check "still removes the remote directory" called "rm -rf /tmp/op.1"
+check "still removes the remote directory" called "rm -rf /tmp/backup-work-op1"
 check "leaves no working file" no_work_left
 
 echo "Case: drill-backup, wrong identity"

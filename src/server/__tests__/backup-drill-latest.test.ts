@@ -7,7 +7,11 @@
  * listing that is neither sorted nor on one page.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
 import {
   S3Client,
   GetObjectCommand,
@@ -40,7 +44,14 @@ const PAGES: ReadonlyArray<string[]> = [
   ['daily/2026-04-15T02:00:00.000Z.manifest.json.age', 'daily/2026-04-14T02:00:00.000Z.dump.age'],
 ];
 
-afterEach(() => vi.restoreAllMocks());
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(path.join(os.tmpdir(), 'pm-drill-latest-'));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 describe('AC-619: the drill restores the latest uploaded backup', () => {
   it('fetches the newest daily/ dump and its manifest from an unsorted, paged listing', async () => {
@@ -59,7 +70,7 @@ describe('AC-619: the drill restores the latest uploaded backup', () => {
       if (command instanceof GetObjectCommand) {
         const key = command.input.Key!;
         fetched.push(key);
-        return { Body: { transformToByteArray: async () => new TextEncoder().encode(key) } };
+        return { Body: Readable.from([key]) };
       }
       throw new Error(`unexpected command ${String(command)}`);
     });
@@ -71,12 +82,11 @@ describe('AC-619: the drill restores the latest uploaded backup', () => {
       secretAccessKey: 'irrelevant',
       region: 'irrelevant',
     });
-    const result = await downloader.downloadLatestDumpAndManifest();
+    const result = await downloader.downloadLatestDumpAndManifest(dir);
 
-    const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
     expect(result.key).toBe(NEWEST);
-    expect(decode(result.dump)).toBe(`daily/${NEWEST}.dump.age`);
-    expect(decode(result.manifest)).toBe(`daily/${NEWEST}.manifest.json.age`);
+    expect(readFileSync(result.dump, 'utf-8')).toBe(`daily/${NEWEST}.dump.age`);
+    expect(readFileSync(result.manifest, 'utf-8')).toBe(`daily/${NEWEST}.manifest.json.age`);
     expect(fetched.sort()).toEqual(
       [`daily/${NEWEST}.dump.age`, `daily/${NEWEST}.manifest.json.age`].sort(),
     );

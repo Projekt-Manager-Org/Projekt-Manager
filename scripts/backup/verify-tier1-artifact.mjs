@@ -35,7 +35,9 @@
  * Exit 0 = both arms held. Non-zero = the failure, on stderr.
  */
 
-import { readFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, open, readFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 // The SHIPPED BUNDLE, not a source module. `build:server` esbuilds
 // backup-runner.ts with `--bundle`, so the image holds exactly one
@@ -62,14 +64,16 @@ function fail(message) {
   process.exit(1);
 }
 
-const dump = new Uint8Array(await readFile(dumpPath));
 const expected = JSON.parse(await readFile(manifestPath, 'utf-8'));
 
 // `pg_dump -Fc` custom-format archives start with the literal `PGDMP`.
 // Checked here as well as in the shell caller because everything below
 // depends on this being an archive at all: a truncated download or a
 // failed decrypt would otherwise surface as an opaque pg_restore error.
-if (Buffer.from(dump.subarray(0, 5)).toString('latin1') !== 'PGDMP') {
+const dump = await open(dumpPath);
+const magic = (await dump.read(Buffer.alloc(5), 0, 5, 0)).buffer.toString('latin1');
+await dump.close();
+if (magic !== 'PGDMP') {
   fail(`${dumpPath} does not start with the PGDMP archive magic`);
 }
 
@@ -80,7 +84,7 @@ if (Buffer.from(dump.subarray(0, 5)).toString('latin1') !== 'PGDMP') {
 // A fresh `ephemeralPgVerify()` per call, matching production: the
 // returned function spawns its own instance and tears it down, so the two
 // arms below cannot contaminate each other.
-const restored = await ephemeralPgVerify()(dump);
+const restored = await ephemeralPgVerify()(dumpPath);
 
 const expectedTables = Object.keys(expected).sort();
 const restoredTables = Object.keys(restored).sort();
@@ -104,10 +108,17 @@ for (const table of expectedTables) {
 
 // Non-vacuity gate. Every checksum on an empty table is md5(''), so a
 // restore that produced nothing satisfies the loop above for every table.
-// The seed (verify-roundtrip-seed.sql) populates these five; if the rows
+// The seed (verify-roundtrip-seed.sql) populates these six; if the rows
 // are missing here, the comparison proved nothing and the run is a
 // failure, not a pass.
-const SEEDED_TABLES = ['audit_log', 'customers', 'invoice_sequence', 'projects', 'users'];
+const SEEDED_TABLES = [
+  'attachments',
+  'audit_log',
+  'customers',
+  'invoice_sequence',
+  'projects',
+  'users',
+];
 const empty = SEEDED_TABLES.filter((t) => (restored[t]?.rowCount ?? 0) === 0);
 if (empty.length > 0) {
   fail(
@@ -130,12 +141,15 @@ process.stdout.write(
 // a block can be silently ignored. Flipping the magic guarantees
 // pg_restore refuses at the point it validates the archive, which is the
 // real "the bytes in the bucket are not a backup" shape.
-const corrupt = new Uint8Array(dump);
-corrupt[0] ^= 0xff;
+const corruptPath = path.join(await mkdtemp(path.join(os.tmpdir(), 'corrupt-')), 'dump');
+await copyFile(dumpPath, corruptPath);
+const corrupt = await open(corruptPath, 'r+');
+await corrupt.write(Buffer.from([0xff]), 0, 1, 0);
+await corrupt.close();
 
 let rejection = null;
 try {
-  await ephemeralPgVerify()(corrupt);
+  await ephemeralPgVerify()(corruptPath);
 } catch (err) {
   rejection = err;
 }

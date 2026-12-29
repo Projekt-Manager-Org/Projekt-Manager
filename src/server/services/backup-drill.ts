@@ -1,7 +1,7 @@
 /**
  * Layer 2 drill service — Tier 2 verify-on-cycle.
  *
- * Implements verification.md §15.22 AC-168, AC-619 and the drill half
+ * Implements verification.md §15.22 AC-168, AC-619, AC-913, AC-914 and the drill half
  * of AC-617 and AC-618. Downloads the latest
  * encrypted dump + manifest, decrypts with the operator-loaded tmpfs
  * identity, restores into an ephemeral Postgres, and compares the
@@ -34,10 +34,17 @@
  */
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { Database } from '../db/connection.js';
 import { getBackupStatus } from '../repositories/backupStatus.js';
-import { recordBackupStatus, type StatusMirrorWriter, type VerifyManifestFn } from './backup.js';
+import {
+  assertWorkSpace,
+  recordBackupStatus,
+  type StatusMirrorWriter,
+  type VerifyManifestFn,
+} from './backup.js';
 import { checkArtifact } from './backupArtifactCheck.js';
+import { withWorkDir } from './backupWorkDir.js';
 import { formatErrorChain } from '../format-error-chain.js';
 
 export interface DrillResult {
@@ -62,16 +69,17 @@ export interface DrillOptions {
   identityPath: string;
   /**
    * Download the most recent encrypted dump and its encrypted manifest
-   * sidecar from the off-site store. Tests stub it.
+   * sidecar from the off-site store into `dir`; resolves to their paths.
+   * Tests stub it.
    */
-  download: () => Promise<{ dump: Uint8Array; manifest: Uint8Array }>;
+  download: (dir: string) => Promise<{ dump: string; manifest: string }>;
   /**
-   * Decrypt ciphertext using the identity at `identityPath`. Production
-   * shells out to `age -d -i <identityPath>`; tests stub. The identity
+   * Decrypt `cipherFile` into `plainFile` using the identity at
+   * `identityPath`. Production shells out to `age -d`; tests stub. The identity
    * path is passed through so the decrypt implementation never has to
    * read the identity bytes in its own frame.
    */
-  decrypt: (ciphertext: Uint8Array, identityPath: string) => Promise<Uint8Array>;
+  decrypt: (cipherFile: string, identityPath: string, plainFile: string) => Promise<void>;
   /**
    * Run timestamp. Defaults to `new Date()`. Threaded through so tests
    * can pin the exact `lastDrillAt` value written on ok/failed paths.
@@ -95,53 +103,80 @@ export async function runDrill(opts: DrillOptions): Promise<DrillResult> {
   }
 
   const now = opts.now ?? new Date();
-  const record = (ok: boolean, error: string | null): Promise<void> =>
-    recordBackupStatus(opts.db, opts.uploader, 'drill', { at: now.toISOString(), ok, error });
+  // Recorded after the files are gone, as in `runBackup`.
+  const { error, ...result } = await withWorkDir((dir) => drillInDir(opts, dir)).catch(
+    (err: unknown) => failed('setup', formatErrorChain(err)),
+  );
+  await recordBackupStatus(opts.db, opts.uploader, 'drill', {
+    at: now.toISOString(),
+    ok: result.outcome === 'ok',
+    error,
+  });
+  return result;
+}
 
-  // Download the latest dump + sidecar. Every step from here on records
-  // its failure (AC-345) — none may escape to the caller unrecorded.
-  let downloaded: { dump: Uint8Array; manifest: Uint8Array };
+/** How a drill that ran ended, with the text for the status record. */
+type DrillVerdict = DrillResult & { error: string | null };
+
+function failed(step: string, message: string): DrillVerdict {
+  return {
+    outcome: 'failed',
+    reason: `${step}: ${message}`,
+    error: `drill-${step}: ${message}`,
+  };
+}
+
+/**
+ * The drill itself, with its files in `dir`. Every step reports its failure
+ * (AC-345) — none may escape to the caller unrecorded.
+ */
+async function drillInDir(opts: DrillOptions, dir: string): Promise<DrillVerdict> {
   try {
-    downloaded = await opts.download();
+    await assertWorkSpace(opts.db, dir);
   } catch (err) {
-    const message = formatErrorChain(err);
-    await record(false, `drill-download: ${message}`);
-    return { outcome: 'failed', reason: `download: ${message}` };
+    return failed('free-space', formatErrorChain(err));
   }
 
-  // Decrypt. The identity path is passed through; the identity bytes
-  // never enter this frame.
-  let plaintext: Uint8Array;
-  let manifestPlain: Uint8Array;
+  let downloaded: { dump: string; manifest: string };
   try {
-    plaintext = await opts.decrypt(downloaded.dump, opts.identityPath);
-    manifestPlain = await opts.decrypt(downloaded.manifest, opts.identityPath);
+    downloaded = await opts.download(dir);
+  } catch (err) {
+    return failed('download', formatErrorChain(err));
+  }
+
+  // The identity path is passed through; the identity bytes never enter
+  // this frame.
+  const dumpFile = path.join(dir, 'dump');
+  const manifestFile = path.join(dir, 'manifest.json');
+  try {
+    await opts.decrypt(downloaded.dump, opts.identityPath, dumpFile);
+    await opts.decrypt(downloaded.manifest, opts.identityPath, manifestFile);
   } catch (err) {
     // The reason (wrong key vs. timeout) is kept (AC-345), the identity
     // path is not: an operator tailing logs should not see the literal
     // tmpfs path in an error cue (defense-in-depth).
-    const message = formatErrorChain(err).replaceAll(opts.identityPath, '<identity>');
-    await record(false, `drill-decrypt: ${message}`);
-    return { outcome: 'failed', reason: `decrypt: ${message}` };
+    return failed('decrypt', formatErrorChain(err).replaceAll(opts.identityPath, '<identity>'));
   }
 
-  const check = await checkArtifact(plaintext, manifestPlain, opts.verifyManifest);
-  if (!check.ok) {
-    switch (check.stage) {
-      case 'manifest-unreadable':
-        await record(false, 'drill-manifest: unreadable');
-        return { outcome: 'failed', reason: 'manifest-unreadable' };
-      case 'verify':
-        await record(false, `drill-verify: ${check.message}`);
-        return { outcome: 'failed', reason: `verify: ${check.message}` };
-      case 'mismatch':
-        await record(false, `drill-mismatch on ${check.table}`);
-        return { outcome: 'failed', reason: 'manifest-mismatch', mismatchedTable: check.table };
-    }
+  const check = await checkArtifact(dumpFile, manifestFile, opts.verifyManifest);
+  if (check.ok) return { outcome: 'ok', error: null };
+  switch (check.stage) {
+    case 'manifest-unreadable':
+      return {
+        outcome: 'failed',
+        reason: 'manifest-unreadable',
+        error: 'drill-manifest: unreadable',
+      };
+    case 'verify':
+      return failed('verify', check.message);
+    case 'mismatch':
+      return {
+        outcome: 'failed',
+        reason: 'manifest-mismatch',
+        mismatchedTable: check.table,
+        error: `drill-mismatch on ${check.table}`,
+      };
   }
-
-  await record(true, null);
-  return { outcome: 'ok' };
 }
 
 /**

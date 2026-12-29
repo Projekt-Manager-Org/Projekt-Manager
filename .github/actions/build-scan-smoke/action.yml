@@ -474,25 +474,25 @@ runs:
         fi
         echo "::endgroup::"
 
-        echo "::group::Scheduler registered all four cron jobs?"
+        echo "::group::Scheduler registered both cron jobs?"
         # scheduleSubcommand logs one "registered <name> next=..." line
-        # per croner job at boot. Confirming all four are present
+        # per croner job at boot. Confirming both are present
         # catches a regression where a job's cron expression is
         # malformed (croner throws at construction → only the earlier
-        # jobs ever registered), or where buildScheduleJobs returned
-        # fewer than four entries. The unit tests in
+        # job ever registered), or where buildScheduleJobs returned
+        # fewer than two entries. The unit tests in
         # backup-runner-schedule.test.ts cover the wiring at the
         # function level; this smoke proves the wiring survives an
         # actual container boot.
         backup_logs=$(docker logs projekt-manager-backup-1 2>&1)
         echo "$backup_logs"
-        for name in backup-weekday backup-weekend drill-weekday drill-weekend; do
+        for name in backup-weekday backup-weekend; do
           if ! printf '%s' "$backup_logs" | grep -q "schedule: registered ${name} next="; then
             echo "::error::scheduler did not log a 'registered ${name}' line at boot"
             exit 1
           fi
         done
-        echo "  all four croner jobs registered — smoke OK"
+        echo "  both croner jobs registered — smoke OK"
         echo "::endgroup::"
 
         echo "::group::Run one backup cycle"
@@ -541,7 +541,7 @@ runs:
     #
     # It owns its own Postgres and storage emulator on a private network with no
     # published ports, so it needs nothing from the smoke, whose teardown
-    # has already run. ~10s, entirely container-to-container.
+    # has already run. Entirely container-to-container.
     #
     # Bounded because every wait *inside* the script is (60s readiness,
     # 30s bucket provisioning, SUBPROCESS_TIMEOUT_MS per binary) but the

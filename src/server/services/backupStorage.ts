@@ -18,6 +18,12 @@
  *   status/latest.json
  */
 
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import {
   S3Client,
   PutObjectCommand,
@@ -25,6 +31,7 @@ import {
   ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import type { BackupUploader } from './backup.js';
+import { assertFreeSpace } from './freeSpace.js';
 
 export interface BackupStorageConfig {
   endpoint: string;
@@ -43,18 +50,19 @@ export interface BackupDownloader {
   /** The timestamp stem of every `daily/<stem>.dump.age`, unordered; other keys skipped. */
   listStems(): Promise<string[]>;
   /**
-   * Returns the most recent `daily/*.dump.age` + its sidecar manifest
-   * alongside the `key` stem (ISO timestamp stripped of suffix), or
+   * Downloads the most recent `daily/*.dump.age` + its sidecar manifest into
+   * `dir`. Returns their paths alongside the `key` stem (ISO timestamp stripped of suffix), or
    * throws with a typed cue if there is no prior artifact.
    */
-  downloadLatestDumpAndManifest(): Promise<DownloadedArtifact>;
+  downloadLatestDumpAndManifest(dir: string): Promise<DownloadedArtifact>;
   /** The dump + manifest pair of one stem, as `listStems` names it. */
-  downloadDumpAndManifest(stem: string): Promise<DownloadedArtifact>;
+  downloadDumpAndManifest(stem: string, dir: string): Promise<DownloadedArtifact>;
 }
 
 export interface DownloadedArtifact {
-  dump: Uint8Array;
-  manifest: Uint8Array;
+  /** Path of the downloaded file, named like the object. */
+  dump: string;
+  manifest: string;
   key: string;
 }
 
@@ -79,15 +87,36 @@ export function createBackupUploader(config: BackupStorageConfig): BackupUploade
   const bucket = config.bucket;
 
   return {
-    async upload(key: string, data: Uint8Array, contentType: string): Promise<void> {
-      await client.send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: key,
-          Body: data,
-          ContentType: contentType,
-        }),
-      );
+    async upload(key: string, file: string, contentType: string): Promise<void> {
+      const { size } = await stat(file);
+      // Object Lock requires a checksum of the content.
+      const hash = createHash('md5');
+      for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
+      const contentMd5 = hash.digest('base64');
+
+      // The SDK repeats a failed request only while its body is in memory. A
+      // stream is used up by the attempt: each one gets a new one.
+      for (let attempt = 1; ; attempt += 1) {
+        const body = createReadStream(file);
+        try {
+          await client.send(
+            new PutObjectCommand({
+              Bucket: bucket,
+              Key: key,
+              Body: body,
+              ContentLength: size,
+              ContentMD5: contentMd5,
+              ContentType: contentType,
+            }),
+          );
+          return;
+        } catch (err) {
+          if (attempt === UPLOAD_ATTEMPTS) throw err;
+        } finally {
+          body.destroy();
+        }
+        await new Promise((resolve) => setTimeout(resolve, UPLOAD_RETRY_DELAY_MS * attempt));
+      }
     },
 
     async putStatusMirror(status: unknown): Promise<void> {
@@ -125,24 +154,31 @@ export function createBackupDownloader(config: BackupStorageConfig): BackupDownl
       .map((key) => key.slice(DAILY_PREFIX.length, key.length - DUMP_SUFFIX.length))
       .filter((stem) => BACKUP_STEM_RE.test(stem));
 
-  const downloadDumpAndManifest = async (stem: string): Promise<DownloadedArtifact> => {
-    const [dump, manifest] = await Promise.all([
-      downloadToBuffer(client, bucket, `${DAILY_PREFIX}${stem}${DUMP_SUFFIX}`),
-      downloadToBuffer(client, bucket, `${DAILY_PREFIX}${stem}${MANIFEST_SUFFIX}`),
-    ]);
+  const downloadDumpAndManifest = async (
+    stem: string,
+    dir: string,
+  ): Promise<DownloadedArtifact> => {
+    const download = async (name: string): Promise<string> => {
+      const file = path.join(dir, name);
+      await downloadToFile(client, bucket, `${DAILY_PREFIX}${name}`, file);
+      return file;
+    };
+    // One after the other: a failed download leaves none still writing.
+    const manifest = await download(`${stem}${MANIFEST_SUFFIX}`);
+    const dump = await download(`${stem}${DUMP_SUFFIX}`);
     return { dump, manifest, key: stem };
   };
 
   return {
     listStems,
     downloadDumpAndManifest,
-    async downloadLatestDumpAndManifest(): Promise<DownloadedArtifact> {
+    async downloadLatestDumpAndManifest(dir: string): Promise<DownloadedArtifact> {
       // Stems are ISO 8601 UTC timestamps: lexical order is time order.
       const latest = (await listStems()).sort().at(-1);
       if (latest === undefined) {
         throw new Error('no backup artifacts found under daily/ prefix');
       }
-      return downloadDumpAndManifest(latest);
+      return downloadDumpAndManifest(latest, dir);
     },
   };
 }
@@ -168,13 +204,16 @@ export function createBackupDownloader(config: BackupStorageConfig): BackupDownl
  * `requestTimeout` ends once the response has begun; `socketTimeout`, the
  * same length without any traffic, covers a body that then stalls.
  *
- * Sized like `PG_DUMP_TIMEOUT_MS` — unreachable in normal operation
- * (attachment binaries live in their own bucket under Layer 3, so the dump itself
- * stays small) while keeping a wedged run's collateral to minutes. The
- * SDK's default 3 attempts put the worst case per object at 15 minutes;
- * a run touches three objects and the tick interval is three hours.
+ * Covers sending the whole body: the dump of 100,000 photos (about 370 MB)
+ * needs 10 Mbit/s upstream. Three attempts, by the SDK or by `upload`, put
+ * the worst case per object at 15 minutes; a run touches three objects and
+ * the tick interval is three hours.
  */
 const REQUEST_TIMEOUT_MS = 5 * 60_000;
+
+/** As many as the SDK makes for a body in memory. */
+const UPLOAD_ATTEMPTS = 3;
+const UPLOAD_RETRY_DELAY_MS = 1_000;
 
 /** Bound on establishing the TCP+TLS connection, before any request. */
 const CONNECTION_TIMEOUT_MS = 10_000;
@@ -229,18 +268,24 @@ async function listDailyKeys(client: S3Client, bucket: string): Promise<string[]
   return keys;
 }
 
-async function downloadToBuffer(
+async function downloadToFile(
   client: S3Client,
   bucket: string,
   key: string,
-): Promise<Uint8Array> {
+  file: string,
+): Promise<void> {
   const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
   const body = response.Body;
   if (!body) {
     throw new Error(`empty body for ${key}`);
   }
-  // Body in Node carries `transformToByteArray()`. The storage client
-  // module relies on the same shape, so this is a known-safe path.
-  const bytes = await body.transformToByteArray();
-  return bytes;
+  // In Node the SDK's body is a Readable.
+  const stream = body as Readable;
+  try {
+    await assertFreeSpace(path.dirname(file), response.ContentLength ?? 0);
+  } catch (err) {
+    stream.destroy();
+    throw err;
+  }
+  await pipeline(stream, createWriteStream(file));
 }

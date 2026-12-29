@@ -36,6 +36,10 @@
 #      `verify` passes it (#1241).
 #   8. `backup-runner drill`, with the private identity loaded by the
 #      shipped loader, restores the uploaded backup and records it (AC-619).
+#   9. Steps 1, 7 (`fetch`) and 8 stay within the memory of the production
+#      container with the rows of 60,000 photos in the database (#1495).
+#  10. No run leaves a file, and a container start deletes those of a killed
+#      run (AC-914).
 #
 # OWNS ITS OWN ENVIRONMENT
 #   Its own Postgres, its own storage emulator, its own Docker network, no published
@@ -143,8 +147,8 @@ PG_IMAGE="$(image_pin docker/db/Dockerfile 'postgres:[0-9]+(\.[0-9]+)*-alpine@sh
 # --- Fixed test parameters -------------------------------------------
 #
 # None of these are secrets: nothing is published to a host port, the
-# containers live for the duration of this script, and the volumes are
-# anonymous. They are values, not credentials.
+# containers and volumes live for the duration of this script. They are
+# values, not credentials.
 #
 # PG_PASSWORD is deliberately not a development default: the env schema's
 # `assertNoDevCredentials` guard rejects those under NODE_ENV=production,
@@ -170,6 +174,8 @@ SUFFIX="$$"
 NETWORK="pm-roundtrip-net-${SUFFIX}"
 DB_CONTAINER="pm-roundtrip-db-${SUFFIX}"
 EMULATOR_CONTAINER="pm-roundtrip-storage-${SUFFIX}"
+SCHEDULE_CONTAINER="pm-roundtrip-schedule-${SUFFIX}"
+WORK_VOLUME="pm-roundtrip-work-${SUFFIX}"
 
 WORKDIR="$(mktemp -d)"
 # The backup image runs as uid 70 (`postgres`, Dockerfile.backup USER) and
@@ -197,7 +203,8 @@ cleanup() {
     docker logs "$EMULATOR_CONTAINER" 2>&1 | grep -iE 'error|fatal' | tail -20 |
       sed 's/^/  emulator | /' || true
   fi
-  docker rm -f -v "$DB_CONTAINER" "$EMULATOR_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -f -v "$DB_CONTAINER" "$EMULATOR_CONTAINER" "$SCHEDULE_CONTAINER" >/dev/null 2>&1 || true
+  docker volume rm "$WORK_VOLUME" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
   rm -rf "$WORKDIR"
   return "$code"
@@ -273,7 +280,8 @@ psql_query() {
     psql -h "$DB_CONTAINER" -U "$PG_USER" -d "$PG_DB" -Atqc "$1"
 }
 echo "Seeded rows: users=$(psql_query 'SELECT count(*) FROM users')" \
-  "audit_log=$(psql_query 'SELECT count(*) FROM audit_log')"
+  "audit_log=$(psql_query 'SELECT count(*) FROM audit_log')" \
+  "attachments=$(psql_query 'SELECT count(*) FROM attachments')"
 
 # --- 3. Bucket -------------------------------------------------------
 
@@ -314,9 +322,11 @@ echo "Recipient: ${BACKUP_AGE_RECIPIENT:0:20}…"
 step "Running 'backup-runner run' in $BACKUP_IMAGE"
 # Container shape mirrors docker-compose.yml's `backup` service, because
 # the shape is part of what is under test:
-#   --read-only + --tmpfs /tmp  — prod runs read_only with a /tmp tmpfs;
-#     the ephemeral cluster's PGDATA, WAL and socket all land there. A
-#     write that escaped /tmp would pass here and fail in production.
+#   --read-only + a volume at /tmp — prod runs read_only; the dump and the
+#     ephemeral cluster land on the volume. A write that escaped /tmp would
+#     fail here as in production.
+#   --memory, --cpus            — read from docker-compose.yml. Without swap,
+#     so that a run past the limit is killed rather than slow.
 #   TZ=Europe/Berlin            — load-bearing, not cosmetic. This is the
 #     value that makes `initdb` inherit a non-UTC zone, so it is what
 #     makes `-c TimeZone=UTC` in buildPostgresArgv necessary. Drop it and
@@ -324,12 +334,29 @@ step "Running 'backup-runner run' in $BACKUP_IMAGE"
 #     going missing.
 #   NODE_ENV=production         — the env schema's production-only guards
 #     (assertNoDevCredentials) are then live, as in prod.
-# Size on the tmpfs is explicit: a fresh PGDATA plus WAL segments needs
-# more than the daemon's small default, and running out surfaces as an
-# opaque initdb failure.
+compose_limit() {
+  # $1 = key in the `backup` service
+  local value
+  value="$(awk -v key="$1:" '/^  [a-z]/ { in_backup = ($1 == "backup:") } in_backup && $1 == key { print $2; exit }' docker-compose.yml)"
+  if [ -z "$value" ]; then
+    echo "ERROR: no $1 on the backup service in docker-compose.yml" >&2
+    exit 1
+  fi
+  printf '%s\n' "$value"
+}
+MEM_LIMIT="$(compose_limit mem_limit)"
+CPUS="$(compose_limit cpus)"
+limits=(--memory "$MEM_LIMIT" --memory-swap "$MEM_LIMIT" --cpus "$CPUS")
+echo "Limits: ${limits[*]}"
+
+if ! grep -qE '^ +- backup-work:/tmp$' docker-compose.yml; then
+  echo "ERROR: the backup service no longer mounts a volume at /tmp; this run would not match it" >&2
+  exit 1
+fi
+docker volume create "$WORK_VOLUME" >/dev/null
 runner_container=(
-  --rm --network "$NETWORK"
-  --read-only --tmpfs "/tmp:rw,size=1g"
+  --network "$NETWORK" "${limits[@]}"
+  --read-only -v "${WORK_VOLUME}:/tmp"
   -e DATABASE_URL="postgresql://${PG_USER}:${PG_PASSWORD}@${DB_CONTAINER}:5432/${PG_DB}"
   -e BACKUP_STORAGE_ENDPOINT="http://storage:9000"
   -e BACKUP_STORAGE_BUCKET="$STORAGE_BUCKET"
@@ -357,7 +384,20 @@ until [ "$(psql_query "SELECT count(*) $writer")" = 1 ]; do
   fi
 done
 
-docker run "${runner_container[@]}" "$BACKUP_IMAGE" run
+docker run --rm "${runner_container[@]}" "$BACKUP_IMAGE" run
+
+work_files() {
+  docker run --rm --network none -v "${WORK_VOLUME}:/tmp:ro" --entrypoint ls "$BACKUP_IMAGE" -A /tmp
+}
+assert_no_work_files() {
+  local left
+  left="$(work_files)"
+  if [ -n "$left" ]; then
+    echo "ERROR: $1 left files behind: ${left}" >&2
+    exit 1
+  fi
+}
+assert_no_work_files "the backup"
 
 # Prints a row only if the writer was still at it when the run ended.
 if [ "$(psql_query "SELECT pg_terminate_backend(pid) $writer")" != t ]; then
@@ -484,7 +524,7 @@ step "Running the operator subcommands 'list', 'fetch' and 'verify'"
 # Only the storage values are set — no DATABASE_URL, no BACKUP_AGE_RECIPIENT — since
 # these subcommands must start without the app's configuration.
 operator() {
-  docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" \
+  docker run --rm --network "$NETWORK" --user "$HOST_UID_GID" "${limits[@]}" \
     --read-only -v "${WORKDIR}:/w" \
     -e BACKUP_STORAGE_ENDPOINT="http://storage:9000" \
     -e BACKUP_STORAGE_BUCKET="$STORAGE_BUCKET" \
@@ -523,7 +563,7 @@ docker run --rm \
 step "Loading the private identity and running 'backup-runner drill'"
 # One container for both: the identity lives in its tmpfs, mounted as in
 # docker-compose.yml, and goes with it.
-docker run -i "${runner_container[@]}" \
+docker run --rm -i "${runner_container[@]}" \
   --tmpfs /run/backup-key:mode=0700,uid=70,gid=70 \
   --entrypoint sh "$BACKUP_IMAGE" \
   -c 'load-backup-key && exec node /app/dist/server/backup-runner.js drill' \
@@ -536,5 +576,36 @@ if [ "$status" != "true|<null>" ]; then
   exit 1
 fi
 echo "last_drill_ok=true, last_drill_error IS NULL"
+assert_no_work_files "the drill"
+
+# --- 11. What a killed run leaves (AC-914) ----------------------------
+
+step "Killing a run and starting the schedule"
+docker run -d --name "$SCHEDULE_CONTAINER" "${runner_container[@]}" "$BACKUP_IMAGE" run >/dev/null
+started=$SECONDS
+until [ -n "$(work_files)" ]; do
+  if [ $((SECONDS - started)) -ge "$READY_TIMEOUT" ]; then
+    echo "ERROR: the run to kill wrote no files" >&2
+    exit 1
+  fi
+done
+docker rm -f "$SCHEDULE_CONTAINER" >/dev/null
+if [ -z "$(work_files)" ]; then
+  echo "ERROR: the run ended before it was killed" >&2
+  exit 1
+fi
+
+docker run -d --name "$SCHEDULE_CONTAINER" "${runner_container[@]}" "$BACKUP_IMAGE" schedule >/dev/null
+started=$SECONDS
+until docker logs "$SCHEDULE_CONTAINER" 2>&1 | grep -q 'schedule: registered'; do
+  if [ $((SECONDS - started)) -ge "$READY_TIMEOUT" ]; then
+    docker logs "$SCHEDULE_CONTAINER" >&2
+    echo "ERROR: the schedule did not start" >&2
+    exit 1
+  fi
+  sleep 1
+done
+assert_no_work_files "the start of the schedule"
+echo "The killed run's files are gone"
 
 step "Round-trip PASSED"

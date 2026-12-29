@@ -28,58 +28,60 @@ afterEach(() => {
   jobs = [];
 });
 
-describe('AC-616: the runner starts each backup and drill at its scheduled time', () => {
+describe('AC-616: the runner starts each backup at its scheduled time, and its drill after it', () => {
   // A host zone far from Berlin: a job that ignores the schedule's zone
   // runs hours off.
   useTimezone('America/New_York');
 
-  it('backups at 09, 12, 15, 18, 21 on weekdays and 12 at weekends, Berlin time; drills 2 minutes later', async () => {
+  it('backups at 09, 12, 15, 18, 21 on weekdays and 12 at weekends, Berlin time', () => {
     // The schedule of docs/ops/backup/overview.md, over Mon 2026-06-01 to
     // Sun 2026-06-07 (CEST, UTC+2).
     const days = ['01', '02', '03', '04', '05', '06', '07'].map((d) => `2026-06-${d}`);
-    const scheduled = (minute: string) =>
-      days
-        .flatMap((day, i) =>
-          (i < 5 ? ['09', '12', '15', '18', '21'] : ['12']).map((hour) =>
-            new Date(`${day}T${hour}:${minute}:00+02:00`).toISOString(),
-          ),
-        )
-        .sort();
+    const scheduled = days
+      .flatMap((day, i) =>
+        (i < 5 ? ['09', '12', '15', '18', '21'] : ['12']).map((hour) =>
+          new Date(`${day}T${hour}:00:00+02:00`).toISOString(),
+        ),
+      )
+      .sort();
     const before = new Date('2026-05-31T23:59:00+02:00');
     const after = new Date('2026-06-08T00:00:00+02:00');
 
-    const { handlers } = buildJobs();
-    const runs = { backup: [] as string[], drill: [] as string[] };
-    for (const job of jobs) {
-      handlers.backupHandler.mockClear();
-      handlers.drillHandler.mockClear();
-      await job.trigger();
-      const started = handlers.backupHandler.mock.calls.length > 0 ? 'backup' : 'drill';
-      expect(
-        handlers.backupHandler.mock.calls.length + handlers.drillHandler.mock.calls.length,
-        job.name,
-      ).toBe(1);
-      runs[started].push(
-        ...job
-          .nextRuns(50, before)
-          .filter((run) => run < after)
-          .map((run) => run.toISOString()),
-      );
-    }
+    const runs = buildJobs().jobs.flatMap((job) =>
+      job
+        .nextRuns(50, before)
+        .filter((run) => run < after)
+        .map((run) => run.toISOString()),
+    );
 
-    expect(runs.backup.sort()).toEqual(scheduled('00'));
-    expect(runs.drill.sort()).toEqual(scheduled('02'));
+    expect(runs.sort()).toEqual(scheduled);
+  });
+
+  it.each([
+    ['succeeded', 0],
+    ['failed', 1],
+  ])('every job runs a backup, then a drill once the backup has %s', async (_, exitCode) => {
+    const { handlers, jobs } = buildJobs();
+    for (const job of jobs) {
+      handlers.drillHandler.mockClear();
+      let endBackup!: (exitCode: number) => void;
+      handlers.backupHandler.mockReturnValue(new Promise((resolve) => (endBackup = resolve)));
+
+      const ticked = job.trigger();
+      await vi.waitFor(() => expect(handlers.backupHandler).toHaveBeenCalled());
+      expect(handlers.drillHandler, job.name).not.toHaveBeenCalled();
+
+      endBackup(exitCode);
+      await ticked;
+      expect(handlers.drillHandler, job.name).toHaveBeenCalledTimes(1);
+      handlers.backupHandler.mockClear();
+    }
   });
 });
 
 describe('buildScheduleJobs', () => {
   it('registers the jobs under the names the startup log reports', () => {
     // docs/ops/backup/setup.md tells the operator to look for these names.
-    expect(buildJobs().jobs.map((j) => j.name)).toEqual([
-      'backup-weekday',
-      'backup-weekend',
-      'drill-weekday',
-      'drill-weekend',
-    ]);
+    expect(buildJobs().jobs.map((j) => j.name)).toEqual(['backup-weekday', 'backup-weekend']);
   });
 });

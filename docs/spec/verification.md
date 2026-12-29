@@ -318,12 +318,14 @@ Who may do what: [api.md §14.3](api.md#143-authorization-rules). A worker, here
 
 The database backup the [kickoff](../project/kickoff.md#done-when-final-product) requires; design in [ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md). A _backup_ is a database dump with its per-table manifest; a _drill_ restores the latest uploaded backup to prove it restores. Status record and mirror: [data-model.md §5.9](data-model.md#59-backup-status). Badge states: [ui/index.md §8.1.2](ui/index.md#812-authenticated-state).
 
-- **AC-616** `[crit]`: While the system runs, it starts a backup at each scheduled backup time and a drill at each scheduled drill time **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)).
+- **AC-616** `[crit]`: While the system runs, it starts a backup at each scheduled backup time **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)), and a drill when that backup has ended, whatever its outcome.
 - **AC-166** `[crit]`: When a backup's restored copy matches its source, the system uploads the backup and its manifest to the off-site store and records the run as succeeded at the run's time.
 - **AC-165** `[crit]`: If a backup's restored copy differs from its source in any table, the system uploads nothing and records the run as failed, naming that table.
 - **AC-344** `[crit]`: A backup and its manifest reflect one database state, so writes committed during the run do not fail its verification; a run that cannot read both from one state fails and uploads nothing ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#snapshot)).
 - **AC-174** `[crit]`: Two backups of the same database state carry equal manifests.
 - **AC-366** `[crit]`: If the database runs without page checksums, a backup run fails before producing a backup and names the missing checksums.
+- **AC-913** `[crit]`: If the server's disk lacks the free space a backup or drill run needs, the run fails before it writes any copy of the database there, and the status record names the missing space.
+- **AC-914** `[crit]`: When a backup or drill run ends, whatever its outcome, no copy of the database it made remains on the server; one left by an interrupted run is deleted when the backup service next starts.
 - **AC-167** `[crit]`: The off-site store receives no backup or manifest readable without the operator's private identity ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)); a run that cannot encrypt fails and uploads nothing.
 - **AC-345** `[crit]`: Every step of a backup or drill run is bounded in time; a step exceeding its bound fails the run, and the status record names the step and why — the container log does, when that step is the status write itself. The status-mirror write is the exception: exceeding its bound fails only that write ([AC-618](#1522-backup-and-recovery)).
 - **AC-346** `[crit]`: If a tool a backup or drill run drives exits before taking all its input, the run fails with the reason recorded, and later scheduled runs still start.

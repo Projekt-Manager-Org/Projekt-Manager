@@ -34,14 +34,14 @@ The VPS is gone and not rebuilt yet: run the same image on the workstation, with
 ```bash
 IMAGE=ghcr.io/projekt-manager-org/projekt-manager-backup:sha-<commit>
 read -rs BACKUP_STORAGE_SECRET_KEY && export BACKUP_STORAGE_SECRET_KEY   # paste, Enter
-install -d -m 700 "$W/enc"   # the identity stays out of the networked container
-bs() { docker run --rm --user "$(id -u)" -v "$W/enc:/w" -e BACKUP_STORAGE_SECRET_KEY \
+install -d -m 700 ~/restore ~/restore/enc   # not in $W: `fetch` wants 500 MB to stay free, and the identity stays out of the networked container
+bs() { docker run --rm --user "$(id -u)" -v ~/restore/enc:/w -e BACKUP_STORAGE_SECRET_KEY \
   -e BACKUP_STORAGE_ENDPOINT=<STORAGE_ENDPOINT> -e BACKUP_STORAGE_REGION=<STORAGE_REGION> \
   -e BACKUP_STORAGE_BUCKET=<bucket> -e BACKUP_STORAGE_ACCESS_KEY=<keyId> "$IMAGE" "$@"; }
 bs list                       # pick TS as in §1
 bs fetch /w --ts "$TS"
-age -d -i "$W/identity.txt" -o "$W/dump" "$W/enc/$TS.dump.age"
-age -d -i "$W/identity.txt" -o "$W/manifest.json" "$W/enc/$TS.manifest.json.age"
+age -d -i "$W/identity.txt" -o "$W/dump" ~/restore/enc/"$TS.dump.age"
+age -d -i "$W/identity.txt" -o "$W/manifest.json" ~/restore/enc/"$TS.manifest.json.age"
 chmod 0644 "$W/dump" "$W/manifest.json"   # the image's uid 70 reads them; $W stays 0700
 docker run --rm --network none --log-driver none --read-only --tmpfs /tmp:rw,size=1g \
   -v "$W/dump:/w/dump:ro" -v "$W/manifest.json:/w/manifest.json:ro" "$IMAGE" verify /w/dump /w/manifest.json
@@ -54,7 +54,7 @@ An archive from before the move to B2: the same, with the R2 read-only token, it
 
 ```bash
 mkdir -p -m 700 ~/restore && install -m 600 "$W/dump" ~/restore/"${TS}.dump"
-rm -rf "$W"
+rm -rf "$W" ~/restore/enc
 ```
 
 <a id="hidden-dumps"></a>

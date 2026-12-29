@@ -9,6 +9,7 @@
  * a corrupt backup.
  */
 
+import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { firstDivergingTable, type Manifest, type VerifyManifestFn } from './backup.js';
 import { formatErrorChain } from '../format-error-chain.js';
@@ -26,20 +27,20 @@ export type ArtifactCheck =
   | { ok: false; stage: 'mismatch'; table: string };
 
 export async function checkArtifact(
-  dump: Uint8Array,
-  manifestPlain: Uint8Array,
+  dumpFile: string,
+  manifestFile: string,
   verifyManifest: VerifyManifestFn,
 ): Promise<ArtifactCheck> {
   let expected: Manifest;
   try {
-    expected = manifestSchema.parse(JSON.parse(new TextDecoder().decode(manifestPlain)));
+    expected = manifestSchema.parse(JSON.parse(await readFile(manifestFile, 'utf-8')));
   } catch {
     return { ok: false, stage: 'manifest-unreadable' };
   }
 
   let restored: Manifest;
   try {
-    restored = await verifyManifest(dump);
+    restored = await verifyManifest(dumpFile);
   } catch (err) {
     return { ok: false, stage: 'verify', message: formatErrorChain(err) };
   }

@@ -7,6 +7,8 @@
  *
  *   0. Refuses a source without page checksums (AC-366) — without them
  *      storage corruption reads back silently and passes Tier 1.
+ *   0a. Refuses a disk without room for the run's files (AC-913). They live
+ *      in a private directory, gone before the outcome is recorded (AC-914).
  *   1. Computes the per-table manifest (row count + deterministic content
  *      checksum) inside a REPEATABLE READ read-only transaction. The
  *      checksum formula follows ADR-0020 §Decision verbatim so two runs
@@ -16,7 +18,7 @@
  *      one DB state and an ordinary concurrent write cannot fake a
  *      Tier 1 mismatch (AC-344).
  *   3. Restores the dump into an ephemeral Postgres (spawned in-process
- *      via `initdb` + `postgres -k /tmp`) and recomputes the manifest to
+ *      via `initdb` + `postgres`, `ephemeralPg.ts`) and recomputes the manifest to
  *      verify Tier 1 — mismatch fails the run, no upload (AC-165).
  *   4. Encrypts the dump + the manifest JSON via an injected `encrypt`
  *      function (production wires `age -r $BACKUP_AGE_RECIPIENT`; tests inject
@@ -32,13 +34,17 @@
  * subprocesses directly.
  */
 
-import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { Database, TransactionalDatabase } from '../db/connection.js';
-import { boundRuntime, writeStdin } from './subprocessBound.js';
+import { runSubprocess } from './subprocessBound.js';
+import { withWorkDir } from './backupWorkDir.js';
+import { assertFreeSpace } from './freeSpace.js';
 import {
   checksumTable,
   countTableRows,
   exportSnapshot,
+  readDatabaseSize,
   setLocalTimeouts,
   setLocalTimeZoneUtc,
   showDataChecksums,
@@ -49,7 +55,7 @@ import {
   type BackupStatus,
   type BackupStatusPatch,
 } from '../repositories/backupStatus.js';
-import { formatErrorChain, sanitizeErrorMessage } from '../format-error-chain.js';
+import { formatErrorChain } from '../format-error-chain.js';
 
 // ---------------------------------------------------------------
 // Public contract types
@@ -85,7 +91,8 @@ export interface BackupStatusMirror {
  * always a `BackupStatusMirror`.
  */
 export interface BackupUploader {
-  upload(key: string, data: Uint8Array, contentType: string): Promise<void>;
+  /** Stores the content of `file` under `key`. */
+  upload(key: string, file: string, contentType: string): Promise<void>;
   putStatusMirror(status: unknown): Promise<void>;
 }
 
@@ -93,14 +100,14 @@ export interface BackupUploader {
 export type StatusMirrorWriter = Pick<BackupUploader, 'putStatusMirror'>;
 
 /**
- * Encryption surface. Async function that maps plaintext bytes to
- * ciphertext bytes. Production: spawn `age -r $BACKUP_AGE_RECIPIENT`. Tests:
+ * Encryption surface. Reads `plainFile`, writes `cipherFile`.
+ * Production: spawn `age -r $BACKUP_AGE_RECIPIENT`. Tests:
  * `fakeEncrypt` from `src/test/backupTestHarness.ts`.
  */
-export type Encryptor = (plaintext: Uint8Array) => Promise<Uint8Array>;
+export type Encryptor = (plainFile: string, cipherFile: string) => Promise<void>;
 
 /**
- * Dump source. Production spawns `pg_dump -Fc` on the DATABASE_URL
+ * Dump source: writes the dump to `file`. Production spawns `pg_dump -Fc` on the DATABASE_URL
  * (`pgDumpSource`); tests pass a stand-in.
  *
  * `snapshotId` comes from `pg_export_snapshot()` on the still-open
@@ -113,14 +120,14 @@ export type Encryptor = (plaintext: Uint8Array) => Promise<Uint8Array>;
  * same pool is a starvation risk. The production one is a subprocess
  * with its own connection.
  */
-export type DumpSource = (snapshotId: string) => Promise<Uint8Array>;
+export type DumpSource = (snapshotId: string, file: string) => Promise<void>;
 
 /**
  * Ephemeral-DB verify surface. Production: restore the dump into a
  * freshly-`initdb`'d Postgres and recompute the manifest there
  * (`ephemeralPgVerify`); tests pass a stand-in.
  */
-export type VerifyManifestFn = (dump: Uint8Array) => Promise<Manifest>;
+export type VerifyManifestFn = (dumpFile: string) => Promise<Manifest>;
 
 export interface RunBackupOptions {
   db: Database;
@@ -226,9 +233,9 @@ export const LOCK_WAIT_TIMEOUT_MS = 30_000;
 
 /**
  * Backstop for a manifest statement that is neither waiting on a lock
- * nor finishing. Deliberately far above any real scan — the manifest
- * measures in milliseconds on this dataset — so that growth never turns
- * it into a de-facto performance budget that starts failing sound
+ * nor finishing. Deliberately far above any real scan — with 200,000
+ * photos the largest took 172 s (#1495) — so that growth never
+ * turns it into a de-facto performance budget that starts failing sound
  * backups.
  */
 const MANIFEST_STATEMENT_TIMEOUT_MS = 5 * 60_000;
@@ -244,22 +251,55 @@ export const DB_CONNECT_TIMEOUT_MS = 10_000;
 export const DB_QUERY_TIMEOUT_MS = MANIFEST_STATEMENT_TIMEOUT_MS + 60_000;
 
 /**
+ * Disk space a run or a drill needs, as a multiple of the database's size.
+ * Measured at the peak: dump and restored copy 1.6; a drill also holds the
+ * downloaded ciphertext, 2.2.
+ */
+const WORK_SPACE_FACTOR = 2.5;
+
+/** AC-913: throws unless `dir` has room for the files of one run or drill. */
+export async function assertWorkSpace(db: Database, dir: string): Promise<void> {
+  const databaseBytes = await readDatabaseSize(db);
+  await assertFreeSpace(dir, databaseBytes * WORK_SPACE_FACTOR);
+}
+
+/**
  * Execute a full Tier 1 backup run. See module header.
  */
 export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult> {
   const now = opts.now ?? new Date();
-  const fail = async (error: string, failedTable?: string): Promise<BackupRunResult> => {
-    await recordBackupStatus(opts.db, opts.uploader, 'backup', {
-      at: now.toISOString(),
-      ok: false,
-      error,
-    });
-    return failedTable ? { ok: false, error, failedTable } : { ok: false, error };
-  };
 
   // Safety net: if the migration hasn't pre-seeded the row on this DB,
   // ensure it exists before the upsert path runs. Idempotent.
   await ensureBackupStatusRow(opts.db);
+
+  // Recorded after the files are gone: a run that filled the disk could
+  // not write its status row before.
+  const result = await withWorkDir((dir) => produceBackup(opts, now, dir)).catch((err: unknown) =>
+    fail(`setup: ${formatErrorChain(err)}`),
+  );
+  await recordBackupStatus(opts.db, opts.uploader, 'backup', {
+    at: now.toISOString(),
+    ok: result.ok,
+    error: result.ok ? null : result.error,
+  });
+  return result;
+}
+
+function fail(error: string, failedTable?: string): BackupRunResult {
+  return failedTable ? { ok: false, error, failedTable } : { ok: false, error };
+}
+
+/** The run itself, with its files in `dir`. Records nothing. */
+async function produceBackup(
+  opts: RunBackupOptions,
+  now: Date,
+  dir: string,
+): Promise<BackupRunResult> {
+  const dumpFile = path.join(dir, 'dump');
+  const manifestFile = path.join(dir, 'manifest.json');
+  const dumpCipherFile = `${dumpFile}.age`;
+  const manifestCipherFile = `${manifestFile}.age`;
 
   // ---------------------------------------------------------------
   // Precondition: page checksums (AC-366) — see module header, step 0.
@@ -273,6 +313,12 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
     );
   }
 
+  try {
+    await assertWorkSpace(opts.db, dir);
+  } catch (err) {
+    return fail(`free-space: ${formatErrorChain(err)}`);
+  }
+
   // ---------------------------------------------------------------
   // Source manifest + dump — one REPEATABLE READ snapshot, exported to
   // the dump so both observe the same DB state (AC-344). The
@@ -280,9 +326,8 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
   // importable only until the transaction that exported it ends.
   // ---------------------------------------------------------------
   let sourceManifest: Manifest;
-  let dump: Uint8Array;
   try {
-    ({ manifest: sourceManifest, dump } = await opts.db.transaction(
+    sourceManifest = await opts.db.transaction(
       async (tx) => {
         // Pin the transaction's session TimeZone to UTC. The manifest
         // checksum is `md5(row(t.*)::text)`, which serializes
@@ -346,13 +391,14 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
         // dump finishes. `pg_dump` pins it for its own duration either
         // way; the fix only extends that pin backwards across the
         // manifest scan.
-        return { manifest, dump: await opts.dumpSource(snapshotId) };
+        await opts.dumpSource(snapshotId, dumpFile);
+        return manifest;
       },
       {
         isolationLevel: 'repeatable read',
         accessMode: 'read only',
       },
-    ));
+    );
   } catch (err) {
     return fail(`source-capture: ${formatErrorChain(err)}`);
   }
@@ -362,7 +408,7 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
   // ---------------------------------------------------------------
   let restoreManifest: Manifest;
   try {
-    restoreManifest = await opts.verifyManifest(dump);
+    restoreManifest = await opts.verifyManifest(dumpFile);
   } catch (err) {
     return fail(`verify: ${formatErrorChain(err)}`);
   }
@@ -376,11 +422,10 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
   // ---------------------------------------------------------------
   // Encrypt + upload. Encryption failure = no artifact upload (AC-167).
   // ---------------------------------------------------------------
-  let dumpCipher: Uint8Array;
-  let manifestCipher: Uint8Array;
   try {
-    dumpCipher = await opts.encrypt(dump);
-    manifestCipher = await opts.encrypt(new TextEncoder().encode(JSON.stringify(sourceManifest)));
+    await opts.encrypt(dumpFile, dumpCipherFile);
+    await fs.writeFile(manifestFile, JSON.stringify(sourceManifest));
+    await opts.encrypt(manifestFile, manifestCipherFile);
   } catch (err) {
     return fail(`encrypt: ${formatErrorChain(err)}`);
   }
@@ -392,17 +437,12 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult
   // The dump last: the newest dump is "the latest backup" to the drill and
   // `fetch latest`, so it must never be there without its manifest.
   try {
-    await opts.uploader.upload(manifestKey, manifestCipher, 'application/octet-stream');
-    await opts.uploader.upload(dumpKey, dumpCipher, 'application/octet-stream');
+    await opts.uploader.upload(manifestKey, manifestCipherFile, 'application/octet-stream');
+    await opts.uploader.upload(dumpKey, dumpCipherFile, 'application/octet-stream');
   } catch (err) {
     return fail(`upload: ${formatErrorChain(err)}`);
   }
 
-  await recordBackupStatus(opts.db, opts.uploader, 'backup', {
-    at: now.toISOString(),
-    ok: true,
-    error: null,
-  });
   return {
     ok: true,
     manifest: sourceManifest,
@@ -545,11 +585,9 @@ const PG_DUMP_LOCK_WAIT_TIMEOUT_MS = LOCK_WAIT_TIMEOUT_MS;
  *
  * `--lock-wait-timeout` already covers the contended case, so this fires
  * only when the dump hangs for a reason Postgres cannot see — a network
- * black hole to the `db` container, say. Five minutes against a dump
- * that measures in milliseconds on this dataset (attachment binaries
- * live in object storage, so the database itself stays small) is ample headroom
- * while keeping a wedged run's collateral to minutes rather than a
- * quarter of an hour.
+ * black hole to the `db` container, say. Five minutes is ample — a dump
+ * with 200,000 photos took about one (#1495) — while keeping a wedged
+ * run's collateral to minutes rather than a quarter of an hour.
  */
 const PG_DUMP_TIMEOUT_MS = 5 * 60_000;
 
@@ -581,7 +619,7 @@ export function pgDumpArgs(snapshotId: string): string[] {
  * error surface.
  */
 export function pgDumpSource(databaseUrl: string): DumpSource {
-  return async (snapshotId: string) => {
+  return (snapshotId, file) => {
     const pg = parsePgEnv(databaseUrl);
     // Start from a clean env that strips DATABASE_URL and legacy PG*
     // values (which might hold a previous password). Only forward
@@ -589,8 +627,8 @@ export function pgDumpSource(databaseUrl: string): DumpSource {
     const childEnv: NodeJS.ProcessEnv = { ...process.env };
     delete childEnv.DATABASE_URL;
     Object.assign(childEnv, pg);
-    return spawnCollect('pg_dump', pgDumpArgs(snapshotId), {
-      env: childEnv,
+    const args = [...pgDumpArgs(snapshotId), `--file=${file}`];
+    return runSubprocess({ cmd: 'pg_dump', args, env: childEnv }, 'pg_dump', {
       timeoutMs: PG_DUMP_TIMEOUT_MS,
       sanitizeSubstrings: [pg.PGPASSWORD].filter(
         (s): s is string => typeof s === 'string' && s.length > 0,
@@ -636,7 +674,7 @@ export function parsePgEnv(databaseUrl: string): {
 }
 
 /**
- * Production encryption: `age -r <recipient>` over stdin. The recipient
+ * Production encryption: `age -r <recipient>`. The recipient
  * is a public key — safe to embed in container env. Identity material
  * (private) is NEVER read here; decryption lives in `backup-drill.ts`.
  */
@@ -647,84 +685,6 @@ export function ageEncrypt(recipient: string): Encryptor {
     // the baseline, not open questions".
     throw new Error('BACKUP_AGE_RECIPIENT is empty — refusing to produce plaintext artifacts');
   }
-  return async (plaintext: Uint8Array) => {
-    return spawnCollect('age', ['-r', recipient], { stdin: plaintext });
-  };
-}
-
-interface SpawnOptions {
-  env?: NodeJS.ProcessEnv;
-  stdin?: Uint8Array;
-  /**
-   * Wall-clock bound for this child (AC-345). Omitted = the shared
-   * `SUBPROCESS_TIMEOUT_MS`; set it only where the cost of overrunning
-   * differs from "the tick is late", as it does for `pg_dump`.
-   */
-  timeoutMs?: number;
-  /**
-   * Literal substrings to strip from captured stderr before it lands in
-   * the rejection Error. Used by the pg_dump path to defensively scrub
-   * PGPASSWORD in case a future libpq build decides to echo it.
-   */
-  sanitizeSubstrings?: ReadonlyArray<string>;
-}
-
-/**
- * Run a subprocess, pipe plaintext into stdin (if provided), collect
- * stdout, and resolve to the stdout bytes. Non-zero exit or spawn error
- * rejects with an Error carrying the exit code and a stderr cue —
- * callers turn this into a typed `BackupRunResult.error`.
- */
-function spawnCollect(
-  cmd: string,
-  args: ReadonlyArray<string>,
-  options: SpawnOptions = {},
-): Promise<Uint8Array> {
-  return new Promise<Uint8Array>((resolve, reject) => {
-    const child = spawn(cmd, [...args], {
-      env: options.env ?? process.env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    const bound = boundRuntime(child, options.timeoutMs);
-
-    const stdout: Uint8Array[] = [];
-    const stderr: Uint8Array[] = [];
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout.push(new Uint8Array(chunk));
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr.push(new Uint8Array(chunk));
-    });
-    child.on('error', (err) => {
-      bound.release();
-      reject(err);
-    });
-    child.on('close', (code) => {
-      bound.release();
-      // AC-345: distinguish "we killed it" from an ordinary non-zero
-      // exit, so the error field names the real failure.
-      if (bound.expired()) {
-        reject(bound.error(cmd));
-        return;
-      }
-      if (code !== 0) {
-        const rawErrText = Buffer.concat(stderr).toString('utf-8').trim();
-        const errText = sanitizeErrorMessage(rawErrText, options.sanitizeSubstrings ?? []);
-        // `cmd` is safe to include; stdin is NEVER echoed — critical for
-        // the encrypt path where the plaintext is the dump.
-        reject(new Error(`${cmd} exited with code ${code}: ${errText}`));
-        return;
-      }
-      const total = stdout.reduce((acc, c) => acc + c.byteLength, 0);
-      const out = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of stdout) {
-        out.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      resolve(out);
-    });
-
-    writeStdin(child, options.stdin);
-  });
+  return (plainFile, cipherFile) =>
+    runSubprocess({ cmd: 'age', args: ['-r', recipient, '-o', cipherFile, plainFile] }, 'age');
 }

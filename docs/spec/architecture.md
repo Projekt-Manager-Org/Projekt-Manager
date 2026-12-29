@@ -40,7 +40,7 @@ The `[C]` values. A deployment changes one through the env var or the place its 
 - Password policy — [data-model.md §5.3](data-model.md#53-user-entity).
 - Nightly session end — [data-model.md §5.4](data-model.md#54-session).
 - Role set and per-role permission matrix — [index.md §4.2](index.md#42-roles), [api.md §14.3](api.md#143-authorization-rules).
-- Backup and drill schedule — the times backups and drills start ([AC-616](verification.md#1522-backup-and-recovery)).
+- Backup schedule — the times backups start, each followed by its drill ([AC-616](verification.md#1522-backup-and-recovery)).
 - Backup freshness thresholds — full days of age of the last backup and of the last drill beyond which the backup badge turns amber and red ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)). Defaults: backup amber 2 / red 4, drill amber 14 / red 30.
 - Backup public recipient — the operator's post-quantum `age` public recipient every backup is encrypted to ([AC-167](verification.md#1522-backup-and-recovery), [AC-797](verification.md#1526-attachments), [ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)). No default; required in production ([AC-774](verification.md#1522-backup-and-recovery)). Env var: `BACKUP_AGE_RECIPIENT`.
 - Audit retention window — default 90 days ([AC-632](verification.md#1523-audit-log)). Env var: `AUDIT_RETENTION_WINDOW_DAYS`.

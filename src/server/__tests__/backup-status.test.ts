@@ -6,12 +6,14 @@
  *     on sound backups.
  *   - AC-345, AC-370, AC-617, AC-618, AC-619, AC-620, AC-622 [crit]: the
  *     record each ending of a run and of a drill leaves.
+ *   - AC-913 [crit]: a run or drill without the disk space it needs.
+ *   - AC-914 [crit]: no ending leaves a file.
  *
  * What a run uploads (AC-165/166/167) lives in `backup.test.ts`, the
  * skipped drill (AC-168) in `backup-drill.test.ts`.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { sql } from 'drizzle-orm';
 import fs from 'node:fs/promises';
@@ -147,8 +149,9 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
   //     until the next one succeeds.
   //   - AC-620: no credential in either.
   //   - AC-167, AC-344, AC-366: a failed run uploads nothing.
+  //   - AC-914: none of its files is left.
   // --------------------------------------------------------------
-  describe('AC-345, AC-366, AC-370, AC-617, AC-618, AC-619, AC-620, AC-622: what a run and a drill record', () => {
+  describe('AC-345, AC-366, AC-370, AC-617, AC-618, AC-619, AC-620, AC-622, AC-914: what a run and a drill record', () => {
     const NOW = new Date('2026-05-01T09:00:00.000Z');
     const PASSWORD = 'hunter2';
     /** Shaped like a driver error: the statement outside, the reason in its cause. */
@@ -160,8 +163,30 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
     const REASON = 'Failed query\n  caused by: refused by postgresql://<redacted>@db/pm';
 
     const SIDECAR: Manifest = { users: { rowCount: 1, checksum: 'a' } };
-    const DUMP = new Uint8Array([1, 2, 3]);
-    const bytes = (text: string) => new TextEncoder().encode(text);
+    /** A downloaded pair; the stand-in for `age` leaves it as it is. */
+    const downloadOf =
+      (manifest: string): DrillOptions['download'] =>
+      async (dir) => {
+        const files = {
+          dump: path.join(dir, 'dump.age'),
+          manifest: path.join(dir, 'manifest.age'),
+        };
+        await fs.writeFile(files.dump, 'dump');
+        await fs.writeFile(files.manifest, manifest);
+        return files;
+      };
+
+    /** Where runs put their files; nothing else does. */
+    let workRoot: string;
+    beforeEach(async () => {
+      workRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-work-root-'));
+      vi.stubEnv('TMPDIR', workRoot);
+    });
+    afterEach(async () => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+      await fs.rm(workRoot, { recursive: true, force: true });
+    });
 
     let identityPath: string;
     beforeAll(async () => {
@@ -192,8 +217,8 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
             db,
             uploader,
             identityPath,
-            download: async () => ({ dump: DUMP, manifest: bytes(JSON.stringify(SIDECAR)) }),
-            decrypt: async (ciphertext) => ciphertext,
+            download: downloadOf(JSON.stringify(SIDECAR)),
+            decrypt: (cipherFile, _identity, plainFile) => fs.copyFile(cipherFile, plainFile),
             verifyManifest: async () => SIDECAR,
             now: NOW,
             ...overrides,
@@ -270,8 +295,8 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
         cycle: 'drill',
         ending: 'a manifest that does not decrypt',
         run: drill({
-          decrypt: async (ciphertext, identity) => {
-            if (ciphertext === DUMP) return ciphertext;
+          decrypt: async (cipherFile, identity, plainFile) => {
+            if (cipherFile.endsWith('dump.age')) return fs.copyFile(cipherFile, plainFile);
             throw new Error(`no identity matched any of the recipients in ${identity}`);
           },
         }),
@@ -282,7 +307,7 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
       {
         cycle: 'drill',
         ending: 'an unreadable manifest',
-        run: drill({ download: async () => ({ dump: DUMP, manifest: bytes('not a manifest') }) }),
+        run: drill({ download: downloadOf('not a manifest') }),
         step: 'drill-manifest',
         reason: 'unreadable',
       },
@@ -333,6 +358,7 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
       expect(await run(uploader)).toBe(ok);
 
       expect(uploads).toHaveLength(ok && cycle === 'backup' ? 2 : 0);
+      expect(await fs.readdir(workRoot)).toEqual([]);
       const row = await readStatusRowAsMirror(db);
       expect(row).toEqual(expected);
       expect(Date.parse(row.updatedAt)).toBeGreaterThan(Date.parse(before.updatedAt));
@@ -345,8 +371,12 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
         },
       ]);
 
-      // The mirror write fails: the run's record is the same.
-      const putStatusMirror = vi.fn(fail);
+      // The mirror write fails: the run's record is the same. By then the
+      // run's files are gone: on a disk they filled, the record would fail too.
+      const putStatusMirror = vi.fn(async () => {
+        expect.soft(await fs.readdir(workRoot)).toEqual([]);
+        return fail();
+      });
       expect(await run(makeStubUploader({ upload, putStatusMirror }).uploader)).toBe(ok);
 
       expect(await readStatusRowAsMirror(db)).toEqual(expected);
@@ -357,6 +387,35 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
       // It works again.
       await run(makeStubUploader({ upload }).uploader);
       expect(await readMirrorError(db)).toBeNull();
+    });
+
+    it.each([
+      { cycle: 'backup', run: backup(() => ({ dumpSource: fail })), step: 'free-space' },
+      { cycle: 'drill', run: drill({ download: fail }), step: 'drill-free-space' },
+    ])('AC-913: a $cycle without the disk space it needs writes nothing', async (c) => {
+      // Room for one copy of the database; a run holds a dump and a restored copy.
+      const size = await db.execute(sql`SELECT pg_database_size(current_database()) AS bytes`);
+      const bytes = Number((size.rows[0] as { bytes: string }).bytes);
+      const real = await fs.statfs(workRoot);
+      vi.spyOn(fs, 'statfs').mockResolvedValue({ ...real, bsize: 1, bavail: bytes, bfree: 1e15 });
+
+      expect(await c.run(makeStubUploader().uploader)).toBe(false);
+
+      const row = await readStatusRowAsMirror(db);
+      expect(c.cycle === 'backup' ? row.lastBackupError : row.lastDrillError).toMatch(
+        new RegExp(`^${c.step}: .*needs \\d+ MB.*${Math.floor(bytes / 1e6)} MB`),
+      );
+    });
+
+    it('keeps its files readable to its own user only (#1495)', async () => {
+      const modes: number[] = [];
+      await backup(() => ({
+        dumpSource: async (_snapshotId, file) => {
+          await fs.writeFile(file, 'dump');
+          modes.push((await fs.stat(path.dirname(file))).mode & 0o777);
+        },
+      }))(makeStubUploader().uploader);
+      expect(modes).toEqual([0o700]);
     });
   });
 });

@@ -68,7 +68,7 @@ const KNOWN_EXCEPTIONS: ReadonlyArray<KnownException> = [
   {
     file: 'src/server/services/backup.ts',
     reason:
-      "Spawn-env propagation to pg_dump / spawnCollect: the child needs the parent's PATH, HOME, etc. — these are not configuration reads, they are process-environment forwarding to subprocesses. The typed Env shape does not (and should not) carry POSIX runtime variables.",
+      "Spawn-env propagation to pg_dump: the child needs the parent's PATH, HOME, etc. — these are not configuration reads, they are process-environment forwarding to subprocesses. The typed Env shape does not (and should not) carry POSIX runtime variables.",
   },
   {
     file: 'src/config/routes.ts',

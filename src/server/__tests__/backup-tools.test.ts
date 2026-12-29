@@ -5,11 +5,9 @@
  * `scripts/backup/verify-roundtrip.sh`.
  *
  *   - AC-345 [crit]: a program that hangs is stopped and the reason says so.
- *   - AC-346 [crit]: one that exits before taking all its input fails the
- *     step with its own reason. An error left on its closed stdin would
- *     end the service instead; vitest reports that as an unhandled error.
- *   - AC-167 [crit]: one that is missing or fails yields nothing to upload.
- *   - AC-166, AC-619 [crit]: what `age` puts out is taken whole.
+ *   - AC-167, AC-346 [crit]: one that is missing or exits early fails the
+ *     step with its own reason.
+ *   - AC-914 [crit]: a failed check of a dump leaves no throwaway database.
  *   - AC-620 [crit]: the database password it prints does not come back.
  *   - AC-168, AC-616 [crit]: the service's two handlers.
  *
@@ -18,8 +16,16 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +43,6 @@ const migrationsFolder = path.resolve(
 );
 
 const PASSWORD = 'hunter2';
-/** Past the pipe's buffer, so a program that stops reading leaves input waiting. */
-const INPUT = new Uint8Array(2 * 1024 * 1024);
 /** Above every program's limit, well inside the three hours to the next run. */
 const LIMIT_MS = 60 * 60_000;
 
@@ -55,12 +59,16 @@ require('node:net')
 `;
 
 let binDir: string;
+/** Where the throwaway Postgres puts its files; nothing else does. */
+let workRoot: string;
 
 beforeEach(() => {
   binDir = mkdtempSync(path.join(os.tmpdir(), 'pm-tools-'));
   // Nothing else on PATH: a program without a stand-in is a missing one.
   vi.stubEnv('PATH', binDir);
-  vi.stubEnv('TMPDIR', binDir);
+  workRoot = path.join(binDir, 'work');
+  mkdirSync(workRoot);
+  vi.stubEnv('TMPDIR', workRoot);
 });
 
 afterEach(() => {
@@ -104,19 +112,19 @@ interface Step {
   /** The programs before it work. */
   before?: () => void;
 }
-const dump = () => pgDumpSource(`postgresql://pm:${PASSWORD}@db/pm`)('00000003-0000001B-1');
-const verify = () => ephemeralPgVerify()(INPUT);
+const IN = '/nonexistent/in';
+const OUT = '/nonexistent/out';
+const dump = () => pgDumpSource(`postgresql://pm:${PASSWORD}@db/pm`)('00000003-0000001B-1', OUT);
+const verify = () => ephemeralPgVerify()(IN);
 
-const WITHOUT_INPUT: Step[] = [
+const STEPS: Step[] = [
   { name: 'pg_dump', program: 'pg_dump', call: dump },
   { name: 'initdb', program: 'initdb', call: verify },
-];
-const WITH_INPUT: Step[] = [
-  { name: 'age', program: 'age', call: () => ageEncrypt('age1pq1recipient')(INPUT) },
+  { name: 'age', program: 'age', call: () => ageEncrypt('age1pq1recipient')(IN, OUT) },
   {
     name: 'age -d',
     program: 'age',
-    call: () => ageDecrypt(INPUT, '/run/backup-key/identity'),
+    call: () => ageDecrypt(IN, '/run/backup-key/identity', OUT),
   },
   {
     name: 'pg_restore',
@@ -128,19 +136,6 @@ const WITH_INPUT: Step[] = [
     },
   },
 ];
-const STEPS = [...WITHOUT_INPUT, ...WITH_INPUT];
-
-it.each([
-  { name: 'age', call: ageEncrypt('age1pq1recipient') },
-  {
-    name: 'age -d',
-    call: (input: Uint8Array) => ageDecrypt(input, '/run/backup-key/identity'),
-  },
-])('AC-166, AC-619: output of $name in many pieces arrives whole', async ({ call }) => {
-  standIn('age', 'exec cat');
-  const input = randomBytes(INPUT.length);
-  expect(Buffer.from(await call(input)).equals(input)).toBe(true);
-});
 
 it.each(STEPS)('AC-167: $name missing fails its step', async ({ program, call, before }) => {
   before?.();
@@ -148,12 +143,13 @@ it.each(STEPS)('AC-167: $name missing fails its step', async ({ program, call, b
 });
 
 it.each(STEPS)(
-  'AC-167: $name exiting with an error fails its step, whatever it put out',
+  'AC-167, AC-346, AC-914: $name exiting with an error fails its step and leaves no files',
   async ({ name, program, call, before }) => {
     before?.();
     standIn(program, 'echo partial; echo "no space left" >&2; exit 3');
 
     await expect(call()).rejects.toThrow(new RegExp(`^${name} exited .*3: no space left$`));
+    expect(readdirSync(workRoot)).toEqual([]);
   },
 );
 
@@ -167,16 +163,6 @@ it.each(STEPS)(
   },
 );
 
-it.each(WITH_INPUT)(
-  'AC-346: $name exiting before it took its input fails its step with the reason',
-  async ({ name, program, call, before }) => {
-    before?.();
-    standIn(program, 'exec 0<&-; echo "bad header" >&2; exit 1');
-
-    await expect(call()).rejects.toThrow(new RegExp(`^${name} exited .*1: bad header$`));
-  },
-);
-
 it('AC-345: a throwaway Postgres that does not start fails its step with the reason', async () => {
   standIn('initdb', 'exit 0');
   await expect(verify()).rejects.toThrow('spawn postgres ENOENT');
@@ -185,11 +171,15 @@ it('AC-345: a throwaway Postgres that does not start fails its step with the rea
   await expect(verify()).rejects.toThrow(/exited early .*: no space left$/);
 });
 
-it('AC-345: a throwaway Postgres that never gets ready is given up on', async () => {
+it('AC-345, AC-914: a throwaway Postgres that never gets ready is given up on, stopped and removed', async () => {
   standIn('initdb', 'exit 0');
-  standIn('postgres', 'exec sleep 25');
+  standIn('postgres', 'echo $$ > "$0.pid"\nexec sleep 25');
 
   expect(String(await pastLimits('postgres', verify))).toContain('did not become ready');
+
+  const pid = Number(readFileSync(path.join(binDir, 'postgres.pid'), 'utf-8'));
+  await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'));
+  expect(readdirSync(workRoot)).toEqual([]);
 });
 
 it('AC-620: the database password pg_dump prints is not in the reason', async () => {
