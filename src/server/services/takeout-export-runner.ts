@@ -27,7 +27,9 @@ import type { AuthUser } from '../middleware/auth.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
 import type { ServiceLogger } from './Logger.js';
 import { STRINGS } from '../../config/strings.js';
+import { formatBytes } from '../../domain/formatBytes.js';
 import type { DataExchangeJobService } from './DataExchangeJobService.js';
+import { NotEnoughSpaceError } from './freeSpace.js';
 import { buildExportArchive } from './takeout-export-builder.js';
 import { stagedArtifactPath } from './takeout-staging.js';
 import { formatErrorChain } from '../format-error-chain.js';
@@ -110,7 +112,7 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
       'takeout-export-build-failed',
     );
     try {
-      await jobs.markFailed(jobId, STRINGS.dataExchange.failedInternal);
+      await jobs.markFailed(jobId, failureReason(err));
     } catch (innerErr) {
       // Last-resort: the row could not be moved to failed (e.g. it was
       // deleted). Log and give up — there is no caller to surface this to.
@@ -142,4 +144,13 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
       );
     }
   }
+}
+
+/** What the user reads. Of the causes, only missing disk space is one they can act on (AC-809, AC-915). */
+function failureReason(err: unknown): string {
+  if (!(err instanceof NotEnoughSpaceError)) return STRINGS.dataExchange.failedInternal;
+  return STRINGS.dataExchange.failedNoSpace(
+    formatBytes(err.neededBytes),
+    formatBytes(err.freeBytes),
+  );
 }

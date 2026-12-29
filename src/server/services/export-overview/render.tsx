@@ -4,14 +4,17 @@
  *
  * Rendered with React for its escaping (AC-912): everything from the data is a
  * child or an attribute value, and a link leads into the archive only.
+ *
+ * Rendered project by project: whole, the page of a deployment with many
+ * photos needs more memory than the app has (#1548).
  */
 
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { STATE_CONFIG_MAP } from '../../../config/stateConfig.js';
 import { STRINGS } from '../../../config/strings.js';
-import type { EnvelopeCustomer } from '../../../domain/dataExchange.js';
+import type { EnvelopeCustomer, EnvelopeProject } from '../../../domain/dataExchange.js';
 import {
   formatCalendarDateDE,
   formatCurrencyDE,
@@ -23,8 +26,36 @@ import { Field, formatAddress, InvoiceLink, Project, ProjectLink } from './proje
 
 const T = STRINGS.exportOverview;
 
-function Customer({ data, customer }: { data: OverviewData; customer: EnvelopeCustomer }) {
-  const projects = data.projectsOf.get(customer.id) ?? [];
+/** Where `renderAround` puts the parts. No text from the data can look like it: React escapes `<`. */
+const SLOT = '<template id="parts"></template>';
+const Slot = () => <template id="parts" />;
+
+/** `frame` with `parts` in the place of its `<Slot />`. */
+function* renderAround(frame: ReactElement, parts: Iterable<string>): Generator<string> {
+  const [before, after] = renderToStaticMarkup(frame).split(SLOT);
+  yield before!;
+  yield* parts;
+  yield after!;
+}
+
+function* customerParts(data: OverviewData): Generator<string> {
+  for (const customer of data.customers.values()) {
+    const projects = data.projectsOf.get(customer.id) ?? [];
+    yield* renderAround(
+      <Customer customer={customer} hasProjects={projects.length > 0} />,
+      projectParts(data, projects),
+    );
+  }
+}
+
+function* projectParts(data: OverviewData, projects: EnvelopeProject[]): Generator<string> {
+  for (const project of projects) {
+    yield renderToStaticMarkup(<Project data={data} project={project} />);
+  }
+}
+
+function Customer(props: { customer: EnvelopeCustomer; hasProjects: boolean }) {
+  const { customer, hasProjects } = props;
   return (
     <section className="customer" id={`k-${customer.id}`} data-find="">
       <h3>{customer.name}</h3>
@@ -35,10 +66,8 @@ function Customer({ data, customer }: { data: OverviewData; customer: EnvelopeCu
         <Field name={STRINGS.invoices.formRecipientUstId} value={customer.ustId} />
         <Field name={T.notes} value={customer.notes} />
       </dl>
-      {projects.map((project) => (
-        <Project key={project.id} data={data} project={project} />
-      ))}
-      {projects.length === 0 && <p className="meta">{T.noProjects}</p>}
+      <Slot />
+      {!hasProjects && <p className="meta">{T.noProjects}</p>}
     </section>
   );
 }
@@ -184,9 +213,7 @@ function Page({ data }: { data: OverviewData }) {
           <OpenInvoices data={data} />
           <div className="part">
             <h2 id="kunden">{T.customersCount(data.customers.size)}</h2>
-            {[...data.customers.values()].map((customer) => (
-              <Customer key={customer.id} data={data} customer={customer} />
-            ))}
+            <Slot />
           </div>
           <ProjectIndex data={data} />
           <footer className="meta">
@@ -201,6 +228,9 @@ function Page({ data }: { data: OverviewData }) {
   );
 }
 
-export function renderExportOverview(input: ExportOverviewInput): string {
-  return `<!DOCTYPE html>${renderToStaticMarkup(<Page data={indexed(input)} />)}`;
+/** The page, in the parts to write one after the other. */
+export function* exportOverviewParts(input: ExportOverviewInput): Generator<string> {
+  const data = indexed(input);
+  yield '<!DOCTYPE html>';
+  yield* renderAround(<Page data={data} />, customerParts(data));
 }

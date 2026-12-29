@@ -54,6 +54,7 @@ The trigger question: **"Does this change affect how the system authenticates, a
 | -------------------- | -------------------------------------------------------------------------- |
 | Unit + integration   | `npm run test`                                                             |
 | Tier 1 backup verify | `npm run test:backup-roundtrip`                                            |
+| Export memory        | `npm run test:export-memory`                                               |
 | E2E headless         | `npm run test:e2e`                                                         |
 | E2E interactive      | `npx playwright test --ui`, see [§ UI mode](docs/ops/local-dev.md#ui-mode) |
 | Trace review         | `npx playwright show-trace <zip>`                                          |

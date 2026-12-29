@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatBytes } from '@/ui/utils/formatBytes';
+import { formatBytes } from '@/domain/formatBytes';
 
 describe('formatBytes', () => {
   it('#1133: moves a value that rounds to 1024 of a unit into the next unit', () => {

@@ -2,11 +2,13 @@
  * Full-account takeout EXPORT builder — ADR-0018 / ADR-0024: assembles the
  * staged archive of data-model.md §5.8 that a `ready` export job serves.
  *
- * Bounded memory (multi-GB takeouts): entries stream into the zip as they are
- * built, and at most ONE attachment is held at a time, so peak memory follows
- * the per-file cap ([C], architecture.md §12.2), not the archive size. The
- * overview, `data.json` and the manifest are buffered whole: business rows,
- * bounded by row count.
+ * Memory: the app shares its limit with the web server, and a failure here
+ * takes the app down (#1548). The zip is written as its entries are built: two
+ * or three attachments in memory at a time, wrapped keys in batches, and the
+ * overview, `data.json` and the manifest in parts. Held for the whole build are
+ * the envelope and, per attachment, its path, its manifest entry and its entry
+ * in the zip's directory: under 2 KB together.
+ * `scripts/export/verify-memory.sh` checks it in the container.
  *
  * Per attachment: unwrap the row's `wrappedDek` with the operator-loaded
  * binary `age` identity, fetch the ciphertext by `originalKey`, decrypt, and
@@ -31,11 +33,12 @@
  */
 
 import crypto from 'node:crypto';
-import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { chmod, mkdir } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { ZipArchive } from 'archiver';
+import type { ReadableStream } from 'node:stream/web';
+import { makeZip } from 'client-zip';
 
 import type { Database } from '../db/connection.js';
 import { listKeysByIds } from '../repositories/attachment.js';
@@ -45,6 +48,8 @@ import { ExportService } from './ExportService.js';
 import { KeyEnvelopeService } from './KeyEnvelopeService.js';
 import { decryptInvoicePayload } from './invoice/payloadCrypto.js';
 import { ciphertextOf } from '../../domain/objectBody.js';
+import { assertFreeSpace } from './freeSpace.js';
+import { jsonParts } from './jsonParts.js';
 import { stagedArtifactPath } from './takeout-staging.js';
 import {
   createArchivePaths,
@@ -56,8 +61,8 @@ import {
   type ManifestFileEntry,
   type MissingAttachment,
 } from './takeout-archive-layout.js';
-import { renderExportOverview } from './export-overview/render.js';
-import type { Envelope, MissingFile } from '../../domain/dataExchange.js';
+import { exportOverviewParts } from './export-overview/render.js';
+import type { Envelope, EnvelopeAttachment, MissingFile } from '../../domain/dataExchange.js';
 import { buildInvoiceDownloadFilename } from '../../domain/invoice.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { formatErrorChain } from '../format-error-chain.js';
@@ -119,13 +124,27 @@ interface AttachmentKeys {
   wrappedDekVersion: number;
 }
 
+/** Attachments whose wrapped keys are fetched, and held, at a time. */
+const KEY_BATCH_SIZE = 500;
+
+/** Rows per attachment in the overview, `data.json`, the manifest and the zip's own directory, rounded up. */
+const LISTING_BYTES_PER_FILE = 2000;
+
+/** Text is written to the zip in chunks of about this size. */
+const TEXT_CHUNK_CHARS = 64 * 1024;
+
+interface ZipEntry {
+  name: string;
+  input: Uint8Array | AsyncIterable<Uint8Array>;
+}
+
 /** Throttle window for progress emissions — one frame per second at most. */
 const PROGRESS_THROTTLE_MS = 1000;
 
 /**
  * Build the staged export archive and return its location + counters.
- * Throws when the archive itself cannot be built (envelope read, disk write,
- * archive finalize). The caller maps that to `failed` and unlinks the partial
+ * Throws when the archive itself cannot be built (envelope read, too little
+ * disk space, disk write). The caller maps that to `failed` and unlinks the partial
  * staged file.
  */
 export async function buildExportArchive(
@@ -140,10 +159,6 @@ export async function buildExportArchive(
   const attachments = [...envelope.attachments].sort((a, b) =>
     `${a.createdAt} ${a.id}` < `${b.createdAt} ${b.id}` ? -1 : 1,
   );
-  const keysById = await loadAttachmentKeys(
-    deps.db,
-    attachments.map((a) => a.id),
-  );
   const projectById = new Map(envelope.projects.map((p) => [p.id, p]));
   const projectOf = (projectId: string) => {
     const project = projectById.get(projectId);
@@ -157,46 +172,14 @@ export async function buildExportArchive(
   // envelope, known up front from its metadata.
   const bytesTotal = attachments.reduce((sum, a) => sum + a.sizeBytes, 0);
 
-  // 3. Open the staged zip and stream entries into it AS THEY ARE BUILT.
-  //    Dir 0700 / file 0600 keep the staged plaintext off other UIDs on
+  // 3. Dir 0700 / file 0600 keep the staged plaintext off other UIDs on
   //    the box (ADR-0024 trust radius); mirrors KeyEnvelopeService / vapid.
   await mkdir(deps.stagingDir, { recursive: true, mode: 0o700 });
   // `mode` only applies on creation — enforce 0700 even if the dir
   // pre-existed (a prior version, or a crash, may have left it 0755).
   await chmod(deps.stagingDir, 0o700);
-  const archiveRef = stagedArtifactPath(deps.stagingDir, deps.jobId);
-  const out = createWriteStream(archiveRef, { mode: 0o600 });
-  const archive = new ZipArchive({ zlib: { level: 9 } });
-  archive.on('warning', (err: Error) => {
-    deps.logger.error(
-      { event: 'takeout-export-archive-warning', error_hint: formatErrorChain(err) },
-      'takeout-export-archive-warning',
-    );
-  });
-  // `pipeline` wires archive → file; it resolves on the file's close and
-  // rejects on either side's error. It — NOT `archive.finalize()` — is THE
-  // completion signal: archiver's `finalize()` promise never settles on a
-  // write-side fault (ENOSPC/EIO), so awaiting it would hang the build past
-  // the catch. The handled `.catch` keeps a between-appends rejection from
-  // surfacing as an unhandled rejection (which would crash the process);
-  // the append loop still observes the rejection via the race below.
-  const piped = pipeline(archive, out);
-  piped.catch(() => {});
-
-  /**
-   * Append one entry and wait until the archiver has PROCESSED it (its
-   * `entry` event) before returning. `archive.append` only enqueues and
-   * never applies backpressure, so without this wait the queue grows with
-   * the file count (∝ archive size, worst for incompressible PDFs/JPEGs) —
-   * defeating the bounded-memory goal. Waiting per entry keeps at most ONE
-   * attachment in flight. The wait is raced against `piped` so a write
-   * fault rejects here (→ catch) instead of hanging on a never-fired event.
-   */
-  const appendEntry = async (bytes: Buffer, name: string): Promise<void> => {
-    const processed = once(archive, 'entry');
-    archive.append(bytes, { name });
-    await Promise.race([processed, piped]);
-  };
+  // Files are stored, not compressed, so the size is known up front.
+  await assertFreeSpace(deps.stagingDir, bytesTotal + filesTotal * LISTING_BYTES_PER_FILE);
 
   // A fresh per-build KeyEnvelopeService against the operator-loaded
   // identity path (borrowed file — no close()).
@@ -208,15 +191,6 @@ export async function buildExportArchive(
   const nextPath = createArchivePaths();
   const pathById = new Map<string, string>();
   const manifestFiles: ManifestFileEntry[] = [];
-  const addFile = async (bytes: Buffer, zipPath: string, attachmentId?: string): Promise<void> => {
-    await appendEntry(bytes, zipPath);
-    manifestFiles.push({
-      zipPath,
-      sizeBytes: bytes.length,
-      sha256: sha256Hex(bytes),
-      ...(attachmentId ? { attachmentId } : {}),
-    });
-  };
   let filesDone = 0;
   let bytesDone = 0;
   let lastProgressAt = 0;
@@ -228,20 +202,39 @@ export async function buildExportArchive(
     await deps.onProgress({ filesTotal, bytesTotal, filesDone, bytesDone, currentItem });
   };
 
-  try {
-    for (const att of attachments) {
+  const listFile = (zipPath: string, sizeBytes: number, sha256: string, attachmentId?: string) => {
+    manifestFiles.push({ zipPath, sizeBytes, sha256, ...(attachmentId ? { attachmentId } : {}) });
+  };
+
+  /** A text file's content; lists the file once it is written. */
+  async function* listedText(zipPath: string, parts: Iterable<string>): AsyncGenerator<Buffer> {
+    const hash = crypto.createHash('sha256');
+    let sizeBytes = 0;
+    for (const chunk of textChunks(parts)) {
+      hash.update(chunk);
+      sizeBytes += chunk.length;
+      yield chunk;
+    }
+    listFile(zipPath, sizeBytes, hash.digest('hex'));
+  }
+
+  /**
+   * The zip's entries, in order. The zip asks for the next one when it has read
+   * the last, so each step may rely on what the ones before it have listed.
+   */
+  async function* zipEntries(): AsyncGenerator<ZipEntry> {
+    for await (const [att, keys] of withKeys(deps.db, attachments)) {
       const project = projectOf(att.projectId);
-      // One attachment in memory at a time. The await on the storage fetch
-      // paces the loop: the local disk write of the previous entry drains
-      // while the next is fetched, so the archiver queue stays shallow.
-      const plaintext = await readAttachment(att.id, keysById.get(att.id), deps, envelopeService);
+      const plaintext = await readAttachment(att.id, keys, deps, envelopeService);
       if (!plaintext) {
         missing.push({ attachmentId: att.id, projectId: project.id, fileName: att.fileName });
         await emitProgress(att.fileName, false);
         continue;
       }
       const zipPath = nextPath(project, att);
-      await addFile(plaintext, zipPath, att.id);
+      yield { name: zipPath, input: plaintext };
+      const sha256 = crypto.createHash('sha256').update(plaintext).digest('hex');
+      listFile(zipPath, plaintext.length, sha256, att.id);
       pathById.set(att.id, zipPath);
 
       filesDone += 1;
@@ -254,9 +247,9 @@ export async function buildExportArchive(
       ...envelope,
       attachments: envelope.attachments.filter((a) => pathById.has(a.id)),
     };
-    const overview = renderExportOverview({ envelope: archived, pathById, missing });
-    await addFile(Buffer.from(overview, 'utf-8'), OVERVIEW_PATH);
-    await addFile(toJson(archived), DATA_PATH);
+    const overview = exportOverviewParts({ envelope: archived, pathById, missing });
+    yield { name: OVERVIEW_PATH, input: listedText(OVERVIEW_PATH, overview) };
+    yield { name: DATA_PATH, input: listedText(DATA_PATH, jsonParts(archived)) };
 
     // Last, and not in its own list.
     const manifest: Manifest = {
@@ -268,20 +261,16 @@ export async function buildExportArchive(
       files: manifestFiles,
       missing,
     };
-    await appendEntry(toJson(manifest), MANIFEST_PATH);
-
-    // Fire finalize (NOT awaited — archiver's finalize() promise never
-    // settles on a write-side fault; see the `piped` note above) and await
-    // the pipeline, which is the real completion signal.
-    archive.finalize();
-    await piped;
-  } catch (err) {
-    // Tear down the open streams so a wholesale fault cannot leak an fd or
-    // wedge the file handle; the runner unlinks the partial staged archive.
-    archive.destroy();
-    out.destroy();
-    throw err;
+    yield { name: MANIFEST_PATH, input: Readable.from(textChunks(jsonParts(manifest))) };
   }
+
+  const archiveRef = stagedArtifactPath(deps.stagingDir, deps.jobId);
+  // Rejects on a fault on either side, and closes the file; the runner unlinks
+  // the partial archive.
+  await pipeline(
+    Readable.fromWeb(makeZip(zipEntries()) as ReadableStream<Uint8Array>),
+    createWriteStream(archiveRef, { mode: 0o600 }),
+  );
 
   // Final progress frame so the readout settles on the terminal counts.
   await emitProgress(null, true);
@@ -309,26 +298,23 @@ function invoicePdfsNotHeld({ invoices, attachments }: Envelope): MissingAttachm
 }
 
 /**
- * The withheld crypto/storage columns for exactly the envelope's attachment
- * ids. No status filter: the envelope already settled which rows travel
- * (AC-909).
+ * Each attachment with the crypto/storage columns the envelope withholds;
+ * without them if its row is gone. No status filter: the envelope already
+ * settled which rows travel (AC-909).
  */
-async function loadAttachmentKeys(
+async function* withKeys(
   db: Database,
-  ids: string[],
-): Promise<Map<string, AttachmentKeys>> {
-  if (ids.length === 0) return new Map();
-  const rows = await listKeysByIds(db, ids);
-  return new Map(
-    rows.map((r) => [
-      r.id,
-      {
-        originalKey: r.originalKey,
-        wrappedDek: r.wrappedDek,
-        wrappedDekVersion: r.wrappedDekVersion,
-      },
-    ]),
-  );
+  attachments: EnvelopeAttachment[],
+): AsyncGenerator<[EnvelopeAttachment, AttachmentKeys | undefined]> {
+  for (let i = 0; i < attachments.length; i += KEY_BATCH_SIZE) {
+    const batch = attachments.slice(i, i + KEY_BATCH_SIZE);
+    const rows = await listKeysByIds(
+      db,
+      batch.map((a) => a.id),
+    );
+    const keysById = new Map(rows.map((r) => [r.id, r]));
+    for (const attachment of batch) yield [attachment, keysById.get(attachment.id)];
+  }
 }
 
 /**
@@ -366,11 +352,14 @@ async function readAttachment(
   }
 }
 
-/** Indented: a person may open it. */
-function toJson(value: unknown): Buffer {
-  return Buffer.from(JSON.stringify(value, null, 2), 'utf-8');
-}
-
-function sha256Hex(bytes: Buffer): string {
-  return crypto.createHash('sha256').update(bytes).digest('hex');
+/** `parts` as UTF-8, joined into chunks worth a write. */
+function* textChunks(parts: Iterable<string>): Generator<Buffer> {
+  let text = '';
+  for (const part of parts) {
+    text += part;
+    if (text.length < TEXT_CHUNK_CHARS) continue;
+    yield Buffer.from(text, 'utf-8');
+    text = '';
+  }
+  if (text) yield Buffer.from(text, 'utf-8');
 }

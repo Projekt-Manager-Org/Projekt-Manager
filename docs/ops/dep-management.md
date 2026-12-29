@@ -378,7 +378,7 @@ New flags are evaluated during the weekly wrangler pass; the verdict lands in th
 | `@fastify/cookie`             | 2026-10-27   | 2026-10-27          | maintenance       | Fastify family; releases resumed                                                                    |
 | `@fastify/rate-limit`         | 2026-11-20   | 2026-11-30          | maintenance       | Fastify family; releases resumed                                                                    |
 | `@testing-library/user-event` | 2026-12-02   | 2026-12-02          | mature, stable    | 92 open issues, triaged; API stable for years                                                       |
-| `client-zip`                  | 2026-09-14   | 2026-12-02          | done              | Single-purpose (client-side zip streaming); the author still commits                                |
+| `client-zip`                  | 2026-12-03   | 2026-12-03          | done              | Single-purpose (zip streaming, bulk download and export); the author still commits                  |
 | big.js                        | 2025-04-21   | 2025-04-22          | mature, stable    | Decimal arithmetic, feature-complete; 7 open issues; the author still commits to his sibling libs   |
 | `saxon-js`, `xslt3`           | 2024-10-17   | n/a (closed source) | vendor-maintained | Saxonica is active; v3 ships as `saxonjs-he` (beta since 2024-12). Tests only (EN 16931 Schematron) |
 

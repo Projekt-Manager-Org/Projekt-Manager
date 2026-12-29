@@ -24,6 +24,8 @@ name: E2E
 #   open: it is closed by hand once triaged (docs/testing/e2e-triage.md).
 #
 #   The constraint this meets: architecture.md §11 (E2E in CI).
+#
+# `export-memory` is here for its cost too: its export alone takes over 6 min.
 
 on:
   schedule:
@@ -177,3 +179,22 @@ jobs:
             test-results/
           retention-days: 7
           if-no-files-found: warn
+
+  # One export of 50,000 photos in the app image, in its production limits
+  # (#1548). Why no smaller test does: the script's header.
+  export-memory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Build the app image
+        run: docker build --tag projekt-manager:export-memory .
+
+      - name: Export 50,000 photos
+        env:
+          APP_IMAGE: projekt-manager:export-memory
+          TIMEOUT_SECONDS: 2700
+        run: bash scripts/export/verify-memory.sh
