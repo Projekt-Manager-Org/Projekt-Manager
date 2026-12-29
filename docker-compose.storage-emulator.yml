@@ -39,7 +39,7 @@ services:
     # Silo, a maintained MinIO fork (ADR-0022 § Amendments). Renovate keeps
     # the `linux/amd64` digest. scripts/lib/storage-emulator-images.sh hands
     # this pin and storage-init's to every other launcher.
-    image: docker.io/pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:9496bc4e1078e8e1e66d78dc61a4bea12a75b80593dac4bf46ec2080eaac9f0c
+    image: docker.io/pgsty/silo:RELEASE.2026-12-26T00-00-00Z@sha256:bd57c9c1a852d6216bf83937139a4fa70f8997d0c8e9aea2f72e8e6994704b91
     mem_limit: 512m
     # Every emulator launcher pins `--console-address` (#524). Unset, MinIO picks a
     # random free port and binds it later without holding it — anything taking
@@ -71,7 +71,7 @@ services:
     restart: unless-stopped
 
   storage-init:
-    image: docker.io/pgsty/mc:RELEASE.2026-12-16T00-00-00Z@sha256:4c0857dc33ddfbf0309e79f6cdd30ba6a71e74a2079dfffc57e11f0cfa0caef8
+    image: docker.io/pgsty/mc:RELEASE.2026-12-26T00-00-00Z@sha256:a58e6f85e80346ec2b3f43275eb2523f3cf4ee4ea488ea9f811bf0012c6a4b29
     depends_on:
       - storage
     entrypoint: /bin/sh
