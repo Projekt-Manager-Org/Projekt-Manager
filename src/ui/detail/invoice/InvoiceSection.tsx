@@ -42,7 +42,6 @@ import { useInvoiceStore } from '@/state/invoiceStore';
 import { useProjectStore } from '@/state/projectStore';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useToastStore } from '@/state/toastStore';
-import { useInFlight } from '@/hooks/useInFlight';
 import { usePermission } from '@/hooks/usePermission';
 import { downloadAuthedFile } from '@/ui/utils/downloadFile';
 import { InvoiceDraftForm } from './InvoiceDraftForm';
@@ -107,7 +106,6 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   const error = useInvoiceStore((s) => s.errorByProject[projectId] ?? null);
   const fetchByProject = useInvoiceStore((s) => s.fetchByProject);
   const issueInvoice = useInvoiceStore((s) => s.issue);
-  const cancelInvoice = useInvoiceStore((s) => s.cancel);
   const deleteDraft = useInvoiceStore((s) => s.deleteDraft);
 
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
@@ -117,8 +115,6 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   const [formOpen, setFormOpen] = useState(false);
   const [editingDraft, setEditingDraft] = useState<Invoice | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
-  const cancelLock = useInFlight();
-  const [cancelError, setCancelError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   // F3 — dedicated banner state for COMPANY_PROFILE_REQUIRED. Separated
   // from the generic `actionError` so the user reads it as "do this and
@@ -224,18 +220,6 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
     }
   };
 
-  const handleCancelConfirm = async (reason: string) => {
-    if (!cancelTarget) return;
-    setCancelError(null);
-    const outcome = await cancelLock.run(() => cancelInvoice(cancelTarget.id, projectId, reason));
-    if (!outcome) return; // refused: the cancel is already in flight
-    if (outcome.status !== 'ok') {
-      setCancelError(outcome.errorMessage);
-      return;
-    }
-    setCancelTarget(null);
-  };
-
   const downloadPdf = (invoice: Invoice) => {
     // Fetch the PDF bytes and save them via a blob URL (see
     // `downloadAuthedFile`) — a direct `<a download>` at the attachment
@@ -328,7 +312,6 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
               }}
               onDeleteDraft={() => void handleDeleteDraft(invoice)}
               onCancel={() => {
-                setCancelError(null);
                 setCancelTarget(invoice);
               }}
               onDownloadPdf={() => downloadPdf(invoice)}
@@ -392,15 +375,7 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
       )}
 
       {cancelTarget && (
-        <InvoiceCancelDialog
-          submitting={cancelLock.inFlight}
-          errorMessage={cancelError}
-          onConfirm={(reason) => void handleCancelConfirm(reason)}
-          onClose={() => {
-            setCancelTarget(null);
-            setCancelError(null);
-          }}
-        />
+        <InvoiceCancelDialog invoice={cancelTarget} onClose={() => setCancelTarget(null)} />
       )}
     </section>
   );

@@ -6,7 +6,7 @@
 import { useId, useState } from 'react';
 import { useUserStore } from '@/state/userStore';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
-import { useInFlight } from '@/hooks/useInFlight';
+import { takeError, useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import { LockFieldset } from '../common/LockFieldset';
@@ -50,14 +50,16 @@ export function UserCreateForm({ onClose }: Props) {
     if (!canSubmit) return;
 
     const trimmedEmail = email.trim();
-    const ok = await run(() =>
-      createUser({
-        username: username.trim(),
-        displayName: displayName.trim(),
-        password,
-        roles: selectedRoles,
-        email: trimmedEmail ? trimmedEmail : null,
-      }),
+    const ok = await run(
+      () =>
+        createUser({
+          username: username.trim(),
+          displayName: displayName.trim(),
+          password,
+          roles: selectedRoles,
+          email: trimmedEmail ? trimmedEmail : null,
+        }),
+      () => takeError(useUserStore),
     );
     if (ok) onClose();
   };

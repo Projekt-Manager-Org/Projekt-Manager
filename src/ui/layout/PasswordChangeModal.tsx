@@ -44,8 +44,11 @@ export function PasswordChangeModal({ onClose }: Props) {
     if (!canSubmit) return;
     setError(null);
 
-    const result = await run(() => changePassword(currentPassword, newPassword));
-    if (!result) return; // refused: the change is already in flight
+    const result = await run(
+      () => changePassword(currentPassword, newPassword),
+      (late) => (late.ok ? null : late.error.message),
+    );
+    if (!result) return; // refused, or this form was left
     if (!result.ok) {
       setError(result.error.message);
       return;

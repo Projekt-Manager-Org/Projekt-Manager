@@ -301,23 +301,25 @@ export function InvoiceDraftForm({
       return;
     }
 
-    const outcome = await run(() =>
-      loaded
-        ? updateDraft(loaded.id, projectId, loaded.version, {
-            lines: wireLines,
-            recipient: toWireRecipient(values),
-            taxMode,
-            performanceDate: wirePerformanceDate,
-          })
-        : createDraft(projectId, {
-            id: createIdRef.current,
-            lines: wireLines,
-            recipient: changedRecipientFields(values, stored),
-            taxMode,
-            performanceDate: wirePerformanceDate,
-          }),
+    const outcome = await run(
+      () =>
+        loaded
+          ? updateDraft(loaded.id, projectId, loaded.version, {
+              lines: wireLines,
+              recipient: toWireRecipient(values),
+              taxMode,
+              performanceDate: wirePerformanceDate,
+            })
+          : createDraft(projectId, {
+              id: createIdRef.current,
+              lines: wireLines,
+              recipient: changedRecipientFields(values, stored),
+              taxMode,
+              performanceDate: wirePerformanceDate,
+            }),
+      (late) => ('errorMessage' in late ? late.errorMessage : null),
     );
-    if (!outcome) return; // refused: a save is already in flight
+    if (!outcome) return; // refused, or this form was left
 
     // After an idempotency conflict the store has refreshed the invoices and
     // shows the message (AC-762).

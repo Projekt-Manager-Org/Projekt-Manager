@@ -8,7 +8,7 @@ import { useCustomerStore } from '@/state/customerStore';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useFormValues } from '@/hooks/useFormValues';
-import { useInFlight } from '@/hooks/useInFlight';
+import { takeError, useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import type { Customer } from '@/domain/types';
@@ -60,15 +60,17 @@ export function CustomerEditForm({ customer, onClose }: Props) {
     }
     setAddressError(null);
 
-    const outcome = await run(() =>
-      updateCustomer(loaded.id, loaded.version, {
-        name: name.trim(),
-        phone: phone.trim() || null,
-        email: email.trim() || null,
-        address: addressDraft.value,
-        ustId: ustId.trim() || null,
-        notes: notes.trim() || null,
-      }),
+    const outcome = await run(
+      () =>
+        updateCustomer(loaded.id, loaded.version, {
+          name: name.trim(),
+          phone: phone.trim() || null,
+          email: email.trim() || null,
+          address: addressDraft.value,
+          ustId: ustId.trim() || null,
+          notes: notes.trim() || null,
+        }),
+      () => takeError(useCustomerStore),
     );
 
     if (outcome?.status === 'ok') {

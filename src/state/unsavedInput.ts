@@ -8,29 +8,36 @@
 import { STRINGS } from '@/config/strings';
 import { useConfirmStore } from './confirmStore';
 
+/** A connection can hang for minutes without an error (#1529). */
+const MAX_WAIT_MS = 10_000;
+
+export interface RunningSave {
+  /** Resolves to `false` if the save failed. */
+  outcome: Promise<boolean>;
+  startedAt: number;
+}
+
 export interface HeldInput {
-  /** Its save is running: leaving waits for the outcome instead of asking. */
+  /** Its save is running: leaving waits for the outcome before it asks. */
   saving?: boolean;
   /**
-   * Saves a field that saves when left, instead of asking. Resolves to `false`
-   * if the save failed. Returns the same promise until newer text is sent.
+   * Saves a field that saves when left, instead of asking. Returns the same
+   * save until newer text is sent.
    */
-  leave?: () => Promise<boolean> | undefined;
+  leave?: () => RunningSave | undefined;
   /** Closes a dialog that would stay open after a view change. */
   onDiscard?: () => void;
 }
 
-const held = new Set<HeldInput>();
-/** Resolved whenever an entry comes or goes. */
-let waiting: (() => void)[] = [];
+interface Entry {
+  /** With `saving`, when the save began. */
+  since: number;
+  released: Promise<void>;
+}
+
+const held = new Map<HeldInput, Entry>();
 /** Open questions; a second one replaces the first a moment before it ends. */
 let questions = 0;
-
-function resumeWaiting() {
-  const resolves = waiting;
-  waiting = [];
-  resolves.forEach((resolve) => resolve());
-}
 
 /** The browser shows its own question, with its own text (AC-879). */
 function askBrowser(event: BeforeUnloadEvent) {
@@ -40,12 +47,15 @@ function askBrowser(event: BeforeUnloadEvent) {
 /** Registers input that would be lost; returns its release. */
 export function holdInput(input: HeldInput): () => void {
   if (held.size === 0) window.addEventListener('beforeunload', askBrowser);
-  held.add(input);
-  resumeWaiting();
+  let resolve: () => void;
+  const released = new Promise<void>((r) => {
+    resolve = r;
+  });
+  held.set(input, { since: Date.now(), released });
   return () => {
     held.delete(input);
     if (held.size === 0) window.removeEventListener('beforeunload', askBrowser);
-    resumeWaiting();
+    resolve();
   };
 }
 
@@ -62,11 +72,11 @@ export function isAskingToDiscard(): boolean {
   return questions > 0;
 }
 
-export async function confirmDiscard(): Promise<boolean> {
+async function ask(message: string, confirmLabel: string): Promise<boolean> {
   questions += 1;
   try {
-    return await useConfirmStore.getState().request(STRINGS.ui.discardInputConfirm, {
-      confirmLabel: STRINGS.ui.discardInput,
+    return await useConfirmStore.getState().request(message, {
+      confirmLabel,
       cancelLabel: STRINGS.ui.keepEditing,
       focusCancel: true,
     });
@@ -75,23 +85,68 @@ export async function confirmDiscard(): Promise<boolean> {
   }
 }
 
+export function confirmDiscard(): Promise<boolean> {
+  return ask(STRINGS.ui.discardInputConfirm, STRINGS.ui.discardInput);
+}
+
+/** Whether `answer` came within `MAX_WAIT_MS` of `startedAt`. */
+async function isInTime(answer: Promise<unknown>, startedAt: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout>;
+  const tooLong = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), startedAt + MAX_WAIT_MS - Date.now());
+  });
+  return Promise.race([answer.then(() => true), tooLong]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Waits for the running saves: whether every field was saved, or, if a save has
+ * no answer in time, the next answer still to come.
+ */
+async function savesDone(): Promise<{ fieldsSaved: boolean } | { answer: Promise<void> }> {
+  const outcomes = new Map<RunningSave, boolean>();
+  // While one save is waited for, the user can type on, here or elsewhere: only
+  // its answer may wake this, because `leave` takes the focus from a field.
+  for (;;) {
+    const saves = [...held.keys()].flatMap((input) => input.leave?.() ?? []);
+    const running = saves.filter((save) => !outcomes.has(save));
+    const formSaves = [...held].filter(([input]) => input.saving).map(([, entry]) => entry);
+    if (running.length + formSaves.length === 0) {
+      return { fieldsSaved: saves.every((save) => outcomes.get(save)) };
+    }
+    const answer = Promise.race([
+      ...formSaves.map((entry) => entry.released),
+      ...running.map(async (save) => void outcomes.set(save, await save.outcome)),
+    ]);
+    const oldest = Math.min(
+      ...running.map((save) => save.startedAt),
+      ...formSaves.map((entry) => entry.since),
+    );
+    if (!(await isInTime(answer, oldest))) return { answer };
+  }
+}
+
 /** Whether the user may leave: nothing is unsaved, or they gave it up. */
 export async function confirmLeave(): Promise<boolean> {
-  const outcomes = new Map<Promise<boolean>, boolean>();
-  let saves: Promise<boolean>[];
-  // While one save is waited for, the user can type on, here or elsewhere.
-  for (;;) {
-    saves = [...held].flatMap((input) => input.leave?.() ?? []);
-    const next = saves.find((save) => !outcomes.has(save));
-    if (next) outcomes.set(next, await next);
-    else if ([...held].some((input) => input.saving)) {
-      await new Promise<void>((resolve) => waiting.push(resolve));
-    } else break;
+  const saves = await savesDone();
+  let leave: boolean;
+  if ('answer' in saves) {
+    // The save goes on: it may be stored already.
+    const question = ask(STRINGS.ui.saveUnconfirmed, STRINGS.ui.leaveAnyway);
+    const answered = saves.answer.then(() => 'answered' as const);
+    const first = await Promise.race([question, answered]);
+    if (first === 'answered') {
+      useConfirmStore.getState().resolve(false);
+      await question;
+      return confirmLeave();
+    }
+    leave = first;
+  } else {
+    // A field just saved is still held until its next render.
+    const onlyFields = [...held.keys()].every((input) => input.leave);
+    if (saves.fieldsSaved && questions === 0 && onlyFields) return true;
+    leave = await confirmDiscard();
   }
-  const fieldsSaved = saves.every((save) => outcomes.get(save));
-  // A field just saved is still held until its next render.
-  if (fieldsSaved && questions === 0 && [...held].every((input) => input.leave)) return true;
-  if (!(await confirmDiscard())) return false;
-  [...held].forEach((input) => input.onDiscard?.());
+  if (!leave) return false;
+  [...held.keys()].forEach((input) => input.onDiscard?.());
   return true;
 }

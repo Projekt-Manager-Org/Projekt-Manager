@@ -54,7 +54,7 @@ export function ProjectDatesEditModal({ project, onClose }: Props) {
         plannedEnd: clearsBoth ? null : end || null,
       }),
     );
-    if (saved === undefined) return; // refused: a save is already in flight
+    if (saved === undefined) return; // refused, or this form was left
     if (saved) {
       onClose();
       return;

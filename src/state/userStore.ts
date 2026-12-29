@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import type { User } from '@/domain/types';
 import { userApi } from '@/api/client';
+import { useAuthStore } from './authStore';
 import { handleSessionExpired } from './sessionExpired';
 
 /**
@@ -108,7 +109,10 @@ export const useUserStore = create<UserState>((set, get) => ({
 
   updateUser: async (id, data) => {
     set({ error: null });
+    const signedIn = useAuthStore.getState().authUser?.id;
     const result = await userApi.update(id, data);
+    // Signed out meanwhile (AC-877): the next user must not see the outcome.
+    if (useAuthStore.getState().authUser?.id !== signedIn) return false;
 
     if (!result.ok) {
       if (result.sessionExpired) {

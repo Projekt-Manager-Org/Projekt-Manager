@@ -18,7 +18,9 @@ import userEvent from '@testing-library/user-event';
 import type { Role } from '@/config/permissions';
 import { STRINGS } from '@/config/strings';
 import { useConfirmStore } from '@/state/confirmStore';
+import { useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
+import { deferred } from '@/test/dialogInFlight';
 import {
   ADDRESS,
   CUSTOMER,
@@ -292,6 +294,8 @@ const DIALOGS: Dialog[] = [
 afterEach(() => {
   useUIStore.setState({ selectedProjectId: null });
   if (useConfirmStore.getState().isOpen) useConfirmStore.getState().resolve(false);
+  useProjectStore.setState(useProjectStore.getInitialState(), true);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -623,5 +627,38 @@ describe('AC-755: a failed save shows the message in the dialog', () => {
 
     await waitFor(() => expect(changes).toHaveLength(1));
     expect(await within(boxOf(inside)).findByText(message)).toBeInTheDocument();
+  });
+});
+
+// The e-mail intake saves in its second step (`unsavedInput.test.tsx`).
+describe('AC-755: a save that fails after its dialog was left shows the message in the banner (#1529)', () => {
+  it.each(ASKING.filter((row) => row.dialog !== 'e-mail intake'))('$dialog', async (row) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const message = 'Speichern ging schief.';
+    const answer = deferred<Response>();
+    const changes = stubServer({ write: () => answer.promise });
+    const before = row.role === 'worker' ? '/projects/geplant' : '/calendar';
+    const router = openAs(row.role, row.path, [before]);
+    await row.open();
+    const inside = await screen.findByTestId(row.inside);
+    await row.fill!();
+    await row.submit!();
+    await waitFor(() => expect(changes).toHaveLength(1));
+
+    act(() => void router.navigate(-1));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    await userEvent.click(await screen.findByRole('button', { name: 'Verlassen' }));
+    await waitFor(() => expect(inside).not.toBeInTheDocument());
+    expect(screen.queryByTestId('mutation-error-banner')).not.toBeInTheDocument();
+    await act(async () =>
+      answer.resolve(
+        new Response(JSON.stringify({ code: 'SERVER_ERROR', message }), { status: 500 }),
+      ),
+    );
+
+    expect(await screen.findByTestId('mutation-error-banner')).toHaveTextContent(message);
+    // `getByText` also fails on a second one.
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(before);
   });
 });

@@ -31,7 +31,7 @@ import { ROLE_KEYS } from '@/config/roleKeys';
 import { STATE_CONFIGS } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
-import { useInFlight } from '@/hooks/useInFlight';
+import { takeError, useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { useNotificationRuleStore } from '@/state/notificationRuleStore';
 import { useUserStore } from '@/state/userStore';
@@ -142,10 +142,12 @@ export function NotificationRuleForm({ rule, onClose, onSaved }: Props) {
       enabled,
     };
 
-    const saved = await run(async () =>
-      rule
-        ? updateRule(rule.id, payload)
-        : (await createRule({ ...payload, id: createIdRef.current })) !== 'error',
+    const saved = await run(
+      async () =>
+        rule
+          ? updateRule(rule.id, payload)
+          : (await createRule({ ...payload, id: createIdRef.current })) !== 'error',
+      () => takeError(useNotificationRuleStore),
     );
     if (saved) onSaved();
   };

@@ -13,7 +13,7 @@ import { confirmDiscard, confirmLeave } from '@/state/unsavedInput';
 import { usePermission } from '@/hooks/usePermission';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { useFieldSavedWhenLeft } from '@/hooks/useFieldSavedWhenLeft';
-import { useInFlight } from '@/hooks/useInFlight';
+import { takeError, useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import { hasPermission } from '@/config/permissions';
@@ -143,7 +143,10 @@ export function UserDetailPanel({ user, onClose }: Props) {
   const handleResetPassword = async () => {
     if (!resetPw.trim() || !resetPwMatch) return;
 
-    const ok = await run(() => resetUserPassword(user.id, resetPw));
+    const ok = await run(
+      () => resetUserPassword(user.id, resetPw),
+      () => takeError(useUserStore),
+    );
 
     if (ok) {
       setResetSuccess(true);

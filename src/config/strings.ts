@@ -267,6 +267,9 @@ export const STRINGS = {
     discardInputConfirm: 'Nicht gespeicherte Eingaben verwerfen?',
     discardInput: 'Verwerfen',
     keepEditing: 'Weiter bearbeiten',
+    saveUnconfirmed:
+      'Das Speichern ist noch nicht bestätigt. Trotzdem verlassen? Was nicht gespeichert wurde, geht verloren.',
+    leaveAnyway: 'Verlassen',
     /** What another user stored in the field being edited (AC-881). */
     changedMeanwhile: (value: string) => `Inzwischen geändert: ${value ? `„${value}“` : '(leer)'}`,
     notSaved: 'Nicht gespeichert',
