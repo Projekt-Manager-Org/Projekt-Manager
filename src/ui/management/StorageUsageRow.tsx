@@ -17,7 +17,7 @@ import { useEffect } from 'react';
 import { STRINGS } from '@/config/strings';
 import { usePermission } from '@/hooks/usePermission';
 import { useStorageUsageStore } from '@/state/storageUsageStore';
-import { formatBytes } from '@/ui/utils/formatBytes';
+import { formatBytes } from '@/domain/formatBytes';
 import styles from './Management.module.css';
 
 export function StorageUsageRow() {

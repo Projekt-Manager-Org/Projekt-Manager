@@ -13,7 +13,7 @@
 import { type ReactNode, type RefObject } from 'react';
 import { STRINGS } from '@/config/strings';
 import type { DataExchangeJobDto } from '@/state/exportJobStore';
-import { formatBytes } from '@/ui/utils/formatBytes';
+import { formatBytes } from '@/domain/formatBytes';
 import { exportDownloadFilename } from '@/ui/utils/exportDownloadFilename';
 import { MissingFiles } from './MissingFiles';
 import styles from './VollstaendigerExportDialog.module.css';
