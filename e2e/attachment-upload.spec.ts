@@ -3,12 +3,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BufferSource, Input, MP4 } from 'mediabunny';
 import sharp from 'sharp';
 import { createProject, listAttachments, openProject } from './attachment-helpers';
 import { STORAGE_STATES } from './storage-states';
 
 /**
- * Uploads and what comes back, through the real image encoder, object storage
+ * Uploads and what comes back, through the real image and video encoders, object storage
  * and Service Worker; a reload during an upload. Refused, failed and otherwise
  * lost uploads are component tests (`UploadCta.test.tsx`).
  *
@@ -149,6 +150,130 @@ test('#126: a photo with the Orientation tag as LONG keeps its metadata', async 
   const stored = await uploadAndOpen(page, picked);
 
   expect((await sharp(stored).metadata()).exif).toEqual((await sharp(picked).metadata()).exif);
+});
+
+/** Read in the page: only its requests pass through the Service Worker. */
+async function storedContent(page: Page, projectId: string, id: string): Promise<Buffer> {
+  const base64 = await page.evaluate(async (url) => {
+    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  }, `/encrypted-storage/${projectId}/${id}.original`);
+  return Buffer.from(base64, 'base64');
+}
+
+for (const [lost, fixture] of [
+  ['picture', 'clip-undecodable.mp4'],
+  ['sound', 'clip-undecodable-sound.mp4'],
+] as const) {
+  test(`AC-920: a video whose ${lost} the browser cannot decode is stored as picked, not without it`, async ({
+    page,
+  }) => {
+    const projectId = await createProject(page.request, 'Video');
+    await openProject(page, projectId);
+    const clip = path.join(FIXTURES, fixture);
+
+    await page.getByTestId('attachment-photo-input').setInputFiles(clip);
+
+    await expect(page.getByTestId('attachment-thumbnail')).toBeVisible({ timeout: 30_000 });
+    const [listed] = await listAttachments(page.request, projectId);
+    const stored = await storedContent(page, projectId, listed!.id);
+    expect(stored.equals(fs.readFileSync(clip))).toBe(true);
+  });
+}
+
+test('AC-918: a large picture below the configured bitrate is shrunk too', async ({ page }) => {
+  const projectId = await createProject(page.request, 'Video');
+  await openProject(page, projectId);
+
+  await page
+    .getByTestId('attachment-photo-input')
+    .setInputFiles(path.join(FIXTURES, 'clip-low-bitrate.mp4'));
+
+  await expect(page.getByTestId('attachment-thumbnail')).toBeVisible({ timeout: 30_000 });
+  const [listed] = await listAttachments(page.request, projectId);
+  const stored = await storedContent(page, projectId, listed!.id);
+  const input = new Input({ source: new BufferSource(stored), formats: [MP4] });
+  const track = (await input.getPrimaryVideoTrack())!;
+  expect([await track.getDisplayWidth(), await track.getDisplayHeight()]).toEqual([1280, 720]);
+});
+
+test('#1531: a video picked without a connection is shrunk and uploaded at the second attempt', async ({
+  page,
+}) => {
+  const projectId = await createProject(page.request, 'Video');
+  await openProject(page, projectId);
+  const clip = path.join(FIXTURES, 'clip.mp4');
+  await page.route('**/videoShrink*', (route) => route.abort());
+
+  await page.getByTestId('attachment-photo-input').setInputFiles(clip);
+
+  const row = page.getByTestId('upload-failed-row');
+  await expect(row).toContainText('Videobearbeitung konnte nicht geladen werden');
+  await page.unroute('**/videoShrink*');
+  await row.getByRole('button', { name: 'Erneut versuchen' }).click();
+
+  await expect(page.getByTestId('attachment-thumbnail')).toBeVisible({ timeout: 30_000 });
+  const [listed] = await listAttachments(page.request, projectId);
+  const stored = await storedContent(page, projectId, listed!.id);
+  expect(stored.length).toBeLessThan(fs.statSync(clip).size);
+});
+
+/**
+ * `fixtures/clip.mp4`, as a phone records one: 1080p held upright, with sound,
+ * recording time and position, at 3.6 Mbit/s.
+ */
+test('AC-918, AC-919, AC-921: a video is shrunk with its time and position, and plays with sound', async ({
+  page,
+}) => {
+  const projectId = await createProject(page.request, 'Video');
+  await openProject(page, projectId);
+
+  await page.getByTestId('attachment-photo-input').setInputFiles(path.join(FIXTURES, 'clip.mp4'));
+
+  const thumbnail = page.getByTestId('attachment-thumbnail').locator('img');
+  await expect
+    .poll(() => thumbnail.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]), {
+      timeout: 30_000,
+    })
+    .toEqual([180, 320]);
+  await thumbnail.click();
+  const video = page.getByTestId('photo-lightbox').locator('video');
+  // Autoplay with sound may be refused; the click on the thumbnail allows it.
+  await expect
+    .poll(() =>
+      video.evaluate((el: HTMLVideoElement & { webkitAudioDecodedByteCount: number }) => ({
+        size: [el.videoWidth, el.videoHeight],
+        played: el.currentTime > 0.2,
+        sound: el.webkitAudioDecodedByteCount > 0 && !el.muted,
+      })),
+    )
+    .toEqual({ size: [720, 1280], played: true, sound: true });
+  await expect(page.getByTestId('photo-lightbox').getByRole('alert')).toBeHidden();
+  // Upright: the clip's upper edge is cyan, its lower one red.
+  const edges = await video.evaluate((el: HTMLVideoElement) => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [el.videoWidth, el.videoHeight];
+    const context = canvas.getContext('2d')!;
+    context.drawImage(el, 0, 0);
+    const redder = (y: number) => {
+      const [red, , blue] = context.getImageData(el.videoWidth / 4, y, 1, 1).data;
+      return red! > blue!;
+    };
+    return { upper: redder(20), lower: redder(el.videoHeight - 20) };
+  });
+  expect(edges).toEqual({ upper: false, lower: true });
+
+  const [listed] = await listAttachments(page.request, projectId);
+  const stored = await storedContent(page, projectId, listed!.id);
+  const input = new Input({ source: new BufferSource(stored), formats: [MP4] });
+  const track = (await input.getPrimaryVideoTrack())!;
+  // The configured 2.5 Mbit/s, which an encoder meets only roughly.
+  expect((await track.computePacketStats()).averageBitrate).toBeLessThan(3_000_000);
+  expect((await input.getMetadataTags()).creationTime).toEqual(new Date('2026-05-04T08:15:30Z'));
+  // The position as Android writes it.
+  expect(stored.includes(Buffer.from('+52.5200+013.4050/'))).toBe(true);
 });
 
 test('#1509: a reload during an upload leaves a notice naming the file', async ({ page }) => {

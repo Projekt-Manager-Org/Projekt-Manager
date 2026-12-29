@@ -22,7 +22,7 @@ import type {
 } from './invoice';
 
 /** The envelope's format version. A load refuses any other: there is no migration between formats (ADR-0018). */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export interface EnvelopeCustomer {
   id: string;
@@ -80,7 +80,7 @@ export interface EnvelopeAttachment {
   id: string;
   projectId: string;
   status: 'ready';
-  kind: 'photo' | 'binary';
+  kind: 'photo' | 'video' | 'binary';
   label: string;
   fileName: string;
   mimeType: string;

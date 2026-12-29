@@ -251,6 +251,11 @@ ALLOWLIST=(
   "docs/testing/demo-recordings.md|e2e/fixtures/demo/site-2.jpg"
   "docs/testing/demo-recordings.md|scripts/demo/assets/phone-backdrop.jpg"
 
+  # (5) The demo recording's results, gitignored.
+  "docs/demo/storyboard.md|demo-clips/demo-master.mp4"
+  "docs/testing/demo-recordings.md|demo-clips/demo-master.mp4"
+  "docs/testing/demo-recordings.md|demo.mp4"
+
   # (5) The Service Worker bundle, built from `src/sw/`.
   "docs/adr/0024-client-side-encryption-of-binary-attachments.md|dist/sw.js"
 

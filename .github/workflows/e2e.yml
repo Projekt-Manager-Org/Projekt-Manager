@@ -180,8 +180,8 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-  # One export of 50,000 photos in the app image, in its production limits
-  # (#1548). Why no smaller test does: the script's header.
+  # One export of 50,000 photos and 100 videos in the app image, in its production
+  # limits (#1548, #1531). Why no smaller test does: the script's header.
   export-memory:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -193,7 +193,7 @@ jobs:
       - name: Build the app image
         run: docker build --tag projekt-manager:export-memory .
 
-      - name: Export 50,000 photos
+      - name: Export 50,000 photos and 100 videos
         env:
           APP_IMAGE: projekt-manager:export-memory
           TIMEOUT_SECONDS: 2700

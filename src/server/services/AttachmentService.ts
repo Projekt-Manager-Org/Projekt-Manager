@@ -80,6 +80,7 @@ import {
   classifyKind,
   isKnownWrappedDekVersion,
   isSafeFileName,
+  sizeCapOf,
   WRAPPED_DEK_CURRENT_VERSION,
 } from '../../domain/attachments.js';
 import {
@@ -169,7 +170,7 @@ export interface InitUploadResult {
   attachment: Attachment;
   /** Base64 of the original's header: length prefix, then its wrapped envelope. */
   originalHeader: string;
-  /** Same for the thumbnail; photos with a thumbnail only. */
+  /** Same for the thumbnail; photos and videos with a thumbnail only. */
   thumbnailHeader?: string;
 }
 
@@ -209,7 +210,7 @@ export interface DownloadUrlResult {
    * of triggering a download (the browser only renders inline for the
    * matching content type — `application/octet-stream` collapses to
    * download). Originals use the stored `mimeType`; thumbnails are
-   * always `image/webp` per the photo-thumbnail pipeline.
+   * always `image/webp` per the browser's pipelines.
    */
   mimeType: string;
 }
@@ -218,8 +219,8 @@ export type DownloadVariant = 'original' | 'thumbnail';
 
 /**
  * Per-attachment entry in a bulk-fetch response
- * (`BulkFetchEntry`). Photos carry both the original and the thumbnail
- * triplet; binaries set the thumbnail fields to null (or omit them —
+ * (`BulkFetchEntry`). A row with a thumbnail carries the original and the
+ * thumbnail triplet; others set the thumbnail fields to null (or omit them —
  * both shapes are admissible per the spec).
  */
 export interface BulkFetchEntry {
@@ -444,20 +445,17 @@ export class AttachmentService {
     if (!MIME_WHITELIST.has(input.mimeType)) {
       throw validationError(STRINGS.attachments.uploadMimeNotAllowed);
     }
-    if (
-      !Number.isInteger(input.sizeBytes) ||
-      input.sizeBytes <= 0 ||
-      input.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes
-    ) {
-      throw validationError(STRINGS.attachments.uploadFileTooLarge);
+    const cap = sizeCapOf(input.mimeType);
+    if (!Number.isInteger(input.sizeBytes) || input.sizeBytes <= 0 || input.sizeBytes > cap.bytes) {
+      throw validationError(cap.message);
     }
     // 32-byte DEK after base64-decode. The validator throws on malformed input.
     const dekBytes = decodeDekMaterial(input.dekMaterial, 'dekMaterial');
 
     const kind = classifyKind(input.mimeType);
-    // The client signals `hasThumbnail`. A photo without a thumbnail is
-    // legal (no gallery render), but a binary with a thumbnail is not.
-    const hasThumbnail = kind === 'photo' ? input.hasThumbnail : false;
+    // The client signals `hasThumbnail`. A photo or video without a
+    // thumbnail is legal, but a binary with one is not.
+    const hasThumbnail = kind === 'binary' ? false : input.hasThumbnail;
 
     // Thumbnail pair — required when a thumbnail is being uploaded.
     let thumbSizeBytes: number | undefined;
@@ -498,7 +496,7 @@ export class AttachmentService {
       thumbnailHeader = buildObjectHeader(wrappedThumbBytes);
       ciphertextThumbSizeBytes = storedObjectSize(thumbnailHeader.byteLength, thumbSizeBytes);
       // Per-thumb cap on the stored object (AC-398, data-model.md §5.13).
-      // Mirrors the original-side perFileCapBytes guard; an oversized
+      // Mirrors the original-side cap guard; an oversized
       // thumbnail rejects with the same shape and persists no row.
       if (ciphertextThumbSizeBytes > ATTACHMENT_CONFIG.perThumbCapBytes) {
         throw validationError(STRINGS.attachments.uploadFileTooLarge);
@@ -710,7 +708,7 @@ export class AttachmentService {
       // conflict even if the declared ciphertext size matched (e.g.
       // cap dropped since init). Reads the row's plaintext sizeBytes,
       // which is what the per-file cap gates.
-      if (row.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes) {
+      if (row.sizeBytes > sizeCapOf(row.mimeType).bytes) {
         throw conflict(STRINGS.errors.invalidInput);
       }
       // Sentinel content-type — the storage object is
@@ -1236,7 +1234,7 @@ export class AttachmentService {
     }
 
     if (variant === 'thumbnail') {
-      if (row.kind !== 'photo' || !row.thumbKey) {
+      if (!row.thumbKey) {
         throw validationError(STRINGS.errors.invalidInput);
       }
     }
@@ -1244,7 +1242,7 @@ export class AttachmentService {
     // Variant-specific column selection. A thumbnail variant request
     // requires `wrappedThumbDek`; the schema CHECK ensures `wrappedDek`
     // exists on every ready row, but `wrappedThumbDek` may be null for
-    // photos without a thumb (legacy seed). Surface that specific shape
+    // rows without a thumb (legacy seed). Surface that specific shape
     // as DEK_UNWRAP_FAILED — there is no decryptable envelope to return.
     const wrappedBase64 = variant === 'thumbnail' ? row.wrappedThumbDek : row.wrappedDek;
     if (!wrappedBase64) {
@@ -1283,8 +1281,7 @@ export class AttachmentService {
         ? await this.storage.createPresignedGet(row.thumbKey!)
         : await this.storage.createPresignedGet(row.originalKey, undefined, row.filename);
 
-    // Thumbnails are produced by the photo-thumbnail pipeline and are
-    // always WebP (encodeWebpThumbnail in the browser); originals carry
+    // Thumbnails are always WebP (`encodeWebp` in the browser); originals carry
     // whatever MIME the client uploaded.
     const variantMime = variant === 'thumbnail' ? 'image/webp' : row.mimeType;
 
@@ -1419,17 +1416,17 @@ export class AttachmentService {
         wrappedDekVersion: row.wrappedDekVersion,
         ciphertextSizeBytes: row.ciphertextSizeBytes ?? row.sizeBytes,
       };
-      // Photos with a thumbKey MUST carry a `wrappedThumbDek` envelope
+      // Rows with a thumbKey MUST carry a `wrappedThumbDek` envelope
       // — silently omitting the thumb would produce a partial-payload
       // entry that the SW cannot reconcile. Surface the missing column
       // as 500 (data integrity), the same shape as an unwrap failure.
       // Only when the row legitimately has no thumbnail (no `thumbKey`)
       // should the thumb fields be absent from the entry.
-      if (row.kind === 'photo' && row.thumbKey) {
+      if (row.thumbKey) {
         let thumbDekBytes: Uint8Array;
         try {
           if (!row.wrappedThumbDek) {
-            throw new Error('wrapped_thumb_dek missing on photo row with thumbKey');
+            throw new Error('wrapped_thumb_dek missing on a row with thumbKey');
           }
           thumbDekBytes = await envelope.unwrap(Buffer.from(row.wrappedThumbDek, 'base64'));
         } catch {

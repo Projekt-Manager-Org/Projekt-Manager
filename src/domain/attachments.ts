@@ -7,6 +7,8 @@
  * of which layer catches them first.
  */
 
+import { ATTACHMENT_CONFIG } from '../config/attachmentConfig.js';
+import { STRINGS } from '../config/strings.js';
 import type { AttachmentKind, AttachmentLabel } from './types.js';
 
 export const ATTACHMENT_LABELS: ReadonlyArray<{
@@ -25,6 +27,7 @@ export const ATTACHMENT_MIME_WHITELIST = [
   'image/jpeg',
   'image/png',
   'image/webp',
+  'video/mp4',
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ] as const;
@@ -36,6 +39,7 @@ const EXTENSIONS: Record<AttachmentMime, readonly [string, ...string[]]> = {
   'image/jpeg': ['.jpg', '.jpeg'],
   'image/png': ['.png'],
   'image/webp': ['.webp'],
+  'video/mp4': ['.mp4'],
   'application/pdf': ['.pdf'],
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
 };
@@ -76,8 +80,8 @@ const LABEL_VALUES: ReadonlySet<string> = new Set(ATTACHMENT_LABELS.map((entry) 
 const MIME_WHITELIST_SET: ReadonlySet<string> = new Set(ATTACHMENT_MIME_WHITELIST);
 
 /**
- * Classification of a whitelisted MIME into the photo/binary bucket used
- * by the gallery and the thumbnail flow (data-model.md §5.13). Callers
+ * Classification of a whitelisted MIME into the kind used by the
+ * gallery and the thumbnail flow (data-model.md §5.13). Callers
  * must have validated the MIME first via `validateMime`; passing an
  * unknown MIME throws so a contract violation fails loudly at the call
  * site rather than landing as a mislabeled row in the DB.
@@ -86,7 +90,22 @@ export function classifyKind(mime: string): AttachmentKind {
   if (!MIME_WHITELIST_SET.has(mime)) {
     throw new Error(`classifyKind: MIME '${mime}' is not in the whitelist`);
   }
-  return PHOTO_MIMES.has(mime) ? 'photo' : 'binary';
+  if (PHOTO_MIMES.has(mime)) return 'photo';
+  return isVideo(mime) ? 'video' : 'binary';
+}
+
+export function isVideo(mime: string): boolean {
+  return mime === 'video/mp4';
+}
+
+/** What an original of a type may weigh, and what the user reads when it weighs more (AC-831). */
+export function sizeCapOf(mime: string): { bytes: number; message: string } {
+  return isVideo(mime)
+    ? {
+        bytes: ATTACHMENT_CONFIG.videoCapBytes,
+        message: STRINGS.attachments.uploadVideoTooLarge,
+      }
+    : { bytes: ATTACHMENT_CONFIG.perFileCapBytes, message: STRINGS.attachments.uploadFileTooLarge };
 }
 
 export function isAttachmentLabel(label: string): label is AttachmentLabel {

@@ -894,10 +894,10 @@ export const STRINGS = {
     uploadDrop: 'Datei hier ablegen oder auswählen',
     uploadPickFile: 'Datei auswählen',
     uploadPickPhoto: 'Foto auswählen',
-    uploadPickPhotos: 'Fotos auswählen',
+    uploadPickPhotos: 'Fotos / Videos auswählen',
     uploadPickBinary: 'Dokument auswählen',
     takePhoto: 'Foto aufnehmen',
-    photoSectionTitle: 'Fotos',
+    photoSectionTitle: 'Fotos / Videos',
     binarySectionTitle: 'Dokument',
     uploadLabel: 'Beschriftung',
     uploadRetry: 'Erneut versuchen',
@@ -905,6 +905,12 @@ export const STRINGS = {
     uploadProgress: (arrived: number, total: number, percent: number) =>
       `${arrived} von ${total} · ${percent} %`,
     uploadFileTooLarge: 'Datei zu groß.',
+    uploadVideoTooLarge: 'Video zu groß. Bitte ein kürzeres aufnehmen.',
+    /** No connection, or a newer version of the app was deployed since the page was opened. */
+    uploadVideoCodeNotLoaded:
+      'Videobearbeitung konnte nicht geladen werden. Bitte Verbindung prüfen oder Seite neu laden.',
+    /** An opened video whose picture has no decoder here (AC-922). */
+    videoNotShown: 'Dieser Browser kann das Bild des Videos nicht anzeigen.',
     uploadImageProcessingFailed: 'Bildbearbeitung fehlgeschlagen.',
     /** The bytes never reached storage before completion (AC-832). */
     uploadIncomplete: 'Datei wurde nicht vollständig übertragen. Bitte erneut versuchen.',
@@ -924,7 +930,7 @@ export const STRINGS = {
      * other format drift.
      */
     uploadMimeNotAllowed:
-      'Dateityp nicht unterstützt. Bitte als JPEG, PNG oder WebP (Fotos) oder als PDF oder DOCX (Dokumente) hochladen.',
+      'Dateityp nicht unterstützt. Bitte als JPEG, PNG oder WebP (Fotos), als MP4 (Videos) oder als PDF oder DOCX (Dokumente) hochladen.',
 
     // Missing-file placeholder (AC-436)
     fileMissing: 'Datei fehlt',
@@ -942,7 +948,7 @@ export const STRINGS = {
 
     /**
      * Restore-side data-integrity surfaces. A row in 'hidden' state
-     * with a missing `version_id` (or, for photos with a thumb, a
+     * with a missing `version_id` (or, for rows with a thumb, a
      * missing `thumb_version_id`) cannot be restored — there is no
      * source version to copy from. Each branch names the affected
      * row id so an operator triaging the activity feed sees the cause

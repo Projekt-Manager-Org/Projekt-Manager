@@ -96,7 +96,7 @@ The zip file an export produces: the deployment's business data and attachments,
 
 ```typescript
 interface ExportData {
-  schema_version: 6;
+  schema_version: 7;
   exported_at: string; // ISO 8601
   users: EnvelopeUser[]; // every user, inactive ones included
   company_profile: EnvelopeCompanyProfile[]; // exactly one
@@ -179,7 +179,7 @@ interface EnvelopeInvoiceSequence {
 interface EnvelopeAttachment {
   id: string;
   projectId: string;
-  kind: 'photo' | 'binary';
+  kind: 'photo' | 'video' | 'binary';
   label: AttachmentLabel; // §5.13
   fileName: string;
   mimeType: string;
@@ -277,20 +277,20 @@ A device a user registered for their pushes. A user may register several devices
 
 A file attached to a project. Its content lives encrypted in object storage ([ADR-0018](../adr/0018-data-persistence-and-recovery-layered-strategy.md) Layer 3, [ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)). Behavior: [verification.md §15.26](verification.md#1526-attachments).
 
-| Field                                             | Constraint                                                                                                                                            |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                                              | UUID                                                                                                                                                  |
-| `projectId`                                       | The owning project                                                                                                                                    |
-| `status`                                          | `pending` (upload not complete) → `ready` ⇄ `hidden` (in the Papierkorb)                                                                              |
-| `label`                                           | One of `angebot`, `auftragsbestaetigung`, `rechnung`, `aufmass`, `foto`, `sonstiges`; German names **[C]**                                            |
-| `mimeType`                                        | One of `image/jpeg`, `image/png`, `image/webp`, `application/pdf`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document`          |
-| `kind`                                            | `photo` for the three image types, `binary` otherwise                                                                                                 |
-| `fileName`                                        | Non-empty, at most 255 characters; no control character (`\x00`–`\x1F`, `\x7F`), no `/` or `\`                                                        |
-| `sizeBytes`                                       | Declared plaintext size of the original; at most the per-file cap **[C]** in force at upload                                                          |
-| `ciphertextSizeBytes`, `ciphertextThumbSizeBytes` | Stored (encrypted) size of the original and of a photo's thumbnail; the thumbnail at most the thumbnail cap **[C]** in force at upload                |
-| `hiddenAt`                                        | When it was hidden — for one moved at start, when its stored content was hidden ([AC-802](verification.md#1526-attachments)); set only while `hidden` |
-| `createdAt`                                       | Upload time                                                                                                                                           |
-| `createdBy`                                       | The uploading user, from the session, never from the request                                                                                          |
+| Field                                             | Constraint                                                                                                                                                |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                              | UUID                                                                                                                                                      |
+| `projectId`                                       | The owning project                                                                                                                                        |
+| `status`                                          | `pending` (upload not complete) → `ready` ⇄ `hidden` (in the Papierkorb)                                                                                  |
+| `label`                                           | One of `angebot`, `auftragsbestaetigung`, `rechnung`, `aufmass`, `foto`, `sonstiges`; German names **[C]**                                                |
+| `mimeType`                                        | One of `image/jpeg`, `image/png`, `image/webp`, `video/mp4`, `application/pdf`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document` |
+| `kind`                                            | `photo` for the three image types, `video` for `video/mp4`, `binary` otherwise                                                                            |
+| `fileName`                                        | Non-empty, at most 255 characters; no control character (`\x00`–`\x1F`, `\x7F`), no `/` or `\`                                                            |
+| `sizeBytes`                                       | Declared plaintext size of the original; at most the per-file cap **[C]**, for a video the video cap **[C]**, in force at upload                          |
+| `ciphertextSizeBytes`, `ciphertextThumbSizeBytes` | Stored (encrypted) size of the original and of a photo's or video's thumbnail; the thumbnail at most the thumbnail cap **[C]** in force at upload         |
+| `hiddenAt`                                        | When it was hidden — for one moved at start, when its stored content was hidden ([AC-802](verification.md#1526-attachments)); set only while `hidden`     |
+| `createdAt`                                       | Upload time                                                                                                                                               |
+| `createdBy`                                       | The uploading user, from the session, never from the request                                                                                              |
 
 **Deploy-probe namespace.** Storage keys under `__probe/` hold deploy-preflight sentinels, not attachments.
 

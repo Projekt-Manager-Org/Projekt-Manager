@@ -1,5 +1,5 @@
 /**
- * Binary list — tabular view of ready non-photo attachments. Per-row
+ * Binary list — tabular view of ready documents. Per-row
  * download + bulk-fetch ZIP under the synthetic-origin Service-Worker
  * decrypt path (ADR-0024, ui/project-detail.md §8.15.5).
  *

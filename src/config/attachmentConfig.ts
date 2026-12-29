@@ -12,8 +12,14 @@
  */
 
 export interface AttachmentConfig {
-  /** Maximum sizeBytes of a single attachment original. [C] */
+  /** Maximum sizeBytes of a single attachment original that is no video. [C] */
   perFileCapBytes: number;
+  /**
+   * Maximum sizeBytes of a single video: about a minute as it is encoded
+   * (`attachmentPipeline.ts`). An export holds whole originals in memory, so
+   * raising it takes a run of `npm run test:export-memory`. [C]
+   */
+  videoCapBytes: number;
   /**
    * Maximum sizeBytes of a single thumbnail blob. [C]
    *
@@ -29,7 +35,10 @@ export interface AttachmentConfig {
   perThumbCapBytes: number;
   /** Maximum attachment count per bulk-fetch request (AC-415); a ZIP spans as many as it needs. [C] */
   bulkDownloadMaxFiles: number;
-  /** Maximum summed sizeBytes per bulk-fetch request (AC-415). [C] */
+  /**
+   * Maximum summed sizeBytes per bulk-fetch request (AC-415). Below the largest
+   * cap above, a file of that size could not be downloaded in a ZIP. [C]
+   */
   bulkDownloadMaxBytes: number;
   /** Pending-row age (minutes) past which the orphan reaper removes the row. [C] */
   orphanReaperTtlMinutes: number;
@@ -52,6 +61,7 @@ export interface AttachmentConfig {
 /** [C] — defaults pinned by data-model.md §5.13 and architecture.md §12.2. */
 export const ATTACHMENT_CONFIG: AttachmentConfig = {
   perFileCapBytes: 1 * 1024 * 1024,
+  videoCapBytes: 20 * 1024 * 1024,
   perThumbCapBytes: 200 * 1024,
   bulkDownloadMaxFiles: 20,
   bulkDownloadMaxBytes: 20 * 1024 * 1024,

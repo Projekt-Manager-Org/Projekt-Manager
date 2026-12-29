@@ -436,13 +436,16 @@ Upload:
 - **AC-796** `[crit]`: If, at completion, a stored object does not carry its own wrapped encryption key, the system rejects the completion as a conflict and the upload stays incomplete ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-829** `[crit]`: When a user uploads a photo over the per-file size cap **[C]**, the system shrinks it to fit, its longest edge at least half the configured maximum **[C]**, or half its own if that is smaller.
 - **AC-830** `[crit]`: When a user uploads a JPEG photo, the system keeps its EXIF metadata, GPS position included.
-- **AC-831** `[crit]`: If a file picked for upload is over the per-file size cap **[C]** — a photo after re-encoding — or of a type outside the whitelist ([data-model.md §5.13](data-model.md#513-attachment)), the system uploads nothing of it and shows a German message naming the file and the reason.
+- **AC-918** `[crit]`: When a user uploads a video, the system shrinks it to at most the configured shorter edge **[C]**, aiming for at most the configured target bitrate **[C]**, keeping its proportions, orientation and sound, except as [AC-920](#1526-attachments).
+- **AC-919** `[crit]`: When the system shrinks a video, it keeps the recording time and GPS position the video carries.
+- **AC-920** `[crit]`: If shrinking a video fails or would lose its picture or sound, the system uploads the video as picked, unless [AC-831](#1526-attachments) refuses it.
+- **AC-831** `[crit]`: If a file picked for upload is over the size cap **[C]** of its type — a photo or video after shrinking, a video also if it would be at the target bitrate ([AC-918](#1526-attachments)) — or of a type outside the whitelist ([data-model.md §5.13](data-model.md#513-attachment)), the system uploads nothing of it and shows a German message naming the file and the reason.
 - **AC-408** `[crit]`: If an upload stays incomplete longer than the orphan-reaper TTL **[C]**, the system deletes it and its stored objects.
 - **AC-832** `[crit]`: If an upload fails for a reason other than those of [AC-831](#1526-attachments), the system shows on every view a German error naming the file until the user dismisses it or starts the upload again; both work on every view, the latter without picking the file again.
 - **AC-917** `[crit]`: If an upload's connection makes no progress for 30 seconds, the upload fails ([AC-832](#1526-attachments)) and the user's waiting uploads go on.
 - **AC-827** `[crit]`: While a user's uploads to a project are running, when the user switches to another view, the system continues them and asks nothing on their account.
 - **AC-880** `[crit]`: If the user signs out while the open page is running an upload to a project, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and signs out only when the user confirms; otherwise the user stays signed in and the upload continues.
-- **AC-916** `[crit]`: While a user's uploads to projects are running, the system shows on every view how many of them there are, how many have arrived, and the transferred share of them all in percent.
+- **AC-916** `[crit]`: While a user's uploads to projects are running, the system shows on every view how many of them there are, how many have arrived, and how far they all are in percent, the shrinking of videos included.
 - **AC-875** `[crit]`: When a user opens a project that offers them the upload, the system names each file they picked for it in the same browser that did not arrive, with the time it was picked — except files refused ([AC-831](#1526-attachments)) or dismissed ([AC-832](#1526-attachments)), and those whose upload an open page still runs or shows as failed.
 - **AC-876** `[crit]`: The system keeps naming a file of [AC-875](#1526-attachments) until it arrives, the user picks a file of that name again, which removes one of them, or hides the notice, which removes all of that project.
 
@@ -455,6 +458,8 @@ Access and download:
 - **AC-414** `[crit]`: If a bulk-download request includes an attachment that is incomplete, hidden or of another project, the system rejects the whole request as a validation error.
 - **AC-415** `[crit]`: If a bulk-download request exceeds a bulk-download cap **[C]** — file count or summed size — the system rejects the whole request as a validation error.
 - **AC-416** `[crit]`: When a user views or downloads an attachment, the system delivers its content as stored at upload, a download under its file name.
+- **AC-921** `[crit]`: When a user opens a video in the gallery, the system plays its picture and sound.
+- **AC-922** `[crit]`: If an opened video arrives but the browser cannot show its picture, the system says so and offers the download.
 - **AC-418** `[crit]`: If stored content was altered, the system refuses to deliver it ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 - **AC-804** `[crit]`: When a user downloads a project's attachments as ZIP — all, or a selection — the system delivers one archive of their content as stored at upload, whatever their number and summed size, except as [AC-801](#1526-attachments).
 - **AC-805** `[crit]`: If a ZIP download holds files whose names differ at most in letter case, the archive keeps each file under a name distinct ignoring letter case.

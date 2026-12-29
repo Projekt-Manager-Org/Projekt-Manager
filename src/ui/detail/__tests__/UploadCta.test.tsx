@@ -4,7 +4,7 @@
  * fail (AC-832), hang (AC-917) or take long (#1552), and the files that never
  * arrived (AC-875, AC-876; a reload: `e2e/attachment-upload.spec.ts`).
  * The bar on other views: `src/ui/layout/__tests__/UploadBar.test.tsx`.
- * The API, object storage and the browser's image decoding and encoding are stubbed.
+ * The API, object storage and the browser's image and video decoding and encoding are stubbed.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import type { ApiResult, AttachmentInitResponse, AuthUser } from '@/api/client';
 import type { AttachmentLabel } from '@/domain/types';
+import type { ShrinkVideo } from '@/domain/videoPipeline';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { deferred } from '@/test/dialogInFlight';
 import { stubStorage, type StoragePut } from '@/test/stubbedStorage';
@@ -26,6 +27,7 @@ type InitInput = {
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const CAP = ATTACHMENT_CONFIG.perFileCapBytes;
+const VIDEO_CAP = ATTACHMENT_CONFIG.videoCapBytes;
 
 const listMock = vi.fn();
 const initMock =
@@ -33,6 +35,7 @@ const initMock =
 const signMock = vi.fn();
 const completeMock = vi.fn();
 const encodeMock = vi.fn<(file: Blob) => Promise<Blob>>();
+const shrinkVideoMock = vi.fn<ShrinkVideo>();
 const putMock = vi.fn<StoragePut>();
 
 vi.mock('@/api/client', async (importActual) => ({
@@ -45,6 +48,10 @@ vi.mock('@/api/client', async (importActual) => ({
   },
 }));
 vi.mock('@uploadcare/image-shrink', () => ({ shrinkFile: (file: Blob) => encodeMock(file) }));
+
+vi.mock('@/domain/videoShrink', () => ({
+  shrinkVideo: (...args: Parameters<ShrinkVideo>) => shrinkVideoMock(...args),
+}));
 
 const { UploadCta } = await import('@/ui/detail/UploadCta');
 const { UploadBar } = await import('@/ui/layout/UploadBar');
@@ -104,6 +111,25 @@ function stubImages(): void {
   );
 }
 
+/** jsdom plays nothing: every video loads and seeks at once; one without a picture is 0 wide. */
+function stubVideos({ load = 'loadeddata' as string | null, width = 1080 } = {}): void {
+  const soon = (el: HTMLMediaElement, type: string) =>
+    queueMicrotask(() => el.dispatchEvent(new Event(type)));
+  vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    if (load) soon(this, load);
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'currentTime', 'set').mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    soon(this, 'seeked');
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(width);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1920);
+}
+
 function signIn(id: string): void {
   useAuthStore.setState({ authUser: { id } as AuthUser });
 }
@@ -113,11 +139,13 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   stubStorage(putMock);
   stubImages();
+  stubVideos();
   useAttachmentStore.setState({ byProject: {}, pendingUploads: {} });
   window.localStorage.clear();
   signIn('u-1');
 
   encodeMock.mockImplementation(encodedTo('image/jpeg', 512));
+  shrinkVideoMock.mockImplementation(encodedTo('video/mp4', CAP + 1));
   listMock.mockResolvedValue({ ok: true, data: { data: [] } });
   initMock.mockImplementation(async (_projectId, input) => ({
     ok: true,
@@ -235,6 +263,70 @@ describe('UploadCta — uploads', () => {
   });
 });
 
+describe('UploadCta — videos', () => {
+  const video = (size: number) => file('clip.mp4', 'video/mp4', size);
+
+  it.each([
+    [
+      'picked with the photos',
+      // As the browser does, applies the input's `accept`.
+      (...files: File[]) => userEvent.upload(screen.getByTestId('attachment-photo-input'), files),
+    ],
+    ['dropped', async (...files: File[]) => void drop(...files)],
+  ])(
+    'AC-397: uploads a video %s as Sonstiges, as it was shrunk, with a thumbnail',
+    async (_case, add) => {
+      renderUploads();
+      // The label chosen for documents is not the video's.
+      await userEvent.selectOptions(screen.getByLabelText('Beschriftung'), 'Angebot');
+
+      await add(video(VIDEO_CAP + 1), file('dach.jpg', 'image/jpeg'));
+
+      expect(await uploaded(2)).toEqual({
+        'clip.mp4': { label: 'sonstiges', mimeType: 'video/mp4', sizeBytes: CAP + 1 },
+        'dach.jpg': { label: 'foto', mimeType: 'image/jpeg', sizeBytes: 512 },
+      });
+      const sent = initMock.mock.calls.find(([, input]) => input.fileName === 'clip.mp4')![1];
+      expect(sent.hasThumbnail).toBe(true);
+    },
+  );
+
+  it('AC-920: uploads a video as picked when it cannot be shrunk', async () => {
+    shrinkVideoMock.mockRejectedValue(new Error('no encoder'));
+    renderUploads();
+
+    pick('photo', video(VIDEO_CAP));
+
+    expect(await uploaded(1)).toMatchObject({ 'clip.mp4': { sizeBytes: VIDEO_CAP } });
+  });
+
+  // What cannot be decoded has no picture for a thumbnail either.
+  it.each([
+    ['cannot be loaded', { load: 'error' }],
+    ['has no picture the browser can show', { width: 0 }],
+    ['never loads', { load: null }],
+  ])('AC-920: uploads a video as picked, without a thumbnail, when it %s', async (_case, stub) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    shrinkVideoMock.mockRejectedValue(new Error('no decoder'));
+    stubVideos(stub);
+    renderUploads();
+
+    pick('photo', video(1_000));
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(await uploaded(1)).toMatchObject({ 'clip.mp4': { sizeBytes: 1_000 } });
+    expect(initMock.mock.calls[0]![1].hasThumbnail).toBe(false);
+  });
+
+  it('AC-397: the document picker does not offer videos, which would get its label', async () => {
+    renderUploads();
+
+    await userEvent.upload(screen.getByTestId('attachment-binary-input'), video(1_000));
+
+    expect(initMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('UploadCta — a slow connection (#1552)', () => {
   it('a photo arrives although its transfer outlasts the upload URLs', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -336,6 +428,22 @@ describe('UploadCta — refused files', () => {
       ['dach.jpg', 'Datei zu groß'],
     ],
     [
+      'a video over the video cap after shrinking',
+      () => {
+        shrinkVideoMock.mockImplementation(encodedTo('video/mp4', VIDEO_CAP + 1));
+        pick('photo', file('clip.mp4', 'video/mp4', VIDEO_CAP + 2));
+      },
+      ['clip.mp4', 'Video zu groß. Bitte ein kürzeres aufnehmen.'],
+    ],
+    [
+      'a video over the video cap that cannot be shrunk',
+      () => {
+        shrinkVideoMock.mockRejectedValue(new Error('no encoder'));
+        pick('photo', file('clip.mp4', 'video/mp4', VIDEO_CAP + 1));
+      },
+      ['clip.mp4', 'Video zu groß. Bitte ein kürzeres aufnehmen.'],
+    ],
+    [
       'a picked file of another type',
       () => pick('binary', file('notiz.txt', 'text/plain')),
       ['notiz.txt', 'Dateityp nicht unterstützt'],
@@ -352,6 +460,8 @@ describe('UploadCta — refused files', () => {
 
     const alert = await screen.findByRole('alert');
     for (const text of texts) expect(alert).toHaveTextContent(text);
+    // The same file would be refused again.
+    expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).toBeNull();
     expect(initMock).not.toHaveBeenCalled();
     expect(putMock).not.toHaveBeenCalled();
   });
@@ -533,14 +643,15 @@ describe('UploadCta — failed uploads', () => {
   });
 });
 
+const percent = () =>
+  Number(/(\d+) %/.exec(screen.getByTestId('upload-progress').textContent)?.[1]);
+
 it('AC-916: a photo and its thumbnail count as one transfer', async () => {
   const transfers: (() => void)[] = [];
   putMock.mockImplementation((_url, body, reportSent) => {
     reportSent(body.size);
     return new Promise((resolve) => transfers.push(() => resolve(new Response(null))));
   });
-  const percent = () =>
-    Number(/(\d+) %/.exec(screen.getByTestId('upload-progress').textContent)?.[1]);
   renderUploads();
   pick('photo', file('dach.jpg', 'image/jpeg'));
 
@@ -549,6 +660,30 @@ it('AC-916: a photo and its thumbnail count as one transfer', async () => {
   transfers[0]!();
 
   await waitFor(() => expect(percent()).toBe(100));
+});
+
+it('AC-916: a video advances while it is shrunk, and on from there while it is sent', async () => {
+  let endShrinking!: () => void;
+  let reportShrunk!: (share: number) => void;
+  shrinkVideoMock.mockImplementation((picked, _signal, onProgress) => {
+    reportShrunk = onProgress;
+    return new Promise((resolve) => (endShrinking = () => resolve(picked)));
+  });
+  putMock.mockImplementation((_url, body, reportSent) => {
+    reportSent(body.size);
+    return new Promise(() => {});
+  });
+  renderUploads();
+  pick('photo', file('clip.mp4', 'video/mp4', 1_000));
+  await waitFor(() => expect(shrinkVideoMock).toHaveBeenCalled());
+
+  act(() => reportShrunk(0.5));
+  expect(percent()).toBe(25);
+  act(() => reportShrunk(1));
+  expect(percent()).toBe(50);
+
+  endShrinking();
+  await waitFor(() => expect(percent()).toBeGreaterThan(50));
 });
 
 describe('UploadCta — a connection that hangs (AC-917)', () => {

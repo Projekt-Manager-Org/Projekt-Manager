@@ -45,6 +45,7 @@ import { shrinkFile } from '@uploadcare/image-shrink';
 import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { classifyKind } from './attachments';
+import type { AttachmentKind } from './types';
 
 export interface ProcessedUpload {
   /** Bytes that will be POSTed to the `originalUpload` presigned URL. */
@@ -279,19 +280,30 @@ async function encodeWebpThumbnail(
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImageElement(url);
-    const ratio = Math.min(dimension / img.naturalWidth, dimension / img.naturalHeight, 1);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * ratio));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * ratio));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), 'image/webp', quality);
-    });
+    return await encodeWebp(img, img.naturalWidth, img.naturalHeight, dimension, quality);
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** `source`, a loaded image or a video's current frame, at most `dimension` on its longest edge. */
+export async function encodeWebp(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  dimension: number,
+  quality: number,
+): Promise<Blob | null> {
+  const ratio = Math.min(dimension / width, dimension / height, 1);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/webp', quality);
+  });
 }
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {
@@ -332,7 +344,7 @@ export async function runImagePipeline(
 
   // Binary kinds are uploaded as-is; server-side validation pins the
   // MIME and size ceiling.
-  let kind: 'photo' | 'binary';
+  let kind: AttachmentKind;
   try {
     kind = classifyKind(file.type);
   } catch {
@@ -341,7 +353,7 @@ export async function runImagePipeline(
     return passthrough(file);
   }
 
-  if (kind === 'binary') {
+  if (kind !== 'photo') {
     return passthrough(file);
   }
 

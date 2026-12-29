@@ -109,6 +109,11 @@ describe('CSP for attachment upload pipeline', () => {
     expect(csp).toMatch(/frame-src[^;]*'self'[^;]*blob:/);
   });
 
+  it('AC-921: media-src permits self + blob: only, so a decrypted video plays', async () => {
+    const csp = await getCsp();
+    expect(csp).toMatch(/media-src 'self' blob:(?:;|$)/);
+  });
+
   it('frame-ancestors stays none', async () => {
     const csp = await getCsp();
     expect(csp).toMatch(/frame-ancestors 'none'/);

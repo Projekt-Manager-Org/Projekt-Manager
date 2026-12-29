@@ -6,7 +6,7 @@
  * Wraps the DEK once at init under the operator's binary `age` post-quantum
  * recipient (ML-KEM-768 + X25519; keys retired before #1240 are X25519
  * alone) and persists the opaque envelope on the attachment row as
- * `wrappedDek` (and, for photos, `wrappedThumbDek`); unwraps on demand
+ * `wrappedDek` (and, with a thumbnail, `wrappedThumbDek`); unwraps on demand
  * during `download-url` / `bulk-fetch` so the SW can decrypt B2 ciphertext.
  * The unwrapped DEK is never persisted server-side — its lifetime is
  * bounded by the request scope.

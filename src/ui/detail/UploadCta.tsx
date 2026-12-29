@@ -1,7 +1,7 @@
 /**
- * Upload CTA — photos + documents, side-by-side groups so the
- * Beschriftung dropdown clearly belongs to documents only. Photos
- * support multi-select (one dispatch per file, shared label `foto`).
+ * Upload CTA — photos/videos + documents, side-by-side groups so the
+ * Beschriftung dropdown clearly belongs to documents only. Photos and
+ * videos support multi-select (one dispatch per file).
  *
  * The "Foto aufnehmen" camera-capture affordance has moved to the
  * detail page's floating button in `ProjectDetailPage.tsx` — it's not
@@ -10,8 +10,13 @@
 
 import { useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
-import { ATTACHMENT_LABELS, ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
-import type { AttachmentLabel } from '@/domain/types';
+import {
+  ATTACHMENT_LABELS,
+  ATTACHMENT_MIME_WHITELIST,
+  classifyKind,
+  type AttachmentMime,
+} from '@/domain/attachments';
+import type { AttachmentKind, AttachmentLabel } from '@/domain/types';
 import { useAttachmentStore } from '@/state/attachmentStore';
 import { UnfinishedUploadsNotice } from './UnfinishedUploadsNotice';
 import styles from './ProjectDetail.module.css';
@@ -20,24 +25,25 @@ interface UploadCtaProps {
   projectId: string;
 }
 
-const PHOTO_MIME_ACCEPT = ATTACHMENT_MIME_WHITELIST.filter((m) => m.startsWith('image/')).join(',');
-const BINARY_MIME_ACCEPT = ATTACHMENT_MIME_WHITELIST.filter((m) => !m.startsWith('image/')).join(
-  ',',
-);
+const isBinary = (mime: AttachmentMime): boolean => classifyKind(mime) === 'binary';
+const GALLERY_MIME_ACCEPT = ATTACHMENT_MIME_WHITELIST.filter((m) => !isBinary(m)).join(',');
+const BINARY_MIME_ACCEPT = ATTACHMENT_MIME_WHITELIST.filter(isBinary).join(',');
 
-// Document labels are the non-photo subset of the closed enum. The
-// photo block hardcodes `foto`; only documents let the user pick.
+// Document labels are the non-photo subset of the closed enum.
 const BINARY_LABELS = ATTACHMENT_LABELS.filter((l) => l.value !== 'foto');
 
-function mimeIsPhoto(mime: string): boolean {
-  return mime.startsWith('image/');
-}
+/** Only documents carry a chosen label (ui/project-detail.md §8.15.4). */
+const LABEL_OF_KIND: Record<AttachmentKind, AttachmentLabel | null> = {
+  photo: 'foto',
+  video: 'sonstiges',
+  binary: null,
+};
 
 export function UploadCta({ projectId }: UploadCtaProps) {
   const uploadFile = useAttachmentStore((s) => s.uploadFile);
 
-  // Document label picker. Initialized to a sensible default; photo
-  // uploads ignore this value and use `foto` unconditionally.
+  // Document label picker. Initialized to a sensible default; photos
+  // and videos ignore it (`LABEL_OF_KIND`).
   const [binaryLabel, setBinaryLabel] = useState<AttachmentLabel>('sonstiges');
   const [dragActive, setDragActive] = useState(false);
   const dragDepth = useRef(0);
@@ -47,7 +53,7 @@ export function UploadCta({ projectId }: UploadCtaProps) {
     (ATTACHMENT_MIME_WHITELIST as readonly string[]).includes(mime);
 
   /** Uploads the files of one pick or drop and names those it refuses (AC-831). */
-  const dispatchFiles = (files: File[], labelOf: (file: File) => AttachmentLabel): void => {
+  const dispatchFiles = (files: File[]): void => {
     const refused = files.filter((file) => !isAllowedMime(file.type));
     setValidationError(
       refused.length > 0
@@ -59,9 +65,10 @@ export function UploadCta({ projectId }: UploadCtaProps) {
     );
     for (const file of files) {
       if (refused.includes(file)) continue;
+      const kind = classifyKind(file.type);
       void uploadFile(projectId, file, {
-        label: labelOf(file),
-        hasThumbnail: mimeIsPhoto(file.type),
+        label: LABEL_OF_KIND[kind] ?? binaryLabel,
+        hasThumbnail: kind !== 'binary',
       });
     }
   };
@@ -69,14 +76,14 @@ export function UploadCta({ projectId }: UploadCtaProps) {
   const handlePhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
-    dispatchFiles(files, () => 'foto');
+    dispatchFiles(files);
     e.target.value = '';
   };
 
   const handleBinaryPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    dispatchFiles([file], () => binaryLabel);
+    dispatchFiles([file]);
     e.target.value = '';
   };
 
@@ -102,10 +109,7 @@ export function UploadCta({ projectId }: UploadCtaProps) {
     setDragActive(false);
     const files = Array.from(e.dataTransfer.files ?? []);
     if (files.length === 0) return;
-    // Split by MIME: photos use the `foto` label, docs use the picker's
-    // current selection. A mixed drop is ergonomically valid — users
-    // dragging from Finder may bundle both.
-    dispatchFiles(files, (file) => (mimeIsPhoto(file.type) ? 'foto' : binaryLabel));
+    dispatchFiles(files);
   };
 
   return (
@@ -129,7 +133,7 @@ export function UploadCta({ projectId }: UploadCtaProps) {
         <p className={styles.uploadDropHint}>{STRINGS.attachments.uploadDrop}</p>
 
         <div className={styles.uploadGroups}>
-          {/* Photos group — multi-select, no label picker. */}
+          {/* Photos and videos group — multi-select, no label picker. */}
           <div className={styles.uploadGroup} data-testid="upload-group-photos">
             <h4 className={styles.uploadGroupHeading}>{STRINGS.attachments.photoSectionTitle}</h4>
             <div className={styles.uploadGroupControls}>
@@ -138,7 +142,7 @@ export function UploadCta({ projectId }: UploadCtaProps) {
                 <input
                   type="file"
                   data-testid="attachment-photo-input"
-                  accept={PHOTO_MIME_ACCEPT}
+                  accept={GALLERY_MIME_ACCEPT}
                   multiple
                   onChange={handlePhotoPick}
                   className={styles.fileInput}

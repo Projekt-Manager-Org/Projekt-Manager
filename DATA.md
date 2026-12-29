@@ -14,7 +14,7 @@ Each class of data has different size, portability, and durability properties, s
 | -------------------------- | ------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------- | ------- |
 | **1 — Business data**      | Users, company profile, customers, projects, assignments, messages, invoices, archived rows | Manual UI export           | No (file download)                                                                                | Shipped |
 | **2 — Full DB state**      | Everything in PostgreSQL (the Layer 1 set plus sessions, audit log, schema)                 | Scheduled, automatic       | Yes (encrypted with `age`, B2)                                                                    | Shipped |
-| **3 — Binary attachments** | Uploaded files (photos, Aufmaß, PDFs, DOCX)                                                 | Continuous (presigned PUT) | Provider-owned (B2 versioning + Object Lock), client-side encryption per blob (`age`-wrapped DEK) | Shipped |
+| **3 — Binary attachments** | Uploaded files (photos, videos, Aufmaß, PDFs, DOCX)                                         | Continuous (presigned PUT) | Provider-owned (B2 versioning + Object Lock), client-side encryption per blob (`age`-wrapped DEK) | Shipped |
 
 ---
 

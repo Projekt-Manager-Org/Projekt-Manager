@@ -651,7 +651,7 @@ export interface PresignedUpload {
 export interface AttachmentInitResponse {
   attachment: Attachment;
   originalHeader: string;
-  /** Photos with a thumbnail only. */
+  /** Photos and videos with a thumbnail only. */
   thumbnailHeader?: string;
 }
 
@@ -663,8 +663,8 @@ export interface AttachmentSignResponse {
 
 /**
  * One row in a bulk-fetch response (server `BulkFetchEntry`).
- * Photos carry both the original and thumbnail triplet; binaries omit
- * the thumbnail fields. Ordered by request: the response array's
+ * A row with a thumbnail carries the original and thumbnail triplet; others
+ * omit the thumbnail fields. Ordered by request: the response array's
  * indices align with the supplied `attachmentIds` indices.
  */
 export interface BulkFetchEntry {

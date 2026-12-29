@@ -21,12 +21,13 @@
 import { create } from 'zustand';
 import { attachmentApi } from '@/api/client';
 import { STRINGS } from '@/config/strings';
-import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import { computeMd5Base64 } from '@/domain/attachmentChecksum';
 import { encodeDekMaterial, encryptBlob, generateDek } from '@/domain/clientEncryption';
 import { decodeObjectHeader } from '@/domain/objectBody';
+import { isVideo, sizeCapOf } from '@/domain/attachments';
 import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
+import { runVideoPipeline, type ShrinkVideo } from '@/domain/videoPipeline';
 import { createAnswerOrder } from './answerOrder';
 import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
@@ -66,7 +67,9 @@ export interface PendingUpload {
   status: 'initializing' | 'uploading' | 'completing' | 'failed';
   attachmentId: string | null;
   errorMessage: string | null;
-  /** Share of its bytes sent to storage, 0 to 1. */
+  /** False for a file over its size cap: it would only be refused again. */
+  canRetry: boolean;
+  /** Share done, 0 to 1: of its bytes sent to storage; of a video, shrinking is the first half. */
   progress: number;
 }
 
@@ -126,8 +129,8 @@ interface AttachmentState {
    * file-picker re-prompt; the user re-adds the file from scratch.
    *
    * Within a single lifecycle the retry reuses the cached `ProcessedUpload`
-   * (see `FILES_BY_CLIENT_ID.processed`) so the canvas-heavy image pipeline
-   * does not re-run for a network-level failure at init / POST / complete.
+   * (see `FILES_BY_CLIENT_ID.processed`) so the heavy image or video
+   * pipeline does not re-run for a network-level failure at init / POST / complete.
    * An unanswered completion is asked again before anything is sent (AC-811).
    */
   retryUpload: (clientId: string) => Promise<void>;
@@ -156,9 +159,9 @@ interface AttachmentState {
  * JSON-stringified in devtools / persistence adapters.
  *
  * Lifecycle: populated on `uploadFile`; `processed` is filled in after
- * the first successful `runImagePipeline` call so a later `retryUpload`
+ * the first successful image or video pipeline run so a later `retryUpload`
  * (triggered by a network failure at init / POST / complete) reuses
- * the already-encoded blobs instead of re-running the canvas work.
+ * the already-encoded blobs instead of encoding again.
  * Cleared entirely on successful complete or `dismissUpload`. A page
  * reload drops the map, so `retryUpload` without a backing file cannot
  * resume — the reload cancels the upload, and the orphan reaper removes
@@ -172,6 +175,9 @@ interface PendingFileSlot {
   /** Set once the server was asked to complete this attachment, until it refuses. */
   completionAsked?: string;
 }
+
+/** Of a video's upload. A phone can take longer to shrink a video than to send it. */
+const SHRINKING_SHARE = 0.5;
 
 /** The server has no such upload to complete: its content or its row is missing. */
 const COMPLETION_REFUSED: readonly string[] = ['CONFLICT', 'NOT_FOUND'];
@@ -271,12 +277,39 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     updatePending(clientId, { status: 'failed', errorMessage: message });
   }
 
-  function refuseTooLarge(clientId: string, sizeBytes: number): void {
+  /** Whether a file is over the size cap of its type; if so, the upload has failed (AC-831). */
+  function refusedAsTooLarge(clientId: string, mimeType: string, sizeBytes: number): boolean {
+    const cap = sizeCapOf(mimeType);
+    if (sizeBytes <= cap.bytes) return false;
     FILES_BY_CLIENT_ID.get(clientId)?.remembered.forget();
-    markFailed(clientId, STRINGS.attachments.uploadFileTooLarge, {
+    markFailed(clientId, cap.message, {
       stage: 'size-cap',
-      details: { sizeBytes, cap: ATTACHMENT_CONFIG.perFileCapBytes },
+      details: { sizeBytes, cap: cap.bytes },
     });
+    updatePending(clientId, { canRetry: false });
+    return true;
+  }
+
+  /**
+   * Loads the code that shrinks videos: a large library that most visits never
+   * need. Without it the upload has failed. It must not go on with the file as
+   * picked, which is for videos that cannot be shrunk (AC-920).
+   */
+  async function loadShrinkVideo(
+    clientId: string,
+    signal: AbortSignal,
+  ): Promise<ShrinkVideo | null> {
+    try {
+      const { shrinkVideo } = await failWhenStalled(signal, () => import('@/domain/videoShrink'));
+      return signal.aborted ? null : shrinkVideo;
+    } catch (err) {
+      if (signal.aborted) return null;
+      markFailed(clientId, STRINGS.attachments.uploadVideoCodeNotLoaded, {
+        stage: 'video-code',
+        details: err instanceof Error ? `${err.name}: ${err.message}` : err,
+      });
+      return null;
+    }
   }
 
   function removePending(clientId: string, arrived = false): void {
@@ -376,25 +409,31 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // file again would store it twice (AC-811).
       if (slot.completionAsked && (await complete(slot.completionAsked)) === null) return;
 
-      // Step 1 — client image pipeline. Reuse the cached result from a
+      // Step 1 — client image or video pipeline. Reuse the cached result from a
       // prior successful pipeline run if one exists (a retry after a
       // network failure at init / POST / complete shouldn't re-encode
-      // the photo), otherwise run it and cache the output for any
+      // the file), otherwise run it and cache the output for any
       // subsequent retry.
       let processed = slot.processed;
       if (!processed) {
-        processed = await runImagePipeline(file, { hasThumbnail });
+        if (isVideo(file.type)) {
+          const shrink = await loadShrinkVideo(clientId, signal);
+          if (!shrink) return;
+          processed = await runVideoPipeline(file, shrink, signal, (share) =>
+            updatePending(clientId, { progress: share * SHRINKING_SHARE }),
+          );
+        } else {
+          processed = await runImagePipeline(file, { hasThumbnail });
+        }
         if (wasAborted()) return;
         slot.processed = processed;
       }
 
-      // Step 2 — per-file size cap on the processed size: a photo is
-      // measured after re-encoding (AC-831). The server enforces the same
-      // cap at init (422) and through the signed `Content-Length` on the PUT.
-      if (processed.sizeBytes > ATTACHMENT_CONFIG.perFileCapBytes) {
-        refuseTooLarge(clientId, processed.sizeBytes);
-        return;
-      }
+      // Step 2 — per-file size cap on the processed size: a photo or
+      // video is measured after re-encoding, a video too long for the cap
+      // as picked (AC-831). The server enforces the same cap at init (422)
+      // and through the signed `Content-Length` on the PUT.
+      if (refusedAsTooLarge(clientId, processed.mimeType, processed.sizeBytes)) return;
 
       // Step 3 — encrypt each blob with a fresh per-blob 32-byte AES-256
       // GCM DEK (ADR-0024 §Encryption). `nonce(12) || ct || tag(16)` is
@@ -518,12 +557,14 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         { stage: 'original-upload-put', to: signed.originalUpload, body: originalBody },
       ];
       const totalBytes = transfers.reduce((sum, { body }) => sum + body.size, 0);
+      const doneBefore = isVideo(file.type) ? SHRINKING_SHARE : 0;
       let sentBefore = 0;
       for (const { stage, to, body } of transfers) {
         const status = await failWhenStalled(signal, (requestSignal, onProgress) =>
           putPresigned(to, body, requestSignal, (sent) => {
             onProgress();
-            updatePending(clientId, { progress: (sentBefore + sent) / totalBytes });
+            const share = (sentBefore + sent) / totalBytes;
+            updatePending(clientId, { progress: doneBefore + share * (1 - doneBefore) });
           }),
         );
         if (wasAborted()) return;
@@ -745,17 +786,15 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
             status: 'initializing',
             attachmentId: null,
             errorMessage: null,
+            canRetry: true,
             progress: 0,
           },
         },
       }));
 
-      // Only a photo is re-encoded: any other file is known to be too large now,
+      // Only photos and videos are re-encoded: any other file is known to be too large now,
       // which the user should not learn only when its turn comes.
-      if (!input.hasThumbnail && file.size > ATTACHMENT_CONFIG.perFileCapBytes) {
-        refuseTooLarge(clientId, file.size);
-        return;
-      }
+      if (!input.hasThumbnail && refusedAsTooLarge(clientId, file.type, file.size)) return;
       await runInTurn(clientId, projectId);
     },
 

@@ -1,7 +1,7 @@
 /**
  * The browser's part in scripts/export/verify-memory.sh: signs in, runs one
  * export over HTTP and downloads its archive to `/out/export.zip`. Exits
- * non-zero unless the archive holds every photo.
+ * non-zero unless the archive holds every file.
  */
 
 import { createWriteStream } from 'node:fs';
@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-const { APP_URL, ADMIN_USERNAME, ADMIN_PASSWORD, PHOTOS, TIMEOUT_SECONDS } = process.env;
+const { APP_URL, ADMIN_USERNAME, ADMIN_PASSWORD, FILES, TIMEOUT_SECONDS } = process.env;
 const deadline = Date.now() + Number(TIMEOUT_SECONDS) * 1000;
 
 async function request(path, init = {}) {
@@ -38,7 +38,7 @@ for (let polls = 1; job.status === 'pending' || job.status === 'running'; polls+
 }
 
 const { status, errorDetail, filesDone, missingFiles } = job;
-if (status !== 'ready' || filesDone !== Number(PHOTOS) || missingFiles.length > 0) {
+if (status !== 'ready' || filesDone !== Number(FILES) || missingFiles.length > 0) {
   const missing = missingFiles?.length;
   throw new Error(`export ended as ${JSON.stringify({ status, errorDetail, filesDone, missing })}`);
 }

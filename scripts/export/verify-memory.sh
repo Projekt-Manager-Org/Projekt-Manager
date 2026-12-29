@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One full export in the real app image, within the memory and CPU limits of
-# docker-compose.yml, over a database of 50,000 photos (#1548). The export
-# shares that memory with the web server, so a test of the export alone does
-# not show whether it fits.
+# docker-compose.yml, over a database of 50,000 photos (#1548) and 100 videos
+# at the size cap (#1531). The export shares that memory with the web server,
+# so a test of the export alone does not show whether it fits.
 #
 # Runs nightly (.github/workflows/e2e.yml), not on a PR: an export of this size
 # takes minutes. Owns its Postgres, storage emulator and network, and publishes
@@ -22,6 +22,7 @@ set -euo pipefail
 : "${APP_IMAGE:?APP_IMAGE is required (a prebuilt app image tag)}"
 PHOTOS="${PHOTOS:-50000}"
 PHOTO_BYTES="${PHOTO_BYTES:-2000}"
+VIDEOS="${VIDEOS:-100}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-1500}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -33,6 +34,8 @@ if ! docker image inspect "$APP_IMAGE" >/dev/null 2>&1; then
 fi
 
 # Read from the files that pin them, so that they cannot drift.
+VIDEO_BYTES="$(($(sed -nE 's/^  videoCapBytes: ([0-9 *]+),$/\1/p' src/config/attachmentConfig.ts)))"
+[ "$VIDEO_BYTES" -gt 0 ] || { echo 'ERROR: no videoCapBytes in src/config/attachmentConfig.ts' >&2; exit 1; }
 PG_IMAGE="$(grep -oE 'postgres:[0-9]+(\.[0-9]+)*-alpine@sha256:[0-9a-f]{64}' docker/db/Dockerfile | head -1)"
 # shellcheck source=scripts/lib/storage-emulator-images.sh
 . scripts/lib/storage-emulator-images.sh "$REPO_ROOT"
@@ -108,9 +111,10 @@ BINARY_AGE_RECIPIENT="$(printf '%s\n' "$IDENTITY" | docker run --rm -i --entrypo
 export BINARY_AGE_RECIPIENT
 
 docker run -d --name "$DOUBLE" --network "$NETWORK" -e BINARY_AGE_RECIPIENT -e PHOTO_BYTES="$PHOTO_BYTES" \
+  -e VIDEO_BYTES="$VIDEO_BYTES" \
   -v "${REPO_ROOT}/scripts/export/storage-double.mjs:/double.mjs:ro" "$APP_IMAGE" node /double.mjs >/dev/null
 wrapped_key() { docker logs "$DOUBLE" 2>/dev/null | grep -m1 -E '^[A-Za-z0-9+/=]+$'; }
-retry 30 wrapped_key photo
+retry 30 wrapped_key key
 WRAPPED_KEY="$(wrapped_key)"
 
 echo "=== App: $APP_IMAGE with $MEM_LIMIT of memory, $CPUS CPU"
@@ -139,11 +143,11 @@ load_identity() { printf '%s' "$IDENTITY" | docker exec -i "$APP" load-binary-ke
 retry 30 load_identity identity
 bash scripts/smoke-app-health.sh "$APP" 90
 
-echo "=== $PHOTOS photos"
+echo "=== $PHOTOS photos, $VIDEOS videos of $((VIDEO_BYTES / 1024 / 1024)) MB"
 # 60 per project, 2 projects per customer. `wrapped_thumb_dek` is not used by
 # an export, but reading it was part of the defect.
 docker exec -i "$DB" psql -h 127.0.0.1 -U pm -d projekt_manager -v ON_ERROR_STOP=1 --quiet \
-  -v photos="$PHOTOS" -v bytes="$PHOTO_BYTES" -v key="$WRAPPED_KEY" <<'SQL'
+  -v photos="$PHOTOS" -v bytes="$PHOTO_BYTES" -v videos="$VIDEOS" -v video_bytes="$VIDEO_BYTES" -v key="$WRAPPED_KEY" <<'SQL'
 CREATE TEMP TABLE seeded AS
   SELECT n, gen_random_uuid() AS project_id, gen_random_uuid() AS customer_id
   FROM generate_series(0, :photos / 60) n;
@@ -159,15 +163,20 @@ INSERT INTO attachments (project_id, status, kind, label, filename, mime_type, s
   SELECT s.project_id, 'ready', 'photo', 'foto', 'IMG_20260714_' || i || '.jpg', 'image/jpeg', :bytes,
     :bytes, 'attachments/bulk/' || i, :'key', :'key', 2
   FROM generate_series(1, :photos) i JOIN seeded s ON s.n = i / 60;
+INSERT INTO attachments (project_id, status, kind, label, filename, mime_type, size_bytes,
+    ciphertext_size_bytes, original_key, wrapped_dek, wrapped_thumb_dek, wrapped_dek_version)
+  SELECT s.project_id, 'ready', 'video', 'sonstiges', 'VID_20260714_' || i || '.mp4', 'video/mp4', :video_bytes,
+    :video_bytes, 'attachments/bulk/video/' || i, :'key', :'key', 2
+  FROM generate_series(1, :videos) i JOIN seeded s ON s.n = i % (:photos / 60 + 1);
 SQL
 
 echo "=== Export"
 started=$SECONDS
 docker run --rm --network "$NETWORK" -v "${OUT}:/out" \
-  -e APP_URL="http://${APP}:3000" -e ADMIN_USERNAME -e ADMIN_PASSWORD -e PHOTOS="$PHOTOS" \
+  -e APP_URL="http://${APP}:3000" -e ADMIN_USERNAME -e ADMIN_PASSWORD -e FILES="$((PHOTOS + VIDEOS))" \
   -e TIMEOUT_SECONDS="$TIMEOUT_SECONDS" \
   -v "${REPO_ROOT}/scripts/export/run-export.mjs:/run-export.mjs:ro" "$APP_IMAGE" node /run-export.mjs
 # shellcheck disable=SC2016 # expands in the container
 peak="$(docker exec "$APP" sh -c 'cat /proc/$(pgrep -o node)/status' | awk '/^VmHWM/ { print int($2 / 1024) }')"
 unzip -tqq "${OUT}/export.zip"
-echo "PASS: ${PHOTOS} photos in $((SECONDS - started))s; the app's memory peaked at ${peak} MB"
+echo "PASS: ${PHOTOS} photos and ${VIDEOS} videos in $((SECONDS - started))s; the app's memory peaked at ${peak} MB"

@@ -1,9 +1,9 @@
 /**
  * Client-side attachment pipeline parameters.
  *
- * The photo encoding parameters are `[C]` per
+ * The encoding parameters are `[C]` per
  * [architecture.md §12.2](../../docs/spec/architecture.md#122-company-configurable-settings),
- * read by `src/domain/imagePipeline.ts` and the server thumbnail path.
+ * read by `src/domain/imagePipeline.ts` and `videoShrink.ts`.
  * Longest edge and quality are calibrated so a worker phone photo fits
  * well within the per-file cap (`ATTACHMENT_CONFIG.perFileCapBytes`)
  * with EXIF (including GPS) preserved. The caps themselves live in
@@ -23,6 +23,10 @@ export interface AttachmentPipelineConfig {
   thumbnailMaxDimension: number;
   /** WebP quality (0..1) applied to the thumbnail. [C] */
   thumbnailQuality: number;
+  /** Shorter edge (pixels) a video is shrunk to. [C] */
+  videoShorterEdge: number;
+  /** Bits per second aimed for in a shrunk video's picture; encoders can overshoot. [C] */
+  videoBitrate: number;
 }
 
 /** [C] — customer-configurable; see module docstring for rationale. */
@@ -31,4 +35,6 @@ export const ATTACHMENT_PIPELINE: AttachmentPipelineConfig = {
   imageQuality: 0.82,
   thumbnailMaxDimension: 320,
   thumbnailQuality: 0.72,
+  videoShorterEdge: 720,
+  videoBitrate: 2_500_000,
 };

@@ -265,6 +265,9 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
         // already created with `URL.createObjectURL`, so neither
         // scheme opens a cross-origin exfil channel.
         imgSrc: ["'self'", 'data:', 'blob:', ...storageSources],
+        // Videos play, and give their thumbnail, from a `blob:` URL of the
+        // decrypted bytes (`VideoPlayer.tsx`, `videoPipeline.ts`).
+        mediaSrc: ["'self'", 'blob:'],
         connectSrc: ["'self'", ...storageSources],
         fontSrc: ["'self'"],
         // PDF preview loads a same-origin `blob:` URL in an <iframe>.

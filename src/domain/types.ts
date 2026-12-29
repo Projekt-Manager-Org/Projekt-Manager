@@ -128,7 +128,7 @@ export type ViewMode =
 
 export type AttachmentStatus = 'pending' | 'ready' | 'hidden';
 
-export type AttachmentKind = 'photo' | 'binary';
+export type AttachmentKind = 'photo' | 'video' | 'binary';
 
 export type AttachmentLabel =
   'angebot' | 'auftragsbestaetigung' | 'rechnung' | 'aufmass' | 'foto' | 'sonstiges';

@@ -186,7 +186,7 @@ What a filename does not tell you. Not a file list.
 - `backup.ts`, `backup-drill.ts`, `ephemeralPg.ts`, `backupStorage.ts`, `backupWorkDir.ts` — the Layer 2 backup pipeline (ADR-0020). Dumps are passed as files, never held in memory.
 - `freeSpace.ts` — refuses a job that needs more disk space than is free.
 - `threshold-monitor.ts` — runs in `app`, not `backup`: the notification publisher binds there.
-- `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-archive-layout.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem. The archive is written in parts, never held in memory: running out of it takes the whole app down. `export-overview/` renders the archive's page with React, for its escaping (AC-912). A staged archive is plaintext: files are mode `0600`, in a `0700` folder, and a failed export deletes its own at once.
+- `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-archive-layout.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem. The archive is written in parts, never held in memory: running out of it takes the whole app down. Nor may it wait for the disk in the page cache, which counts too. `export-overview/` renders the archive's page with React, for its escaping (AC-912). A staged archive is plaintext: files are mode `0600`, in a `0700` folder, and a failed export deletes its own at once.
 - `ImportService.ts` — loads an export's business data into an empty database. The seed uses it, and the test that an export is complete; a one-off recovery script starts from it ([DATA.md § Ways back](DATA.md#ways-back)). No route reaches it.
 - Bulk download has **no** server-side orchestrator: the browser assembles the zip (ADR-0024). Absence is a decision.
 
@@ -221,7 +221,7 @@ Maps spec `[C]` markers (values that vary per deployment) to files. For how oper
 | Notification event catalog + German labels (ADR-0023)                               | `src/config/notificationEvents.ts`     |
 | Role keys (typed `AccountRoleKey` enum)                                             | `src/config/roleKeys.ts`               |
 | Attachment caps (size, bulk), worker self-delete grace, reaper TTL                  | `src/config/attachmentConfig.ts`       |
-| Attachment client pipeline params (resize, quality, thumbnail dimension)            | `src/config/attachmentPipeline.ts`     |
+| Attachment client pipeline params (photo, video and thumbnail size and quality)     | `src/config/attachmentPipeline.ts`     |
 | Realtime SSE heartbeat interval (default 25 s, bounded 1 s–600 s)                   | `src/server/config/env.ts`             |
 | Backup schedule, each backup followed by its drill                                  | `src/server/backup-runner.ts`          |
 | Attachment link lifetime (presigned upload and download URLs)                       | `src/server/storage/client.ts`         |
@@ -408,7 +408,7 @@ flowchart LR
 
 - **Build once, promote on merge** ([ADR-0011](docs/adr/0011-build-images-in-ci-distribute-via-ghcr.md)): the scanned and smoked image is the deployed one; later stages only re-tag. The push run re-tests and rebuilds only when the queue's `sha-<commit>` set is missing.
 - **Deploy is manual and pull-based** ([ADR-0012](docs/adr/0012-manual-pull-based-deploy-over-wireguard.md), [manual-deploy.md](docs/ops/manual-deploy.md)).
-- **Outside the merge gate:** `e2e.yml` (nightly: Playwright, and a 50,000-photo export in the app's production limits — a green PR does not imply either is green), `security-scheduled.yml` (nightly OSV sweep), `inventory-scan.yml` (Trivy + Grype over every deployed image: nightly, and from the push run on `sha-<commit>`, which `deploy.sh` requires green), `renovate-health.yml` (nightly: Renovate running, queue moving), `deploy-pending.yml` (a `deploy-asap` merge opens or extends a _Deploy pending_ issue), `docker-host-advisories.yml` (nightly: an issue per upstream advisory above MEDIUM/LOW for a pinned Docker host package), `lifecycle-reminders.yml` (weekly: an issue per quarterly lifecycle review and per exception file and date about to expire), `notify.yml` (assigns on red; a `ci-red` issue for `main` listing each red run's failed steps and error annotations), `cache-cleanup.yml`, `ghcr-retention.yml`.
+- **Outside the merge gate:** `e2e.yml` (nightly: Playwright, and an export of 50,000 photos and 100 videos in the app's production limits — a green PR does not imply either is green), `security-scheduled.yml` (nightly OSV sweep), `inventory-scan.yml` (Trivy + Grype over every deployed image: nightly, and from the push run on `sha-<commit>`, which `deploy.sh` requires green), `renovate-health.yml` (nightly: Renovate running, queue moving), `deploy-pending.yml` (a `deploy-asap` merge opens or extends a _Deploy pending_ issue), `docker-host-advisories.yml` (nightly: an issue per upstream advisory above MEDIUM/LOW for a pinned Docker host package), `lifecycle-reminders.yml` (weekly: an issue per quarterly lifecycle review and per exception file and date about to expire), `notify.yml` (assigns on red; a `ci-red` issue for `main` listing each red run's failed steps and error annotations), `cache-cleanup.yml`, `ghcr-retention.yml`.
 - Per-job rationale lives in the comments of each workflow under `.github/workflows/`.
 
 ---
@@ -422,7 +422,7 @@ sequenceDiagram
   participant B as Browser
   participant A as app
   participant S as B2
-  B->>B: re-encode + thumbnail, AES-GCM encrypt (fresh DEK per blob)
+  B->>B: re-encode + thumbnail (photo, video), AES-GCM encrypt (fresh DEK per blob)
   B->>A: init (DEK, plaintext sizes)
   A->>A: wrap DEK with the operator's age recipient, row "pending"
   A-->>B: header per object (length ‖ wrapped DEK)
@@ -440,6 +440,7 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 | Concern                                                                | Where                                                                                                       |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Client re-encode, thumbnail, EXIF                                      | `src/domain/imagePipeline.ts`, parameters in `src/config/attachmentPipeline.ts`                             |
+| Videos: shrinking with Mediabunny (WebCodecs), loaded on demand        | `src/domain/videoPipeline.ts`, `src/domain/videoShrink.ts`                                                  |
 | Files that never arrived, remembered in the browser (AC-875, AC-876)   | `src/state/unfinishedUploadStore.ts`                                                                        |
 | At most two uploads at a time (#1552)                                  | `src/state/uploadTurns.ts`                                                                                  |
 | Transfer to storage with progress; a hanging connection fails (AC-917) | `src/state/storagePut.ts`, `src/state/uploadStall.ts`                                                       |
