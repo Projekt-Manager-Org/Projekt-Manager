@@ -63,9 +63,9 @@ const put = (name: string) => ({
   expiresAt: '2026-04-20T10:05:00Z',
 });
 
-const refused = (message: string) => ({
+const refused = (message: string, code = 'SERVER_ERROR') => ({
   ok: false as const,
-  error: { code: 'SERVER_ERROR', message },
+  error: { code, message },
   category: 'server_error' as const,
   sessionExpired: false,
 });
@@ -429,9 +429,11 @@ describe('UploadCta — failed uploads', () => {
     ],
     ['the storage cannot be reached', () => failPutOnce('original', unreachable), 'Netzwerkfehler'],
     [
-      'the server does not complete it',
+      'the content is missing at completion',
       () =>
-        completeMock.mockResolvedValueOnce(refused('Datei wurde nicht vollständig übertragen.')),
+        completeMock.mockResolvedValueOnce(
+          refused('Datei wurde nicht vollständig übertragen.', 'CONFLICT'),
+        ),
       'nicht vollständig übertragen',
     ],
   ])(
@@ -455,6 +457,51 @@ describe('UploadCta — failed uploads', () => {
       await waitFor(() => expect(failedRows()).toEqual([]));
     },
   );
+
+  describe('AC-811: started again after the answer to its completion was lost', () => {
+    const lost = { ...refused('Netzwerkfehler.', 'NETWORK_ERROR'), category: 'network' as const };
+
+    async function startAgain() {
+      renderUploads();
+      pick('photo', file('dach.jpg', 'image/jpeg'));
+      const row = await failedRow('dach.jpg');
+      initMock.mockClear();
+      putMock.mockClear();
+      await userEvent.click(within(row).getByRole('button', { name: 'Erneut versuchen' }));
+    }
+
+    it.each<[string, () => void]>([
+      ['a network error', () => completeMock.mockResolvedValueOnce(lost)],
+      ['a server error', () => completeMock.mockResolvedValueOnce(refused('Fehler.'))],
+      ['no answer at all', () => completeMock.mockRejectedValueOnce(new Error('stalled'))],
+    ])('a file is not uploaded a second time after %s', async (_case, loseAnswer) => {
+      loseAnswer();
+
+      await startAgain();
+
+      await waitFor(() => expect(screen.queryByTestId('upload-bar')).not.toBeInTheDocument());
+      expect(completeMock.mock.calls.map(([, id]) => id)).toEqual([
+        'id-of-dach.jpg',
+        'id-of-dach.jpg',
+      ]);
+      expect(initMock).not.toHaveBeenCalled();
+      expect(putMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['CONFLICT', 'NOT_FOUND'])(
+      'a file is uploaded whole if the server answers %s',
+      async (code) => {
+        completeMock.mockResolvedValueOnce(lost).mockResolvedValueOnce(refused('Fehler.', code));
+
+        await startAgain();
+
+        await waitFor(() => expect(screen.queryByTestId('upload-bar')).not.toBeInTheDocument());
+        expect(initMock).toHaveBeenCalledTimes(1);
+        expect(putMock).toHaveBeenCalledTimes(2);
+        expect(completeMock).toHaveBeenCalledTimes(3);
+      },
+    );
+  });
 
   it('AC-832: a failed file stays until it is dismissed or its own new upload succeeds', async () => {
     const failing = new Set(['dach.jpg', 'keller.jpg', 'flur.jpg']);

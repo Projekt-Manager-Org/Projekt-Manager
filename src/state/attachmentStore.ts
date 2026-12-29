@@ -128,6 +128,7 @@ interface AttachmentState {
    * Within a single lifecycle the retry reuses the cached `ProcessedUpload`
    * (see `FILES_BY_CLIENT_ID.processed`) so the canvas-heavy image pipeline
    * does not re-run for a network-level failure at init / POST / complete.
+   * An unanswered completion is asked again before anything is sent (AC-811).
    */
   retryUpload: (clientId: string) => Promise<void>;
   dismissUpload: (clientId: string) => void;
@@ -168,7 +169,12 @@ interface PendingFileSlot {
   hasThumbnail: boolean;
   remembered: RememberedUpload;
   processed?: ProcessedUpload;
+  /** Set once the server was asked to complete this attachment, until it refuses. */
+  completionAsked?: string;
 }
+
+/** The server has no such upload to complete: its content or its row is missing. */
+const COMPLETION_REFUSED: readonly string[] = ['CONFLICT', 'NOT_FOUND'];
 
 const FILES_BY_CLIENT_ID = new Map<string, PendingFileSlot>();
 
@@ -323,18 +329,63 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
 
     const wasAborted = (): boolean => signal.aborted;
 
+    /**
+     * Asks the server to complete the upload. Handles every outcome but a
+     * refusal, whose message it returns.
+     */
+    const complete = async (attachmentId: string): Promise<string | null> => {
+      slot.completionAsked = attachmentId;
+      const result = await failWhenStalled(signal, (requestSignal) =>
+        attachmentApi.completeUpload(projectId, attachmentId, requestSignal),
+      );
+      if (wasAborted()) return null;
+      if (!result.ok) {
+        if (result.sessionExpired) {
+          handleSessionExpired();
+          return null;
+        }
+        const message = result.error.message || STRINGS.errors.mutationFailed;
+        if (COMPLETION_REFUSED.includes(result.error.code)) {
+          slot.completionAsked = undefined;
+          return message;
+        }
+        markFailed(clientId, message, { stage: 'complete', details: result.error });
+        return null;
+      }
+
+      // Success toast with the file name (the pending row is about to be
+      // dropped, so grab it before removal), then remove the pending entry
+      // and refresh the list. Other failed rows stay until the user retries
+      // or dismisses them (AC-832).
+      remembered.forget();
+      useToastStore.getState().show('success', STRINGS.attachments.uploadSuccessToast(file.name));
+      removePending(clientId, true);
+      // The next upload need not wait for the list.
+      endTurn();
+      await get().fetchForProject(projectId);
+      // Post-mutation: counters moved (pending → ready). Defence in
+      // depth alongside the SSE roundtrip — if the channel is
+      // unhealthy (proxy issue, dropped reconnect) the badge stays
+      // current for the same-tab caller.
+      void useStorageUsageStore.getState().refresh();
+      return null;
+    };
+
     try {
+      // The answer to an earlier completion may have been lost: sending the
+      // file again would store it twice (AC-811).
+      if (slot.completionAsked && (await complete(slot.completionAsked)) === null) return;
+
       // Step 1 — client image pipeline. Reuse the cached result from a
       // prior successful pipeline run if one exists (a retry after a
       // network failure at init / POST / complete shouldn't re-encode
       // the photo), otherwise run it and cache the output for any
-      // subsequent retry. A cancel during the pipeline already dropped the
-      // slot; caching after it would bring the bytes back (#855).
+      // subsequent retry.
       let processed = slot.processed;
       if (!processed) {
         processed = await runImagePipeline(file, { hasThumbnail });
         if (wasAborted()) return;
-        FILES_BY_CLIENT_ID.set(clientId, { ...slot, processed });
+        slot.processed = processed;
       }
 
       // Step 2 — per-file size cap on the processed size: a photo is
@@ -488,44 +539,8 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
 
       // Step 8 — complete (server verifies size and header).
       updatePending(clientId, { status: 'completing' });
-      const completeResult = await failWhenStalled(signal, (requestSignal) =>
-        attachmentApi.completeUpload(projectId, initData.attachment.id, requestSignal),
-      );
-      if (wasAborted()) return;
-      if (!completeResult || !completeResult.ok) {
-        if (completeResult && completeResult.sessionExpired) {
-          handleSessionExpired();
-          return;
-        }
-        const message =
-          (completeResult && completeResult.error?.message) || STRINGS.errors.mutationFailed;
-        markFailed(clientId, message, {
-          stage: 'complete',
-          details: completeResult?.error,
-        });
-        return;
-      }
-
-      // Step 9 — success. Fire a success toast with the file name (the
-      // pending row is about to be dropped, so grab it before removal),
-      // remove the pending entry, and refresh the list. Other failed
-      // rows stay until the user retries or dismisses them (AC-832).
-      remembered.forget();
-      const succeeded = get().pendingUploads[clientId];
-      if (succeeded) {
-        useToastStore
-          .getState()
-          .show('success', STRINGS.attachments.uploadSuccessToast(succeeded.fileName));
-      }
-      removePending(clientId, true);
-      // The next upload need not wait for the list.
-      endTurn();
-      await get().fetchForProject(projectId);
-      // Post-mutation: counters moved (pending → ready). Defence in
-      // depth alongside the SSE roundtrip — if the channel is
-      // unhealthy (proxy issue, dropped reconnect) the badge stays
-      // current for the same-tab caller.
-      void useStorageUsageStore.getState().refresh();
+      const refusal = await complete(initData.attachment.id);
+      if (refusal !== null) markFailed(clientId, refusal, { stage: 'complete' });
     } catch (err) {
       // Ignore aborts — the caller intentionally tore the run down; no
       // user-visible failure. Everything else marks failed.
@@ -749,7 +764,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       if (!pending) return;
       countFromHere();
       // Clear the failed state synchronously so the file counts as running
-      // again during the retry, which restarts the upload from the beginning.
+      // again during the retry.
       updatePending(clientId, { status: 'initializing', errorMessage: null, progress: 0 });
       await runInTurn(clientId, pending.projectId);
     },

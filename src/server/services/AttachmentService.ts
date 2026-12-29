@@ -688,10 +688,8 @@ export class AttachmentService {
       // so the client discards pending state.
       throw notFound(STRINGS.entities.resource);
     }
-    if (row.status === 'ready') {
-      // Idempotent one-way transition — double-ack returns 409.
-      throw conflict(STRINGS.errors.invalidInput);
-    }
+    // A retry after a lost response replays the stored attachment (AC-811).
+    if (row.status === 'ready') return toAttachment(row);
 
     // HEAD the original first. Capture VersionId for the restore path
     // (ADR-0022) — the bucket is versioned, every PUT produces a fresh
@@ -773,8 +771,8 @@ export class AttachmentService {
     // audit row, so an abandoned upload leaves nothing on the feed. The
     // `markReady` CAS runs inside `mutate()`'s `run` callback; a racing
     // reaper between the HEAD checks and this write surfaces as 404 on
-    // the next read (the CAS returns null → we re-read to disambiguate
-    // 404 vs 409). A storage object verified by HEAD but not-yet-marked-
+    // the next read (the CAS returns null → we re-read to tell it from
+    // a racing completion). A storage object verified by HEAD but not-yet-marked-
     // ready can remain orphaned for up to one reaper tick.
     //
     // `payload.after` carries `label` / `mimeType` / `sizeBytes` off the
@@ -800,7 +798,7 @@ export class AttachmentService {
             // Lost the CAS — the row was not in `pending` at the moment
             // of the UPDATE. Either the row disappeared (reaper race —
             // 404 after re-read) or it is already ready (racing client —
-            // 409). Throw a sentinel so the surrounding `mutate()`
+            // replayed). Throw a sentinel so the surrounding `mutate()`
             // transaction rolls back the audit insert; the caller
             // disambiguates the status code via a follow-up read below.
             throw new MarkReadyCasLost();
@@ -829,19 +827,17 @@ export class AttachmentService {
       },
     ).catch((err) => {
       if (!(err instanceof MarkReadyCasLost)) throw err;
-      // CAS lost — disambiguate 404 (reaper race) vs 409 (racing client).
+      // CAS lost — told apart below: reaper race or racing client.
       return undefined;
     });
     if (!updated) {
       // Either the row disappeared between the get + markReady calls
-      // (reaper race — 404) or it's already ready (racing client — 409).
+      // (reaper race — 404) or it's already ready (racing client — replayed).
       const again = await getById(this.db, attachmentId);
       if (!again || again.projectId !== projectId) {
         throw notFound(STRINGS.entities.resource);
       }
-      if (again.status === 'ready') {
-        throw conflict(STRINGS.errors.invalidInput);
-      }
+      if (again.status === 'ready') return toAttachment(again);
       // Shouldn't reach here — but if it does, surface as conflict so
       // the client retries cleanly.
       throw conflict(STRINGS.errors.invalidInput);
