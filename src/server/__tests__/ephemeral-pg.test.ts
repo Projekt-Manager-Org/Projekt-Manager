@@ -5,8 +5,7 @@
  * Covers verification.md §15.22:
  *   - AC-165 / AC-166 [crit], implementation side: the Tier 1 verdict is
  *     produced by `ephemeralPgVerify`, whose correctness rests on the
- *     argv it hands `initdb` / `postgres` and on the dump reaching
- *     `pg_restore`.
+ *     argv it hands `initdb` / `postgres`.
  *   - AC-345 [crit], teardown side: the verify server is exempt from the
  *     wall-clock bound (long-lived by contract), so `terminateChild` is
  *     the only thing guaranteeing a run outlives it.
@@ -28,14 +27,14 @@
  * Tier 1 mismatch), and a regression in either is silent — every
  * DB-level backup test stays green because none of them reach this file.
  *
- * Programs that fail, hang or close their input: `backup-tools.test.ts`.
+ * Programs that fail or hang: `backup-tools.test.ts`.
  */
 
 import { describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
 
 import { buildInitdbCommand, buildPostgresArgv } from '../services/ephemeralPg.js';
-import { runSubprocessWithStdin, terminateChild } from '../services/subprocessBound.js';
+import { terminateChild } from '../services/subprocessBound.js';
 
 const DATA_DIR = '/tmp/pg-verify-test/data';
 const SOCKET_DIR = '/tmp/pg-verify-test/sock';
@@ -109,29 +108,6 @@ describe('ephemeral Postgres argv (§15.22 AC-165, AC-166)', () => {
     expect(initdb.args).toContain('--username=postgres');
     expect(flagValue(initdb.args, '-D')).toBe(DATA_DIR);
   });
-});
-
-it('AC-165: the dump reaches the program that restores it', async () => {
-  // `pg_restore` reads the entire dump from stdin. If the bytes never
-  // arrive it restores an empty database, the recomputed manifest is
-  // all-zero rows, and Tier 1 fails on the first table — reported as a
-  // mismatch, which sends the operator hunting a data problem that
-  // does not exist. `grep -q` exits 0 only if the pattern was in what
-  // it actually read.
-  // NUL as an escape, never as a literal byte: a single raw NUL in the
-  // source makes git classify this whole file as binary, so it renders
-  // as `Bin 0 -> N bytes` in every diff and never gets reviewed.
-  const marker = new TextEncoder().encode('PGDMP\u0000payload');
-  await expect(
-    runSubprocessWithStdin({ cmd: 'grep', args: ['-qa', 'PGDMP'] }, marker, 'pg_restore'),
-  ).resolves.toBeUndefined();
-  await expect(
-    runSubprocessWithStdin(
-      { cmd: 'grep', args: ['-qa', 'PGDMP'] },
-      new Uint8Array(16),
-      'pg_restore',
-    ),
-  ).rejects.toThrow(/pg_restore exited 1/);
 });
 
 describe('ephemeral Postgres teardown (§15.22 AC-345)', () => {

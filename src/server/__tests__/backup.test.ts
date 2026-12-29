@@ -22,8 +22,10 @@ import type { Database } from '../db/connection.js';
 
 import {
   makeStubUploader,
+  fakeCiphertext,
   fakeEncrypt,
   readStatusRowAsMirror,
+  STAND_IN_DUMP,
   standInDumpAndVerify,
 } from '../../test/backupTestHarness.js';
 
@@ -96,9 +98,14 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
   it('AC-166, AC-167: uploads the encrypted manifest and dump and records the run as succeeded', async () => {
     const { uploader, uploads } = makeStubUploader();
     const now = new Date('2026-04-17T10:00:00.000Z');
-    const standIn = standInDumpAndVerify(db);
 
-    const result = await runBackup({ db, ...standIn, uploader, encrypt: fakeEncrypt, now });
+    const result = await runBackup({
+      db,
+      ...standInDumpAndVerify(db),
+      uploader,
+      encrypt: fakeEncrypt,
+      now,
+    });
 
     // Keys per ADR-0020 § Decision. The store gets the encryptor's output
     // and nothing else.
@@ -106,11 +113,11 @@ describe('Layer 2 backup — Tier 1 run contract (§15.22 AC-165/166/167)', () =
     expect(uploads.map(({ key, data }) => ({ key, data }))).toEqual([
       {
         key: 'daily/2026-04-17T10:00:00.000Z.manifest.json.age',
-        data: await fakeEncrypt(manifest),
+        data: fakeCiphertext(manifest),
       },
       {
         key: 'daily/2026-04-17T10:00:00.000Z.dump.age',
-        data: await fakeEncrypt(await standIn.dumpSource('')),
+        data: fakeCiphertext(STAND_IN_DUMP),
       },
     ]);
     expect(await readStatusRowAsMirror(db)).toMatchObject({

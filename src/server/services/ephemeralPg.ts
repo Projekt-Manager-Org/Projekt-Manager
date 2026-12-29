@@ -1,8 +1,8 @@
 /**
  * Ephemeral Postgres for Tier 1 / Tier 2 verify.
  *
- * Spawns a throwaway Postgres instance in `/tmp`, pipes a `pg_dump -Fc`
- * artifact through `pg_restore --single-transaction`, computes the
+ * Spawns a throwaway Postgres instance in a directory of its own, restores a
+ * `pg_dump -Fc` file with `pg_restore --single-transaction`, computes the
  * per-table manifest against the restored DB, tears everything down.
  *
  * Binary requirements (must be on PATH in the backup container):
@@ -32,7 +32,6 @@
 import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -43,12 +42,8 @@ import {
   type Manifest,
   type VerifyManifestFn,
 } from './backup.js';
-import {
-  runSubprocess,
-  runSubprocessWithStdin,
-  terminateChild,
-  type SubprocessCommand,
-} from './subprocessBound.js';
+import { runSubprocess, terminateChild, type SubprocessCommand } from './subprocessBound.js';
+import { withWorkDir } from './backupWorkDir.js';
 import { attachPoolErrorHandler } from '../db/connection.js';
 import * as schema from '../db/schema.js';
 
@@ -63,8 +58,6 @@ const PG_READY_POLL_INTERVAL_MS = 250;
 const PG_PROBE_TIMEOUT_MS = 500;
 
 interface EphemeralInstance {
-  /** Directory initdb was pointed at (PGDATA). Removed on teardown. */
-  dataDir: string;
   /** Unix-socket directory passed to postgres via `-k`. */
   socketDir: string;
   /**
@@ -89,30 +82,28 @@ interface EphemeralInstance {
  * manifest is never contaminated by residue from a prior verify.
  */
 export function ephemeralPgVerify(): VerifyManifestFn {
-  return async (dump: Uint8Array): Promise<Manifest> => {
-    const instance = await startEphemeralPostgres();
-    try {
-      await restoreDumpIntoInstance(dump, instance);
-      return await computeManifestInInstance(instance);
-    } finally {
-      await instance.stop();
-      await cleanupDir(instance.dataDir);
-      await cleanupDir(instance.socketDir);
-    }
-  };
+  return (dumpFile) =>
+    withWorkDir(async (dir) => {
+      const instance = await startEphemeralPostgres(dir);
+      try {
+        await restoreDumpIntoInstance(dumpFile, instance);
+        return await computeManifestInInstance(instance);
+      } finally {
+        await instance.stop();
+      }
+    });
 }
 
 // ---------------------------------------------------------------
 // Ephemeral instance lifecycle
 // ---------------------------------------------------------------
 
-async function startEphemeralPostgres(): Promise<EphemeralInstance> {
-  const tag = `pg-verify-${process.pid}-${Date.now()}`;
-  const dataDir = path.join(os.tmpdir(), tag, 'data');
-  const socketDir = path.join(os.tmpdir(), tag, 'sock');
+async function startEphemeralPostgres(dir: string): Promise<EphemeralInstance> {
+  const dataDir = path.join(dir, 'data');
+  const socketDir = path.join(dir, 'sock');
 
-  await fs.mkdir(dataDir, { recursive: true });
-  await fs.mkdir(socketDir, { recursive: true });
+  await fs.mkdir(dataDir);
+  await fs.mkdir(socketDir);
 
   // Container runs as the `postgres` system user (UID 70 — see file
   // header). initdb / postgres run as that UID directly; no demotion
@@ -160,11 +151,15 @@ async function startEphemeralPostgres(): Promise<EphemeralInstance> {
   // would mean the listen_addresses override didn't take effect (e.g.
   // a future compose edit that injected a pg conf file) and the
   // --auth=trust setup is suddenly reachable over loopback.
-  await waitForPostgresReady(socketDir, port, PG_READY_TIMEOUT_MS, () => earlyExitError);
-  await assertTcpDisabled(port);
+  try {
+    await waitForPostgresReady(socketDir, port, PG_READY_TIMEOUT_MS, () => earlyExitError);
+    await assertTcpDisabled(port);
+  } catch (err) {
+    await terminateChild(postgres);
+    throw err;
+  }
 
   return {
-    dataDir,
     socketDir,
     port,
     // SIGTERM, with a SIGKILL backstop so a hung postgres cannot keep
@@ -174,15 +169,15 @@ async function startEphemeralPostgres(): Promise<EphemeralInstance> {
 }
 
 /**
- * Pipe the compressed `pg_dump -Fc` output into `pg_restore` against the
- * ephemeral instance. `--single-transaction` makes the restore atomic;
- * a corrupted dump produces one failure, not a half-restored schema.
+ * Restore the compressed `pg_dump -Fc` file into the ephemeral instance.
+ * `--single-transaction` makes the restore atomic; a corrupted dump
+ * produces one failure, not a half-restored schema.
  */
 async function restoreDumpIntoInstance(
-  dump: Uint8Array,
+  dumpFile: string,
   instance: EphemeralInstance,
 ): Promise<void> {
-  await runSubprocessWithStdin(
+  await runSubprocess(
     {
       cmd: 'pg_restore',
       args: [
@@ -198,9 +193,9 @@ async function restoreDumpIntoInstance(
         '--no-owner',
         '--no-privileges',
         '--single-transaction',
+        dumpFile,
       ],
     },
-    dump,
     'pg_restore',
   );
 }
@@ -294,6 +289,13 @@ export function buildPostgresArgv(
       'full_page_writes=off',
       '-c',
       'synchronous_commit=off',
+      // The restore then writes no WAL for the data it loads: every table is
+      // created in the same transaction. Halves the disk space of a check, so
+      // the workstation's 1 GB tmpfs holds 100,000 photos (#1495).
+      '-c',
+      'wal_level=minimal',
+      '-c',
+      'max_wal_senders=0',
       // Force the ephemeral cluster's session TimeZone to UTC regardless
       // of the parent process env (the backup container sets
       // TZ=Europe/Berlin so cron log wakeups render in local time; initdb
@@ -421,16 +423,4 @@ async function assertTcpDisabled(port: number): Promise<void> {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-// ---------------------------------------------------------------
-// Teardown
-// ---------------------------------------------------------------
-
-async function cleanupDir(dir: string): Promise<void> {
-  try {
-    await fs.rm(dir, { recursive: true, force: true });
-  } catch {
-    // Best-effort; a leftover tmp dir is noisy but not fatal.
-  }
 }

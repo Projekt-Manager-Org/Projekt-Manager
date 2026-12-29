@@ -182,7 +182,7 @@ RUN mkdir -p /run/backup-key \
 #     so the in-container user can read/write the loaded identity.
 #
 # The image stays compose-level `read_only: true`; writes are still
-# confined to the tmpfs and /tmp.
+# confined to the tmpfs and the volume at /tmp.
 USER postgres
 
 # Single-process entrypoint: `node backup-runner.js schedule`. croner

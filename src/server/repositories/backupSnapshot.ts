@@ -68,3 +68,9 @@ export async function showDataChecksums(db: Database): Promise<string | undefine
   const result = await db.execute<{ data_checksums: string }>(sql`SHOW data_checksums`);
   return result.rows[0]?.data_checksums;
 }
+
+/** Size of the connected database on disk, in bytes. */
+export async function readDatabaseSize(db: TransactionalDatabase): Promise<number> {
+  const result = await db.execute(sql`SELECT pg_database_size(current_database()) AS bytes`);
+  return Number((result.rows[0] as { bytes: string }).bytes);
+}

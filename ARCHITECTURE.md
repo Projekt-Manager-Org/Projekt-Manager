@@ -183,7 +183,8 @@ What a filename does not tell you. Not a file list.
 - `audit_log` itself is append-only below the services (AC-642; a user delete still clears `actor_id`, AC-567): triggers in `src/server/db/baseline/tail/60-audit-log-append-only.sql`. Rows leave only via `withAuditLogRemoval` (`src/server/db/auditLogRemoval.ts`) — retention, the dev seed, test fixtures. `scripts/check-audit-mutations.sh` pins the files that may insert one (`AUDIT_INSERT_SITES`).
 - `services/events.ts` — the **domain** event bus (audit, notifications). Not the SSE pair `src/server/routes/events.ts` / `src/server/sse/`.
 - `KeyEnvelopeService.ts` — the entire crypto perimeter on B2 ciphertext (ADR-0024).
-- `backup.ts`, `backup-drill.ts`, `ephemeralPg.ts`, `backupStorage.ts` — the Layer 2 backup pipeline (ADR-0020).
+- `backup.ts`, `backup-drill.ts`, `ephemeralPg.ts`, `backupStorage.ts`, `backupWorkDir.ts` — the Layer 2 backup pipeline (ADR-0020). Dumps are passed as files, never held in memory.
+- `freeSpace.ts` — refuses a job that needs more disk space than is free.
 - `threshold-monitor.ts` — runs in `app`, not `backup`: the notification publisher binds there.
 - `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-archive-layout.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem. `export-overview/` renders the archive's page with React, for its escaping (AC-912). A staged archive is plaintext: files are mode `0600`, in a `0700` folder, and a failed export deletes its own at once.
 - `ImportService.ts` — loads an export's business data into an empty database. The seed uses it, and the test that an export is complete; a one-off recovery script starts from it ([DATA.md § Ways back](DATA.md#ways-back)). No route reaches it.
@@ -222,7 +223,7 @@ Maps spec `[C]` markers (values that vary per deployment) to files. For how oper
 | Attachment caps (size, bulk), worker self-delete grace, reaper TTL                  | `src/config/attachmentConfig.ts`       |
 | Attachment client pipeline params (resize, quality, thumbnail dimension)            | `src/config/attachmentPipeline.ts`     |
 | Realtime SSE heartbeat interval (default 25 s, bounded 1 s–600 s)                   | `src/server/config/env.ts`             |
-| Backup and drill schedule                                                           | `src/server/backup-runner.ts`          |
+| Backup schedule, each backup followed by its drill                                  | `src/server/backup-runner.ts`          |
 | Attachment link lifetime (presigned upload and download URLs)                       | `src/server/storage/client.ts`         |
 
 ---

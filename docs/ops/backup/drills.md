@@ -2,7 +2,7 @@
 
 Tier 2 drills prove the encrypted round-trip against the real bucket. There are two kinds:
 
-- **Tier 2 in-container drill** — runs on every backup tick (offset +2 min), unattended, but only when the operator's private identity is loaded into the VPS tmpfs. See [§ Loading the backup key](#loading-the-backup-key-on-the-vps).
+- **Tier 2 in-container drill** — runs after every scheduled backup, unattended, but only when the operator's private identity is loaded into the VPS tmpfs. See [§ Loading the backup key](#loading-the-backup-key-on-the-vps).
 - **Monthly operator-workstation drill** — a manual end-to-end restore the operator performs on their own machine. Closes the gap Tier 2 cannot see. See [§ Monthly drill](#monthly-operator-workstation-drill).
 
 Concept map: [overview.md](overview.md). Design rationale: [ADR-0020 §Decision](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#decision).
@@ -64,7 +64,9 @@ Expected one-liners on stdout:
 > docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run
 > ```
 
-croner's `protect: true` prevents two scheduled drill ticks from overlapping within the schedule process. A manual `docker exec … drill` runs in a separate Node process and is NOT serialised against the scheduled tick — operators who fire a manual drill during a scheduled tick may see two drills run in parallel. In practice the artifacts are independent (different ephemeral pg instances, same artifact under verification) so the worst case is a duplicate "drill ok" log line and the slower drill's status overwriting the faster one's.
+Scheduled backups and drills never overlap. Start a manual `run` or `drill` between scheduled times: a parallel one also needs memory and disk space, and the slower one's status overwrites the faster one's.
+
+If a manual `run` or `drill` was killed, restart the container and load the key again: only its start deletes what the run left ([AC-914](../../spec/verification.md#1522-backup-and-recovery)).
 
 ## Monthly operator-workstation drill
 

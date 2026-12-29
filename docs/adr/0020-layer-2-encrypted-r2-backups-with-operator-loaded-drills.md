@@ -1,7 +1,7 @@
 # ADR-0020: Layer 2 — encrypted off-site backups with operator-loaded drills
 
 - **Status:** Accepted
-- **Date:** 2026-04-17 (custody: operator-held, not workstation-only 2026-10-26; store moved to B2 2026-12-12)
+- **Date:** 2026-04-17 (custody: operator-held, not workstation-only 2026-10-26; store moved to B2 2026-12-12; run files on disk 2026-12-29)
 - **Confidence:** Medium
 
 ## Context
@@ -27,7 +27,8 @@ Add a dedicated **`backup` compose service** that runs on a configurable interva
 - <a id="retention"></a>**Retention is linear.** Compliance lock (14 days) + lifecycle (`daily/` hidden at 90 days) produce a 14–90 day rolling window of encrypted history — immutable for the first 14 days, deletable for the next 76. No in-container rotation, no weekly/monthly promotion. Deliberate scope call — see "GFS-style rotation" alternative. **These values are the canonical source for the real deployment**; every other doc cites this section rather than restating the numbers. Staging runs short windows ([setup.md § Sizing](../ops/backup/setup.md#sizing)).
 - **Verification every backup**, two tiers:
   - **Tier 1 — verify-on-create** (unattended): restore the fresh plaintext dump into an ephemeral Postgres inside the backup container (initdb + postgres binary over a unix socket — not a sibling container), recompute the per-table manifest, compare. Mismatch fails the run — no upload, status reports failure.
-  - **Tier 2 — verify-on-cycle** (needs operator key): download the just-uploaded encrypted dump, decrypt with the tmpfs identity, restore into ephemeral Postgres, compare manifest. Key absent = drill skipped with a distinct log line; not a failure, but freshness surfaces through status.
+  - **Tier 2 — verify-on-cycle** (needs operator key; starts when the backup has ended): download the just-uploaded encrypted dump, decrypt with the tmpfs identity, restore into ephemeral Postgres, compare manifest. Key absent = drill skipped with a distinct log line; not a failure, but freshness surfaces through status.
+- <a id="run-files"></a>**A run's files are on the server's disk, unencrypted, while it lasts:** the dump and the restored copy, in a private directory deleted before the run records its outcome; a container start deletes those of a killed run ([AC-914](../spec/verification.md#1522-backup-and-recovery)). A run first checks that the disk has room ([AC-913](../spec/verification.md#1522-backup-and-recovery)).
 - **Status surface is dual-write.** Primary: `meta_backup_status` single-row table, read for the badge of a signed-in owner. Mirror: `status/latest.json` in the bucket (unencrypted), readable without the app — so operators can check backup health while the DB is down.
 - **Freshness badge**, on every view of a signed-in owner. Green = backup and drill both fresh; amber = backup or drill aging ("Drill-Schlüssel neu laden" for the drill), or the status-mirror write failed; red = backup or drill stale, never run, or failed. DB unreachable = neutral "status unknown" — silent disappearance is a misleading-state defect class ([ADR-0014](0014-ac-tier-system-critical-vs-design.md)).
 - **Manifest checksum** per table: `SELECT md5(string_agg(md5(row(t.*)::text), '' ORDER BY <pk>)) FROM <table> t`. Deterministic PK ordering is load-bearing — two runs on the same data must produce the same checksum.
@@ -79,7 +80,7 @@ Classic grandfather-father-son: promote a daily to weekly on Sundays and monthly
 - **New tmpfs-resident secret handling** — `load-backup-key.sh` introduces an operator procedure whose correctness is not fully mechanically enforceable; a procedural error (e.g., writing to a non-tmpfs path) would persist the identity to disk.
 - **A security audit is required** before release — new external trust boundary, new encryption keys, new tmpfs private-key handling meet the trigger in [CONTRIBUTING.md §Security audit](../../CONTRIBUTING.md#security-audit).
 - Operator must maintain the private identity off-system; losing it forfeits Tier 2 drills and every DR restore from encrypted archives.
-- Linear retention keeps a rolling window of encrypted objects (see §Retention for the current window length), by design — acceptable on the free tier at the current cadence, but the operator must monitor bucket size if the schedule tightens or the window extends.
+- Linear retention keeps a rolling window of encrypted objects (see §Retention for the current window length), by design: about 350 dumps on the real deployment's window. A dump grows by about 3.7 KB per photo, so 30,000 photos keep some 40 GB, beyond the 10 GB B2 stores for free. The operator must monitor bucket size.
 - Drill-staleness amber depends on the operator keeping the key loaded after reboots; documented in the runbook but not system-enforceable.
 - **`status/latest.json` is forge-able by the backup storage key.** A `secrets.env.age` leak lets an attacker write a fake-OK version on top; earlier versions survive their lock. Operators relying on the mirror as an out-of-band signal must cross-check `meta_backup_status` in the DB rather than trusting the mirror alone.
 - **Unbounded PUT cost-attack vector.** `writeFiles` allows PUT to any prefix without an object-count cap, and every upload is locked; a leaked key supports a cost-attack. Lifecycle reaps only `daily/` and `status/`; other prefixes need master-key cleanup after the lock. Mitigated only by B2 caps and billing alerts, not by the lock.
@@ -168,3 +169,13 @@ R2 held backups only because ADR-0022's binaries needed B2's versioning and Comp
 - The `R2_*` variables became `BACKUP_STORAGE_*`; endpoint and region follow `STORAGE_*`, since a B2 account has one region.
 - The startup probe lists one key instead of `HeadBucket`, which a bucket-scoped B2 key cannot call, then checks the default Compliance lock ([AC-800](../spec/verification.md#1522-backup-and-recovery)) and runs the app's capability self-test on this key ([AC-799](../spec/verification.md#1522-backup-and-recovery)).
 - Transition, per deployment: drop `R2_*` from `secrets.env.age`, keep an R2 read-only token in the password manager only, revoke the read-write one. Delete the bucket once its last archive expires ([§Retention](#retention)): dashboard → bucket → Settings → Danger Zone → Empty, then Delete. Restoring an R2 archive meanwhile points `BACKUP_STORAGE_*` at R2 (region `auto`).
+
+### 2026-12-29 — A run's files on disk instead of in memory (#1495)
+
+Dumps were held in memory, and the restored copy in a tmpfs that counts against the container's 512 MB, on the premise that the database stays small. It does not: each photo adds two wrapped keys, about 3.7 KB in a dump. With 15,000 photos the kernel killed the drill, with 30,000 the backup, and neither left a record.
+
+Dump and restored copy are now files on a disk volume. This gives up the rule that the restored copy never touches a volume. Its purpose, that no run starts from an earlier one's files, is kept by a new directory per run. A higher memory limit was ruled out: the need grows with every photo.
+
+Exposure does not change: the live database is unencrypted on the same disk, and full exports already stage there ([ADR-0024](0024-client-side-encryption-of-binary-attachments.md)). Disk encryption (#1502) will cover them all. The private identity stays in tmpfs ([AC-175](../spec/verification.md#1522-backup-and-recovery)).
+
+The drill used to start two minutes after the backup. A longer backup would have had it check the previous dump, and both need the disk at once; it now starts when the backup has ended.

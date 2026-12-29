@@ -21,10 +21,9 @@
 -- Europe/Berlin) so the pinning is exercised on each side of the
 -- transition rather than only one.
 --
--- Ordinary tables only — no attachments / invoices / storage rows. Those
--- carry bytes in the object store that this script does not provision,
--- and the manifest surface they'd add is the same md5-over-rows one the
--- tables below already cover.
+-- No invoices or storage rows: the manifest surface they'd add is the same
+-- md5-over-rows one the tables below already cover. The photo rows are here
+-- for their size (#1495); no object in the store belongs to them.
 
 BEGIN;
 
@@ -141,6 +140,33 @@ VALUES
     'status_changed',
     '{"from":"geplant","to":"in_arbeit"}'::jsonb
   );
+
+-- 60,000 photos, twice what the largest known deployment holds (#1495): at
+-- 30,000 a run that buffers the dump in memory still passes. The wrapped keys
+-- make up nearly all of a row and must not compress, as the real ones do
+-- not. Without the usage trigger: it would update one row 60,000 times in
+-- this transaction.
+ALTER TABLE "attachments" DISABLE TRIGGER USER;
+INSERT INTO "attachments" (
+  "project_id", "status", "kind", "label", "filename", "mime_type", "size_bytes",
+  "original_key", "thumb_key", "has_thumbnail", "ciphertext_size_bytes",
+  "ciphertext_thumb_size_bytes", "wrapped_dek", "wrapped_thumb_dek",
+  "wrapped_dek_version", "created_at"
+)
+SELECT
+  '44444444-4444-4444-8444-444444444444', 'ready', 'photo', 'foto',
+  'IMG_' || n || '.jpg', 'image/jpeg', 800000,
+  'attachments/' || n || '.orig', 'attachments/' || n || '.thumb', true, 800028,
+  20028, wrapped.original, wrapped.thumb,
+  2, '2026-07-14 08:30:00.125+00'
+FROM generate_series(1, 60000) AS n
+CROSS JOIN LATERAL (
+  SELECT
+    left(string_agg(encode(sha256(('o' || n || '-' || i)::bytea), 'base64'), ''), 2256) AS original,
+    left(string_agg(encode(sha256(('t' || n || '-' || i)::bytea), 'base64'), ''), 2256) AS thumb
+  FROM generate_series(1, 52) AS i
+) AS wrapped;
+ALTER TABLE "attachments" ENABLE TRIGGER USER;
 
 COMMIT;
 

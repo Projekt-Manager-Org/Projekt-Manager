@@ -30,6 +30,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { sql } from 'drizzle-orm';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'node:crypto';
@@ -108,8 +109,8 @@ describe('Layer 2 backup — source/dump snapshot equality (§15.22 AC-344)', ()
 
   /**
    * Stand-in for `pg_dump --snapshot=<id>`. Commits the concurrent write,
-   * then reads every manifest table on a separate connection and returns
-   * what it saw, serialized.
+   * then reads every manifest table on a separate connection and writes
+   * what it saw to the dump file.
    *
    * `importSnapshot: false` reproduces the pre-fix wiring — own
    * connection, own snapshot — and drives the negative control.
@@ -120,7 +121,7 @@ describe('Layer 2 backup — source/dump snapshot equality (§15.22 AC-344)', ()
    * capped at 2 or below would deadlock here.
    */
   const makeDumpSource = (importSnapshot: boolean): DumpSource => {
-    return async (snapshotId: string) => {
+    return async (snapshotId, file) => {
       await commitConcurrentWrite();
       const manifest = await db.transaction(
         async (tx) => {
@@ -134,7 +135,7 @@ describe('Layer 2 backup — source/dump snapshot equality (§15.22 AC-344)', ()
         },
         { isolationLevel: 'repeatable read', accessMode: 'read only' },
       );
-      return new TextEncoder().encode(JSON.stringify(manifest));
+      await writeFile(file, JSON.stringify(manifest));
     };
   };
 
@@ -143,8 +144,8 @@ describe('Layer 2 backup — source/dump snapshot equality (§15.22 AC-344)', ()
    * manifest. Tier 1 then compares source against dump and nothing else,
    * which is precisely the AC-344 question.
    */
-  const verifyManifest: VerifyManifestFn = async (dump: Uint8Array) =>
-    JSON.parse(new TextDecoder().decode(dump)) as Manifest;
+  const verifyManifest: VerifyManifestFn = async (dumpFile) =>
+    JSON.parse(await readFile(dumpFile, 'utf-8')) as Manifest;
 
   it('tolerates a write committed between the source manifest and the dump', async () => {
     const { uploader, uploads } = makeStubUploader();

@@ -12,8 +12,7 @@
  * the storage values; `verify` reads only its two files.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { mkdir } from 'node:fs/promises';
 import { type VerifyManifestFn } from './backup.js';
 import { checkArtifact } from './backupArtifactCheck.js';
 import {
@@ -74,8 +73,7 @@ async function verify(args: string[], deps: OperatorDeps): Promise<number> {
     deps.stderr('usage: backup-runner verify <dump> <manifest>\n');
     return EXIT_USAGE;
   }
-  const [dump, manifest] = await Promise.all([readFile(dumpPath), readFile(manifestPath)]);
-  const check = await checkArtifact(dump, manifest, deps.verifyManifest);
+  const check = await checkArtifact(dumpPath, manifestPath, deps.verifyManifest);
   if (check.ok) {
     deps.stdout('backup-runner: verify ok\n');
     return EXIT_OK;
@@ -117,13 +115,11 @@ async function fetch(
     return EXIT_USAGE;
   }
 
-  const artifact = named
-    ? await downloader.downloadDumpAndManifest(stem!)
-    : await downloader.downloadLatestDumpAndManifest();
   await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, `${artifact.key}.dump.age`), artifact.dump);
-  await writeFile(path.join(dir, `${artifact.key}.manifest.json.age`), artifact.manifest);
-  deps.stdout(`${artifact.key}\n`);
+  const { key } = named
+    ? await downloader.downloadDumpAndManifest(stem!, dir)
+    : await downloader.downloadLatestDumpAndManifest(dir);
+  deps.stdout(`${key}\n`);
   return EXIT_OK;
 }
 

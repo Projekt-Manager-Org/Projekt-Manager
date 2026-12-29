@@ -29,7 +29,6 @@
  * SIGTERM/SIGINT, then drains in-flight ticks and exits 0.
  */
 
-import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cron } from 'croner';
@@ -55,7 +54,8 @@ import {
   OPERATOR_USAGE,
   runOperatorCommand,
 } from './services/backupOperator.js';
-import { boundRuntime, writeStdin } from './services/subprocessBound.js';
+import { removeLeftoverWorkDirs } from './services/backupWorkDir.js';
+import { runSubprocess } from './services/subprocessBound.js';
 import { ephemeralPgVerify } from './services/ephemeralPg.js';
 import {
   createBackupUploader,
@@ -169,7 +169,7 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
 // ---------------------------------------------------------------
 
 /**
- * Cron expressions for the four registered jobs — the schedule in
+ * Cron expressions for the two registered jobs — the schedule in
  * docs/ops/backup/overview.md.
  *
  * Times are Europe/Berlin local — croner reads `timezone:` and uses
@@ -182,8 +182,6 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
 const SCHEDULES = {
   backupWeekday: '0 9,12,15,18,21 * * 1-5',
   backupWeekend: '0 12 * * 6,0',
-  drillWeekday: '2 9,12,15,18,21 * * 1-5',
-  drillWeekend: '2 12 * * 6,0',
 } as const;
 
 const SCHEDULE_TZ = 'Europe/Berlin';
@@ -195,7 +193,9 @@ export interface ScheduleHandlers {
 }
 
 /**
- * Build the four croner jobs the production schedule registers.
+ * Build the two croner jobs the production schedule registers. Each runs a
+ * backup, then a drill: the drill checks the backup just uploaded (AC-616),
+ * and the two never compete for memory and disk.
  * Exported so tests can assert pattern + TZ + dispatch wiring without
  * spinning up a real DB or object store.
  *
@@ -212,27 +212,16 @@ export interface ScheduleHandlers {
  */
 export function buildScheduleJobs(handlers: ScheduleHandlers): Cron[] {
   const common = { timezone: SCHEDULE_TZ, protect: true, mode: '5-part' as const };
+  // The handlers' exit codes are for the one-shot subcommands. Here the
+  // per-tick log line is the operator signal, and a failed backup does not
+  // keep the drill from checking the last good one.
+  const tick = async (): Promise<void> => {
+    await handlers.backupHandler();
+    await handlers.drillHandler();
+  };
   return [
-    new Cron(
-      SCHEDULES.backupWeekday,
-      { ...common, name: 'backup-weekday' },
-      // croner expects void | Promise<void>; the handlers return a
-      // numeric exit code for the one-shot subcommands' sake. Throw
-      // away the number here — the per-tick log line is the operator
-      // signal in schedule mode.
-      async () => {
-        await handlers.backupHandler();
-      },
-    ),
-    new Cron(SCHEDULES.backupWeekend, { ...common, name: 'backup-weekend' }, async () => {
-      await handlers.backupHandler();
-    }),
-    new Cron(SCHEDULES.drillWeekday, { ...common, name: 'drill-weekday' }, async () => {
-      await handlers.drillHandler();
-    }),
-    new Cron(SCHEDULES.drillWeekend, { ...common, name: 'drill-weekend' }, async () => {
-      await handlers.drillHandler();
-    }),
+    new Cron(SCHEDULES.backupWeekday, { ...common, name: 'backup-weekday' }, tick),
+    new Cron(SCHEDULES.backupWeekend, { ...common, name: 'backup-weekend' }, tick),
   ];
 }
 
@@ -242,6 +231,8 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
   // schedule never ticks" silent partial-startup.
   const { storage } = backup;
   try {
+    // AC-914. First, so a store that cannot be reached does not keep them.
+    await removeLeftoverWorkDirs();
     await probeBackupStorage(storage);
   } catch (err) {
     process.stderr.write(`backup-runner: schedule: ${formatErrorChain(err)}\n`);
@@ -393,7 +384,7 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
         identityPath: deps.identityPath,
         // Fetched inside runDrill, so a failed download is recorded on
         // the status row (AC-345) rather than escaping to the catch below.
-        download: () => deps.downloader.downloadLatestDumpAndManifest(),
+        download: (dir) => deps.downloader.downloadLatestDumpAndManifest(dir),
         decrypt: ageDecrypt,
         verifyManifest: deps.verifyManifest,
         now: new Date(),
@@ -476,49 +467,16 @@ function assertIdentityPathUnderTmpfs(identityPath: string): void {
 }
 
 // ---------------------------------------------------------------
-// age decrypt (spawns `age -d -i <identityPath>` on stdin)
+// age decrypt
 // ---------------------------------------------------------------
 
-export function ageDecrypt(ciphertext: Uint8Array, identityPath: string): Promise<Uint8Array> {
-  return new Promise<Uint8Array>((resolve, reject) => {
-    const child = spawn('age', ['-d', '-i', identityPath], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    const bound = boundRuntime(child);
-    const stdout: Uint8Array[] = [];
-    const stderr: string[] = [];
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout.push(new Uint8Array(chunk));
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr.push(chunk.toString('utf-8'));
-    });
-    child.once('error', (err) => {
-      bound.release();
-      reject(new Error(`age -d failed to spawn: ${formatErrorChain(err)}`));
-    });
-    child.once('close', (code) => {
-      bound.release();
-      // AC-345: a hung decrypt must fail the drill, not park the tick.
-      if (bound.expired()) {
-        reject(bound.error('age -d'));
-        return;
-      }
-      if (code !== 0) {
-        reject(new Error(`age -d exited ${code}: ${stderr.join('').trim()}`));
-        return;
-      }
-      const total = stdout.reduce((acc, c) => acc + c.byteLength, 0);
-      const out = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of stdout) {
-        out.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      resolve(out);
-    });
-    writeStdin(child, ciphertext);
-  });
+export function ageDecrypt(
+  cipherFile: string,
+  identityPath: string,
+  plainFile: string,
+): Promise<void> {
+  const args = ['-d', '-i', identityPath, '-o', plainFile, cipherFile];
+  return runSubprocess({ cmd: 'age', args }, 'age -d');
 }
 
 // ---------------------------------------------------------------

@@ -6,6 +6,7 @@
  * recording or the encryption envelope shape.
  */
 
+import { readFile, writeFile } from 'node:fs/promises';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../server/db/connection.js';
 import {
@@ -20,7 +21,7 @@ import {
  * as a type error at the tests' `runBackup` call sites, not here.
  */
 export interface BackupUploader {
-  upload(key: string, data: Uint8Array, contentType: string): Promise<void>;
+  upload(key: string, file: string, contentType: string): Promise<void>;
   putStatusMirror(status: unknown): Promise<void>;
 }
 
@@ -38,9 +39,11 @@ export type Manifest = Record<string, { rowCount: number; checksum: string }>;
 
 export const PG_DUMP_MAGIC = 'PGDMP';
 export const AGE_ARMOR_PREFIX = 'age-encryption.org/';
+export const STAND_IN_DUMP = new TextEncoder().encode(`${PG_DUMP_MAGIC} stand-in`);
 
 /**
- * Stub uploader that records every call. No network, no object store.
+ * Stub uploader that records every call, with the content the file had
+ * then: a run deletes its files. No network, no object store.
  * Tests assert on the recorded call lists and spies.
  */
 export function makeStubUploader(overrides: Partial<BackupUploader> = {}): {
@@ -53,8 +56,8 @@ export function makeStubUploader(overrides: Partial<BackupUploader> = {}): {
   const uploader: BackupUploader = {
     upload: overrides.upload
       ? overrides.upload
-      : async (key, data, contentType) => {
-          uploads.push({ key, data, contentType });
+      : async (key, file, contentType) => {
+          uploads.push({ key, data: new Uint8Array(await readFile(file)), contentType });
         },
     putStatusMirror: overrides.putStatusMirror
       ? overrides.putStatusMirror
@@ -70,7 +73,12 @@ export function makeStubUploader(overrides: Partial<BackupUploader> = {}): {
  * enough for AC-167 to tell the encryptor's output from the plaintext. Production encrypts with real age (`ageEncrypt`); this stub
  * exists so the suite needs no key material.
  */
-export async function fakeEncrypt(plaintext: Uint8Array): Promise<Uint8Array> {
+export async function fakeEncrypt(plainFile: string, cipherFile: string): Promise<void> {
+  await writeFile(cipherFile, fakeCiphertext(await readFile(plainFile)));
+}
+
+/** What `fakeEncrypt` makes of these bytes. */
+export function fakeCiphertext(plaintext: Uint8Array): Uint8Array {
   const header = new TextEncoder().encode(`${AGE_ARMOR_PREFIX}v1\n`);
   const out = new Uint8Array(header.byteLength + plaintext.byteLength);
   out.set(header, 0);
@@ -92,7 +100,7 @@ export function standInDumpAndVerify(
   db: Database,
 ): Pick<RunBackupOptions, 'dumpSource' | 'verifyManifest'> {
   return {
-    dumpSource: async () => new TextEncoder().encode(`${PG_DUMP_MAGIC} stand-in`),
+    dumpSource: (_snapshotId, file) => writeFile(file, STAND_IN_DUMP),
     verifyManifest: () => computeManifest(db),
   };
 }

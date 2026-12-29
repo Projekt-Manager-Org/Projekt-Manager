@@ -261,8 +261,8 @@ services:
     # docs/spec/verification.md §15.22. Runs an in-process croner
     # schedule (src/server/backup-runner.ts → `schedule` subcommand)
     # that fires runBackup five times on weekdays (09/12/15/18/21
-    # Europe/Berlin) and once on weekends (12:00), with runDrill at a
-    # +2 min offset on each tick. Retention is linear (Compliance lock
+    # Europe/Berlin) and once on weekends (12:00), each followed by
+    # runDrill. Retention is linear (Compliance lock
     # + lifecycle, ADR-0020 §Retention); no in-container rotation step.
     #
     # Pulled from GHCR — mirrors the `app` service's shape (ADR-0011's
@@ -291,20 +291,12 @@ services:
       # be unable to write the identity even though it can resolve
       # the path.
       - /run/backup-key:mode=0700,uid=70,gid=70
-      # Ephemeral Postgres workdir for Tier 1 verify-on-create
-      # (initdb output, WAL, socket). Kept out of any volume because
-      # it must never survive a run — the integrity proof is that
-      # the process starts from initdb every time.
-      #
-      # Historically there was a second `- /var/run` mount here for
-      # bash-side flock lockfiles, but on Alpine /var/run is a symlink
-      # to /run, so that tmpfs landed on /run and shadowed /run/backup-key
-      # above it (tmpfs mounts stack in list order; a fresh /run
-      # tmpfs hides every earlier mount under /run/*). flock is gone
-      # with the bash scripts (#199 — croner's `protect: true` is the
-      # in-process equivalent), and the remaining transient writes
-      # land under /tmp.
-      - /tmp
+    volumes:
+      # The dump and the throwaway Postgres of a run, as large as the
+      # database: on disk, because a tmpfs counts against mem_limit
+      # (#1495). A run deletes its files when it ends, a container start
+      # those of a killed run (AC-914).
+      - backup-work:/tmp
     mem_limit: 512m
     cpus: 1.0
     environment:
@@ -447,3 +439,5 @@ volumes:
   # inside the container. The app service mounts this at
   # /var/lib/projekt-manager/takeout (uid=1001 app:app, mode 0700).
   takeout-staging:
+  # Files of a running backup or drill; nothing in it is worth keeping.
+  backup-work:

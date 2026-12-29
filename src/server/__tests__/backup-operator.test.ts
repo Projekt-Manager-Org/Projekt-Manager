@@ -17,6 +17,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import {
   S3Client,
   GetObjectCommand,
@@ -58,22 +59,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** A downloader serving one dump/manifest pair per stem, bytes = key name. */
+/** A downloader writing one dump/manifest pair per stem, content = key name. */
 function fakeDownloader(stems: string[], fetched: string[]): BackupDownloader {
-  const bytes = (key: string) => new TextEncoder().encode(key);
-  const download = async (stem: string) => {
+  const download = async (stem: string, into: string) => {
     fetched.push(stem);
+    const write = (name: string) => {
+      writeFileSync(path.join(into, name), `daily/${name}`);
+      return path.join(into, name);
+    };
     return {
-      dump: bytes(`daily/${stem}.dump.age`),
-      manifest: bytes(`daily/${stem}.manifest.json.age`),
+      dump: write(`${stem}.dump.age`),
+      manifest: write(`${stem}.manifest.json.age`),
       key: stem,
     };
   };
   return {
     listStems: async () => [...stems],
-    downloadLatestDumpAndManifest: async () => {
+    downloadLatestDumpAndManifest: async (into) => {
       if (stems.length === 0) throw new Error('no backup artifacts found under daily/ prefix');
-      return download([...stems].sort().at(-1)!);
+      return download([...stems].sort().at(-1)!, into);
     },
     downloadDumpAndManifest: download,
   };
@@ -106,14 +110,14 @@ describe('backup-runner verify (#1241)', () => {
     const code = await runOperatorCommand(
       ['verify', files.dump, files.manifest],
       deps({
-        verifyManifest: async (dump) => {
-          restored.push(new TextDecoder().decode(dump));
+        verifyManifest: async (dumpFile) => {
+          restored.push(dumpFile);
           return MANIFEST;
         },
       }),
     );
     expect(code).toBe(0);
-    expect(restored).toEqual(['PGDMP-fake']);
+    expect(restored).toEqual([files.dump]);
   });
 
   it('exits 1 naming the first diverging table', async () => {
@@ -241,7 +245,7 @@ describe('Backup downloader by timestamp (#1241)', () => {
       if (command instanceof GetObjectCommand) {
         const key = command.input.Key!;
         fetched.push(key);
-        return { Body: { transformToByteArray: async () => new TextEncoder().encode(key) } };
+        return { Body: Readable.from([key]) };
       }
       throw new Error(`unexpected command ${String(command)}`);
     });
@@ -254,10 +258,9 @@ describe('Backup downloader by timestamp (#1241)', () => {
       region: STORAGE_ENV.BACKUP_STORAGE_REGION,
     });
     expect((await downloader.listStems()).sort()).toEqual([OLDER, NEWER]);
-    const artifact = await downloader.downloadDumpAndManifest(OLDER);
+    const artifact = await downloader.downloadDumpAndManifest(OLDER, dir);
     expect(fetched.sort()).toEqual([`daily/${OLDER}.dump.age`, `daily/${OLDER}.manifest.json.age`]);
-    const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
-    expect(text(artifact.dump)).toBe(`daily/${OLDER}.dump.age`);
-    expect(text(artifact.manifest)).toBe(`daily/${OLDER}.manifest.json.age`);
+    expect(readFileSync(artifact.dump, 'utf-8')).toBe(`daily/${OLDER}.dump.age`);
+    expect(readFileSync(artifact.manifest, 'utf-8')).toBe(`daily/${OLDER}.manifest.json.age`);
   });
 });

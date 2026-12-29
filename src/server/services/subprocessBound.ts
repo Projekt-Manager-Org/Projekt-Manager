@@ -1,20 +1,11 @@
 /**
- * Spawn hardening for the external processes a Layer 2 run starts:
- * a wall-clock bound (verification.md §15.22 AC-345), a stdin writer
- * that survives the child dying mid-write (AC-346), and the two
- * run-to-completion wrappers built on both.
+ * Spawn hardening for the external processes a Layer 2 run starts: a
+ * wall-clock bound (verification.md §15.22 AC-345) and the
+ * run-to-completion wrapper every spawn site but the verify server uses.
  *
- * The bound and the stdin writer exist for the same reason — a Layer 2
- * run must always end, and always end by *reporting*. One hangs the
- * tick; the other kills the process before it can write the status row.
- * Either way the operator sees a backup surface still green on its last
- * success.
- *
- * Shared by every spawn site in the backup surface — `spawnCollect`
- * (pg_dump, age encrypt), `ephemeralPg`'s initdb / pg_restore calls via
- * `runSubprocess` / `runSubprocessWithStdin` below, and the drill's
- * `ageDecrypt`. Lives in its own module so the bound is one
- * implementation rather than four copies of a `setTimeout` dance.
+ * Large data goes in and out by file name, never through a pipe or this
+ * process's memory (#1495): the children's outputs here are an exit code
+ * and a diagnostic.
  *
  * Why it exists: the scheduler runs one tick at a time (croner
  * `protect: true`), and `runBackup` awaits the dump inside an open
@@ -33,7 +24,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { formatErrorChain } from '../format-error-chain.js';
+import { formatErrorChain, sanitizeErrorMessage } from '../format-error-chain.js';
 
 /**
  * Ceiling for any single backup subprocess.
@@ -43,46 +34,15 @@ import { formatErrorChain } from '../format-error-chain.js';
  * the label in the error field already says that. Per-binary ceilings would
  * be config surface bought with no operational gain.
  *
- * Sized to be unreachable in normal operation rather than tight: at this
- * dataset's size every one of these finishes in seconds, and the tick
- * interval is three hours, so even several chained timeouts land well
+ * Sized to be unreachable in normal operation rather than tight: with
+ * 100,000 photos each of these finishes in well under a minute, and the
+ * tick interval is three hours, so even several chained timeouts land
  * inside one cycle.
  */
 export const SUBPROCESS_TIMEOUT_MS = 15 * 60_000;
 
 /** Grace between SIGTERM and SIGKILL for a child that ignores the former. */
 export const SUBPROCESS_SIGKILL_GRACE_MS = 5_000;
-
-/**
- * Hand `bytes` to the child's stdin, tolerating the child going away
- * before it has read them (AC-346).
- *
- * A child that exits early — `age` on a malformed recipient,
- * `pg_restore` rejecting a corrupt archive — leaves the write queued in
- * the pipe, which then errors EPIPE. Nothing else consumes errors on
- * `stdin`, and an `'error'` event with no listener is an uncaught
- * exception. It is also asynchronous, so the `try`/`catch` around
- * `runBackup` never sees it, and `backup-runner.ts` is a separate
- * entrypoint that registers no `uncaughtException` handler (the one in
- * `start.ts` covers the app only). The process would exit before the
- * status row is written: no `lastBackupOk=false`, no `lastBackupError`, and a
- * freshness badge still green on the previous success — the
- * misleading-state class ADR-0014 rules out.
- *
- * Swallowing the error is the right call rather than a shortcut: `close`
- * already carries the real outcome (exit code plus stderr), so the pipe
- * error is redundant detail about a failure the caller is about to
- * report anyway. Dropping it costs nothing; letting it escape costs the
- * whole run's reporting.
- */
-export function writeStdin(child: ChildProcess, bytes?: Uint8Array): void {
-  child.stdin?.on('error', () => {});
-  if (bytes) {
-    child.stdin?.end(bytes);
-  } else {
-    child.stdin?.end();
-  }
-}
 
 export interface RuntimeBound {
   /** Clear both timers. Call from the child's `close` / `error` handler. */
@@ -142,59 +102,52 @@ export function boundRuntime(
 }
 
 // ---------------------------------------------------------------
-// Run-to-completion wrappers
+// Run-to-completion wrapper
 // ---------------------------------------------------------------
 
 export interface SubprocessCommand {
   cmd: string;
   args: ReadonlyArray<string>;
+  /** Defaults to this process's environment. */
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface SubprocessOptions {
+  /**
+   * Wall-clock bound (AC-345). Set it only where the cost of overrunning
+   * differs from "the tick is late", as it does for `pg_dump`.
+   */
+  timeoutMs?: number;
+  /** Literal substrings to strip from the captured stderr, such as a password. */
+  sanitizeSubstrings?: ReadonlyArray<string>;
 }
 
 /**
  * Run a subprocess to completion, discarding its stdout. Resolves on
- * exit code 0; rejects with a typed Error carrying the stderr tail on
+ * exit code 0; rejects with a typed Error carrying the stderr on
  * any other exit code, on a spawn failure, or when the runtime bound
  * fired.
  *
  * `label` — not `command.cmd` — names the failure, because the operator
  * reads it off the `meta_backup_status` error field where "initdb" is the
  * useful word and the full argv is noise.
- *
- * Use `spawnCollect` in `backup.ts` instead when the child's stdout IS
- * the result (pg_dump, age). This one exists for the children whose
- * only outputs are an exit code and a diagnostic.
  */
-export function runSubprocess(command: SubprocessCommand, label: string): Promise<void> {
-  return runToCompletion(command, label, undefined);
-}
-
-/**
- * Like `runSubprocess` but pipes a byte buffer into the child's stdin.
- * Used for `pg_restore`, where the dump bytes are streamed in.
- */
-export function runSubprocessWithStdin(
-  command: SubprocessCommand,
-  stdin: Uint8Array,
-  label: string,
-): Promise<void> {
-  return runToCompletion(command, label, stdin);
-}
-
-function runToCompletion(
+export function runSubprocess(
   command: SubprocessCommand,
   label: string,
-  stdin: Uint8Array | undefined,
+  options: SubprocessOptions = {},
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const child = spawn(command.cmd, [...command.args], {
-      stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      env: command.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const bound = boundRuntime(child);
-    const stderr: string[] = [];
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr.push(chunk.toString('utf-8'));
+    const bound = boundRuntime(child, options.timeoutMs);
+    const stderr: Buffer[] = [];
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr.push(chunk);
     });
-    child.stdout?.on('data', () => {
+    child.stdout.on('data', () => {
       /* drain — a full pipe would deadlock the child */
     });
     child.once('error', (err) => {
@@ -206,9 +159,12 @@ function runToCompletion(
       // AC-345: a hung binary must fail the run, not park the scheduler.
       if (bound.expired()) return reject(bound.error(label));
       if (code === 0) return resolve();
-      reject(new Error(`${label} exited ${code}: ${stderr.join('').trim()}`));
+      const reason = sanitizeErrorMessage(
+        Buffer.concat(stderr).toString('utf-8').trim(),
+        options.sanitizeSubstrings ?? [],
+      );
+      reject(new Error(`${label} exited ${code}: ${reason}`));
     });
-    if (stdin) writeStdin(child, stdin);
   });
 }
 

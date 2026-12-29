@@ -76,9 +76,11 @@ image="$(op_ssh docker inspect --format "'{{.Config.Image}}'" "$CONTAINER")" ||
   op_die "cannot inspect $CONTAINER on $SSH_TARGET"
 echo "Backup image: $image" >&2
 
-# Fetch into the container's /tmp tmpfs, copy it over, remove it.
-remote="$(op_ssh docker exec "$CONTAINER" mktemp -d)"
-[[ "$remote" =~ ^/tmp/[A-Za-z0-9._]+$ ]] || op_die "unexpected remote directory '$remote'"
+# Fetch into the container's /tmp, copy it over, remove it. Should the
+# connection break first: the prefix is the one the container deletes when it
+# starts (src/server/services/backupWorkDir.ts).
+remote="$(op_ssh docker exec "$CONTAINER" mktemp -d /tmp/backup-work-XXXXXX)"
+[[ "$remote" =~ ^/tmp/backup-work-[A-Za-z0-9]+$ ]] || op_die "unexpected remote directory '$remote'"
 fetch_args=(fetch "$remote")
 [ -n "$ts" ] && fetch_args+=(--ts "$ts")
 stamp="$(op_ssh docker exec "$CONTAINER" node "$RUNNER" "${fetch_args[@]}")" || stamp=""
