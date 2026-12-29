@@ -44,6 +44,7 @@ export function EmailExtractModal({ onClose }: Props) {
   // One lock for both requests: the extraction, then the save. Only the
   // save stores something, so only it holds the dialog open (AC-757).
   const { inFlight, run, whenIdle } = useInFlight();
+  const [askingAboutName, setAskingAboutName] = useState(false);
   const extracting = inFlight && !extracted;
 
   // Customer fields
@@ -102,7 +103,8 @@ export function EmailExtractModal({ onClose }: Props) {
   // The review step cannot be reached without an e-mail text, so the text alone
   // tells whether something would be lost.
   const { askFirst } = useUnsavedInput(emailText, {
-    saving: inFlight && extracted,
+    // Nothing is sent before the user has answered about the name.
+    saving: inFlight && extracted && !askingAboutName,
     // The header holds this dialog, and it stays on a view change.
     onDiscard: onClose,
   });
@@ -144,7 +146,7 @@ export function EmailExtractModal({ onClose }: Props) {
     setError(null);
 
     const result = await run(() => extractFromEmail(emailText));
-    if (!result) return; // refused: a request is already in flight
+    if (!result) return; // refused, or this form was left
     if (!result.ok) {
       setError(result.error.message);
       return;
@@ -205,74 +207,80 @@ export function EmailExtractModal({ onClose }: Props) {
       return;
     }
 
-    await run(async () => {
-      let custId = selectedCustomerId;
+    const failure = await run(
+      async (hasLeft) => {
+        let custId = selectedCustomerId;
 
-      // Step 1: create customer if no existing match selected
-      if (!custId) {
-        if (!customerName.trim()) {
-          setError(STRINGS.customers.nameRequired);
-          return;
+        // Step 1: create customer if no existing match selected
+        if (!custId) {
+          if (!customerName.trim()) {
+            return { message: STRINGS.customers.nameRequired };
+          }
+
+          const addressDraft = readAddressDraft(street, zip, city);
+          if (addressDraft.kind === 'partial') {
+            return { message: STRINGS.customers.addressPartial };
+          }
+
+          const check = await confirmNewCustomerName(customerName, customerCreateIdRef.current, {
+            onAsking: setAskingAboutName,
+            hasLeft,
+          });
+          if (!check.proceed) {
+            return { message: check.error };
+          }
+
+          const custResult = await createCustomerFromExtraction({
+            id: customerCreateIdRef.current,
+            name: customerName.trim(),
+            phone: phone.trim() || null,
+            email: email.trim() || null,
+            address: addressDraft.value,
+          });
+
+          if (!custResult.ok) {
+            return { message: custResult.error.message };
+          }
+
+          custId = custResult.data.id;
+          // Record the committed id so a subsequent retry (e.g. project step
+          // below failed transiently) skips the customer-create branch and
+          // uses the existing row instead of replaying the create — which
+          // would either waste an idempotent call or, if the user edited a
+          // field between attempts, provoke an IDEMPOTENCY_CONFLICT.
+          setSelectedCustomerId(custId);
         }
 
-        const addressDraft = readAddressDraft(street, zip, city);
-        if (addressDraft.kind === 'partial') {
-          setError(STRINGS.customers.addressPartial);
-          return;
+        // Step 2: create project if title is provided
+        if (projectTitle.trim()) {
+          const projResult = await createProjectFromExtraction({
+            id: projectCreateIdRef.current,
+            number: projectNumber,
+            title: projectTitle.trim(),
+            customerId: custId,
+            siteAddress: siteResult.value,
+          });
+
+          if (!projResult.ok) {
+            setError(projResult.error.message);
+            if (isNumberTaken(projResult.error)) await numberField.replaceTaken();
+            // Customer was already created — that's fine, it's a real customer
+            return { message: projResult.error.message };
+          }
         }
 
-        const check = await confirmNewCustomerName(customerName, customerCreateIdRef.current);
-        if (!check.proceed) {
-          setError(check.error);
-          return;
-        }
+        // Refresh stores
+        fetchCustomers();
+        fetchMgmtProjects();
+        useProjectStore.getState().fetchProjects();
+        return null;
+      },
+      (late) => late?.message ?? null,
+    );
 
-        const custResult = await createCustomerFromExtraction({
-          id: customerCreateIdRef.current,
-          name: customerName.trim(),
-          phone: phone.trim() || null,
-          email: email.trim() || null,
-          address: addressDraft.value,
-        });
-
-        if (!custResult.ok) {
-          setError(custResult.error.message);
-          return;
-        }
-
-        custId = custResult.data.id;
-        // Record the committed id so a subsequent retry (e.g. project step
-        // below failed transiently) skips the customer-create branch and
-        // uses the existing row instead of replaying the create — which
-        // would either waste an idempotent call or, if the user edited a
-        // field between attempts, provoke an IDEMPOTENCY_CONFLICT.
-        setSelectedCustomerId(custId);
-      }
-
-      // Step 2: create project if title is provided
-      if (projectTitle.trim()) {
-        const projResult = await createProjectFromExtraction({
-          id: projectCreateIdRef.current,
-          number: projectNumber,
-          title: projectTitle.trim(),
-          customerId: custId,
-          siteAddress: siteResult.value,
-        });
-
-        if (!projResult.ok) {
-          setError(projResult.error.message);
-          if (isNumberTaken(projResult.error)) await numberField.replaceTaken();
-          // Customer was already created — that's fine, it's a real customer
-          return;
-        }
-      }
-
-      // Refresh stores
-      fetchCustomers();
-      fetchMgmtProjects();
-      useProjectStore.getState().fetchProjects();
-      onClose();
-    });
+    if (failure === undefined) return; // refused, or this dialog was left
+    if (failure) setError(failure.message);
+    else onClose();
   };
 
   return (

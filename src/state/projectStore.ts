@@ -14,6 +14,7 @@ import type { Address, Project, SummaryData } from '@/domain/types';
 import { getNextState, getPreviousState } from '@/domain/transitions';
 import { computeSummary } from '@/domain/summary';
 import { projectApi, type ApiResult } from '@/api/client';
+import { useAuthStore } from './authStore';
 import { handleSessionExpired } from './sessionExpired';
 import { useProjectManagementStore } from './projectManagementStore';
 
@@ -210,7 +211,10 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     apiCall: () => Promise<ApiResult<Project>>,
   ): Promise<boolean> {
     set({ mutationError: null });
+    const userId = useAuthStore.getState().authUser?.id;
     const result = await apiCall();
+    // Signed out meanwhile (AC-877): the next user must not see the outcome.
+    if (useAuthStore.getState().authUser?.id !== userId) return false;
     if (!result.ok) {
       if (result.sessionExpired) {
         handleSessionExpired();

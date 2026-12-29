@@ -8,7 +8,7 @@ import { useId, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
 import type { Customer } from '@/domain/types';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
-import { useInFlight } from '@/hooks/useInFlight';
+import { takeError, useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { useProjectNumber } from '@/hooks/useProjectNumber';
 import { useProjectManagementStore } from '@/state/projectManagementStore';
@@ -60,18 +60,21 @@ export function ProjectCreateForm({ onClose }: Props) {
     }
     setSiteAddressError(null);
 
-    const outcome = await run(async () => {
-      const result = await createProject({
-        id: createIdRef.current,
-        number,
-        title: title.trim(),
-        customerId: customer.id,
-        siteAddress: siteResult.value,
-      });
-      // Inside the lock: the refused number cannot be sent again meanwhile.
-      if (result.status === 'number_taken') await numberField.replaceTaken();
-      return result;
-    });
+    const outcome = await run(
+      async () => {
+        const result = await createProject({
+          id: createIdRef.current,
+          number,
+          title: title.trim(),
+          customerId: customer.id,
+          siteAddress: siteResult.value,
+        });
+        // Inside the lock: the refused number cannot be sent again meanwhile.
+        if (result.status === 'number_taken') await numberField.replaceTaken();
+        return result;
+      },
+      () => takeError(useProjectManagementStore),
+    );
 
     if (outcome?.status === 'ok' || outcome?.status === 'conflict') {
       onClose();

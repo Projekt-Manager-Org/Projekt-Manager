@@ -12,7 +12,7 @@ import { confirmNewCustomerName } from '@/state/duplicateCustomer';
 import { confirmDiscard } from '@/state/unsavedInput';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import type { StoredHint } from '@/hooks/useFormValues';
-import { useInFlight } from '@/hooks/useInFlight';
+import { takeError, useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { STRINGS } from '@/config/strings';
 import type { Customer } from '@/domain/types';
@@ -46,6 +46,7 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
   const [addressError, setAddressError] = useState<string | null>(null);
   const [nameCheckError, setNameCheckError] = useState<string | null>(null);
   const { inFlight, run, whenIdle } = useInFlight();
+  const [askingAboutName, setAskingAboutName] = useState(false);
 
   // Client-supplied UUID for idempotent create. Stable across re-renders
   // so a retry after a transient failure replays rather than duplicating.
@@ -93,34 +94,40 @@ export function CustomerCreateForm({ onClose, onSelectExisting }: Props) {
     // The lock spans the duplicate-name confirmation: the confirm store
     // does not block the form behind it, and a second confirmation would
     // preempt the first (resolving it `false`), discarding that submit.
-    await run(async () => {
-      const check = await confirmNewCustomerName(name, createIdRef.current);
-      if (!check.proceed) {
-        setNameCheckError(check.error);
-        return;
-      }
+    const result = await run(
+      async (hasLeft) => {
+        const check = await confirmNewCustomerName(name, createIdRef.current, {
+          onAsking: setAskingAboutName,
+          hasLeft,
+        });
+        if (!check.proceed) return { status: 'stopped' as const, error: check.error };
 
-      const outcome = await createCustomer({
-        id: createIdRef.current,
-        name: name.trim(),
-        phone: phone.trim() || null,
-        email: email.trim() || null,
-        address: addressDraft.value,
-        ustId: ustId.trim() || null,
-        notes: notes.trim() || null,
-      });
+        return createCustomer({
+          id: createIdRef.current,
+          name: name.trim(),
+          phone: phone.trim() || null,
+          email: email.trim() || null,
+          address: addressDraft.value,
+          ustId: ustId.trim() || null,
+          notes: notes.trim() || null,
+        });
+      },
+      (late) => (late.status === 'stopped' ? late.error : takeError(useCustomerStore)),
+    );
 
-      if (outcome.status === 'ok' || outcome.status === 'conflict') {
-        // Conflict path: the backing row already exists with different data.
-        // The form instance is unrecoverable — close it. The store has
-        // already refreshed the list and set its error message.
-        onClose();
-      }
-    });
+    if (result?.status === 'stopped') {
+      setNameCheckError(result.error);
+    } else if (result?.status === 'ok' || result?.status === 'conflict') {
+      // Conflict path: the backing row already exists with different data.
+      // The form instance is unrecoverable — close it. The store has
+      // already refreshed the list and set its error message.
+      onClose();
+    }
   };
 
   const { askFirst } = useUnsavedInput([name, phone, email, street, zip, city, ustId, notes], {
-    saving: inFlight,
+    // Nothing is sent before the user has answered.
+    saving: inFlight && !askingAboutName,
   });
   const close = whenIdle(askFirst(onClose));
 

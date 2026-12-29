@@ -38,10 +38,8 @@ import {
   UNIT_PRICE_MAX_DECIMALS,
 } from '@/domain/invoice';
 import { formatCurrencyDE, formatCalendarDateDE } from '@/domain/dateFormat';
-import { useInFlight } from '@/hooks/useInFlight';
 import { usePermission } from '@/hooks/usePermission';
 import { useInvoiceDetailStore } from '@/state/invoiceDetailStore';
-import { useInvoiceStore } from '@/state/invoiceStore';
 import { useToastStore } from '@/state/toastStore';
 import { decimalInputValue } from '@/ui/utils/decimalInput';
 import { downloadAuthedFile } from '@/ui/utils/downloadFile';
@@ -94,12 +92,9 @@ export function InvoiceDetailView() {
   const status = useInvoiceDetailStore((s) => s.statusById[invoiceId]);
   const loadError = useInvoiceDetailStore((s) => s.errorById[invoiceId]);
   const fetchInvoice = useInvoiceDetailStore((s) => s.fetch);
-  const cancelInvoice = useInvoiceStore((s) => s.cancel);
   const showToast = useToastStore((s) => s.show);
 
   const [cancelOpen, setCancelOpen] = useState(false);
-  const cancelLock = useInFlight();
-  const [cancelError, setCancelError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!canRead || !invoiceId) return;
@@ -187,22 +182,6 @@ export function InvoiceDetailView() {
     ).catch(() => showToast('error', STRINGS.invoices.downloadPdfError));
   };
 
-  const handleCancelConfirm = async (reason: string) => {
-    setCancelError(null);
-    const outcome = await cancelLock.run(() =>
-      cancelInvoice(invoice.id, invoice.projectId, reason),
-    );
-    if (!outcome) return; // refused: the cancel is already in flight
-    if (outcome.status !== 'ok') {
-      setCancelError(outcome.errorMessage);
-      return;
-    }
-    setCancelOpen(false);
-    // Refetch the viewer's invoice so the status flips to 'cancelled'
-    // and the storno sibling appears in the indented-chevron list.
-    void fetchInvoice(invoice.id);
-  };
-
   const recipientAddress = invoice.recipient.address;
   const issuerAddress = invoice.issuer.address;
   // An archived project's invoices change only after a restore (AC-826).
@@ -236,7 +215,6 @@ export function InvoiceDetailView() {
               type="button"
               className={`${styles.actionButton} ${styles.actionDanger}`}
               onClick={() => {
-                setCancelError(null);
                 setCancelOpen(true);
               }}
               data-testid="invoice-detail-cancel-button"
@@ -419,13 +397,10 @@ export function InvoiceDetailView() {
 
       {cancelOpen && (
         <InvoiceCancelDialog
-          submitting={cancelLock.inFlight}
-          errorMessage={cancelError}
-          onConfirm={(reason) => void handleCancelConfirm(reason)}
-          onClose={() => {
-            setCancelOpen(false);
-            setCancelError(null);
-          }}
+          invoice={invoice}
+          // The status changes to 'cancelled', and the storno sibling appears.
+          onCancelled={() => void fetchInvoice(invoice.id)}
+          onClose={() => setCancelOpen(false)}
         />
       )}
     </article>

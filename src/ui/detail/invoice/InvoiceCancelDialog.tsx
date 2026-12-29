@@ -9,53 +9,68 @@
  * one.
  *
  * Mounted only while open, so a typed reason never reaches the next
- * invoice's Storno.
+ * invoice's Storno. The save is its own too: it can outlive the dialog.
  */
 
 import { useCallback, useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
+import type { Invoice } from '@/domain/invoice';
+import { useInFlight } from '@/hooks/useInFlight';
 import { useUnsavedInput } from '@/hooks/useUnsavedInput';
 import { LockFieldset } from '@/ui/common/LockFieldset';
 import { useDialogA11y } from '@/ui/common/useDialogA11y';
+import { useInvoiceStore } from '@/state/invoiceStore';
 import styles from './InvoiceSection.module.css';
 
 interface Props {
-  submitting: boolean;
-  errorMessage: string | null;
-  onConfirm: (reason: string) => void;
+  invoice: Invoice;
+  /** Runs even if the user has left the dialog by then. */
+  onCancelled?: () => void;
   onClose: () => void;
 }
 
 const TITLE_ID = 'invoice-cancel-dialog-title';
 
-export function InvoiceCancelDialog({ submitting, errorMessage, onConfirm, onClose }: Props) {
+export function InvoiceCancelDialog({ invoice, onCancelled, onClose }: Props) {
   const [reason, setReason] = useState('');
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const cancelInvoice = useInvoiceStore((s) => s.cancel);
+  const { inFlight, run, whenIdle } = useInFlight();
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const { askFirst } = useUnsavedInput(reason, {
-    saving: submitting,
+    saving: inFlight,
     // Going back to another invoice keeps the view, and this dialog, mounted.
     onDiscard: onClose,
   });
-  const close = askFirst(onClose);
-  const onEscape = () => {
-    if (!submitting) close();
-  };
+  const close = whenIdle(askFirst(onClose));
 
   const onOpenedFocus = useCallback(() => textareaRef.current?.focus(), []);
 
-  useDialogA11y({ isOpen: true, dialogRef, onOpenedFocus, onEscape });
+  useDialogA11y({ isOpen: true, dialogRef, onOpenedFocus, onEscape: close });
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     const trimmed = reason.trim();
     if (!trimmed) {
-      setLocalError(STRINGS.invoices.cancelReasonRequired);
+      setError(STRINGS.invoices.cancelReasonRequired);
       return;
     }
-    setLocalError(null);
-    onConfirm(trimmed);
+    setError(null);
+    const outcome = await run(
+      async () => {
+        const result = await cancelInvoice(invoice.id, invoice.projectId, trimmed);
+        if (result.status === 'ok') onCancelled?.();
+        return result;
+      },
+      (late) => ('errorMessage' in late ? late.errorMessage : null),
+    );
+    if (!outcome) return; // refused, or this dialog was left
+    if ('errorMessage' in outcome) {
+      setError(outcome.errorMessage);
+      return;
+    }
+    onClose();
   };
 
   return (
@@ -68,7 +83,7 @@ export function InvoiceCancelDialog({ submitting, errorMessage, onConfirm, onClo
         aria-labelledby={TITLE_ID}
         data-testid="invoice-cancel-dialog"
       >
-        <LockFieldset locked={submitting}>
+        <LockFieldset locked={inFlight}>
           <h2 id={TITLE_ID} className={styles.formTitle}>
             {STRINGS.invoices.cancelDialogTitle}
           </h2>
@@ -86,9 +101,9 @@ export function InvoiceCancelDialog({ submitting, errorMessage, onConfirm, onClo
             data-testid="invoice-cancel-reason-input"
             required
           />
-          {(localError ?? errorMessage) && (
+          {error && (
             <div className={styles.errorBanner} role="alert">
-              {localError ?? errorMessage}
+              {error}
             </div>
           )}
           <div className={styles.formActions}>
@@ -98,7 +113,7 @@ export function InvoiceCancelDialog({ submitting, errorMessage, onConfirm, onClo
             <button
               type="button"
               className={styles.primaryButton}
-              onClick={handleConfirm}
+              onClick={() => void handleConfirm()}
               data-testid="invoice-cancel-confirm"
             >
               {STRINGS.invoices.cancelConfirm}

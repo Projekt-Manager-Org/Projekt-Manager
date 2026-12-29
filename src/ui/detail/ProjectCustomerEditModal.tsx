@@ -33,7 +33,7 @@ export function ProjectCustomerEditModal({ project, onClose }: Props) {
     if (!changed) return;
     setError(null);
     const saved = await run(() => updateProject(project.id, { customerId }));
-    if (saved === undefined) return; // refused: a save is already in flight
+    if (saved === undefined) return; // refused, or this form was left
     if (saved) {
       onClose();
       return;

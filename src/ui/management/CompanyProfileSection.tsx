@@ -231,7 +231,14 @@ function CompanyProfileForm({ profile }: { profile: CompanyProfile }) {
       footerText: values.footerText.trim() || null,
       defaultTaxMode: values.defaultTaxMode,
     };
-    await run(() => saveProfile(profile.version, payload));
+    await run(
+      () => saveProfile(profile.version, payload),
+      () => {
+        const { saveError: message, clearSaveError } = useCompanyProfileStore.getState();
+        clearSaveError();
+        return message;
+      },
+    );
   };
 
   // For non-owner: inputs stay visible-but-frozen via `readOnly` so the

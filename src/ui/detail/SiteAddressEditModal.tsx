@@ -56,7 +56,7 @@ export function SiteAddressEditModal({ projectId, initial, customerAddress, onCl
     }
     setError(null);
     const saved = await run(() => updateProject(projectId, { siteAddress: result.value }));
-    if (saved === undefined) return; // refused: a save is already in flight
+    if (saved === undefined) return; // refused, or this form was left
     if (saved) {
       onClose();
       return;

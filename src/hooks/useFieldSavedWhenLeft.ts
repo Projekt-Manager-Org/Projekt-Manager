@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { holdInput, isAskingToDiscard } from '@/state/unsavedInput';
+import { holdInput, isAskingToDiscard, type RunningSave } from '@/state/unsavedInput';
 
 interface Options {
   /** The stored value as the field shows it. */
@@ -34,9 +34,7 @@ export function useFieldSavedWhenLeft(
   const [savingLong, setSavingLong] = useState(false);
   const stateId = useId();
   /** The latest save; `edited` once the text changed after it. */
-  const attempt = useRef<{ outcome: Promise<boolean>; running: boolean; edited: boolean }>(
-    undefined,
-  );
+  const attempt = useRef<RunningSave & { running: boolean; edited: boolean }>(undefined);
 
   const differsFrom = (value: string) =>
     draft !== null && draft !== value && normalize(draft) !== value;
@@ -61,7 +59,12 @@ export function useFieldSavedWhenLeft(
   const send = () => {
     if (draft === null) return;
     const sent = { text: normalize(draft) };
-    const current = { outcome: save(sent.text), running: true, edited: false };
+    const current = {
+      outcome: save(sent.text),
+      startedAt: Date.now(),
+      running: true,
+      edited: false,
+    };
     attempt.current = current;
     setSaving(sent);
     current.outcome = current.outcome.then((saved) => {
@@ -82,7 +85,7 @@ export function useFieldSavedWhenLeft(
     return holdInput({
       leave: () => {
         ref.current?.blur();
-        return attempt.current?.outcome;
+        return attempt.current;
       },
     });
   }, [ref, changed]);

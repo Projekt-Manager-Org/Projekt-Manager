@@ -357,7 +357,7 @@ describe('InvoiceDetailView — live refresh (AC-720)', () => {
 });
 
 // The server accepts a Storno without a reason, so a lost one goes unnoticed.
-it('AC-703: InvoiceDetailView — the Storno sends the typed reason', async () => {
+it('AC-703: InvoiceDetailView — the Storno sends the typed reason and then shows', async () => {
   const issued = makeInvoice();
   vi.mocked(invoicesApi.cancel).mockReset();
   vi.mocked(invoicesApi.cancel).mockResolvedValue({
@@ -369,8 +369,14 @@ it('AC-703: InvoiceDetailView — the Storno sends the typed reason', async () =
   renderAt('/rechnungen/inv-1');
   await userEvent.click(await screen.findByTestId('invoice-detail-cancel-button'));
   await userEvent.type(screen.getByTestId('invoice-cancel-reason-input'), 'Falscher Betrag');
+  getByIdMock.mockResolvedValue({ ok: true, data: makeInvoice({ status: 'cancelled' }) });
   await userEvent.click(screen.getByTestId('invoice-cancel-confirm'));
   expect(invoicesApi.cancel).toHaveBeenCalledExactlyOnceWith('inv-1', 'Falscher Betrag');
+  await waitFor(() =>
+    expect(screen.getByTestId('invoice-detail-status')).toHaveTextContent(
+      STRINGS.invoices.statusCancelled,
+    ),
+  );
 });
 
 describe('AC-757: InvoiceDetailView — the Storno confirmation is locked while its cancel is in flight', () => {

@@ -98,17 +98,21 @@ function MessageForm({ projectId }: { projectId: string }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!isMessageText(text)) return;
-    void run(async () => {
-      setError(null);
-      if (lastAttempt.current?.text !== text) {
-        lastAttempt.current = { id: crypto.randomUUID(), text };
-      }
-      const failure = await send(projectId, lastAttempt.current);
-      setError(failure);
-      if (failure !== null) return;
-      lastAttempt.current = null;
-      setInput('');
-    });
+    void run(
+      async () => {
+        setError(null);
+        if (lastAttempt.current?.text !== text) {
+          lastAttempt.current = { id: crypto.randomUUID(), text };
+        }
+        const failure = await send(projectId, lastAttempt.current);
+        setError(failure);
+        if (failure !== null) return failure;
+        lastAttempt.current = null;
+        setInput('');
+        return null;
+      },
+      (failure) => failure,
+    );
   };
 
   return (
