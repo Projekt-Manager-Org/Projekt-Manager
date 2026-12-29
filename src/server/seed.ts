@@ -7,11 +7,9 @@
  * moment captured at the start of this run — never hardcoded, never
  * module-load-time.
  *
- * Issue #230: every envelope-resident table flows through `ImportService`
- * in a single call — users, company_profile, customers, projects,
- * project_workers and project_messages ride the same envelope `ImportService` consumes,
- * so envelope-format drift breaks the seed and the public restore path
- * together. Invoices are minted afterwards via the real lifecycle
+ * Users, company_profile, customers, projects, project_workers and
+ * project_messages are loaded by `ImportService` in a single call. Invoices
+ * are minted afterwards via the real lifecycle
  * (`loadInvoices`: draft → issue → optional cancel + reissue, allocating
  * sequences, rendering PDFs, emitting audit rows).
  *
@@ -59,7 +57,7 @@ export async function seed(db: Database, opts: { force?: boolean } = {}): Promis
   //
   // `company_profile` is not listed explicitly: TRUNCATE CASCADE on
   // `users` propagates to it via the FK (`updated_by → users.id`),
-  // emptying the singleton along the way. The import path
+  // emptying the singleton along the way. The load
   // re-establishes the singleton from `envelope.company_profile` via
   // `ON CONFLICT (singleton) DO UPDATE`, which handles both the
   // post-TRUNCATE empty arm and the fresh-install arm where the
@@ -85,8 +83,7 @@ export async function seed(db: Database, opts: { force?: boolean } = {}): Promis
   const now = new Date();
 
   // Hash once — bcrypt is expensive, and every seeded user shares the
-  // same plaintext. Threaded into
-  // `buildBusinessEnvelope` onto every `users[*].passwordHash` slot.
+  // same plaintext.
   const hashedPassword = await hashPassword(SEED_DEFAULT_PASSWORD);
 
   await loadBusiness(db, { now, hashedPassword });

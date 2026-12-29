@@ -7,7 +7,7 @@
  *                                       async server-side build, return 201
  *                                       immediately (build is NOT awaited).
  *   - GET  /api/export-jobs           — `{ job: <latest export row> | null }`.
- *   - GET  /api/export-jobs/:id       — the job row (`404` on an unknown or import id).
+ *   - GET  /api/export-jobs/:id       — the job row (`404` on an unknown id).
  *   - GET  /api/export-jobs/:id/download — stream the VPS-staged archive,
  *                                       Range-capable (`206` on a byte range),
  *                                       resumable via `ETag` + `If-Range`.
@@ -17,12 +17,11 @@
  * `buildExportArchive` builder; the browser follows it through `GET` latest,
  * refetched on each `data_exchange_job_changed` frame.
  * An attachment that cannot be read is left out and named (AC-907). At the
- * terminal transition (and only there) the runner writes EXACTLY ONE
- * `audit_log` row with `entityType='data_import'` (AC-332), mirroring
- * the single `data_import` row `ImportService` writes (the business-data
- * import's own row). Progress updates write no audit rows.
+ * terminal transition (and only there) the job service writes EXACTLY ONE
+ * `audit_log` row with `entityType='data_export'` (AC-332). Progress updates
+ * write no audit rows.
  *
- * One active per kind (AC-331): a create colliding with a `pending`/
+ * One active export (AC-331): a create colliding with a `pending`/
  * `running` export job returns `409 EXPORT_JOB_ACTIVE` carrying the active
  * job's id, so the UI re-attaches rather than starting a second build.
  */
@@ -131,18 +130,17 @@ export function exportJobRoutes(db: Database) {
       '/api/export-jobs',
       { preHandler: requirePermission('data:export') },
       async (request, reply) => {
-        // One active per kind (AC-331). A prior ready/failed job does not
-        // block — `activeOfKind` matches only pending/running.
-        const active = await jobs.activeOfKind('export');
+        // One active export (AC-331). A prior ready/failed job does not block.
+        const active = await jobs.active();
         if (active) {
           throw exportJobActive(active.id);
         }
 
-        // Sweep prior staged artifacts of this kind BEFORE minting the new job.
+        // Sweep prior staged artifacts BEFORE minting the new job.
         // A prior ready job's staged file lingers on disk until the 24h TTL
         // reaper, so back-to-back exports accumulate plaintext archives.
         // Order: sweep BEFORE create so the new job's id is never in the list.
-        const priorStaged = await jobs.priorStagedOfKind('export');
+        const priorStaged = await jobs.staged();
         for (const prior of priorStaged) {
           await sweepStagedArtifact(db, prior, request.log);
         }
@@ -150,7 +148,6 @@ export function exportJobRoutes(db: Database) {
           request.log.info(
             {
               event: 'takeout-pre-sweep',
-              kind: 'export',
               swept_count: priorStaged.length,
               swept_ids: priorStaged.map((j) => j.id),
             },
@@ -158,7 +155,7 @@ export function exportJobRoutes(db: Database) {
           );
         }
 
-        const job = await jobs.create('export', request.user!.id);
+        const job = await jobs.create(request.user!.id);
 
         // Fire-and-forget the build — the request returns 201 with the
         // pending row immediately (the build runs asynchronously; the create call has
@@ -191,7 +188,7 @@ export function exportJobRoutes(db: Database) {
       '/api/export-jobs',
       { preHandler: requirePermission('data:export') },
       async (_request, reply) => {
-        const job = await jobs.latest('export');
+        const job = await jobs.latest();
         // Strip server-internal fields (archiveRef / createdBy) — Finding F1.
         // A null latest stays null.
         return reply.code(200).send({ job: job ? toExchangeJobDto(job) : null });
@@ -216,8 +213,7 @@ export function exportJobRoutes(db: Database) {
       async (request, reply) => {
         const { id } = request.params as { id: string };
         const job = await jobs.get(id);
-        // An import job's id does not exist in this namespace — 404.
-        if (!job || job.kind !== 'export') throw notFound(STRINGS.entities.resource);
+        if (!job) throw notFound(STRINGS.entities.resource);
         // Strip server-internal fields (archiveRef / createdBy) — Finding F1.
         return reply.code(200).send(toExchangeJobDto(job));
       },
@@ -241,8 +237,7 @@ export function exportJobRoutes(db: Database) {
       async (request, reply) => {
         const { id } = request.params as { id: string };
         const job = await jobs.get(id);
-        // An import job's id does not exist in this namespace — 404.
-        if (!job || job.kind !== 'export') throw notFound(STRINGS.entities.resource);
+        if (!job) throw notFound(STRINGS.entities.resource);
         // Not ready → 409 (the job exists; the artifact is not built yet).
         if (job.status !== 'ready') throw exportJobNotReady();
         // Ready but the staged artifact is gone (reaper swept it, or the

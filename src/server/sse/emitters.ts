@@ -70,9 +70,8 @@ export function emitAuditChanged(): void {
 }
 
 /**
- * Broadcast `data_exchange_job_changed` (ADR-0018 § Two surfaces,
- * ADR-0024 § Full-account takeout). Emit AFTER the job-row write resolves
- * so a failed write leaks no event. Lifecycle transitions (created /
+ * Broadcast `data_exchange_job_changed` (ADR-0024 § Full-account export).
+ * Emit AFTER the job-row write resolves so a failed write leaks no event. Lifecycle transitions (created /
  * running / ready / failed) always emit; the job runner throttles
  * high-frequency progress emissions.
  */

@@ -39,12 +39,11 @@ import {
  *     row in `audit_log` with one of these `entity_type` values describes
  *     a state change on the matching physical table; `entity_id` points
  *     at that row.
- *   - **Synthetic entity types** — `data_import` (and any future
+ *   - **Synthetic entity types** — `data_export` (and any future
  *     deployment-level event class). No physical table backs the
  *     `entity_id`; the audit row describes a deployment-level event
- *     (e.g. "a business-data import happened") whose granularity is the batch,
- *     not a single row. `entity_id` carries a synthetic UUID minted at
- *     write time.
+ *     (e.g. "an export was built") whose granularity is the job,
+ *     not a single row. `entity_id` carries the job's id.
  *
  * Repositories and services import the union type; the architecture
  * check (scripts/check-audit-mutations.sh) reads the table-map below
@@ -59,7 +58,7 @@ export const AUDIT_ENTITY_TYPES = [
   'attachment',
   'invoice',
   'company_profile',
-  'data_import',
+  'data_export',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
@@ -71,7 +70,7 @@ export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
  * `scripts/print-audited-tables.ts` — by the check's design, the audited-table
  * set is derived from `AuditEntityType`, not hand-maintained.
  *
- * Synthetic entity types (e.g. `data_import`) have no physical row
+ * Synthetic entity types (e.g. `data_export`) have no physical row
  * backing the audit entry — they describe deployment-level events. They
  * are deliberately absent from this map; the `Partial<...>` type below
  * pins that absence so a new synthetic entity type does not need a
@@ -307,24 +306,22 @@ export const metaBackupStatus = pgTable(
 );
 
 // ---------------------------------------------------------------
-// Data-exchange job (ADR-0018 § Two surfaces, ADR-0024 § Full-account
-// takeout).
+// Data-exchange job (ADR-0018, ADR-0024 § Full-account export).
 //
-// Tracks one full-account "Vollständiger Export/Import" job: the rare,
-// operator-initiated server-side dump/restore of all business data +
+// Tracks one full-account "Vollständiger Export" job: the rare,
+// user-initiated server-side dump of all business data +
 // every attachment. The interactive hot path (gallery, upload,
 // per-project bulk download) does NOT use this table. Progress counters
 // drive the live readout; `data_exchange_job_changed` SSE fires on
 // transitions so the UI refetches the row. Not routed through `mutate()`
 // — lifecycle progress is high-frequency and not a business-entity audit
-// event; the start/terminal audit row (entity_type `data_import`) is
-// written by the job endpoints, not here.
+// event; `DataExchangeJobService` writes the one terminal audit row
+// (entity_type `data_export`).
 //
-//   kind:   export | import
 //   status: pending → running → (ready | failed)
 //
 // `archive_ref` is the staged plaintext archive's location on the VPS
-// (export output / import upload) — never a B2 key (ADR-0024: plaintext
+// — never a B2 key (ADR-0024: plaintext
 // stages only inside the trust radius). Bytes are bigint: a multi-GB
 // archive overflows int4.
 // ---------------------------------------------------------------
@@ -332,7 +329,6 @@ export const dataExchangeJob = pgTable(
   'data_exchange_job',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    kind: text('kind').notNull(),
     status: text('status').notNull().default('pending'),
     filesTotal: bigint('files_total', { mode: 'number' }).notNull().default(0),
     filesDone: bigint('files_done', { mode: 'number' }).notNull().default(0),
@@ -342,13 +338,12 @@ export const dataExchangeJob = pgTable(
     // surfaced verbatim in the progress dialog. Nullable: unset before
     // the first item.
     currentItem: text('current_item'),
-    // Staged archive location on the VPS (filesystem path or local
-    // staging key). Nullable until the export build finishes / the
-    // import upload lands.
+    // Staged archive path on the VPS. Null until the build finishes and
+    // after the archive is deleted.
     archiveRef: text('archive_ref'),
     // Failure detail for the summary view. Nullable; set only on `failed`.
     errorDetail: text('error_detail'),
-    // The attachments the archive lacks (AC-907, AC-911); set on `ready`.
+    // The attachments the archive lacks (AC-907); set on `ready`.
     missingFiles: jsonb('missing_files').$type<MissingFile[]>().notNull().default([]),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -357,7 +352,6 @@ export const dataExchangeJob = pgTable(
     finishedAt: timestamp('finished_at', { withTimezone: true }),
   },
   (table) => [
-    check('data_exchange_job_kind_valid', sql`${table.kind} IN ('export', 'import')`),
     check(
       'data_exchange_job_status_valid',
       sql`${table.status} IN ('pending', 'running', 'ready', 'failed')`,
@@ -404,7 +398,7 @@ export const auditLog = pgTable(
     // (e.g. "Firma Weber GmbH", "Innenraumgestaltung Weber"). Captured
     // at write time so the activity feed remains readable even after
     // the target row is renamed or purged. Nullable for paths that
-    // cannot supply a label (import, retention cleanup); the client
+    // cannot supply a label (retention cleanup); the client
     // falls back to the UUID.
     entityLabel: text('entity_label'),
     // Ancestor denormalization — the write-time convention lives here. Per-parent
@@ -419,7 +413,7 @@ export const auditLog = pgTable(
     //   - Nested entities (`project_worker`, `project_message`, `attachment`,
     //     `invoice`) set ancestor = (project, projectId, projectLabel).
     //   - Top-level entities (`customer`, `user`, `company_profile`,
-    //     `data_import`) leave ancestor NULL on all three columns.
+    //     `data_export`) leave ancestor NULL on all three columns.
     // Reads use a single indexed predicate (`audit_log_ancestor_idx`)
     // instead of a JSONB path match or a bespoke `projectScope` carve-out.
     ancestorEntityType: text('ancestor_entity_type'),
@@ -454,18 +448,18 @@ export const auditLog = pgTable(
     check('audit_log_actor_kind_valid', sql`${table.actorKind} IN ('user', 'system')`),
     check(
       'audit_log_entity_type_valid',
-      sql`${table.entityType} IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_import')`,
+      sql`${table.entityType} IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_export')`,
     ),
     // Ancestor type must be one of the same closed set, OR NULL (top-
     // level entities). Kept in lock-step with `audit_log_entity_type_valid`
     // — a new entity type added to `AUDIT_ENTITY_TYPES` lands here too.
-    // `data_import` is a top-level deployment event and never appears as
+    // `data_export` is a top-level deployment event and never appears as
     // an ancestor in practice; including it here is for consistency so
     // the two CHECKs do not drift symbolically.
     check(
       'audit_log_ancestor_type_valid',
       sql`${table.ancestorEntityType} IS NULL
-          OR ${table.ancestorEntityType} IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_import')`,
+          OR ${table.ancestorEntityType} IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_export')`,
     ),
     // Both ancestor columns must be NULL or both non-NULL — a partial
     // ancestor is meaningless and would break the compound-index lookup.
@@ -646,9 +640,7 @@ export const attachments = pgTable(
      * explicitly so a format change is a code change at the relevant
      * write paths, not a silent column default flip. Readers accept
      * {1, 2} and refuse any other value
-     * (`envelope format unknown: <N>`); the export envelope carries the
-     * field so post-import rows preserve the discriminator and the
-     * import path refuses unknown versions before insertion.
+     * (`envelope format unknown: <N>`).
      *
      * `smallint` over `integer` because the universe of envelope
      * formats is tiny by design (a handful of generations across the
@@ -736,7 +728,7 @@ export const attachments = pgTable(
  * neither.
  *
  * TRUNCATE skips row triggers. Truncating `projects` with CASCADE (the
- * import wipe) clears this table in lockstep; truncating `attachments`
+ * seed's wipe) clears this table in lockstep; truncating `attachments`
  * alone would leave the totals stale.
  */
 export const projectStorageUsage = pgTable(

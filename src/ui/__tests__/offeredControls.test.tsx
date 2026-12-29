@@ -224,12 +224,6 @@ const VIEWS: View[] = [
     shown: ['data-export-button', 'daten-storage-row'],
   },
   {
-    view: 'the Daten view',
-    role: 'owner',
-    path: '/daten',
-    shown: ['data-import-button'],
-  },
-  {
     view: 'the Aktivität view',
     role: 'office',
     path: '/audit',

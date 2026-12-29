@@ -8,7 +8,7 @@
  *   - a route without a body schema refuses a body with content — planted
  *     route plus one real no-input route;
  *   - the routes that read their body outside a closed schema before
- *     (notification rules, import-job create), probed for real.
+ *     (notification rules), probed for real.
  *
  * The self-test proves the gate goes red, as in
  * version-classification-gate.test.ts: every real route passes today, so
@@ -31,7 +31,7 @@ import {
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { recordRoutes, routeKeys } from '../../../scripts/lib/route-introspection.js';
-import { dataExchangeJob, users } from '../db/schema.js';
+import { users } from '../db/schema.js';
 
 const PLANTED = '/api/__planted';
 
@@ -246,40 +246,6 @@ describe('AC-516: a request body field the operation does not define is refused'
       expect((await authGet(ownerToken, `/api/notification-rules/${id}`)).json().enabled).toBe(
         true,
       );
-    });
-  });
-
-  describe('import-job create', () => {
-    const create = (payload: Record<string, unknown>) =>
-      getApp().inject({
-        method: 'POST',
-        url: '/api/import-jobs',
-        headers: {
-          cookie: `session=${ownerToken}`,
-          'upload-length': '1024',
-          'content-type': 'application/json',
-        },
-        payload,
-      });
-    const importJobs = () =>
-      getDb()
-        .select({ id: dataExchangeJob.id })
-        .from(dataExchangeJob)
-        .where(eq(dataExchangeJob.kind, 'import'));
-
-    it('refuses an undefined field and creates no job', async () => {
-      expectRefused(
-        await create({ override: false, confirmationPhrase: 'x' }),
-        'confirmationPhrase',
-      );
-      expect(await importJobs()).toEqual([]);
-    });
-
-    it('refuses fields nested under a defined one and creates no job', async () => {
-      const res = await create({ override: { extra: 1 } });
-      expect(res.statusCode).toBe(422);
-      expect(res.json().code).toBe('VALIDATION_ERROR');
-      expect(await importJobs()).toEqual([]);
     });
   });
 

@@ -63,7 +63,7 @@ export function ActivityFeedRowTable({ entry }: Props) {
       {/* AC-641: parent project's label snapshot for child entities,
           duplicated from `entityLabel` for project rows, em dash for
           rows without a project ancestor (customer, user,
-          company_profile, data_import). */}
+          company_profile, data_export). */}
       <td className={tableStyles.project}>{auditProjectSlot(entry)}</td>
       <td className={tableStyles.entity}>
         <div className={styles.entityLabel}>{AUDIT_ENTITY_TYPE_LABELS[entry.entityType]}</div>

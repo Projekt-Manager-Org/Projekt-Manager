@@ -197,11 +197,8 @@ export function applySecurity(doc: DocLike, routes: RouteOptions[]): void {
  * the direction that makes "the endpoint surface is complete" an
  * enforced property rather than an asserted one.
  *
- * It was asserted, and it was false: `@fastify/swagger` drops HEAD
- * routes unless the route opts in (`config.swagger.exposeHeadRoute`),
- * which silently omitted `HEAD /api/import-jobs/:id/archive` — the tus
- * offset probe, called by
- * `src/api/client.ts`. Nothing failed, because nothing was looking.
+ * `@fastify/swagger` silently drops a declared HEAD route unless it opts
+ * in (`config.swagger.exposeHeadRoute`).
  *
  * Two exclusions, both structural rather than a list of names:
  *

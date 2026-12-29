@@ -177,8 +177,8 @@ async function start(): Promise<void> {
   }
 
   // Reconcile abandoned data-exchange jobs on boot (data-model.md §5.18).
-  // A restart leaves any in-flight export/import job stuck pending/running,
-  // permanently occupying the one-active-per-kind slot (every later create
+  // A restart leaves any in-flight export job stuck pending/running,
+  // permanently occupying the one active slot (every later create
   // would 409); reap them to failed and delete their partial staged
   // archives. One-shot, like the expired-session cleanup above.
   const reapedJobs = await reapAbandonedDataExchangeJobs({
@@ -302,7 +302,6 @@ async function start(): Promise<void> {
     storage: attachmentStorageForReaper,
     intervalMinutes: TAKEOUT_STAGING_REAPER_INTERVAL_MINUTES,
     ttlMinutes: env.TAKEOUT_STAGING_TTL_MINUTES,
-    stagingDir: env.TAKEOUT_STAGING_DIR,
     logger: {
       info: (ctx, event) => console.log(event, ctx),
       error: (ctx, event) => console.error(event, ctx),
@@ -310,10 +309,9 @@ async function start(): Promise<void> {
   });
 
   // Bucket-orphan prune (issue #169 item A). Reconciles the bucket
-  // against `attachments` and hides objects no row references — the two
-  // writers that PUT before inserting their row (invoice renderer,
-  // takeout import) leak an object whenever a fault lands in between,
-  // and nothing else cleans those up.
+  // against `attachments` and hides objects no row references — the
+  // invoice renderer PUTs before inserting its row and leaks an object
+  // whenever a fault lands in between, and nothing else cleans those up.
   //
   // Runs in this process rather than as an ops command so the bucket it
   // lists and the DB it diffs are the app's own, not a pairing someone

@@ -51,7 +51,7 @@ export interface AuditLogRow {
    * so the cross-project surfaces (the dock + global Aktivität view's
    * Projekt column) can render the parent project's name without a
    * runtime JOIN. Null for top-level entities (customer, user,
-   * company_profile, data_import). The `(type, id)` pair is both-or-
+   * company_profile, data_export). The `(type, id)` pair is both-or-
    * neither (DB CHECK `audit_log_ancestor_pair`); `Label` is co-
    * populated by the service layer whenever the pair is set (projects
    * always carry a displayName-derived label).

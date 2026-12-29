@@ -24,10 +24,9 @@ A size column follows its object wherever the rebuilt body's length
 differs from the dumped one's — always for a converted object.
 
 An invoice PDF also gets its own Compliance lock of the target's
-INVOICE_OBJECT_LOCK_DAYS from the write, as the app and the takeout
-import put on it (AC-710); the rest keep the bucket
-default. The target's config decides: a few days on staging, years on a
-real deployment, none on dev.
+INVOICE_OBJECT_LOCK_DAYS from the write, as the app puts on it (AC-710);
+the rest keep the bucket default. The target's config decides: a few days
+on staging, years on a real deployment, none on dev.
 
 Mirror semantics (replaces `mc mirror --overwrite --remove`):
   * a file with a row → PUT as a new version;

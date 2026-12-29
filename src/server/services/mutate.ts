@@ -121,7 +121,7 @@ export interface MutateResult<T> {
    * the parent project's name from `ancestorEntityLabel`
    * without a runtime JOIN. Services return all three fields — or all
    * three omitted, for top-level entities (`customer`, `user`,
-   * `company_profile`, `data_import`).
+   * `company_profile`, `data_export`).
    *
    * Write-time convention:
    *   - `entityType='project'`        → `('project', entityId, entityLabel)` (self-ancestor).
@@ -129,7 +129,7 @@ export interface MutateResult<T> {
    *   - `entityType='project_message'` → `('project', projectId, projectLabel)`.
    *   - `entityType='attachment'`     → `('project', projectId, projectLabel)`.
    *   - `entityType='invoice'`        → `('project', projectId, projectLabel)`.
-   *   - `entityType='customer'|'user'|'company_profile'|'data_import'` → omit.
+   *   - `entityType='customer'|'user'|'company_profile'|'data_export'` → omit.
    *
    * Both-or-neither on the `(type, id)` pair is enforced at the service
    * layer (`validateAncestor`) and by the DB CHECK
@@ -264,8 +264,8 @@ export type AuditExemption =
   | 'last-login'
   /** AC-862: a user's own theme or push mute is not audited. */
   | 'self-preference'
-  /** ADR-0018, AC-332: a restore records one `data_import` row, not one per row. */
-  | 'restore';
+  /** ADR-0018: data loaded into an empty database is no change a user made. */
+  | 'business-data-load';
 
 /**
  * The handle for a write that ADR-0021 exempts from audit. The name is

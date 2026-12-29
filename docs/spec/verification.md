@@ -194,7 +194,7 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 - **AC-66** `[crit]`: When an owner reactivates a deactivated user, the system marks the account active and the user can log in again.
 - **AC-68** `[crit]`: If a user tries to deactivate their own account, the system refuses it and changes nothing.
 - **AC-575** `[crit]`: If a user's edit of their own roles would leave them without `user:manage`, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-394** `[crit]`: The system never sends a password hash to a client, except inside an export archive ([data-model.md §5.8](data-model.md#58-export-archive)).
+- **AC-394** `[crit]`: The system never sends a password hash to a client, not in an export archive either ([data-model.md §5.8](data-model.md#58-export-archive)).
 - **AC-553** `[crit]`: When an owner changes a user's display name, roles or email, the system stores them.
 - **AC-555** `[crit]`: When an owner deactivates a user, the system marks the account inactive.
 - **AC-570** `[crit]`: When an owner deactivates a user, the system ends all that user's sessions.
@@ -214,7 +214,7 @@ Fields and password policy: [data-model.md §5.3](data-model.md#53-user-entity).
 
 ### 15.14 Data Exchange
 
-Export and import of the whole deployment. Archive format: [data-model.md §5.8](data-model.md#58-export-archive); job states: [§5.18](data-model.md#518-data-exchange-job); screens: [ui/daten.md §8.11](ui/daten.md#811-daten-view).
+Export of the whole deployment. Archive format: [data-model.md §5.8](data-model.md#58-export-archive); job states: [§5.18](data-model.md#518-data-exchange-job); screens: [ui/daten.md §8.11](ui/daten.md#811-daten-view).
 
 - **AC-583** `[crit]`: When a user starts an export, the system builds an archive of the deployment in the format of [data-model.md §5.8](data-model.md#58-export-archive).
 - **AC-907** `[crit]`: If an attachment's content cannot be read while an export is built, the system exports everything else and names the attachment as missing in the archive's overview and manifest ([data-model.md §5.8](data-model.md#58-export-archive)).
@@ -223,34 +223,16 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-912** `[crit]`: The archive's overview shows what users entered as plain text; none of it runs as code.
 - **AC-586** `[crit]`: When an export is ready, the Daten view offers its archive for download.
 - **AC-823** `[crit]`: When an export's archive has been deleted, the Daten view no longer offers its download.
-- **AC-587** `[crit]`: When an export or import fails, the Daten view shows the failure reason.
-- **AC-809** `[crit]`: If an export or import fails, its failure reason carries no stack trace, SQL text, database identifier or error detail, or server file path.
-- **AC-810** `[crit]`: When an export or import fails, the system writes a line to the operational log naming the job and the technical cause.
+- **AC-587** `[crit]`: When an export fails, the Daten view shows the failure reason.
+- **AC-809** `[crit]`: If an export fails, its failure reason carries no stack trace, SQL text, database identifier or error detail, or server file path.
+- **AC-810** `[crit]`: When an export fails, the system writes a line to the operational log naming the job and the technical cause.
 - **AC-588** `[crit]`: When the download of an export is interrupted, the system lets it resume where it stopped.
-- **AC-589** `[crit]`: When the takeout staging TTL **[C]** has passed since an export or import ended, the system deletes the archive it holds for that job.
-- **AC-590** `[crit]`: When an export or import starts, the system deletes the archives it holds for earlier jobs of the same kind.
-- **AC-331** `[crit]`: While an export or import is in progress, the system refuses to start another of the same kind as a conflict ([api.md §14.4.1](api.md#1441-error-categories)); an ended one does not block a new start.
-- **AC-602** `[crit]`: While an export or import is in progress, the Daten view shows its progress as it advances.
-- **AC-600** `[crit]`: If the server restarts while an export or import is in progress, the system ends it as failed.
-- **AC-332** `[crit]`: When an export or import ends, the system records exactly one audit entry for it.
-- **AC-824** `[crit]`: While the text typed in the Import dialog does not match the confirmation phrase **[C]**, the system does not start the import.
-- **AC-591** `[crit]`: If an import would replace a deployment that holds customers, projects, invoices or attachments and does not confirm the replacement, the system refuses it as a conflict ([api.md §14.4.1](api.md#1441-error-categories)) before the archive is uploaded and changes nothing.
-- **AC-592** `[crit]`: If the confirmation that [AC-591](#1514-data-exchange) requires does not match the confirmation phrase **[C]**, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) before the archive is uploaded and changes nothing.
-- **AC-605** `[crit]`: While no import is in progress, when a user picks an archive to import, the Daten view shows the confirmation for it, never the result of an earlier import.
-- **AC-599** `[crit]`: If an import's upload makes no progress for the takeout staging TTL **[C]**, the system ends the import as failed and deletes the partial upload.
-- **AC-609** `[crit]`: While an import's upload is in progress, when a user picks an archive whose size equals the upload's total size and confirms it ([AC-824](#1514-data-exchange)), the system continues the upload where the server stopped.
-- **AC-611** `[crit]`: While an import's upload is in progress and the open page is not uploading it, the Daten view says the upload is interrupted and how to continue it.
-- **AC-593** `[crit]`: If an uploaded archive is not valid ([data-model.md §5.8](data-model.md#58-export-archive)), the system ends the import as failed and changes nothing.
-- **AC-367** `[crit]`: If an import would remove an issued or cancelled invoice, change its number, or put another document under its number, the system ends the import as failed and changes nothing ([data-model.md §6.14](data-model.md#614-immutability-of-issued-invoices)). A draft absent from the archive does not count.
-- **AC-594** `[crit]`: When an import succeeds, the deployment holds exactly the business data and attachments of the archive, IDs included; its earlier business data, attachments and Papierkorb are gone. Invoice numbering follows [AC-369](#1514-data-exchange).
-- **AC-369** `[crit]`: When an import restores invoice numbering, the system never lowers it: per year and kind, the next number is the higher of the deployment's and the archive's, and a year and kind the archive lacks keeps the deployment's ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)).
-- **AC-365** `[crit]`: When an import restores an invoice with a rendered PDF, the system restores the PDF byte-equal as that invoice's document.
-- **AC-595** `[crit]`: If an import cannot restore every attachment of the archive, the system ends it as failed, saying that the deployment's earlier data is already replaced.
-- **AC-911** `[crit]`: When an import restores an archive that names attachments as missing, the system shows them, by file name and project, in the import's result.
-- **AC-596** `[crit]`: When an import restores a photo, the system generates its thumbnail anew.
-- **AC-597** `[crit]`: When an import replaces the users, the system ends every session.
-- **AC-598** `[crit]`: When an import ends the importing user's session, the system continues the import.
-- **AC-825** `[crit]`: While the latest import has ended, when a user opens the Daten view, the system shows its result, unless the user has closed it since they last signed in or loaded the page.
+- **AC-589** `[crit]`: When the takeout staging TTL **[C]** has passed since an export ended, the system deletes its archive.
+- **AC-590** `[crit]`: When an export starts, the system deletes the archives of earlier exports.
+- **AC-331** `[crit]`: While an export is in progress, the system refuses to start another as a conflict ([api.md §14.4.1](api.md#1441-error-categories)); an ended one does not block a new start.
+- **AC-602** `[crit]`: While an export is in progress, the Daten view shows its progress as it advances.
+- **AC-600** `[crit]`: If the server restarts while an export is in progress, the system ends it as failed.
+- **AC-332** `[crit]`: When an export ends, the system records exactly one audit entry for it.
 
 ### 15.15 Navigation and Interaction
 
@@ -260,11 +242,11 @@ Export and import of the whole deployment. Archive format: [data-model.md §5.8]
 - **AC-754** `[crit]`: Unless [AC-882](#1515-navigation-and-interaction) or [AC-902](#1535-project-messages) keeps the input, if a change the user made outside a dialog fails, the system shows the stored values, not the attempted ones.
 - **AC-755** `[crit]`: If a user's sign-in or change fails, the system shows a German error message.
 - **AC-821** `[crit]`: The system shows and reads a decimal number in an input field in German notation: a comma is the decimal separator; dots that group the whole part in threes are thousands separators (`12.500`); otherwise a single dot is the decimal separator (`12.50`, `0.125`). A trailing `€` is ignored. Any other text is not a number and is not stored.
-- **AC-757** `[crit]`: While a change submitted from a form dialog other than Export or Import ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
+- **AC-757** `[crit]`: While a change submitted from a form dialog other than Export ([ui/daten.md §8.11](ui/daten.md#811-daten-view)) is in flight, the dialog's fields and buttons cannot be used and the dialog cannot be closed.
 - **AC-856** `[crit]`: Unless [AC-757](#1515-navigation-and-interaction) keeps it open or [AC-877](#1515-navigation-and-interaction) asks first, when the user presses Escape, the system closes only the topmost open suggestion list, filter popover, dialog or side panel; when the user presses a close or cancel button, it closes only that button's dialog or side panel, with anything open on top of it. It stores no input that was not submitted, except in a field that saves when the user leaves it: pressing the button leaves it.
 - **AC-857** `[crit]`: While a dialog is open, the user can reach all its content and every button, also on a phone screen in either orientation.
 - **AC-858** `[crit]`: If the user clicks outside a dialog that takes input, the system keeps it open with its input.
-- **AC-877** `[crit]`: If pressing Escape, a close or cancel button, going back in the browser, switching the view, signing out or picking a listed customer in the create form would drop unsaved input of a form or dialog, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and drops the input only when the user confirms; otherwise the form, its input and the view stay. Input is unsaved while it differs from what the form opened with or last loaded; input being saved, only once the save has failed; the confirmation phrase of an import, never; the name alone does not count when picking a customer.
+- **AC-877** `[crit]`: If pressing Escape, a close or cancel button, going back in the browser, switching the view, signing out or picking a listed customer in the create form would drop unsaved input of a form or dialog, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and drops the input only when the user confirms; otherwise the form, its input and the view stay. Input is unsaved while it differs from what the form opened with or last loaded; input being saved, only once the save has failed; the name alone does not count when picking a customer.
 - **AC-878** `[crit]`: When the user goes back in the browser, switches the view, signs out or presses the close button of the user panel while typing in a field that saves when the user leaves it, the system saves the input without asking.
 - **AC-879** `[crit]`: If the user reloads, closes or otherwise leaves the page while a form, dialog or field that saves when the user leaves it holds input that is not saved yet, or an upload to a project is running, the browser asks before it is lost; otherwise it does not ask.
 - **AC-881** `[crit]`: If another user's change to a field that saves when the user leaves it arrives while the field holds changed text, the system keeps the text and shows the value now stored below it ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) until the text is saved or equals that value.
@@ -368,8 +350,8 @@ The database backup the [kickoff](../project/kickoff.md#done-when-final-product)
 The record of changes to audited entities; design in [ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md). What an entry holds: [data-model.md §5.10](data-model.md#510-audit-log-entity). Surfaces: the project activity feed ([ui/workflow-views.md §8.4.1](ui/workflow-views.md#841-activity-feed)), the Aktivität view ([ui/management.md §8.13](ui/management.md#813-audit-view)) and the activity dock ([§15.32](#1532-activity-dock)).
 
 - **AC-623** `[crit]`: When a change to an audited entity takes effect, the system records exactly one audit entry for it, naming the entity and the action ([data-model.md §5.10](data-model.md#510-audit-log-entity)); a change that does not take effect records none.
-- **AC-862** `[crit]`: The system records no audit entry for ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)): sign-ins and sessions; a user's own theme and push mute; notification rules; `backup.failed` and `disk.threshold_reached` events; uploads that never complete; the entities removed with a purged project; the single records of a data import ([AC-332](#1514-data-exchange)).
-- **AC-624** `[crit]`: Each audit entry names who made the change: the signed-in user who made it, or the system with a non-empty reason for a change no user made directly — including the end of an export or import job ([AC-332](#1514-data-exchange)).
+- **AC-862** `[crit]`: The system records no audit entry for ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)): sign-ins and sessions; a user's own theme and push mute; notification rules; `backup.failed` and `disk.threshold_reached` events; uploads that never complete; the entities removed with a purged project.
+- **AC-624** `[crit]`: Each audit entry names who made the change: the signed-in user who made it, or the system with a non-empty reason for a change no user made directly — including the end of an export ([AC-332](#1514-data-exchange)).
 - **AC-630** `[crit]`: When a change updates fields, its audit entry records each updated field's value before and after the change, except passwords and encryption keys ([AC-240](#1526-attachments)).
 - **AC-188** `[crit]`: An audit entry keeps the entity label it was recorded with; a later rename, deletion or purge of the entity leaves it unchanged.
 - **AC-642** `[crit]`: No caller can change or delete an audit entry, except that deleting a user removes the entry's link to that user ([AC-567](#1513-user-management)); entries leave only through retention ([AC-632](#1523-audit-log)).
@@ -495,7 +477,7 @@ Audit, project lifecycle, export:
 - **AC-429** `[crit]`: If hiding a stored object fails during a project purge, the system completes the purge anyway.
 - **AC-430** `[crit]`: When a project is archived, its attachments stay unchanged.
 - **AC-909** `[crit]`: An export includes every attachment that is complete and non-hidden when it starts, or names it as missing ([AC-907](#1514-data-exchange)), and no other.
-- **AC-432** `[crit]`: The export preflight ([ui/daten.md §8.11.1](ui/daten.md#8111-export)) states that the Papierkorb is not exported, and the restore confirmation ([§8.11.2](ui/daten.md#8112-import)) states that a full-account restore (import) deletes it.
+- **AC-432** `[crit]`: The export preflight ([ui/daten.md §8.11.1](ui/daten.md#8111-export)) states that the Papierkorb is not exported.
 
 Storage safety and recovery:
 
@@ -567,7 +549,7 @@ Issuance:
 - **AC-691** `[crit]`: When a user issues a draft, the system freezes it as it holds it, with the company profile's values at that moment as issuer ([data-model.md §5.15](data-model.md#515-invoice-entity)).
 - **AC-692** `[crit]`: When a user issues a draft, the system moves its project from `Rechnung fällig` to `Abgerechnet` as a forward transition.
 - **AC-693** `[crit]`: When the system issues an invoice or a Storno, it stores its document, rendered as [data-model.md §5.15](data-model.md#515-invoice-entity) describes.
-- **AC-694** `[crit]`: Within each year, the system numbers invoices, and separately Stornos, consecutively from 1, without a duplicate — concurrent issuances included — and without a gap except after a restore or an import ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)).
+- **AC-694** `[crit]`: Within each year, the system numbers invoices, and separately Stornos, consecutively from 1, without a duplicate — concurrent issuances included — and without a gap except after a restore ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)).
 - **AC-695** `[crit]`: If an issuance or a cancellation fails at any step, the system changes nothing: no number is used, and the invoice and its project keep their states.
 - **AC-696** `[crit]`: If a user issues a draft whose project is not in `Rechnung fällig`, the system refuses it as a conflict and changes nothing.
 - **AC-697** `[crit]`: If a user issues a draft that lacks a field [data-model.md §5.15](data-model.md#515-invoice-entity) requires for issuance, or whose lines break a §5.15 line constraint, the system refuses it as a validation error and changes nothing.
@@ -590,7 +572,7 @@ Issued invoices:
 
 - **AC-708** `[crit]`: The system never changes or deletes an issued or cancelled invoice, except marking an issued one cancelled ([ADR-0026](../adr/0026-invoices-immutability-and-zugferd.md)).
 - **AC-709** `[crit]`: If a user edits, discards or issues an issued or cancelled invoice, the system refuses it as a validation error and changes nothing.
-- **AC-710** `[crit]`: The system stores every invoice document — at issuance, at cancellation, or restored by an import — under its own Compliance-mode Object Lock until its write time plus the invoice lock period **[C]**; a period of 0 writes no lock.
+- **AC-710** `[crit]`: The system stores every invoice document — at issuance or at cancellation — under its own Compliance-mode Object Lock until its write time plus the invoice lock period **[C]**; a period of 0 writes no lock.
 - **AC-364** `[crit]`: The system keeps invoice documents off the attachment surface: no attachment list, Papierkorb, download, ZIP or attachment change reaches one.
 - **AC-711** `[crit]`: When a user downloads an issued or cancelled invoice or a Storno, the system delivers its document as stored, under the file name of [data-model.md §5.15](data-model.md#515-invoice-entity).
 

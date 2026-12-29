@@ -40,14 +40,14 @@ it.each<[string, Partial<AuditEntry>, cells: string[]]>([
   [
     'an export, ended by the system',
     {
-      entityType: 'data_import',
+      entityType: 'data_export',
       entityLabel: 'Export erstellt',
       action: 'export_built',
       ...SYSTEM,
-      actorReason: 'data_import',
+      actorReason: 'data_export',
       ...NO_PROJECT,
     },
-    ['System (data_import)', '—', 'Export/ImportExport erstellt', 'Export erstellt'],
+    ['System (data_export)', '—', 'ExportExport erstellt', 'Export erstellt'],
   ],
 ])('AC-641: the table says who changed what: %s', (_what, overrides, cells) => {
   render(

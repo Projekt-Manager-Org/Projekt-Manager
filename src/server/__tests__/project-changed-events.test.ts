@@ -21,11 +21,8 @@
  *   8. ProjectTransitionService.transitionBackward (-1)
  *   9. ProjectDatesService.updateDates (planned start / end edit)
  *  10. CustomerService.deleteCustomer (cascade with archived projects)
- *  11. ImportService.import — both branches:
- *      a. override path (TRUNCATE + re-insert into a non-empty target)
- *      b. empty-target path (insert into empty tables; the seed-equivalent path)
- *  12. CustomerService.updateCustomer (project reads nest the customer)
- *  13. UserService.updateUser / deleteUser of an assigned worker
+ *  11. CustomerService.updateCustomer (project reads nest the customer)
+ *  12. UserService.updateUser / deleteUser of an assigned worker
  *      (project reads nest worker display names; delete cascades
  *      the assignment, AC-559)
  *
@@ -79,16 +76,9 @@ import {
   authPatch,
   authDelete,
 } from '../../test/api-helpers.js';
-import {
-  SEED_DEFAULT_PASSWORD,
-  SEED_USERS,
-  EXPECTED_RESTORE_PHRASE,
-} from '../../test/seedAssumptions.js';
-import { clearSeededInvoices, importEnvelope } from '../../test/data-exchange-helpers.js';
+import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
-import { seed } from '../seed.js';
 import type { Database } from '../db/connection.js';
-import { SCHEMA_VERSION, type Envelope } from '../../domain/dataExchange.js';
 import { ProjectCrudService } from '../services/ProjectCrudService.js';
 import type { ServiceLogger } from '../services/Logger.js';
 // Wire-string pin — the literal `project_changed` on the SSE `event:`
@@ -258,103 +248,6 @@ async function seededWorkerIdAny(ownerToken: string): Promise<string> {
   );
   if (!worker) throw new Error('seed has no active worker user');
   return worker.id;
-}
-
-function uuidWithPrefix(prefix: string, i: number): string {
-  const hex = Array.from(prefix)
-    .map((ch) => ch.charCodeAt(0).toString(16).padStart(2, '0'))
-    .join('')
-    .padEnd(8, '0')
-    .slice(0, 8);
-  const n = String(i).padStart(12, '0');
-  return `${hex}-0000-4000-8000-${n}`;
-}
-
-/**
- * Build a minimal valid envelope distinct from the seed so the
- * override path actually replaces business data. One
- * `project_changed` per successful commit: one coarse signal is
- * enough for every consumer to refetch. Both branches reuse this
- * envelope: the override test runs it against a non-empty target; the
- * empty-target test wipes the tables first.
- */
-function buildOverrideEnvelope(): Record<string, unknown> {
-  // Deterministic per-test-run UUIDs would collide on a re-run; lift
-  // the high-order bits with a random nonce so each test build inserts
-  // a fresh corpus. The override path TRUNCATEs first, so the previous
-  // run's rows are gone before these land — but a deterministic ID
-  // would still re-collide with the seed snapshot if the seed is
-  // re-applied after a previous override.
-  //
-  // Issue #230 (v3): `company_profile` ships the singleton — the
-  // importer rejects anything other than exactly one row. `users` is
-  // empty (the override path wipes target.users and lands no replacements;
-  // sibling tests reseed after the test). The empty-slot path through
-  // ImportService is still cheap.
-  const nonce = Math.floor(Math.random() * 1_000_000);
-  const customerId = uuidWithPrefix('cus', nonce % 9999);
-  const projectId = uuidWithPrefix('pro', nonce % 9999);
-  return {
-    // Derived, never a literal: this envelope only has to be *current*,
-    // and a hardcoded copy silently rejects on the next contract bump.
-    schema_version: SCHEMA_VERSION,
-    exported_at: new Date().toISOString(),
-    users: [],
-    company_profile: [
-      {
-        id: uuidWithPrefix('cp', nonce % 9999),
-        companyName: 'Fixture Maler GmbH',
-        address: { street: 'Fixturestr. 1', zip: '10115', city: 'Berlin' },
-        taxId: '111/222/33333',
-        ustId: 'DE123456789',
-        iban: 'DE12 1000 0000 1234 5678 90',
-        accentColor: null,
-        footerText: null,
-        defaultTaxMode: 'standard',
-        updatedAt: '2026-01-03T00:00:00.000Z',
-        updatedBy: null,
-      },
-    ],
-    customers: [
-      {
-        id: customerId,
-        name: 'Override-Cascade Customer',
-        phone: null,
-        email: null,
-        address: null,
-        ustId: null,
-        notes: null,
-        createdAt: '2026-02-01T00:00:00.000Z',
-        updatedAt: '2026-02-01T00:00:00.000Z',
-        createdBy: null,
-        updatedBy: null,
-      },
-    ],
-    projects: [
-      {
-        id: projectId,
-        number: `2026-OV-${nonce}`,
-        title: 'Override-Cascade Project',
-        status: 'anfrage',
-        statusChangedAt: '2026-02-05T00:00:00.000Z',
-        customerId,
-        plannedStart: null,
-        plannedEnd: null,
-        estimatedValue: null,
-        notes: null,
-        deleted: false,
-        createdAt: '2026-02-05T00:00:00.000Z',
-        updatedAt: '2026-02-05T00:00:00.000Z',
-        createdBy: null,
-        updatedBy: null,
-      },
-    ],
-    project_workers: [],
-    project_messages: [],
-    invoices: [],
-    invoice_sequence: [],
-    confirmation_phrase: EXPECTED_RESTORE_PHRASE,
-  };
 }
 
 // ---------------------------------------------------------------------
@@ -778,75 +671,6 @@ describe('every project mutation emits project_changed once, post-commit', () =>
 
         expect(countProjectChanged(conn)).toBe(1);
         expect(countStorageUsageChanged(conn)).toBe(0);
-      } finally {
-        bus.unsubscribe(conn);
-      }
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // (11a) ImportService.import — override path, successful bulk-restore
-  // into a non-empty target. Exactly one `project_changed` per
-  // successful import: one coarse signal is enough for every consumer.
-  // -------------------------------------------------------------------
-  describe('ImportService.import (override commit) emits exactly one event', () => {
-    it('a subscribed connection observes one project_changed event after a successful override', async () => {
-      const bus = await loadBus();
-
-      const conn = subscribeFake(bus);
-      try {
-        await clearSeededInvoices();
-        await importEnvelope(buildOverrideEnvelope() as unknown as Envelope, {
-          override: true,
-          confirmationPhrase: EXPECTED_RESTORE_PHRASE,
-        });
-
-        await new Promise<void>((r) => setImmediate(r));
-
-        expect(countProjectChanged(conn)).toBe(1);
-      } finally {
-        bus.unsubscribe(conn);
-        // Issue #230: override replaces the users and ends every session,
-        // the operator's too (AC-597). Re-seed and re-login so the
-        // sibling empty-target test below (which calls `authPost`) does
-        // not 401. Pre-#230 this wasn't needed because override only
-        // touched customers/projects/etc.
-        await seed(db, { force: true });
-        ownerToken = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-      }
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // (11b) ImportService.import — empty-target path, successful insert
-  // into empty tables. The empty-target branch writes new project rows
-  // and is observable to any subscriber connected at the time (e.g. an
-  // admin re-importing into a wiped staging DB while the office tab is
-  // open). This branch emits alongside override —
-  // both paths emit one signal post-commit.
-  // -------------------------------------------------------------------
-  describe('ImportService.import (empty-target commit) emits exactly one event', () => {
-    it('a subscribed connection observes one project_changed event after a successful empty-target import', async () => {
-      const bus = await loadBus();
-
-      // Empty the business tables so the empty-target branch runs —
-      // the import service refuses without `override` when any row
-      // exists. attachments included so the FK cascade has nothing to
-      // hold the truncate back.
-      await db.execute(
-        sql`TRUNCATE TABLE attachments, project_workers, projects, customers RESTART IDENTITY CASCADE`,
-      );
-
-      const conn = subscribeFake(bus);
-      try {
-        await importEnvelope(buildOverrideEnvelope() as unknown as Envelope, {
-          override: false,
-          confirmationPhrase: null,
-        });
-
-        await new Promise<void>((r) => setImmediate(r));
-
-        expect(countProjectChanged(conn)).toBe(1);
       } finally {
         bus.unsubscribe(conn);
       }

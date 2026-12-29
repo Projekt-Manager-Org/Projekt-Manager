@@ -1,10 +1,9 @@
 /**
  * Seed users fixture loader — fixture shape validation + id resolution.
  *
- * Issue #230: users are part of the Layer 1 envelope (data-model.md §5.8), so
- * the seed assembles them into the envelope alongside customers / projects /
- * company_profile and ships everything through `ImportService` in a single
- * call (see `business.ts`). This module owns
+ * Users are part of the envelope (data-model.md §5.8), so `business.ts` loads
+ * them with customers, projects and the company profile in a single
+ * `ImportService` call. This module owns
  * fixture parsing and seeded-id resolution; envelope assembly is in
  * `business.ts`.
  *

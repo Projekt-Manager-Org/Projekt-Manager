@@ -1,6 +1,5 @@
 /**
- * The export archive's entries and names (data-model.md §5.8), shared by the
- * export builder and the importer.
+ * The export archive's entries and names (data-model.md §5.8).
  */
 
 import { splitFileName, validateMime } from '../../domain/attachments.js';

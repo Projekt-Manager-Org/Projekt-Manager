@@ -50,9 +50,9 @@ CREATE TABLE "audit_log" (
 	"payload" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"correlation_id" text,
 	CONSTRAINT "audit_log_actor_kind_valid" CHECK ("audit_log"."actor_kind" IN ('user', 'system')),
-	CONSTRAINT "audit_log_entity_type_valid" CHECK ("audit_log"."entity_type" IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_import')),
+	CONSTRAINT "audit_log_entity_type_valid" CHECK ("audit_log"."entity_type" IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_export')),
 	CONSTRAINT "audit_log_ancestor_type_valid" CHECK ("audit_log"."ancestor_entity_type" IS NULL
-          OR "audit_log"."ancestor_entity_type" IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_import')),
+          OR "audit_log"."ancestor_entity_type" IN ('project', 'customer', 'user', 'project_worker', 'project_message', 'attachment', 'invoice', 'company_profile', 'data_export')),
 	CONSTRAINT "audit_log_ancestor_pair" CHECK (("audit_log"."ancestor_entity_type" IS NULL AND "audit_log"."ancestor_entity_id" IS NULL)
           OR ("audit_log"."ancestor_entity_type" IS NOT NULL AND "audit_log"."ancestor_entity_id" IS NOT NULL)),
 	CONSTRAINT "audit_log_actor_shape" CHECK ((
@@ -102,7 +102,6 @@ CREATE TABLE "customers" (
 --> statement-breakpoint
 CREATE TABLE "data_exchange_job" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"kind" text NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"files_total" bigint DEFAULT 0 NOT NULL,
 	"files_done" bigint DEFAULT 0 NOT NULL,
@@ -117,7 +116,6 @@ CREATE TABLE "data_exchange_job" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"started_at" timestamp with time zone,
 	"finished_at" timestamp with time zone,
-	CONSTRAINT "data_exchange_job_kind_valid" CHECK ("data_exchange_job"."kind" IN ('export', 'import')),
 	CONSTRAINT "data_exchange_job_status_valid" CHECK ("data_exchange_job"."status" IN ('pending', 'running', 'ready', 'failed')),
 	CONSTRAINT "data_exchange_job_counts_non_negative" CHECK ("data_exchange_job"."files_total" >= 0 AND "data_exchange_job"."files_done" >= 0 AND "data_exchange_job"."bytes_total" >= 0 AND "data_exchange_job"."bytes_done" >= 0)
 );
@@ -490,9 +488,8 @@ EXECUTE FUNCTION attachments_storage_usage_delta_fn();
 -- (data-model.md §5.15), and that row is a fresh INSERT.
 --
 -- DELETE — rejected on issued and cancelled rows, also when it arrives
--- through the FK cascade from `projects`. TRUNCATE passes: the import's
--- wipe uses it. Removing a single row on purpose:
--- docs/ops/remove-protected-data.md.
+-- through the FK cascade from `projects`. TRUNCATE passes: the seed's wipe
+-- uses it. Removing rows on purpose: docs/ops/remove-protected-data.md.
 -- ---------------------------------------------------------------
 CREATE OR REPLACE FUNCTION invoices_enforce_immutability_fn()
 RETURNS TRIGGER

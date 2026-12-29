@@ -25,8 +25,7 @@ export const EXEMPTION_REASONS = {
   transition: 'guarded by expectedStatus (AC-94)',
   lifecycle: 'acts on existence, not content; state-checked',
   frozenTarget: 'its target is frozen (data-model.md §6.14)',
-  ownStateCheck:
-    'own state check (attachments: verification.md §15.26; import upload: verification.md §15.14)',
+  ownStateCheck: 'own state check (attachments: verification.md §15.26)',
   lowStakes: 'low-stakes row; a stale overwrite freezes nothing',
   noSharedRow: 'no shared editable row',
   readOnly: 'writes nothing',
@@ -58,8 +57,6 @@ export const VERSION_CLASSIFICATION: Record<string, Classification> = {
   'POST /api/users/:id/reactivate': { exempt: 'lowStakes' },
   'POST /api/users/:id/reset-password': { exempt: 'lowStakes' },
   'POST /api/export-jobs': { exempt: 'noSharedRow' },
-  'POST /api/import-jobs': { exempt: 'create' },
-  'PATCH /api/import-jobs/:id/archive': { exempt: 'ownStateCheck' },
   'POST /api/extract': { exempt: 'readOnly' },
   'POST /api/notification-rules': { exempt: 'create' },
   'PATCH /api/notification-rules/:id': { exempt: 'lowStakes' },

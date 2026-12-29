@@ -24,14 +24,12 @@
  *   - Crypto fields (`wrappedDek`, `wrappedThumbDek`, `wrappedDekVersion`),
  *     opaque storage keys (`originalKey`, `thumbKey`), and ciphertext
  *     sizes (`ciphertextSizeBytes`, `ciphertextThumbSizeBytes`) are
- *     NOT carried on envelope entries — they are not consumable on
- *     the importing instance and the wrapped envelopes additionally
- *     remain inside the exporting instance's confidentiality boundary
- *     (ADR-0024).
+ *     NOT carried on envelope entries — they mean nothing outside this
+ *     deployment, and the wrapped keys stay inside its confidentiality
+ *     boundary (ADR-0024).
  *
- * Bytes stay in storage per ADR-0018 and are NOT part of the envelope.
- * The import job restores them server-side; the byte-equality round-trip
- * is AC-594.
+ * The content of an attachment is a file of the archive, not part of the
+ * envelope (`data-exchange-export-archive.test.ts`).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -212,11 +210,8 @@ describe('Attachment export envelope (AC-909)', () => {
 
   // -------------------------------------------------------------------
   // AC-909 (post-#163) — crypto fields, opaque storage keys, and
-  // ciphertext sizes MUST NOT appear on envelope entries. They are not
-  // consumable on the importing instance and the wrapped envelopes
-  // additionally remain inside the exporting instance's confidentiality
-  // boundary. The import job re-encrypts server-side, so these
-  // fields would be dead weight on the wire and a confidentiality leak.
+  // ciphertext sizes MUST NOT appear on envelope entries: dead weight
+  // outside this deployment, and a confidentiality leak.
   // -------------------------------------------------------------------
   it('drops crypto fields, storage keys, and ciphertext sizes from envelope entries', async () => {
     const env = (await exportEnvelope()) as unknown as { attachments: Record<string, unknown>[] };
@@ -227,7 +222,7 @@ describe('Attachment export envelope (AC-909)', () => {
       expect(row.wrappedDek).toBeUndefined();
       expect(row.wrappedThumbDek).toBeUndefined();
       expect(row.wrappedDekVersion).toBeUndefined();
-      // Opaque storage keys — local to the exporting instance, dropped.
+      // Opaque storage keys — local to this deployment, dropped.
       expect(row.originalKey).toBeUndefined();
       expect(row.thumbKey).toBeUndefined();
       expect(row.hasThumbnail).toBeUndefined();
@@ -261,13 +256,4 @@ describe('Attachment export envelope (AC-909)', () => {
       expect(row.status).toBe('ready');
     }
   });
-
-  // The import-side cross-checks that used to live here (re-posting an
-  // export snapshot verbatim → 422 on the `attachments` key, and the
-  // strip-then-override roundtrip) tested the removed text-leg
-  // `POST /api/import` route schema. The attachments-key rejection was a
-  // route-schema guard with no service-layer equivalent (ImportService
-  // ignores the key — it never inserts attachment rows), and the override
-  // truncate (AC-594) is owned by `data-exchange-import-envelope.test.ts`. Both went with
-  // the route; this file is now purely the AC-909 export envelope.
 });

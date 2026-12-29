@@ -69,8 +69,6 @@ TRUNCATE invoices;
 
 Then `COMMIT;` or `ROLLBACK;`, as above; until then, nobody else can read or change an invoice. The same things stay.
 
-To replace the data as a whole, import an export archive in the app afterwards. Before this step the import refuses to drop an issued invoice ([AC-367](../spec/verification.md#1514-data-exchange)). The archive must not hold the unwanted invoices, or they come back.
-
 ## An audit entry
 
 Find its id:

@@ -1288,9 +1288,8 @@ export class AttachmentService {
         : await this.storage.createPresignedGet(row.originalKey, undefined, row.filename);
 
     // Thumbnails are produced by the photo-thumbnail pipeline and are
-    // always WebP (serverImagePipeline.renderWebpThumbnail on the restore
-    // path, encodeWebpThumbnail in the browser upload path — both emit
-    // image/webp); originals carry whatever MIME the client uploaded.
+    // always WebP (encodeWebpThumbnail in the browser); originals carry
+    // whatever MIME the client uploaded.
     const variantMime = variant === 'thumbnail' ? 'image/webp' : row.mimeType;
 
     return {

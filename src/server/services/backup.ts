@@ -165,9 +165,7 @@ export type BackupRunResult =
  * coverage.test.ts) can assert it matches the `public` schema's full
  * BASE TABLE list at runtime — a new table added to `schema.ts` without
  * a matching entry here fails CI rather than silently weakening the
- * Layer 2 integrity claim. Originally only six tables rode the
- * manifest; issue #230 expanded coverage to every public table now that
- * Layer 1 round-trips the full business-data set.
+ * Layer 2 integrity claim.
  */
 export const MANIFEST_TABLES: ReadonlyArray<{
   name: string;

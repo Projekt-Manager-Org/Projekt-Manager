@@ -66,7 +66,7 @@ Last resort. Every custody copy is dead, the VPS has been rebooted (or the `app`
 
 State this clearly to stakeholders:
 
-> The encryption identity protecting customer binary attachments has been lost beyond recovery. The encrypted bytes on B2 are intact but cannot be decrypted. All historical photos, Aufmaß scans, signed PDFs, and DOCX documents stored as attachments are permanently inaccessible. The application is being restarted with a new keypair; new uploads from this point forward are protected by the new identity. Any historical attachments needed for ongoing business must be re-supplied by their originator (re-photographed, re-scanned, re-signed).
+> The encryption identity protecting customer binary attachments has been lost beyond recovery. The encrypted bytes on B2 are intact but cannot be decrypted. All historical photos, Aufmaß scans, signed PDFs, and DOCX documents stored as attachments are permanently inaccessible. The application is being restarted with a new keypair; new uploads from this point forward are protected by the new identity. Attachments contained in an export kept by the company can be uploaded again from it; invoice PDFs cannot be attached to their invoices again, so that export must be kept for as long as the invoices are. Any others needed for ongoing business must be re-supplied by their originator (re-photographed, re-scanned, re-signed).
 
 Procedure:
 
@@ -75,6 +75,6 @@ Procedure:
 3. **Wipe the dead attachments from the DB.** The rows reference unwrappable DEKs; leaving them in place leaves their "Schlüssel nicht verfügbar" placeholders forever (distinct from "Datei fehlt", a missing object: [AC-436](../../spec/verification.md#1526-attachments)). Recovering by wiping the rows is cleaner than leaving permanent placeholders for every historical attachment. Coordinate with stakeholders before truncating — this is irreversible. Procedure depends on policy (full purge vs. soft-mark "permanently unrecoverable"); align with the project owner before issuing the SQL.
 4. **Wipe the dead ciphertext from B2.** The objects sit under Compliance Object Lock for `R` days ([ADR-0022](../../adr/0022-binary-storage-b2-compliance-object-lock.md)) and cannot be deleted within that window. Outside the window, the bucket lifecycle reaps them on the configured `daysFromHidingToDeleting` schedule; wait it out, or accept that they sit unreadable until the lifecycle catches up.
 5. **Redeploy** per [setup.md §4](setup.md#4-first-deploy). The boot probe accepts the new identity; new uploads wrap to it.
-6. **Communicate to every user** that historical attachments are gone and to re-upload anything still needed.
+6. **Communicate to every user** that historical attachments are gone and to re-upload anything still needed, from the latest export where it has the file ([Ways back](../../../DATA.md#ways-back)). Keep that export: it holds the only copy of the invoice PDFs.
 
 This procedure exists to be documented, not to be used. Independent custody copies + monthly drill is the design's mitigation; if every copy is lost at once, custody discipline broke down, not the cryptography.

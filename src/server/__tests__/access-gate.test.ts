@@ -106,11 +106,6 @@ const NEEDS: Record<string, Need> = {
   'GET /api/export-jobs/:id': 'data:export',
   'GET /api/export-jobs/:id/download': 'data:export',
   'GET /api/storage-usage': 'data:export',
-  'POST /api/import-jobs': 'data:restore',
-  'GET /api/import-jobs': 'data:restore',
-  'GET /api/import-jobs/:id': 'data:restore',
-  'HEAD /api/import-jobs/:id/archive': 'data:restore',
-  'PATCH /api/import-jobs/:id/archive': 'data:restore',
   // Audit log
   'GET /api/audit': 'audit:read',
   'GET /api/audit/:id': 'audit:read',

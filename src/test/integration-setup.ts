@@ -73,13 +73,13 @@
  *    untouched.
  *
  * 4. Per-fork takeout staging directory (TAKEOUT_STAGING_DIR)
- *    Without this, every fork stages export/import archives in the shared
+ *    Without this, every fork stages export archives in the shared
  *    default (`os.tmpdir()/projekt-manager-takeout`) — the same directory a
  *    zero-config dev boot uses.
  *
  *    Nothing sweeps the leftovers. Every delete on this path is keyed off a
  *    `data_exchange_job` row: the create-time pre-sweep, the TTL reaper and
- *    the boot reaper all rebuild the filename from (kind, id) and unlink
+ *    the boot reaper all rebuild the filename from the job id and unlink
  *    that one file (`takeout-staging.ts`). When the fork's per-PID database
  *    is dropped at end-of-run, any artifact still `ready` loses the only row
  *    that referenced it and becomes unreachable garbage. 756 orphaned zips

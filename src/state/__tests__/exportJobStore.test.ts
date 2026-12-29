@@ -26,7 +26,6 @@ const { useExportJobStore } = await import('@/state/exportJobStore');
 function makeJob(overrides: Partial<DataExchangeJobDto>): DataExchangeJobDto {
   return {
     id: 'export-job',
-    kind: 'export',
     status: 'pending',
     filesTotal: 0,
     filesDone: 0,

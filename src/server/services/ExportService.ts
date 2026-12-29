@@ -27,17 +27,10 @@ export class ExportService {
   constructor(private db: Database) {}
 
   /**
-   * Export every row of the business-data layer as a single envelope.
-   * Deterministic ordering across all tables so AC-594 can byte-compare
-   * successive exports after a roundtrip.
-   *
-   * Issue #230: `users`, `company_profile`, `invoices`, and
-   * `invoice_sequence` ride the envelope alongside `customers`, `projects`,
-   * `project_workers`, `project_messages` and the metadata-only
-   * `attachments` slot, so a snapshot reproduces the full operator-
-   * meaningful business state. `readBusinessSnapshot` runs every SELECT
-   * inside one `REPEATABLE READ READ ONLY` transaction, so the export is a
-   * single consistent snapshot — no torn reads between tables.
+   * Export every row of the business data as a single envelope, in a
+   * deterministic order. `readBusinessSnapshot` runs every SELECT inside one
+   * `REPEATABLE READ READ ONLY` transaction, so the export is a single
+   * consistent snapshot — no torn reads between tables.
    *
    * The caller is threaded through as a fail-fast tripwire: this service
    * deliberately bypasses the per-caller scope seam (ADR-0019) because an
@@ -69,17 +62,12 @@ export class ExportService {
     return {
       schema_version: SCHEMA_VERSION,
       exported_at: new Date().toISOString(),
-      // Issue #230: users round-trip through Layer 1. `passwordHash`
-      // ships verbatim — the threat-model note on the contract type
-      // (EnvelopeUser) calls out that the salted hash is no more PII-
-      // sensitive than the addresses and invoice line items already in
-      // the envelope, and excluding it would break the round-trip on a
-      // fresh-install restore.
+      // Without `passwordHash`: the archive is plaintext on the user's disk,
+      // and a hash can be guessed offline.
       users: userRows.map((u) => ({
         id: u.id,
         username: u.username,
         displayName: u.displayName,
-        passwordHash: u.passwordHash,
         roles: u.roles,
         email: u.email ?? null,
         active: u.active,
@@ -94,7 +82,7 @@ export class ExportService {
       // Singleton in steady state — the schema's UNIQUE(singleton) +
       // CHECK(singleton = true) keeps it that way. The envelope carries
       // the row as a one-element array for uniformity with every other
-      // top-level slot; the importer validates `length === 1`.
+      // top-level slot.
       company_profile: companyProfileRows.map((cp) => ({
         id: cp.id,
         companyName: cp.companyName,
@@ -108,10 +96,8 @@ export class ExportService {
         updatedAt: cp.updatedAt.toISOString(),
         updatedBy: cp.updatedBy ?? null,
       })),
-      // `toCustomerResponse` already projects `ustId` (pre-existing
-      // drift in the envelope shape pre-#230); the upgraded contract
-      // now consumes the field directly. `version` is a concurrency
-      // token, not business data — never exported (data-model.md §5.8).
+      // `version` is a concurrency token, not business data — never
+      // exported (data-model.md §5.8).
       customers: customerRows.map((c) => {
         const { version: _version, ...customer } = toCustomerResponse(c);
         return customer;
@@ -180,10 +166,8 @@ export class ExportService {
         nextValue: s.nextValue,
         updatedAt: s.updatedAt.toISOString(),
       })),
-      // Metadata-only descriptor. Crypto fields, opaque storage keys,
-      // and ciphertext sizes are NOT consumable on the importing
-      // instance and are therefore omitted; the import job re-encrypts
-      // server-side (AC-594).
+      // Metadata only. Crypto fields, storage keys and ciphertext sizes mean
+      // nothing outside this deployment (ADR-0024).
       attachments: attachmentRows.map((a) => ({
         id: a.id,
         projectId: a.projectId,

@@ -343,10 +343,12 @@ describe.each(['list', 'table'] as const)('AC-186: Details anzeigen in the %s', 
     expect(screen.getByTestId('activity-feed-drawer-content')).toHaveTextContent('Huber');
   });
 
-  it('shows the counts of an import', async () => {
-    await open({ counts: { projects: 12 } });
+  it('shows the details of an export', async () => {
+    await open({ filesTotal: 12 });
     fireEvent.click(button()!);
-    expect(screen.getByTestId('activity-feed-drawer-content')).toHaveTextContent('"projects": 12');
+    expect(screen.getByTestId('activity-feed-drawer-content')).toHaveTextContent(
+      '"filesTotal": 12',
+    );
   });
 
   it('is not offered on an entry without details', async () => {

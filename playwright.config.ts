@@ -108,8 +108,8 @@ const E2E_BINARY_IDENTITY_PATH = process.env.BINARY_AGE_IDENTITY_PATH!;
 
 // Per-run takeout staging directory. Same isolation argument as the DB, the
 // bucket and the identity above — and the one resource that did not get the
-// treatment. `daten-jobs.spec.ts` drives an export + import roundtrip, so
-// without an override the webServer stages every `<jobId>.zip` in the env
+// treatment. `daten-jobs.spec.ts` runs exports, so without
+// an override the webServer stages every `<jobId>.zip` in the env
 // default (`<tmpdir>/projekt-manager-takeout`), shared with `npm run dev`.
 // Nothing reclaims them: the TTL reaper only sweeps `ready` rows on a 24h
 // clock and the next run recreates the e2e database, so the rows naming
@@ -174,14 +174,14 @@ const STORAGE_STATE = path.resolve(__dirname, 'e2e/.auth/owner.json');
  *
  * These must run serially (single worker) to prevent cross-test
  * contamination: management-flows creates customers/projects/users,
- * import-export-flows imports records, kanban-flows asserts on
- * aggregate counts that break if another test inserts rows mid-run.
+ * kanban-flows asserts on aggregate counts that break if another test
+ * inserts rows mid-run.
  *
  * Read-only tests (failure-paths, app-shell, startup) run in parallel
  * in a separate project that completes before this one starts.
  */
 const MUTATING_TESTS =
-  /kanban-flows|management-flows|import-export-flows|data-exchange|archive-flows|activity-feed|notifications|attachment-upload|papierkorb|daten-jobs|project-lifecycle-multi-user|message-lifecycle-multi-user|attachment-lifecycle-multi-user|attachment-zip|realtime-after-fresh-login|session-end-idle|invoices|company-profile|dialog-reach/;
+  /kanban-flows|management-flows|archive-flows|activity-feed|notifications|attachment-upload|papierkorb|daten-jobs|project-lifecycle-multi-user|message-lifecycle-multi-user|attachment-lifecycle-multi-user|attachment-zip|realtime-after-fresh-login|session-end-idle|invoices|company-profile|dialog-reach/;
 const ZIP_DOWNLOAD_TESTS = /attachment-zip\.spec\.ts/;
 const DEMO_TESTS = /demo-.*\.spec\.ts/;
 const DEMO_MOBILE_TESTS = /demo-.*\.mobile\.spec\.ts$/;

@@ -71,7 +71,7 @@ export interface AuditEntry {
   /**
    * Snapshot of the parent project's human-readable label at write time
    * (data-model.md §5.10). Null for top-level entities (`customer`,
-   * `user`, `company_profile`, `data_import`). Powers the activity dock's
+   * `user`, `company_profile`, `data_export`). Powers the activity dock's
    * single-line row (AC-641) and the global Aktivität view's `Projekt`
    * column (AC-641) without a runtime JOIN against `projects`.
    */

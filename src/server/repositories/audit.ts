@@ -197,8 +197,7 @@ export interface ListAuditOpts {
    * Substring match on `entity_label` (case-insensitive). Used by the
    * Aktivität filter bar in lieu of a UUID input; project-detail's
    * contextual feed continues to filter by `entityId`. NULL-labelled
-   * rows are excluded — imports and retention cleanup that omit a label
-   * cannot match a label query.
+   * rows are excluded: they cannot match a label query.
    */
   entityLabelQuery?: string;
   actorId?: string;

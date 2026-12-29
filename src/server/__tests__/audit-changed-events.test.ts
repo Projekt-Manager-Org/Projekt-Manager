@@ -253,24 +253,20 @@ describe('audit_changed: SSE emission per audit-row commit', () => {
     }
   });
 
-  // The takeout jobs write their terminal row outside `mutate()` (it is
-  // atomic with the status flip, AC-332), so they need their own dispatch.
-  it.each([
-    { kind: 'import', terminal: 'ready', action: 'import_restored' },
-    { kind: 'export', terminal: 'failed', action: 'export_failed' },
-  ] as const)(
-    'emits exactly one audit_changed frame for a $kind job turning $terminal',
-    async ({ kind, terminal, action }) => {
+  // An export writes its terminal row outside `mutate()` (it is atomic with
+  // the status flip, AC-332), so it needs its own dispatch.
+  it.each(['ready', 'failed'] as const)(
+    'emits exactly one audit_changed frame for an export turning %s',
+    async (terminal) => {
       const bus = await loadBus();
       const jobs = new DataExchangeJobService(db);
-      const job = await jobs.create(kind, null);
+      const job = await jobs.create(null);
       await jobs.markRunning(job.id);
-      const audit = { action, entityLabel: `audit_changed ${kind}`, payload: {} };
 
       const conn = subscribeFake(bus);
       try {
-        if (terminal === 'ready') await jobs.markReady(job.id, null, [], audit);
-        else await jobs.markFailed(job.id, 'simulated', audit);
+        if (terminal === 'ready') await jobs.markReady(job.id, null, [], {});
+        else await jobs.markFailed(job.id, 'simulated');
 
         expect(countAuditChanged(conn)).toBe(1);
       } finally {

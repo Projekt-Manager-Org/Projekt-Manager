@@ -128,7 +128,7 @@ export const useExportJobStore = create<ExportJobStore>((set) => ({
       set({ job: result.data, startError: null });
       return;
     }
-    // One-active-per-kind (AC-331): a 409 EXPORT_JOB_ACTIVE means a build is
+    // One active export (AC-331): a 409 EXPORT_JOB_ACTIVE means a build is
     // already running — re-attach to it (probe the latest) rather than
     // surfacing an error, so the dialog jumps straight to the progress phase.
     if (result.error.code === 'EXPORT_JOB_ACTIVE') {

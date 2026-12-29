@@ -62,12 +62,12 @@ it.each<[string, Partial<AuditEntry>, string]>([
   [
     'an export, whose recorded name is its outcome',
     {
-      entityType: 'data_import',
+      entityType: 'data_export',
       entityLabel: 'Export erstellt',
       ancestorEntityLabel: null,
       action: 'export_built',
     },
-    'Export/Import·Export erstellt',
+    'Export·Export erstellt',
   ],
 ])('#1482, AC-641: the line says who changed what: %s', (_what, overrides, line) => {
   expect(lineOf(overrides)).toBe(`Ola Owner·${line}28.05.2026 14:30`);

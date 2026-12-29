@@ -1,23 +1,15 @@
 import fs from 'node:fs';
-import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
-import { unzipSync, zipSync } from 'fflate';
-import {
-  EXPECTED_RESTORE_PHRASE,
-  SEED_DEFAULT_PASSWORD,
-  SEED_USERS,
-} from '../src/test/seedAssumptions.js';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { STRINGS } from '../src/config/strings.js';
-import { expectByteText, KIB } from './byte-format';
+import { expectByteText } from './byte-format';
 import { STORAGE_STATES } from './storage-states';
-import { reseedAllStorageStates } from './auth-helpers';
 import { createDatabase } from '../src/server/db/connection.js';
-import { seed } from '../src/server/seed.js';
-import { stagedArtifactPath } from '../src/server/services/takeout-staging.js';
 
 /**
  * E2E — the Daten view against the live server: what only the browser and the
- * server together can show (the download link, progress the server advances,
- * the upload's offset across a page load). The view's states are pinned in the
+ * server together can show (the download link, progress the server advances).
+ * The view's states are pinned in the
  * component tests, the jobs in the integration tests.
  */
 
@@ -26,26 +18,9 @@ import { stagedArtifactPath } from '../src/server/services/takeout-staging.js';
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 test.use({ storageState: STORAGE_STATES.owner });
 
-/**
- * The last test's import replaces the users, which ends every session. The
- * specs after this one reuse the shared `storageState` cookies and expect the
- * pristine seed: restore both.
- */
-test.afterAll(async ({ browser }) => {
-  // `process.env.DATABASE_URL` is the isolated e2e database (playwright.config.ts).
-  const { db, pool } = createDatabase();
-  try {
-    await seed(db, { force: true });
-  } finally {
-    await pool.end();
-  }
-  await reseedAllStorageStates(browser);
-});
-
-/** A data-exchange job row as `GET /api/{export,import}-jobs` returns it. */
+/** A data-exchange job row as `GET /api/export-jobs` returns it. */
 interface JobRow {
   id: string;
-  kind: 'export' | 'import';
   status: 'pending' | 'running' | 'ready' | 'failed';
   filesTotal: number;
   filesDone: number;
@@ -62,9 +37,9 @@ interface JobRow {
 }
 
 /** The server's latest row: `page.request` bypasses `page.route`. */
-async function latestJob(page: Page, kind: JobRow['kind']): Promise<JobRow | null> {
-  const res = await page.request.get(`/api/${kind}-jobs`);
-  expect(res.ok(), `GET /api/${kind}-jobs returned ${res.status()}`).toBe(true);
+async function latestJob(page: Page): Promise<JobRow | null> {
+  const res = await page.request.get('/api/export-jobs');
+  expect(res.ok(), `GET /api/export-jobs returned ${res.status()}`).toBe(true);
   return ((await res.json()) as { job: JobRow | null }).job;
 }
 
@@ -86,20 +61,6 @@ async function downloadedEntries(page: Page, link: Locator): Promise<string[]> {
   await link.click();
   const file = await (await downloading).path();
   return Object.keys(unzipSync(new Uint8Array(fs.readFileSync(file))));
-}
-
-async function pickImportFile(
-  page: Page,
-  file: { name: string; mimeType: string; buffer: Buffer },
-): Promise<void> {
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByTestId('data-import-button').click();
-  await (await chooser).setFiles(file);
-}
-
-async function confirmImport(page: Page): Promise<void> {
-  await page.getByTestId('import-job-phrase-input').fill(EXPECTED_RESTORE_PHRASE);
-  await page.getByTestId('import-job-start').click();
 }
 
 /** Both halves of a `<done> / <total>` byte readout. */
@@ -212,139 +173,18 @@ test('AC-602: the view shows a running export’s progress as the server advance
 
     // Opened mid-job, then advancing on the open page.
     await page.goto('/daten');
-    const first = (await latestJob(page, 'export'))!;
+    const first = (await latestJob(page))!;
     expect(first).toMatchObject({ status: 'running', filesDone: 1 });
     await expectProgress(first);
 
     await hold.advance();
-    const second = (await latestJob(page, 'export'))!;
+    const second = (await latestJob(page))!;
     expect(second.filesDone).toBeGreaterThan(first.filesDone);
     expect(second.bytesDone).toBeGreaterThan(first.bytesDone);
     await expectProgress(second);
   } finally {
     await hold.release();
   }
-  // The next test starts with no export running.
+  // Leaves no export running for a later spec.
   await expect(page.getByTestId('export-job-download')).toBeVisible({ timeout: 60_000 });
-});
-
-/**
- * A valid zip of exactly 10 MiB that is no export archive: its import fails and
- * changes nothing (AC-593). It spans two upload chunks, so an upload can stop
- * between them.
- */
-const UPLOAD_ARCHIVE_BYTES = 10 * KIB ** 2;
-function uploadArchive(): { name: string; mimeType: string; buffer: Buffer } {
-  const zip = (filler: number) =>
-    Buffer.from(zipSync({ 'filler.bin': [new Uint8Array(filler), { level: 0 }] }));
-  const buffer = zip(UPLOAD_ARCHIVE_BYTES - zip(0).byteLength);
-  expect(buffer.byteLength).toBe(UPLOAD_ARCHIVE_BYTES);
-  return { name: 'teil-archiv.zip', mimeType: 'application/zip', buffer };
-}
-
-test('an import’s upload', async ({ page }) => {
-  // The chunk requests wait here until the test sends or drops them.
-  const chunks: Array<{ offset: number; route: Route }> = [];
-  await page.route('**/api/import-jobs/*/archive', async (route) => {
-    if (route.request().method() !== 'PATCH') return route.continue();
-    chunks.push({ offset: Number(route.request().headers()['upload-offset']), route });
-  });
-  const uploadBytes = page.getByTestId('import-job-upload-bytes');
-  const archive = uploadArchive();
-  let stopped: JobRow;
-
-  await test.step('AC-602: its progress advances while the view is open', async () => {
-    await page.goto('/daten');
-    await pickImportFile(page, archive);
-    await confirmImport(page);
-    await expect.poll(() => chunks.length).toBe(1);
-    await expectByteCounts(uploadBytes, 0, UPLOAD_ARCHIVE_BYTES);
-
-    await chunks[0]!.route.continue();
-    await expect.poll(() => chunks.length).toBe(2);
-    stopped = (await latestJob(page, 'import'))!;
-    expect(stopped.status).toBe('pending');
-    expect(stopped.bytesDone, 'the first chunk landed').toBeGreaterThan(0);
-    await expectByteCounts(uploadBytes, stopped.bytesDone, UPLOAD_ARCHIVE_BYTES);
-  });
-
-  await test.step('AC-609: picking the archive again after a page load continues it where the server stopped', async () => {
-    await chunks[1]!.route.abort();
-    await page.goto('/daten');
-    // The re-opened view shows how far the upload got (AC-602).
-    await expectByteCounts(uploadBytes, stopped.bytesDone, UPLOAD_ARCHIVE_BYTES);
-    await page.getByTestId('import-job-close').click();
-
-    await pickImportFile(page, archive);
-    await confirmImport(page);
-    await expect.poll(() => chunks.length).toBe(3);
-    expect(chunks[2]!.offset).toBe(stopped.bytesDone);
-
-    // The server goes on to check the archive, which it keeps until the TTL.
-    await chunks[2]!.route.continue();
-    await expect(page.getByTestId('import-job-error')).toBeVisible({ timeout: 60_000 });
-    expect(await latestJob(page, 'import')).toMatchObject({ id: stopped.id, status: 'failed' });
-    const received = stagedArtifactPath(process.env.TAKEOUT_STAGING_DIR!, 'import', stopped.id);
-    expect(fs.readFileSync(received).equals(archive.buffer), 'the archive arrived whole').toBe(
-      true,
-    );
-  });
-});
-
-// Last: its import ends every session, the shared `storageState` ones included.
-test('AC-602: the view shows a running restore’s progress as the server advances it', async ({
-  page,
-}) => {
-  const files = await readyAttachmentCount();
-  expect((await page.request.post('/api/export-jobs')).status()).toBe(201);
-  await expect
-    .poll(async () => (await latestJob(page, 'export'))?.status, { timeout: 60_000 })
-    .toBe('ready');
-  const exported = (await latestJob(page, 'export'))!;
-  const archive = await page.request.get(`/api/export-jobs/${exported.id}/download`);
-  expect(archive.ok()).toBe(true);
-
-  const hold = await holdJobProgress();
-  try {
-    await page.goto('/daten');
-    // The failed import above.
-    await page.getByTestId('import-job-error-close').click();
-    await pickImportFile(page, {
-      name: 'archiv.zip',
-      mimeType: 'application/zip',
-      buffer: await archive.body(),
-    });
-    await confirmImport(page);
-
-    // The import replaced the users; the owner signs in again with the
-    // password the archive restored.
-    await expect(page.getByTestId('login-username')).toBeVisible({ timeout: 60_000 });
-    await hold.advance();
-    await page.getByTestId('login-username').fill(SEED_USERS.owner.username);
-    await page.getByTestId('login-password').fill(SEED_DEFAULT_PASSWORD);
-    await page.getByTestId('login-submit').click();
-
-    const restoring = page.getByTestId('import-job-processing');
-    const expectProgress = async (row: JobRow) => {
-      await expect(restoring.getByTestId('import-job-processing-counter')).toHaveText(
-        STRINGS.dataExchange.importProgressCounter(row.filesDone, files),
-      );
-      await expect(restoring.getByTestId('import-job-current-item')).toHaveText(
-        STRINGS.dataExchange.importProgressCurrentFile(row.currentItem!),
-      );
-    };
-
-    await expect(restoring).toBeVisible({ timeout: 60_000 });
-    const first = (await latestJob(page, 'import'))!;
-    expect(first).toMatchObject({ status: 'running', filesDone: 1 });
-    await expectProgress(first);
-
-    await hold.advance();
-    const second = (await latestJob(page, 'import'))!;
-    expect(second.filesDone).toBeGreaterThan(first.filesDone);
-    await expectProgress(second);
-  } finally {
-    await hold.release();
-  }
-  await expect(page.getByTestId('import-job-summary')).toBeVisible({ timeout: 60_000 });
 });

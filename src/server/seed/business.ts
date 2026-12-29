@@ -2,21 +2,14 @@
  * Seed business-envelope builder — users, company_profile, customers,
  * projects, project_workers, project_messages.
  *
- * Issue #230: the Layer 1 envelope covers every user-meaningful table
- * (data-model.md §5.8, ADR-0018). The seed assembles the whole envelope
- * in one place and ships it through the same `ImportService.import` path
- * the public restore uses, so envelope-format drift breaks the
- * seed and the public restore path together instead of only one or the
- * other. Invoices and `invoice_sequence` stay empty in the envelope —
- * `loadInvoices` mints them afterwards through the real draft→issue
+ * The seed assembles the whole envelope (data-model.md §5.8) in one place and
+ * loads it through `ImportService`. Invoices and `invoice_sequence` stay empty
+ * in it — `loadInvoices` mints them afterwards through the real draft→issue
  * lifecycle (real PDFs, sequence allocation, audit rows).
  *
- * The transformer (`buildBusinessEnvelope`) is pure and takes `now` plus
- * a pre-hashed password as the only inputs. `now` is the single
- * reference moment — every relative date (and the project number year
- * prefix) is derived from it. `hashedPassword` is bcrypt-hashed once by
- * the orchestrator (bcrypt is expensive) and threaded onto every
- * `users[*].passwordHash` slot.
+ * The transformer (`buildBusinessEnvelope`) is pure and takes `now` as its
+ * only input: the single reference moment every relative date (and the project
+ * number year prefix) is derived from.
  *
  * Dataset intent — a realistic snapshot of a small German painting
  * company, dated relative to `now`:
@@ -493,20 +486,15 @@ const MESSAGE_SPECS: readonly {
 
 /**
  * Build the in-memory envelope that represents the seed's business data.
- * Pure — given the same `(now, hashedPassword)` the output is byte-equal.
- * Dates are ISO strings because the envelope types declare them that way
- * (`ImportService.toXxxInsert` parses them back to `Date`).
- *
- * `hashedPassword` is the bcrypt hash for `SEED_DEFAULT_PASSWORD`,
- * computed once by `seed.ts` and threaded onto every user row. Hashing
- * inline per row would multiply the seed runtime by the user count.
+ * Pure — given the same `now` the output is byte-equal. Dates are ISO
+ * strings because the envelope types declare them that way (`ImportService`
+ * parses them back to `Date`).
  */
-export function buildBusinessEnvelope(now: Date, hashedPassword: string): Envelope {
+export function buildBusinessEnvelope(now: Date): Envelope {
   const year = now.getFullYear();
   const nowIso = now.toISOString();
 
-  // Users: every fixture row becomes an envelope row. `passwordHash`
-  // comes from the orchestrator (one bcrypt call, reused). Defaults
+  // Users: every fixture row becomes an envelope row. Defaults
   // mirror the schema's column defaults (data-model.md §5.3):
   //   themePreference = 'system', pushMuted = false, lastLoginAt = null.
   // `createdBy` / `updatedBy` are null — seeded users have no audit
@@ -515,7 +503,6 @@ export function buildBusinessEnvelope(now: Date, hashedPassword: string): Envelo
     id: u.id,
     username: u.username,
     displayName: u.displayName,
-    passwordHash: hashedPassword,
     roles: u.roles,
     email: u.email,
     active: u.active,
@@ -529,8 +516,8 @@ export function buildBusinessEnvelope(now: Date, hashedPassword: string): Envelo
   }));
 
   // Singleton company_profile (data-model.md §5.17, ADR-0026). The
-  // baseline migration pre-seeds an empty placeholder row; the import
-  // path UPSERTs over it via `ON CONFLICT (singleton)`, so a fresh
+  // baseline migration pre-seeds an empty placeholder row, which the
+  // load replaces, so a fresh
   // install ends up with this fixture's values. `accentColor` and
   // `footerText` stay null — the fixture does not pin them and the
   // schema defaults are the right resting state.
@@ -638,13 +625,11 @@ export function buildBusinessEnvelope(now: Date, hashedPassword: string): Envelo
   return {
     schema_version: SCHEMA_VERSION,
     exported_at: nowIso,
-    // Issue #230: this builder owns every envelope-resident table
+    // This builder owns every envelope-resident table
     // EXCEPT invoices + invoice_sequence. Those stay empty here because
     // `loadInvoices` runs after the envelope lands and mints them
     // through the real draft→issue cycle (real PDFs, sequence
-    // allocation, audit rows). Every other slot is populated so the
-    // import is a single ImportService call exercising the full Layer 1
-    // contract.
+    // allocation, audit rows).
     users: userRows,
     company_profile: [companyProfileRow],
     customers: Array.from(customerById.values()),
@@ -654,31 +639,20 @@ export function buildBusinessEnvelope(now: Date, hashedPassword: string): Envelo
     invoices: [],
     invoice_sequence: [],
     // Seed business data has no attachments — the seed only mints
-    // text rows. The envelope shape requires the field, so an empty
-    // array is the right shape (issue #163 / data-model.md §5.8).
+    // text rows.
     attachments: [],
   };
 }
 
 /**
- * Build and apply the business envelope via `ImportService`. Mirrors the
- * constructor pattern in `src/server/routes/data-exchange.ts`. The target
- * is guaranteed empty by the orchestrator's TRUNCATE, so the safe path
- * (`override: false`, `confirmationPhrase: null`) succeeds.
- *
- * `hashedPassword` is threaded through `buildBusinessEnvelope` onto every
- * user row — the orchestrator computes it once because bcrypt is
- * expensive (see `seed.ts`).
+ * Build the business envelope and load it through `ImportService`. The
+ * orchestrator's TRUNCATE leaves the database empty. `hashedPassword` is
+ * computed once there because bcrypt is expensive (see `seed.ts`).
  */
 export async function loadBusiness(
   db: Database,
   opts: { now?: Date; hashedPassword: string },
 ): Promise<void> {
-  const now = opts.now ?? new Date();
-  const envelope = buildBusinessEnvelope(now, opts.hashedPassword);
-  const importService = new ImportService(db);
-  await importService.import(envelope, {
-    override: false,
-    confirmationPhrase: null,
-  });
+  const envelope = buildBusinessEnvelope(opts.now ?? new Date());
+  await new ImportService(db).import(envelope, opts.hashedPassword);
 }

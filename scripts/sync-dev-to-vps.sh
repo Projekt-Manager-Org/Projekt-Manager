@@ -5,12 +5,8 @@
 # docs/ops/sync-dev-to-vps.md for the runbook, preconditions, and failure
 # modes.
 #
-# Why this exists: the /api/export → /api/import flow carries only business
-# data (customers/projects/assignments) and validates createdBy/updatedBy
-# refs against the target user table — so any sync through that API path
-# has to manually reconstruct the same user UUIDs on the VPS first.
-# Dumping the whole DB sidesteps that entirely and also carries attachment
-# rows that match the bucket objects we mirror alongside it.
+# The dump carries the whole DB, so its attachment rows match the bucket
+# objects mirrored alongside it.
 #
 # Topology note: dev mirrors prod through the storage emulator via docker-compose.storage-emulator.yml
 # (ADR-0022 / ddff944). Locally we read the dump from the emulator; on the VPS we

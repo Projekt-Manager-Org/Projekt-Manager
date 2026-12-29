@@ -377,7 +377,7 @@ describe('AC-567: references to a deleted user', () => {
       VALUES (${projectId}, 'pending', 'photo', 'foto', 'a.jpg', 'image/jpeg', 1, 'ref/a.orig',
               1, ${userId})`);
     await getDb().execute(
-      sql`INSERT INTO data_exchange_job (kind, status, created_by) VALUES ('export', 'ready', ${userId})`,
+      sql`INSERT INTO data_exchange_job (status, created_by) VALUES ('ready', ${userId})`,
     );
 
     await create(`/api/projects/${projectId}/messages`, { text: 'Referenz' });

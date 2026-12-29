@@ -14,7 +14,6 @@ import { VollstaendigerExportDialog } from '@/ui/management/VollstaendigerExport
 function makeJob(overrides: Partial<DataExchangeJobDto> = {}): DataExchangeJobDto {
   return {
     id: 'job-1',
-    kind: 'export',
     status: 'running',
     filesTotal: 0,
     filesDone: 0,

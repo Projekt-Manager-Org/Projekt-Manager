@@ -333,7 +333,7 @@ This catches drift between the runbook and live bucket state — e.g., an operat
 
 ## Orphan reconciliation
 
-Objects with no `attachments` row. Two paths PUT bytes before inserting their row and leak on a fault in between: the takeout import runner and the invoice renderer (issue #169).
+Objects with no `attachments` row. The invoice renderer PUTs bytes before inserting its row and leaks them on a fault in between (issue #169).
 
 The app sweeps for them every 24 h and hides what it finds — same shape as the other reapers, in dev and production alike. Nothing to run, nothing to configure, no flag to set. Cadence (24 h) and grace window (24 h) are source constants in `STORAGE_CONFIG`.
 

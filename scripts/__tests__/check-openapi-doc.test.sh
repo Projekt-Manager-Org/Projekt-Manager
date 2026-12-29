@@ -156,9 +156,8 @@ assert_case 2 "orphaned operation" "$orphan" "matches no route"
 echo "Case: a registered route missing from the document fails the coverage gate"
 # The mirror of the case above, and the one the old completeness rule
 # asserted without enforcing: a route the factory registered that never
-# reaches the document. That is how `HEAD /api/import-jobs/:id/archive`
-# went missing — @fastify/swagger drops HEAD routes unless the route opts in, and
-# nothing was checking. Automatic HEAD companions and routes carrying
+# reaches the document. @fastify/swagger, for one, drops HEAD routes unless
+# the route opts in. Automatic HEAD companions and routes carrying
 # `schema: { hide: true }` are excluded structurally, not by name.
 dropped_dir="$(mktmp_dir)"
 dropped="$dropped_dir/openapi.json"

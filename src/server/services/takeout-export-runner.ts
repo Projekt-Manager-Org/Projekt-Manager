@@ -9,10 +9,9 @@
  *
  * The EXACTLY ONE `audit_log` row at the terminal transition (AC-332) is
  * written by `markReady` / `markFailed` ATOMICALLY with the status flip —
- * the runner only supplies the job-kind-specific content (`export_built` /
- * `export_failed`, the German label, the counts). See
- * `DataExchangeJobService.TerminalAuditRow` for why this is folded into the
- * service's transaction rather than a second write here. Progress updates
+ * the runner only supplies the counts. See `DataExchangeJobService` for why
+ * this is folded into the service's transaction rather than a second write
+ * here. Progress updates
  * write no audit rows and do not route through `mutate()`.
  *
  * The runner never throws — it runs detached from the originating
@@ -27,8 +26,8 @@ import type { Database } from '../db/connection.js';
 import type { AuthUser } from '../middleware/auth.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
 import type { ServiceLogger } from './Logger.js';
-import { DataExchangeJobService, failedJobAudit } from './DataExchangeJobService.js';
-import { describeJobFailure } from './data-exchange-failure.js';
+import { STRINGS } from '../../config/strings.js';
+import type { DataExchangeJobService } from './DataExchangeJobService.js';
 import { buildExportArchive } from './takeout-export-builder.js';
 import { stagedArtifactPath } from './takeout-staging.js';
 import { formatErrorChain } from '../format-error-chain.js';
@@ -99,23 +98,19 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
       currentItem: null,
     });
     await jobs.markReady(jobId, result.archiveRef, result.missingFiles, {
-      action: 'export_built',
-      entityLabel: 'Export erstellt',
-      payload: {
-        filesTotal: result.filesTotal,
-        filesDone: result.filesDone,
-        bytesDone: result.bytesDone,
-        filesMissing: result.missingFiles.length,
-      },
+      filesTotal: result.filesTotal,
+      filesDone: result.filesDone,
+      bytesDone: result.bytesDone,
+      filesMissing: result.missingFiles.length,
     });
   } catch (err) {
-    const { reason, technical, cause } = describeJobFailure(err);
+    // The cause goes to the log only (AC-809, AC-810).
     logger.error(
-      { event: 'takeout-export-build-failed', jobId, error_hint: technical, err: cause },
+      { event: 'takeout-export-build-failed', jobId, error_hint: formatErrorChain(err), err },
       'takeout-export-build-failed',
     );
     try {
-      await jobs.markFailed(jobId, reason, failedJobAudit('export', reason));
+      await jobs.markFailed(jobId, STRINGS.dataExchange.failedInternal);
     } catch (innerErr) {
       // Last-resort: the row could not be moved to failed (e.g. it was
       // deleted). Log and give up — there is no caller to surface this to.
@@ -135,7 +130,7 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
     // The name comes from `stagedArtifactPath` — the single source of the
     // convention — not hand-built, so it cannot drift from the builder's.
     try {
-      await rm(stagedArtifactPath(deps.stagingDir, 'export', jobId), { force: true });
+      await rm(stagedArtifactPath(deps.stagingDir, jobId), { force: true });
     } catch (rmErr) {
       logger.error(
         {

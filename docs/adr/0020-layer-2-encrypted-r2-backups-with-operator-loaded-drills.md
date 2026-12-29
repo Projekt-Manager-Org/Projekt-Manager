@@ -54,7 +54,7 @@ Full restore drill from CI on a schedule. Ruled out: CI would need persistent de
 
 ### Dumping the full DB via app-level export instead of pg_dump
 
-Extend the Layer 1 envelope so one artifact captures everything. Ruled out: Layer 1 is portability-first, not DR. It carries the user-meaningful business state (including `users` and `passwordHash` — see [ADR-0018 §Decision](0018-data-persistence-and-recovery-layered-strategy.md#decision)) but deliberately omits the instance-bound surface — `sessions`, `audit_log`, schema, indices, derived rows. Layer 2's `pg_dump` retains all of it. The two layers are complementary; merging re-introduces the confusion ADR-0018 removed.
+Extend the Layer 1 envelope so one artifact captures everything. Ruled out: Layer 1 is portability-first, not DR. It carries the user-meaningful business state ([ADR-0018 §Decision](0018-data-persistence-and-recovery-layered-strategy.md#decision)) but deliberately omits the instance-bound surface — password hashes, `sessions`, `audit_log`, schema, indices, derived rows. Layer 2's `pg_dump` retains all of it. The two layers are complementary; merging re-introduces the confusion ADR-0018 removed.
 
 ### GFS-style rotation (7 daily, 4 weekly, 12 monthly)
 

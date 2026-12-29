@@ -17,9 +17,8 @@
 -- (data-model.md §5.15), and that row is a fresh INSERT.
 --
 -- DELETE — rejected on issued and cancelled rows, also when it arrives
--- through the FK cascade from `projects`. TRUNCATE passes: the import's
--- wipe uses it. Removing a single row on purpose:
--- docs/ops/remove-protected-data.md.
+-- through the FK cascade from `projects`. TRUNCATE passes: the seed's wipe
+-- uses it. Removing rows on purpose: docs/ops/remove-protected-data.md.
 -- ---------------------------------------------------------------
 CREATE OR REPLACE FUNCTION invoices_enforce_immutability_fn()
 RETURNS TRIGGER

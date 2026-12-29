@@ -46,9 +46,8 @@ function flattenWithUploader(row: {
 
 /**
  * Key namespace of rendered invoice PDFs, written by
- * `InvoiceBinaryService` and by the takeout import restoring one. Those
- * rows are §147 AO records, not uploads: every read behind the attachment
- * surface excludes them (`notInvoicePdf`), so no attachment operation can
+ * `InvoiceBinaryService`. Those rows are §147 AO records, not uploads: every
+ * read behind the attachment surface excludes them (`notInvoicePdf`), so no attachment operation can
  * list, hide, restore, or serve one (AC-364). Only the invoice's own PDF
  * route reads them (data-model.md §5.15). The prefix is always minted
  * server-side; uploads land under `attachments/`.
@@ -465,13 +464,8 @@ export async function listReadyAttachments(db: TransactionalDatabase): Promise<A
 }
 
 /**
- * Collect every attachment key in the table. Used by the override-import
- * path so the bytes left over from the prior dataset can be hidden after
- * the TRUNCATE commits — without this, the orphaned objects sit as
- * current versions of unreferenced keys and the lifecycle policy
- * (which only reaps noncurrent versions) leaves them forever. The bucket
- * orphan prune reads it too: it must return every status, or the prune
- * would hide keys still in use.
+ * Collect every attachment key in the table, for the bucket orphan prune.
+ * Every status, or the prune would hide keys still in use.
  */
 export async function listAllKeys(
   db: TransactionalDatabase,
@@ -679,18 +673,6 @@ export async function insertRenderedInvoiceBinary(
     hiddenAt: null,
     createdBy: fields.createdBy,
   });
-}
-
-/**
- * INSERT one attachment row restored from a takeout archive, its id,
- * `createdBy` and `createdAt` preserved. The caller holds the `restore`
- * audit exemption: the restore records one `data_import` row (AC-332).
- */
-export async function insertRestored(
-  db: MutatingDatabase,
-  row: typeof attachments.$inferInsert,
-): Promise<void> {
-  await db.insert(attachments).values(row);
 }
 
 export type { AttachmentStatus };
