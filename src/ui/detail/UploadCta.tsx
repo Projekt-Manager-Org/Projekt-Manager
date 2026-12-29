@@ -5,10 +5,10 @@
  *
  * The "Foto aufnehmen" camera-capture affordance has moved to the
  * detail page's floating button in `ProjectDetailPage.tsx` — it's not
- * rendered here anymore.
+ * rendered here anymore. Progress and failures: `UploadBar`.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { STRINGS } from '@/config/strings';
 import { ATTACHMENT_LABELS, ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
 import type { AttachmentLabel } from '@/domain/types';
@@ -34,10 +34,7 @@ function mimeIsPhoto(mime: string): boolean {
 }
 
 export function UploadCta({ projectId }: UploadCtaProps) {
-  const pendingUploads = useAttachmentStore((s) => s.pendingUploads);
   const uploadFile = useAttachmentStore((s) => s.uploadFile);
-  const retryUpload = useAttachmentStore((s) => s.retryUpload);
-  const dismissUpload = useAttachmentStore((s) => s.dismissUpload);
 
   // Document label picker. Initialized to a sensible default; photo
   // uploads ignore this value and use `foto` unconditionally.
@@ -45,13 +42,6 @@ export function UploadCta({ projectId }: UploadCtaProps) {
   const [dragActive, setDragActive] = useState(false);
   const dragDepth = useRef(0);
   const [validationError, setValidationError] = useState<string | null>(null);
-
-  const myPending = useMemo(() => {
-    return Object.values(pendingUploads).filter((p) => p.projectId === projectId);
-  }, [pendingUploads, projectId]);
-
-  const inFlight = myPending.filter((p) => p.status !== 'failed');
-  const failed = myPending.filter((p) => p.status === 'failed');
 
   const isAllowedMime = (mime: string): boolean =>
     (ATTACHMENT_MIME_WHITELIST as readonly string[]).includes(mime);
@@ -192,53 +182,6 @@ export function UploadCta({ projectId }: UploadCtaProps) {
         </div>
       </div>
 
-      <div
-        role="status"
-        aria-live="polite"
-        data-testid="upload-progress-region"
-        className={styles.progressRegion}
-      >
-        {inFlight.map((p) => (
-          <div key={p.clientId} className={styles.progressRow}>
-            {progressLabel(p.status)} — {p.fileName}
-          </div>
-        ))}
-      </div>
-
-      {/* A failed upload keeps its own row until retried or dismissed
-          (AC-832), so each error stays beside the file it belongs to. */}
-      {failed.map((p) => (
-        <div
-          key={p.clientId}
-          className={`${styles.errorBanner} ${styles.failedUploadRow}`}
-          data-testid="upload-failed-row"
-          role="alert"
-        >
-          <span>
-            {p.fileName} — {p.errorMessage ?? STRINGS.errors.mutationFailed}
-          </span>
-          {/* A size-cap failure fails again for the same file: there is
-              nothing to retry, only a smaller file to pick. */}
-          {p.errorMessage !== STRINGS.attachments.uploadFileTooLarge && (
-            <button
-              type="button"
-              className={styles.retryButton}
-              onClick={() => void retryUpload(p.clientId)}
-            >
-              {STRINGS.attachments.uploadRetry}
-            </button>
-          )}
-          <button
-            type="button"
-            className={styles.dismissButton}
-            onClick={() => dismissUpload(p.clientId)}
-            aria-label={STRINGS.attachments.uploadDismiss}
-          >
-            ×
-          </button>
-        </div>
-      ))}
-
       {validationError && (
         <div className={styles.errorBanner} data-testid="upload-validation-banner" role="alert">
           <span>{validationError}</span>
@@ -254,17 +197,4 @@ export function UploadCta({ projectId }: UploadCtaProps) {
       )}
     </section>
   );
-}
-
-function progressLabel(status: 'initializing' | 'uploading' | 'completing' | 'failed'): string {
-  switch (status) {
-    case 'initializing':
-      return STRINGS.attachments.uploadProgressInit;
-    case 'uploading':
-      return STRINGS.attachments.uploadProgressUpload;
-    case 'completing':
-      return STRINGS.attachments.uploadProgressComplete;
-    default:
-      return '';
-  }
 }

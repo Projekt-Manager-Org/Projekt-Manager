@@ -5,8 +5,8 @@
  * Surface (ui/project-detail.md §8.15):
  *   - `byProject[projectId]` caches the `status = 'ready'` list the
  *     gallery and binary list render from.
- *   - `pendingUploads[clientId]` tracks in-flight or failed uploads so
- *     the UI can show each failure beside its file, with retry.
+ *   - `pendingUploads[clientId]` tracks in-flight or failed uploads; the
+ *     upload bar shows them on every view (AC-832, AC-916).
  *   - `loadErrorByProject[projectId]` carries a failed list load's German
  *     message; the lists show it in their place (AC-808).
  *   - Failed mutations say so in a German toast (AC-755).
@@ -14,12 +14,12 @@
  * Upload orchestration (`uploadFile` + `retryUpload`) runs the full
  * happy-path: pipeline → init → MD5 → sign → PUT thumbnail → PUT original →
  * complete → refetch, a few uploads at a time (`uploadTurns.ts`). Any
- * failure marks the pending row `failed` with a German message — the UI
- * reads that state to render the file's row. Only the user starts a retry.
+ * failure, a hanging connection included (`uploadStall.ts`), marks the pending
+ * row `failed` with a German message. Only the user starts a retry.
  */
 
 import { create } from 'zustand';
-import { attachmentApi, type PresignedUpload } from '@/api/client';
+import { attachmentApi } from '@/api/client';
 import { STRINGS } from '@/config/strings';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import type { Attachment, AttachmentLabel } from '@/domain/types';
@@ -30,8 +30,10 @@ import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
 import { createAnswerOrder } from './answerOrder';
 import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
+import { putPresigned } from './storagePut';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
+import { failWhenStalled, UploadStalledError } from './uploadStall';
 import { takeTurn } from './uploadTurns';
 import {
   rememberUpload,
@@ -64,6 +66,8 @@ export interface PendingUpload {
   status: 'initializing' | 'uploading' | 'completing' | 'failed';
   attachmentId: string | null;
   errorMessage: string | null;
+  /** Share of its bytes sent to storage, 0 to 1. */
+  progress: number;
 }
 
 interface AttachmentState {
@@ -76,6 +80,8 @@ interface AttachmentState {
    */
   hiddenByProject: Record<string, Attachment[]>;
   pendingUploads: Record<string, PendingUpload>;
+  /** Uploads that arrived since one started while no other ran. */
+  arrivedUploads: number;
   loadErrorByProject: Record<string, string>;
 
   fetchForProject: (projectId: string) => Promise<void>;
@@ -127,7 +133,7 @@ interface AttachmentState {
   dismissUpload: (clientId: string) => void;
   /**
    * Abort the in-flight upload identified by `clientId` and drop its
-   * pending row. No-op if no such upload exists. Any concurrent `fetch`
+   * pending row. No-op if no such upload exists. Any concurrent request
    * wired to the upload's AbortSignal is cancelled at the transport level.
    * Unlike a dismissed file, a cancelled one counts as unfinished (AC-875).
    */
@@ -175,7 +181,7 @@ export function __hasPendingFileForTests(clientId: string): boolean {
  * Per-upload `AbortController` map. Stored outside Zustand state so
  * the controller survives store rehydration and stays out of the
  * serialised snapshot. One controller per clientId; aborting it
- * cancels every transport-level fetch wired to its signal and
+ * cancels every request wired to its signal and
  * short-circuits the orchestrator's subsequent steps.
  */
 const ABORTERS_BY_CLIENT_ID = new Map<string, AbortController>();
@@ -190,43 +196,6 @@ function newClientId(): string {
     return crypto.randomUUID();
   }
   return 'upload-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-}
-
-/**
- * PUT a blob to object storage using the presigned-PUT descriptor. The
- * descriptor's `headers` (Content-Type + Content-Length + Content-MD5 +
- * the `x-amz-meta-*` format-version metadata) are signed by SigV4; the browser sends them verbatim, the storage
- * provider verifies the signature, then verifies Content-MD5 against
- * the received bytes (`BadDigest` on mismatch). A non-2xx response is
- * surfaced as a failure so the caller marks the pending row `failed`.
- *
- * `Content-Length` is in the descriptor for transparency but stripped
- * from the actual fetch headers — the browser refuses to honor an
- * explicit value (forbidden header per the fetch spec) and computes it
- * from the body itself. The browser-computed length matches what the
- * server signed because the body is the exact `Blob` whose size went
- * into the init call.
- */
-async function putPresigned(
-  descriptor: PresignedUpload,
-  blob: Blob,
-  signal?: AbortSignal,
-): Promise<{ ok: boolean; status: number; aborted: boolean }> {
-  const headers: Record<string, string> = {};
-  for (const [k, v] of Object.entries(descriptor.headers)) {
-    if (k.toLowerCase() === 'content-length') continue;
-    headers[k] = v;
-  }
-  try {
-    const res = await fetch(descriptor.url, { method: 'PUT', headers, body: blob, signal });
-    return { ok: res.ok, status: res.status, aborted: false };
-  } catch (err) {
-    // `AbortError` surfaces here when the signal fires mid-flight.
-    // DOMException-name check keeps the store free of DOM typings.
-    const aborted =
-      err instanceof DOMException ? err.name === 'AbortError' : signal?.aborted === true;
-    return { ok: false, status: 0, aborted };
-  }
 }
 
 /** A version-2 object body (ADR-0024 § Self-describing objects): header, then ciphertext. */
@@ -261,8 +230,14 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     });
   }
 
+  /** Call before an upload starts: the first while no other runs starts the count anew. */
+  function countFromHere(): void {
+    const uploads = Object.values(get().pendingUploads);
+    if (uploads.every((upload) => upload.status === 'failed')) set({ arrivedUploads: 0 });
+  }
+
   /**
-   * Mark a pending upload as failed and surface the toast.
+   * Mark a pending upload as failed; the upload bar shows it.
    *
    * `cause` is developer-only diagnostic context — surfaced via
    * `console.warn` so a developer triaging a failed upload can see WHICH
@@ -288,11 +263,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       });
     }
     updatePending(clientId, { status: 'failed', errorMessage: message });
-    if (pending) {
-      useToastStore
-        .getState()
-        .show('error', STRINGS.attachments.uploadFailureToast(pending.fileName, message));
-    }
   }
 
   function refuseTooLarge(clientId: string, sizeBytes: number): void {
@@ -303,10 +273,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     });
   }
 
-  function removePending(clientId: string): void {
+  function removePending(clientId: string, arrived = false): void {
     set((s) => {
       const { [clientId]: _removed, ...rest } = s.pendingUploads;
-      return { pendingUploads: rest };
+      return { pendingUploads: rest, arrivedUploads: s.arrivedUploads + (arrived ? 1 : 0) };
     });
     FILES_BY_CLIENT_ID.get(clientId)?.remembered.release();
     FILES_BY_CLIENT_ID.delete(clientId);
@@ -318,7 +288,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
    * `retryUpload` (same `clientId`, fresh run-through).
    *
    * Each run registers a fresh `AbortController` so cancellation (dismissal
-   * or sign-out) tears down every in-flight fetch at the transport level.
+   * or sign-out) tears down every in-flight request at the transport level.
    * After any terminal state the controller is released via
    * `removePending` or the explicit `delete` on a failed row kept in state.
    */
@@ -398,20 +368,19 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // Step 4 — init (creates a `pending` row). Plaintext sizes + DEK
       // material travel with the request; the server wraps each DEK and
       // answers each object's body header (ADR-0024 § Init flow).
-      const initResult = await attachmentApi.initUpload(
-        projectId,
-        {
-          fileName: file.name,
-          mimeType: processed.mimeType,
-          sizeBytes: processed.sizeBytes,
-          label,
-          hasThumbnail: willUploadThumb,
-          dekMaterial: encodeDekMaterial(originalDek),
-          ...(thumbnailBlob && thumbDek
-            ? { thumbDekMaterial: encodeDekMaterial(thumbDek), thumbSizeBytes: thumbnailBlob.size }
-            : {}),
-        },
-        signal,
+      const initInput = {
+        fileName: file.name,
+        mimeType: processed.mimeType,
+        sizeBytes: processed.sizeBytes,
+        label,
+        hasThumbnail: willUploadThumb,
+        dekMaterial: encodeDekMaterial(originalDek),
+        ...(thumbnailBlob && thumbDek
+          ? { thumbDekMaterial: encodeDekMaterial(thumbDek), thumbSizeBytes: thumbnailBlob.size }
+          : {}),
+      };
+      const initResult = await failWhenStalled(signal, (requestSignal) =>
+        attachmentApi.initUpload(projectId, initInput, requestSignal),
       );
       if (wasAborted()) return;
       if (!initResult.ok) {
@@ -466,11 +435,13 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       const contentMd5 = await computeMd5Base64(originalBody);
       const thumbContentMd5 = thumbBody ? await computeMd5Base64(thumbBody) : undefined;
       if (wasAborted()) return;
-      const signResult = await attachmentApi.signUpload(
-        projectId,
-        initData.attachment.id,
-        { contentMd5, ...(thumbContentMd5 ? { thumbContentMd5 } : {}) },
-        signal,
+      const signResult = await failWhenStalled(signal, (requestSignal) =>
+        attachmentApi.signUpload(
+          projectId,
+          initData.attachment.id,
+          { contentMd5, ...(thumbContentMd5 ? { thumbContentMd5 } : {}) },
+          requestSignal,
+        ),
       );
       if (wasAborted()) return;
       if (!signResult.ok) {
@@ -489,34 +460,36 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // Step 7 — PUT the thumbnail's body (when present), then the original's.
       // Both URLs expire together, a minute after signing, and storage checks
       // that when a PUT starts: the original may take longer than that (#1552).
-      if (thumbBody && signed.thumbnailUpload) {
-        const thumbResp = await putPresigned(signed.thumbnailUpload, thumbBody, signal);
-        if (thumbResp.aborted || wasAborted()) return;
-        if (!thumbResp.ok) {
-          markFailed(clientId, putFailureMessage(thumbResp.status), {
-            stage: 'thumbnail-upload-put',
-            details: { status: thumbResp.status, url: signed.thumbnailUpload.url },
+      const transfers = [
+        ...(thumbBody && signed.thumbnailUpload
+          ? [{ stage: 'thumbnail-upload-put', to: signed.thumbnailUpload, body: thumbBody }]
+          : []),
+        { stage: 'original-upload-put', to: signed.originalUpload, body: originalBody },
+      ];
+      const totalBytes = transfers.reduce((sum, { body }) => sum + body.size, 0);
+      let sentBefore = 0;
+      for (const { stage, to, body } of transfers) {
+        const status = await failWhenStalled(signal, (requestSignal, onProgress) =>
+          putPresigned(to, body, requestSignal, (sent) => {
+            onProgress();
+            updatePending(clientId, { progress: (sentBefore + sent) / totalBytes });
+          }),
+        );
+        if (wasAborted()) return;
+        if (status < 200 || status > 299) {
+          markFailed(clientId, putFailureMessage(status), {
+            stage,
+            details: { status, url: to.url },
           });
           return;
         }
-      }
-
-      const originalResp = await putPresigned(signed.originalUpload, originalBody, signal);
-      if (originalResp.aborted || wasAborted()) return;
-      if (!originalResp.ok) {
-        markFailed(clientId, putFailureMessage(originalResp.status), {
-          stage: 'original-upload-put',
-          details: { status: originalResp.status, url: signed.originalUpload.url },
-        });
-        return;
+        sentBefore += body.size;
       }
 
       // Step 8 — complete (server verifies size and header).
       updatePending(clientId, { status: 'completing' });
-      const completeResult = await attachmentApi.completeUpload(
-        projectId,
-        initData.attachment.id,
-        signal,
+      const completeResult = await failWhenStalled(signal, (requestSignal) =>
+        attachmentApi.completeUpload(projectId, initData.attachment.id, requestSignal),
       );
       if (wasAborted()) return;
       if (!completeResult || !completeResult.ok) {
@@ -544,7 +517,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           .getState()
           .show('success', STRINGS.attachments.uploadSuccessToast(succeeded.fileName));
       }
-      removePending(clientId);
+      removePending(clientId, true);
       // The next upload need not wait for the list.
       endTurn();
       await get().fetchForProject(projectId);
@@ -558,6 +531,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // user-visible failure. Everything else marks failed.
       const aborted = err instanceof DOMException ? err.name === 'AbortError' : signal.aborted;
       if (aborted) return;
+      if (err instanceof UploadStalledError) {
+        markFailed(clientId, STRINGS.errors.networkError, { stage: 'stalled' });
+        return;
+      }
       // Tagged error from the pipeline — surface the specific cause so
       // "compression crashed" is diagnosable from "compressed output too
       // big", rather than collapsing both into the size-cap message. The
@@ -596,6 +573,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     byProject: {},
     hiddenByProject: {},
     pendingUploads: {},
+    arrivedUploads: 0,
     loadErrorByProject: {},
 
     fetchForProject: async (projectId: string) => {
@@ -738,6 +716,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         hasThumbnail: input.hasThumbnail,
         remembered: rememberUpload(projectId, clientId, file.name),
       });
+      countFromHere();
       set((s) => ({
         pendingUploads: {
           ...s.pendingUploads,
@@ -751,6 +730,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
             status: 'initializing',
             attachmentId: null,
             errorMessage: null,
+            progress: 0,
           },
         },
       }));
@@ -767,10 +747,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     retryUpload: async (clientId) => {
       const pending = get().pendingUploads[clientId];
       if (!pending) return;
-      // Clear the failed state synchronously so the file's row shows
-      // progress again during the retry, which restarts the upload from
-      // the beginning.
-      updatePending(clientId, { status: 'initializing', errorMessage: null });
+      countFromHere();
+      // Clear the failed state synchronously so the file counts as running
+      // again during the retry, which restarts the upload from the beginning.
+      updatePending(clientId, { status: 'initializing', errorMessage: null, progress: 0 });
       await runInTurn(clientId, pending.projectId);
     },
 

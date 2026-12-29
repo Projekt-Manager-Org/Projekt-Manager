@@ -1,0 +1,83 @@
+.bar {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: 0.875rem;
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 20px;
+  white-space: nowrap;
+  /* The numbers change several times a second; the track must not twitch. */
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--color-accent);
+}
+
+/* Many files can fail at once; the view below stays usable. */
+.failures {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.failure {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 20px;
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.failure + .failure {
+  border-top: 1px solid var(--color-danger-border);
+}
+
+.message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.retry,
+.dismiss {
+  flex-shrink: 0;
+  min-height: 32px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.retry {
+  padding: 4px 10px;
+  border: 1px solid var(--color-danger);
+  background: var(--color-surface-base);
+  color: var(--color-danger-text);
+  font-size: 0.8rem;
+}
+
+.retry:hover {
+  background: var(--color-surface-sunken);
+}
+
+.dismiss {
+  min-width: 32px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+}
+
+@media (max-width: 768px) {
+  .progress,
+  .failure {
+    padding-inline: 12px;
+  }
+}

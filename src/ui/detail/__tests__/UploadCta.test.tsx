@@ -1,18 +1,20 @@
 /**
- * UploadCta with the real attachment store: what a pick or a drop sends to the
- * server (AC-397), the files it refuses (AC-831), uploads that fail (AC-832) or take
- * long (#1552), and the files that never arrived (AC-875, AC-876; a reload:
- * `e2e/attachment-upload.spec.ts`).
+ * UploadCta and the upload bar with the real attachment store: what a pick or a
+ * drop sends to the server (AC-397), the files it refuses (AC-831), uploads that
+ * fail (AC-832), hang (AC-917) or take long (#1552), and the files that never
+ * arrived (AC-875, AC-876; a reload: `e2e/attachment-upload.spec.ts`).
+ * The bar on other views: `src/ui/layout/__tests__/UploadBar.test.tsx`.
  * The API, object storage and the browser's image decoding and encoding are stubbed.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiResult, AttachmentInitResponse, AuthUser } from '@/api/client';
 import type { AttachmentLabel } from '@/domain/types';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { deferred } from '@/test/dialogInFlight';
+import { stubStorage, type StoragePut } from '@/test/stubbedStorage';
 
 type InitInput = {
   fileName: string;
@@ -31,7 +33,7 @@ const initMock =
 const signMock = vi.fn();
 const completeMock = vi.fn();
 const encodeMock = vi.fn<(file: Blob) => Promise<Blob>>();
-const putMock = vi.fn<typeof fetch>();
+const putMock = vi.fn<StoragePut>();
 
 vi.mock('@/api/client', async (importActual) => ({
   ...((await importActual()) as Record<string, unknown>),
@@ -45,6 +47,7 @@ vi.mock('@/api/client', async (importActual) => ({
 vi.mock('@uploadcare/image-shrink', () => ({ shrinkFile: (file: Blob) => encodeMock(file) }));
 
 const { UploadCta } = await import('@/ui/detail/UploadCta');
+const { UploadBar } = await import('@/ui/layout/UploadBar');
 const { useAttachmentStore } = await import('@/state/attachmentStore');
 const { useAuthStore } = await import('@/state/authStore');
 
@@ -108,7 +111,7 @@ function signIn(id: string): void {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.stubGlobal('fetch', putMock);
+  stubStorage(putMock);
   stubImages();
   useAttachmentStore.setState({ byProject: {}, pendingUploads: {} });
   window.localStorage.clear();
@@ -145,6 +148,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const renderUploads = (projectId = 'p-42') =>
+  render(
+    <>
+      <UploadBar />
+      <UploadCta projectId={projectId} />
+    </>,
+  );
 const pick = (kind: 'photo' | 'binary', ...files: File[]) =>
   fireEvent.change(screen.getByTestId(`attachment-${kind}-input`), { target: { files } });
 const drop = (...files: File[]) =>
@@ -166,7 +176,7 @@ async function uploaded(count: number): Promise<Record<string, unknown>> {
 
 describe('UploadCta — uploads', () => {
   it('AC-397: uploads every picked photo as Foto, described as it was re-encoded', async () => {
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     pick(
       'photo',
@@ -186,7 +196,7 @@ describe('UploadCta — uploads', () => {
 
   it('#1167: names the type a photo was re-encoded to', async () => {
     encodeMock.mockImplementation(encodedTo('image/png', 512));
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     pick('photo', file('logo.webp', 'image/webp'));
 
@@ -194,7 +204,7 @@ describe('UploadCta — uploads', () => {
   });
 
   it('AC-397: uploads a picked document under the chosen label', async () => {
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     await userEvent.selectOptions(screen.getByLabelText('Beschriftung'), 'Aufmaß');
     pick('binary', file('Aufmaß Küche.pdf', 'application/pdf'));
@@ -205,7 +215,7 @@ describe('UploadCta — uploads', () => {
   });
 
   it('AC-397: uploads every dropped file, documents under the chosen label, photos as Foto', async () => {
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     await userEvent.selectOptions(screen.getByLabelText('Beschriftung'), 'Angebot');
     drop(
@@ -240,7 +250,7 @@ describe('UploadCta — a slow connection (#1552)', () => {
       if (url === put('original').url) vi.setSystemTime(Date.now() + 90_000);
       return new Response(null, { status: 200 });
     });
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     pick('photo', file('dach.jpg', 'image/jpeg'));
 
@@ -265,7 +275,7 @@ describe('UploadCta — a slow connection (#1552)', () => {
       running.delete(id);
       return { ok: true, data: {} };
     });
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     pick('photo', ...names.map((name) => file(name, 'image/jpeg')));
 
@@ -275,7 +285,7 @@ describe('UploadCta — a slow connection (#1552)', () => {
 
   it('of the failed files started again, at most two upload at a time', async () => {
     initMock.mockResolvedValue(refused('Fehler.'));
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
     pick('photo', ...['a.jpg', 'b.jpg', 'c.jpg'].map((name) => file(name, 'image/jpeg')));
     await waitFor(() => expect(screen.getAllByTestId('upload-failed-row')).toHaveLength(3));
     initMock.mockClear();
@@ -291,7 +301,7 @@ describe('UploadCta — a slow connection (#1552)', () => {
 
   it('a file that has arrived makes way although the list does not load', async () => {
     listMock.mockReturnValue(new Promise(() => {}));
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     pick('photo', ...['a.jpg', 'b.jpg', 'c.jpg'].map((name) => file(name, 'image/jpeg')));
 
@@ -300,7 +310,7 @@ describe('UploadCta — a slow connection (#1552)', () => {
 
   it('names a document over the cap at once, not when its turn comes', async () => {
     initMock.mockImplementation(() => new Promise(() => {}));
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
     pick('photo', file('a.jpg', 'image/jpeg'), file('b.jpg', 'image/jpeg'));
     await waitFor(() => expect(initMock).toHaveBeenCalledTimes(2));
 
@@ -336,7 +346,7 @@ describe('UploadCta — refused files', () => {
       ['dach.heic', 'notiz.txt', 'Dateityp nicht unterstützt'],
     ],
   ])('AC-831: uploads nothing of %s and names it with the reason', async (_case, act, texts) => {
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     act();
 
@@ -347,7 +357,7 @@ describe('UploadCta — refused files', () => {
   });
 
   it('AC-831: names the refused files of a drop whose other files upload', async () => {
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
 
     drop(
       file('dach.heic', 'image/heic'),
@@ -425,10 +435,10 @@ describe('UploadCta — failed uploads', () => {
       'nicht vollständig übertragen',
     ],
   ])(
-    'AC-832: when %s, says so beside the file, which can be started again whole',
+    'AC-832: when %s, says so naming the file, which can be started again whole',
     async (_case, fail, message) => {
       fail();
-      render(<UploadCta projectId="p-42" />);
+      renderUploads();
       pick('photo', file('dach.jpg', 'image/jpeg'));
 
       const row = await failedRow('dach.jpg');
@@ -452,7 +462,7 @@ describe('UploadCta — failed uploads', () => {
     initMock.mockImplementation(async (projectId, input) =>
       failing.has(input.fileName) ? refused('Fehler.') : succeed(projectId, input),
     );
-    render(<UploadCta projectId="p-42" />);
+    renderUploads();
     pick('photo', ...[...failing].map((name) => file(name, 'image/jpeg')));
     const names = () =>
       ['dach.jpg', 'keller.jpg', 'flur.jpg'].filter((name) =>
@@ -466,13 +476,111 @@ describe('UploadCta — failed uploads', () => {
     );
     expect(Object.keys(await uploaded(1))).toEqual(['keller.jpg']);
     await waitFor(() => expect(names()).toEqual(['dach.jpg', 'flur.jpg']));
-    // Nor does it stay listed as still uploading.
-    await waitFor(() => expect(screen.queryByText(/keller\.jpg/)).not.toBeInTheDocument());
+    // Nor does it count as still uploading.
+    await waitFor(() => expect(screen.queryByTestId('upload-progress')).not.toBeInTheDocument());
 
     await userEvent.click(
       within(await failedRow('dach.jpg')).getByRole('button', { name: 'Verwerfen' }),
     );
     expect(names()).toEqual(['flur.jpg']);
+  });
+});
+
+it('AC-916: a photo and its thumbnail count as one transfer', async () => {
+  const transfers: (() => void)[] = [];
+  putMock.mockImplementation((_url, body, reportSent) => {
+    reportSent(body.size);
+    return new Promise((resolve) => transfers.push(() => resolve(new Response(null))));
+  });
+  const percent = () =>
+    Number(/(\d+) %/.exec(screen.getByTestId('upload-progress').textContent)?.[1]);
+  renderUploads();
+  pick('photo', file('dach.jpg', 'image/jpeg'));
+
+  await waitFor(() => expect(percent()).toBeGreaterThan(0));
+  expect(percent()).toBeLessThan(50);
+  transfers[0]!();
+
+  await waitFor(() => expect(percent()).toBe(100));
+});
+
+describe('UploadCta — a connection that hangs (AC-917)', () => {
+  const never = () => new Promise<never>(() => {});
+  const photos = (...names: string[]) => names.map((name) => file(name, 'image/jpeg'));
+  // Sorted: two uploads start together, and either may get ahead.
+  const started = () => initMock.mock.calls.map(([, input]) => input.fileName).sort();
+
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+
+  it.each([
+    ['the start', initMock, () => initMock.mockImplementation(never)],
+    ['the signature', signMock, () => signMock.mockImplementation(never)],
+    ['the transfer', putMock, () => putMock.mockImplementation(never)],
+    ['the completion', completeMock, () => completeMock.mockImplementation(never)],
+  ])('AC-917: %s fails after 30 s, and the next file goes on', async (_case, request, hang) => {
+    hang();
+    renderUploads();
+    pick('photo', ...photos('a.jpg', 'b.jpg', 'c.jpg'));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+
+    await act(() => vi.advanceTimersByTimeAsync(25_000));
+    expect(screen.queryByTestId('upload-failed-row')).not.toBeInTheDocument();
+    expect(started()).toEqual(['a.jpg', 'b.jpg']);
+
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    const rows = screen.getAllByTestId('upload-failed-row');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/a\.jpg.*Netzwerkfehler/),
+      expect.stringMatching(/b\.jpg.*Netzwerkfehler/),
+    ]);
+    await waitFor(() => expect(started()).toEqual(['a.jpg', 'b.jpg', 'c.jpg']));
+  });
+
+  it('AC-917: a slow transfer that goes on does not fail', async () => {
+    const answer = deferred<Response>();
+    putMock.mockReturnValue(answer.promise);
+    renderUploads();
+    pick('binary', file('plan.pdf', 'application/pdf'));
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    const reportSent = putMock.mock.calls[0]![2];
+
+    for (const sent of [1, 2, 3, 4]) {
+      await act(() => vi.advanceTimersByTimeAsync(25_000));
+      act(() => reportSent(sent));
+    }
+    answer.resolve(new Response(null));
+
+    expect(Object.keys(await uploaded(1))).toEqual(['plan.pdf']);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['that stalls', () => vi.advanceTimersByTimeAsync(31_000)],
+    ['of a user who is signed out', async () => useAuthStore.getState().handleSessionExpired()],
+  ])('#1530: ends a transfer %s', async (_case, end) => {
+    putMock.mockImplementation(never);
+    renderUploads();
+    pick('binary', file('plan.pdf', 'application/pdf'));
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    const aborted = putMock.mock.calls[0]![3];
+    expect(aborted.aborted).toBe(false);
+
+    await act(end);
+
+    expect(aborted.aborted).toBe(true);
+  });
+
+  it('#1530: a transfer that went on while the phone slept does not fail on waking', async () => {
+    const answer = deferred<Response>();
+    putMock.mockReturnValue(answer.promise);
+    renderUploads();
+    pick('binary', file('plan.pdf', 'application/pdf'));
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+
+    // Asleep, no timer runs; the overdue one runs before the news of the transfer.
+    await act(async () => void vi.advanceTimersToNextTimer());
+    answer.resolve(new Response(null));
+
+    expect(Object.keys(await uploaded(1))).toEqual(['plan.pdf']);
   });
 });
 
@@ -488,7 +596,7 @@ describe('UploadCta — files that did not arrive (AC-875, AC-876)', () => {
 
   /** Opens the project page's upload area, whose lists load beside it. */
   async function open(projectId = 'p-42') {
-    const page = render(<UploadCta projectId={projectId} />);
+    const page = renderUploads(projectId);
     await useAttachmentStore.getState().fetchForProject(projectId);
     return page;
   }
@@ -636,7 +744,9 @@ describe('UploadCta — files that did not arrive (AC-875, AC-876)', () => {
       async () => {
         drop(pdf('ok.pdf'));
         await uploaded(1);
-        await waitFor(() => expect(screen.queryByText(/ok\.pdf/)).not.toBeInTheDocument());
+        await waitFor(() =>
+          expect(screen.queryByTestId('upload-progress')).not.toBeInTheDocument(),
+        );
       },
     ],
     [

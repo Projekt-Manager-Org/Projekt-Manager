@@ -1,0 +1,158 @@
+/**
+ * The upload bar on every view: the progress of the running uploads (AC-916)
+ * and the failed ones (AC-832). Which failures there are, and what a retry
+ * sends: `src/ui/detail/__tests__/UploadCta.test.tsx`.
+ *
+ * <App /> with the real stores and API client; only the network is stubbed.
+ */
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useAttachmentStore } from '@/state/attachmentStore';
+import { useToastStore } from '@/state/toastStore';
+import { openAs, stubServer } from '@/test/stubbedApp';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+/** A version-2 header (ADR-0024 § Self-describing objects): u32 BE length, envelope. */
+const ENVELOPE = 'age-encryption.org/v1\n-> stub\n';
+const HEADER = btoa(`\0\0\0${String.fromCharCode(ENVELOPE.length)}${ENVELOPE}`);
+
+interface Transfer {
+  /** Reports this share of the body as sent. */
+  send: (share: number) => void;
+  arrive: () => void;
+  fail: () => void;
+}
+
+/** Opens a project as owner; the test drives every transfer to storage, in order. */
+async function openProject() {
+  const transfers: Transfer[] = [];
+  stubServer({
+    write: (body) => {
+      if ('fileName' in body)
+        return json({ attachment: { id: `id-${body.fileName}` }, originalHeader: HEADER });
+      if ('contentMd5' in body)
+        return json({ originalUpload: { url: 'https://storage.test/object', headers: {} } });
+      return json({});
+    },
+    put: (_url, body, reportSent) =>
+      new Promise((resolve, reject) => {
+        transfers.push({
+          send: (share) => act(() => reportSent(body.size * share)),
+          arrive: () => resolve(new Response(null)),
+          fail: () => reject(new TypeError('connection lost')),
+        });
+      }),
+  });
+  const router = openAs('owner', '/projects/geplant');
+  await screen.findByTestId('upload-drop-zone');
+  /** The nth transfer, once it has started. */
+  const transfer = async (n: number) => {
+    await waitFor(() => expect(transfers.length).toBeGreaterThanOrEqual(n));
+    return transfers[n - 1]!;
+  };
+  return { router, transfer };
+}
+
+const drop = (...names: string[]) =>
+  fireEvent.drop(screen.getByTestId('upload-drop-zone'), {
+    dataTransfer: {
+      files: names.map((name) => new File(['content'], name, { type: 'application/pdf' })),
+    },
+  });
+const shows = (text: string) =>
+  waitFor(() => expect(screen.getByTestId('upload-progress')).toHaveTextContent(text));
+const noProgress = () =>
+  waitFor(() => expect(screen.queryByTestId('upload-progress')).not.toBeInTheDocument());
+
+afterEach(() => {
+  const { pendingUploads, cancelUpload } = useAttachmentStore.getState();
+  act(() => Object.keys(pendingUploads).forEach(cancelUpload));
+  useToastStore.setState({ toasts: [] });
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe('AC-916: while uploads run, every view shows how far they are', () => {
+  it('counts all files, waiting ones too, and goes on after a switch of the view', async () => {
+    const { router, transfer } = await openProject();
+    expect(screen.queryByTestId('upload-progress')).not.toBeInTheDocument();
+
+    drop('1.pdf', '2.pdf', '3.pdf', '4.pdf', '5.pdf');
+    await shows('0 von 5 · 0 %');
+    (await transfer(1)).send(0.5);
+    await shows('0 von 5 · 10 %');
+    (await transfer(1)).arrive();
+    await shows('1 von 5 · 20 %');
+
+    await act(async () => void router.navigate('/kanban'));
+    await screen.findByTestId('kanban-board');
+    await shows('1 von 5 · 20 %');
+    (await transfer(2)).send(0.5);
+    await shows('1 von 5 · 30 %');
+
+    for (const n of [2, 3, 4, 5]) (await transfer(n)).arrive();
+    await noProgress();
+  });
+
+  it('starts from zero for files picked after the others have arrived', async () => {
+    const { transfer } = await openProject();
+    drop('1.pdf');
+    (await transfer(1)).arrive();
+    await noProgress();
+
+    drop('2.pdf');
+
+    await shows('0 von 1 · 0 %');
+  });
+
+  it('counts no failed file, until it is started again', async () => {
+    const { transfer } = await openProject();
+    drop('1.pdf', '2.pdf');
+    (await transfer(2)).send(0.5);
+    (await transfer(1)).send(0.8);
+    (await transfer(1)).fail();
+    await shows('0 von 1 · 50 %');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+
+    await shows('0 von 2 · 25 %');
+  });
+});
+
+describe('AC-832: a failed upload on another view', () => {
+  /** An upload fails after the user has left the project for the board. */
+  async function failOnTheBoard() {
+    const { router, transfer } = await openProject();
+    drop('plan.pdf');
+    const first = await transfer(1);
+    await act(async () => void router.navigate('/kanban'));
+    await screen.findByTestId('kanban-board');
+    first.fail();
+    const row = await screen.findByTestId('upload-failed-row');
+    expect(row).toHaveTextContent(/plan\.pdf.*Netzwerkfehler/);
+    return { row, transfer };
+  }
+  const noRow = () => expect(screen.queryByTestId('upload-failed-row')).not.toBeInTheDocument();
+
+  it('is shown once, and can be started again there', async () => {
+    const { row, transfer } = await failOnTheBoard();
+    expect(screen.getAllByText(/plan\.pdf/)).toHaveLength(1);
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Erneut versuchen' }));
+    noRow();
+    (await transfer(2)).arrive();
+
+    expect(await screen.findByText('Hochgeladen: plan.pdf')).toBeInTheDocument();
+  });
+
+  it('can be dismissed there', async () => {
+    const { row } = await failOnTheBoard();
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Verwerfen' }));
+
+    noRow();
+  });
+});

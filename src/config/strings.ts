@@ -902,9 +902,8 @@ export const STRINGS = {
     uploadLabel: 'Beschriftung',
     uploadRetry: 'Erneut versuchen',
     uploadDismiss: 'Verwerfen',
-    uploadProgressInit: 'Vorbereiten…',
-    uploadProgressUpload: 'Hochladen…',
-    uploadProgressComplete: 'Fertigstellen…',
+    uploadProgress: (arrived: number, total: number, percent: number) =>
+      `${arrived} von ${total} · ${percent} %`,
     uploadFileTooLarge: 'Datei zu groß.',
     uploadImageProcessingFailed: 'Bildbearbeitung fehlgeschlagen.',
     /** The bytes never reached storage before completion (AC-832). */

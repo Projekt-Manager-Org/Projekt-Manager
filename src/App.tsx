@@ -11,6 +11,7 @@ import { subscribeMessageStoreToSse } from '@/state/messageSseSubscription';
 import { viewFromPath } from '@/hooks/useRouterNav';
 import { ROUTES, routeByPath, landingPathForUser } from '@/config/routes';
 import { Header } from '@/ui/layout/Header';
+import { UploadBar } from '@/ui/layout/UploadBar';
 import { Footer } from '@/ui/layout/Footer';
 import { ActivityDock } from '@/ui/layout/ActivityDock';
 import { MobileTabBar } from '@/ui/layout/MobileTabBar';
@@ -211,6 +212,7 @@ export function App() {
       <div key={userId} className={styles.app}>
         {hasRouter && <UrlStoreSync />}
         <Header />
+        <UploadBar />
         <main className={styles.main}>
           {mutationError && (
             <div className={styles.mutationError} role="alert" data-testid="mutation-error-banner">
