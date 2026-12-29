@@ -60,7 +60,7 @@ A project is aged once it has been in its state for the aging threshold, counted
 
 Every user holds one or more roles **[C]**: `owner`, `office`, `worker`, `bookkeeper`. What each may do: [api.md §14.3](api.md#143-authorization-rules).
 
-Users are created by an owner, by a data import, or by the first-run bootstrap ([ADR-0010](../adr/0010-first-run-admin-bootstrap.md)); there is no self-registration.
+Users are created by an owner or by the first-run bootstrap ([ADR-0010](../adr/0010-first-run-admin-bootstrap.md)); there is no self-registration.
 
 ---
 

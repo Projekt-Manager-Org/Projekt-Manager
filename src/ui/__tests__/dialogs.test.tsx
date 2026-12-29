@@ -16,7 +16,6 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Role } from '@/config/permissions';
-import { RESTORE_CONFIRMATION_PHRASE } from '@/config/dataExchangeConfig';
 import { STRINGS } from '@/config/strings';
 import { useConfirmStore } from '@/state/confirmStore';
 import { useUIStore } from '@/state/uiStore';
@@ -50,8 +49,6 @@ interface Dialog {
   submit?: () => Promise<void>;
   /** The test ID of an element of the dialog beneath, which stays open. */
   beneath?: string;
-  /** Its input is not content (AC-877). */
-  neverAsks?: boolean;
 }
 
 const customerField = () =>
@@ -284,22 +281,6 @@ const DIALOGS: Dialog[] = [
     submit: () => click('export-job-start'),
   },
   {
-    dialog: 'import',
-    role: 'owner',
-    path: '/daten',
-    open: async () =>
-      userEvent.upload(
-        await screen.findByTestId('data-import-file-input'),
-        new File(['zip'], 'export.zip', { type: 'application/zip' }),
-      ),
-    inside: 'import-job-phrase-input',
-    fill: async () => {
-      await type('import-job-phrase-input', RESTORE_CONFIRMATION_PHRASE);
-    },
-    submit: () => click('import-job-start'),
-    neverAsks: true,
-  },
-  {
     dialog: 'project side panel',
     role: 'office',
     path: '/kanban',
@@ -353,7 +334,6 @@ describe.each(WAYS_TO_CLOSE)(
     it.each(DIALOGS)('$dialog', async (row) => {
       const changes = stubServer();
       const inside = await show(row);
-      if (row.neverAsks) await row.fill!();
 
       await close(inside);
 
@@ -364,7 +344,7 @@ describe.each(WAYS_TO_CLOSE)(
   },
 );
 
-const ASKING = DIALOGS.filter((row) => row.fill && !row.neverAsks);
+const ASKING = DIALOGS.filter((row) => row.fill);
 const question = () => screen.findByText(STRINGS.ui.discardInputConfirm);
 const noQuestion = () =>
   expect(screen.queryByText(STRINGS.ui.discardInputConfirm)).not.toBeInTheDocument();

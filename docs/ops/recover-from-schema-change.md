@@ -2,7 +2,7 @@
 
 `0000_baseline.sql` edits do not reach existing databases. `migrate()` applies a migration only when its `_journal.json` `when` is newer than the last row in `drizzle.__drizzle_migrations`; it records each file's sha256 but never compares it. An edited baseline keeps its `when`, so `migrate()` silently skips it. The live DB stays on the previous schema while `schema.ts` and the SQL describe the new one.
 
-Project policy is to wipe and reseed; no incremental migrations.
+Project policy is to wipe and reseed; no incremental migrations. An export does not carry the data over ([Ways back](../../DATA.md#ways-back)).
 
 ## Symptom
 
@@ -18,11 +18,11 @@ On the VPS, as `deploy`:
 
 ```bash
 docker rm -f projekt-manager-app-1 projekt-manager-db-1
-docker volume rm projekt-manager_pgdata
+docker volume rm projekt-manager_pgdata projekt-manager_takeout-staging
 /opt/projekt-manager/scripts/deploy.sh
 ```
 
-Fresh DB; baseline applies; live schema = `schema.ts`.
+Fresh DB; baseline applies; live schema = `schema.ts`. The second volume holds export archives, in plaintext: the app deletes them by their database rows, so without the rows they would stay.
 
 ## 2. Reset local stack and reseed
 

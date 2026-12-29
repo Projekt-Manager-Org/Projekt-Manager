@@ -27,7 +27,7 @@
  *
  * Plaintext stages only inside the trust radius (the VPS-local
  * `TAKEOUT_STAGING_DIR`, dir 0700 / file 0600: the archive holds all business
- * data and every `passwordHash`); B2 sees only per-attachment ciphertext.
+ * data); B2 sees only per-attachment ciphertext.
  */
 
 import crypto from 'node:crypto';
@@ -109,7 +109,7 @@ export interface BuildExportArchiveResult {
 
 /**
  * The per-row crypto + storage columns the envelope deliberately omits
- * (data-model.md §5.8 / ADR-0024). Everything else the build needs — path components,
+ * (ADR-0024). Everything else the build needs — path components,
  * plaintext size — comes from the envelope itself.
  */
 interface AttachmentKeys {
@@ -164,7 +164,7 @@ export async function buildExportArchive(
   // `mode` only applies on creation — enforce 0700 even if the dir
   // pre-existed (a prior version, or a crash, may have left it 0755).
   await chmod(deps.stagingDir, 0o700);
-  const archiveRef = stagedArtifactPath(deps.stagingDir, 'export', deps.jobId);
+  const archiveRef = stagedArtifactPath(deps.stagingDir, deps.jobId);
   const out = createWriteStream(archiveRef, { mode: 0o600 });
   const archive = new ZipArchive({ zlib: { level: 9 } });
   archive.on('warning', (err: Error) => {
@@ -294,8 +294,9 @@ export async function buildExportArchive(
 }
 
 /**
- * The invoice PDFs the deployment itself lacks: the archive it was imported
- * from named them as missing (data-model.md §6.6).
+ * The invoice PDFs the deployment itself has no record of (data-model.md
+ * §6.6): after the loss of the storage key, the operator deletes the records
+ * of the unreadable attachments (docs/ops/binary-key/recovery.md).
  */
 function invoicePdfsNotHeld({ invoices, attachments }: Envelope): MissingAttachment[] {
   const held = new Set(attachments.map((a) => a.id));

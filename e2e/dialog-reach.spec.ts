@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
 import { SEED_USERS } from '../src/test/seedAssumptions';
-import { RESTORE_CONFIRMATION_PHRASE } from '../src/config/dataExchangeConfig';
 
 /**
  * AC-857: every dialog can be read and left on a phone, in both orientations.
@@ -109,25 +108,6 @@ const DIALOGS: {
       await expect(page.getByRole('alert')).toBeVisible();
     },
     last: 'invoice-cancel-confirm',
-  },
-  {
-    dialog: 'the import with an error',
-    path: () => '/daten',
-    open: async (page) => {
-      // Refused here: a started import would reach the data of the other tests.
-      await page.route('**/api/import-jobs', (route) =>
-        route.request().method() === 'POST' ? route.fulfill({ status: 500 }) : route.continue(),
-      );
-      await page.getByTestId('data-import-file-input').setInputFiles({
-        name: 'export.zip',
-        mimeType: 'application/zip',
-        buffer: Buffer.from('zip'),
-      });
-      await page.getByTestId('import-job-phrase-input').fill(RESTORE_CONFIRMATION_PHRASE);
-      await press('import-job-start')(page);
-      await expect(page.getByTestId('import-job-start-error')).toBeVisible();
-    },
-    last: 'import-job-start',
   },
 ];
 

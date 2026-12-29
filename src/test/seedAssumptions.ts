@@ -1,13 +1,12 @@
 /**
- * Seed and deployment-configuration assumptions — single source of truth
- * for values tests expect the running system to be configured with.
+ * Seed assumptions — single source of truth for the seeded values tests
+ * expect.
  *
- * This file is an "assumption contract": seed-produced values (usernames,
- * default password) and deployment-level configuration values (e.g. the
- * destructive-restore confirmation phrase) the test layer pins against.
+ * This file is an "assumption contract": the seed-produced values (usernames,
+ * default password) the test layer pins against.
  * Every assertion that depends on such a value should reference one of
  * these constants rather than hardcoding the literal. A change to the
- * producing source (`seed.ts`, config module, ...) then produces a typed
+ * producing source (`seed.ts`) then produces a typed
  * compiler error here — and through here in every consuming test —
  * instead of silently breaking runtime assertions across many files.
  *
@@ -44,16 +43,6 @@ export const SEED_DEFAULT_PASSWORD = 'changeme';
  * `as const` is load-bearing: it makes every string a literal type, so
  * a typo on a consuming site surfaces as a TypeScript error at edit time.
  */
-/**
- * Expected confirmation phrase for a destructive restore (an import that
- * replaces business data — see `verification.md AC-592`). The phrase is a
- * `[C]` configurable value (architecture.md §12.2); tests pin the default so
- * a deployment that
- * retunes the value surfaces the divergence here instead of across many
- * scattered assertions.
- */
-export const EXPECTED_RESTORE_PHRASE = 'LOESCHEN';
-
 export const SEED_USERS = {
   owner: {
     username: 'inhaber',

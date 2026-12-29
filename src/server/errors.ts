@@ -6,14 +6,12 @@
  */
 
 import { STRINGS } from '../config/strings.js';
-import type { MissingUserRefsPayload } from '../domain/dataExchange.js';
 
 /**
  * Every machine-readable error code the server raises — the single form
- * of the set. Most reach a response; the import-only ones only
- * fail an import job. An array rather than a bare union,
- * with `ErrorCode` derived from it below: a union has no runtime form, so
- * nothing could read it or publish it into docs/api/README.md.
+ * of the set. An array rather than a bare union, with `ErrorCode` derived
+ * from it below: a union has no runtime form, so nothing could read it or
+ * publish it into docs/api/README.md.
  *
  * docs/api/README.md's `CHECKED:error-codes` block mirrors this array and is
  * pinned to it by `__tests__/error-codes.test.ts` — edit both together.
@@ -34,17 +32,9 @@ export const ERROR_CODES = [
   'ROUTE_NOT_FOUND',
   'GONE',
   'RATE_LIMITED',
-  'SCHEMA_VERSION_MISMATCH',
-  'TARGET_NOT_EMPTY',
-  'RESTORE_CONFIRMATION_MISMATCH',
-  'MISSING_USER_REFS',
   // Full-account takeout jobs (ADR-0018).
   'EXPORT_JOB_ACTIVE',
-  'IMPORT_JOB_ACTIVE',
   'EXPORT_JOB_NOT_READY',
-  'UPLOAD_OFFSET_CONFLICT',
-  'UPLOAD_TOO_LARGE',
-  'UPLOAD_NOT_ACCEPTED',
   'BULK_LIMIT_EXCEEDED',
   'DEK_UNWRAP_FAILED',
   // Invoice + company-profile domain (ADR-0026, api.md §14.4).
@@ -58,7 +48,6 @@ export const ERROR_CODES = [
   'CUSTOMER_HAS_INVOICES',
   'PROJECT_HAS_INVOICES',
   'USER_HAS_INVOICES',
-  'IMPORT_DROPS_ISSUED_INVOICES',
   'SERVER_ERROR',
 ] as const;
 
@@ -131,46 +120,14 @@ export function versionConflict(): AppError {
   return new AppError('VERSION_CONFLICT', STRINGS.errors.versionConflict, 409);
 }
 
-export function schemaVersionMismatch(expected: number, got: number): AppError {
-  return new AppError('SCHEMA_VERSION_MISMATCH', STRINGS.errors.schemaVersionMismatch, 422, {
-    expected,
-    got,
-  });
-}
-
-export function targetNotEmpty(): AppError {
-  return new AppError('TARGET_NOT_EMPTY', STRINGS.errors.targetNotEmpty, 409);
-}
-
-export function restoreConfirmationMismatch(): AppError {
-  return new AppError(
-    'RESTORE_CONFIRMATION_MISMATCH',
-    STRINGS.errors.restoreConfirmationMismatch,
-    422,
-  );
-}
-
 /**
- * Envelope references users outside its `users`. `details.missingUserIds`
- * is the deduplicated list of absent ids; `details.references` carries one
- * entry per offending envelope reference site.
- */
-export function missingUserRefs(details: MissingUserRefsPayload): AppError {
-  return new AppError('MISSING_USER_REFS', STRINGS.errors.missingUserRefs, 422, details);
-}
-
-/**
- * A full-account export/import job create collided with one already
+ * A full-account export job create collided with one already
  * `pending`/`running` (verification.md §15.14).
  * The active job's id rides in `details.activeJobId` so the UI
  * re-attaches to the running build rather than starting a second.
  */
 export function exportJobActive(activeJobId: string): AppError {
   return new AppError('EXPORT_JOB_ACTIVE', STRINGS.errors.exportJobActive, 409, { activeJobId });
-}
-
-export function importJobActive(activeJobId: string): AppError {
-  return new AppError('IMPORT_JOB_ACTIVE', STRINGS.errors.importJobActive, 409, { activeJobId });
 }
 
 /**
@@ -181,57 +138,6 @@ export function importJobActive(activeJobId: string): AppError {
  */
 export function exportJobNotReady(): AppError {
   return new AppError('EXPORT_JOB_NOT_READY', STRINGS.errors.exportJobNotReady, 409);
-}
-
-/** The tus headers the resumable-upload endpoints reject on. */
-const UPLOAD_HEADER_MESSAGES = {
-  'Upload-Length': STRINGS.errors.uploadLengthRequired,
-  'Upload-Offset': STRINGS.errors.uploadOffsetRequired,
-} as const;
-
-export type UploadHeader = keyof typeof UPLOAD_HEADER_MESSAGES;
-
-/**
- * A tus protocol header is absent or is not a non-negative integer
- * (routes/import-jobs.ts).
- *
- * 400, not the 422 `validationError()` mints: the rejection is
- * protocol-level — it fires before any body schema applies, and the tus
- * client reads the status, not the payload. Minted here rather than
- * assembled at the call site so the status lives in one place and the
- * code is visible to the factory table in `error-codes.test.ts`.
- */
-export function uploadHeaderInvalid(header: UploadHeader): AppError {
-  return new AppError('VALIDATION_ERROR', UPLOAD_HEADER_MESSAGES[header], 400);
-}
-
-/**
- * Resumable-upload chunk PATCHed at an offset other than the server's
- * current one (routes/import-jobs.ts). 409: the
- * server offset is unchanged, so a retried chunk at the correct offset is
- * safe (idempotent retry).
- */
-export function uploadOffsetConflict(): AppError {
-  return new AppError('UPLOAD_OFFSET_CONFLICT', STRINGS.errors.uploadOffsetConflict, 409);
-}
-
-/**
- * Resumable-upload chunk whose bytes would extend past the declared
- * `Upload-Length` (routes/import-jobs.ts). 413: the write is rejected wholesale
- * and the server offset does not advance.
- */
-export function uploadTooLarge(): AppError {
-  return new AppError('UPLOAD_TOO_LARGE', STRINGS.errors.uploadTooLarge, 413);
-}
-
-/**
- * Resumable-upload chunk PATCHed at a job that is not accepting bytes — it
- * either already left `pending` (upload complete / restore running / terminal)
- * so appending would corrupt the staged archive the runner reads, or it is not
- * an import job at all. 409: the job exists, its state simply forbids the write.
- */
-export function uploadNotAccepted(): AppError {
-  return new AppError('UPLOAD_NOT_ACCEPTED', STRINGS.errors.uploadNotAccepted, 409);
 }
 
 /**
@@ -441,19 +347,6 @@ export function projectHasInvoices(details: InvoiceRetentionDetails): AppError {
  */
 export function userHasInvoices(details: InvoiceRetentionDetails): AppError {
   return new AppError('USER_HAS_INVOICES', STRINGS.errors.userHasInvoices, 409, details);
-}
-
-/**
- * Override import rejected: the target holds an issued or cancelled
- * invoice the envelope lacks, a retained record whose number reached a
- * customer. AC-367.
- */
-export function importDropsIssuedInvoices(): AppError {
-  return new AppError(
-    'IMPORT_DROPS_ISSUED_INVOICES',
-    STRINGS.errors.importDropsIssuedInvoices,
-    409,
-  );
 }
 
 /**

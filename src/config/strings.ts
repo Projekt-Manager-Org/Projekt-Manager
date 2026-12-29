@@ -36,11 +36,6 @@ export const STRINGS = {
     invalidNumber: 'Keine gültige Zahl. Beispiel: 1.250,50',
     notFound: (entity: string) => `${entity} nicht gefunden.`,
     routeNotFound: 'Die angeforderte URL existiert nicht.',
-    // Resumable-upload (tus) header rejections — verification.md §15.14. The
-    // header names stay untranslated: they are protocol tokens the
-    // client sends verbatim, not prose.
-    uploadLengthRequired: 'Der Header „Upload-Length" fehlt oder ist keine gültige Bytezahl.',
-    uploadOffsetRequired: 'Der Header „Upload-Offset" fehlt oder ist keine gültige Bytezahl.',
     idempotencyConflict: 'Diese Anfrage-ID wurde bereits mit abweichenden Daten verwendet.',
     // A stale write (AC-375): the client refetches before surfacing this, so
     // "geladen" is true when the user reads it. A form shows the next one.
@@ -49,19 +44,6 @@ export const STRINGS = {
     /** A form keeps the user's entries (AC-379). */
     changedMeanwhile:
       'Inzwischen geändert – Ihre Eingaben sind noch nicht gespeichert. Bitte prüfen und erneut speichern.',
-    schemaVersionMismatch:
-      'Die Datenformat-Version der Datei passt nicht zur aktuellen Version des Systems.',
-    targetNotEmpty:
-      'Die Datenbank ist nicht leer. Bestätigen Sie das Überschreiben, um fortzufahren.',
-    restoreConfirmationMismatch:
-      'Bestätigung fehlt oder stimmt nicht. Bitte den angezeigten Text exakt eingeben.',
-    missingUserRefs:
-      // Issue #230: with `users` in the envelope, the happy path always
-      // resolves refs internally. Surfacing this error now means the
-      // envelope was hand-edited or partially exported — the right
-      // remediation is to re-export from a complete source, not to
-      // restore Layer 2.
-      'Eine oder mehrere Benutzer-IDs in der Envelope sind unbekannt. Bitte aus einer vollständigen Quelle erneut exportieren.',
     // Invoice domain (ADR-0026 / api.md §14.4)
     invoiceFrozen:
       'Diese Rechnung ist bereits ausgestellt und kann nicht mehr geändert oder gelöscht werden.',
@@ -78,8 +60,6 @@ export const STRINGS = {
       'Das Projekt kann nicht endgültig gelöscht werden, da ausgestellte oder stornierte Rechnungen existieren.',
     userHasInvoices:
       'Der Benutzer ist an ausgestellten oder stornierten Rechnungen beteiligt und kann nicht gelöscht werden. Bitte stattdessen deaktivieren.',
-    importDropsIssuedInvoices:
-      'Das Archiv enthält nicht alle ausgestellten oder stornierten Rechnungen dieser Datenbank. Bitte ein Archiv verwenden, das nach der letzten Rechnungsstellung exportiert wurde.',
     draftNotExportable: 'Rechnungs-Entwürfe können nicht exportiert werden.',
     exportRequiresIdsOrFilter:
       'Genau eines von „ids" oder „filter" angeben — nicht beides und nicht keines.',
@@ -88,13 +68,7 @@ export const STRINGS = {
     // Full-account takeout jobs (ADR-0018 / verification.md §15.14).
     exportJobActive:
       'Es läuft bereits ein Export-Auftrag. Bitte warten Sie, bis dieser abgeschlossen ist.',
-    importJobActive:
-      'Es läuft bereits ein Import-Auftrag. Bitte warten Sie, bis dieser abgeschlossen ist.',
     exportJobNotReady: 'Der Export-Auftrag ist noch nicht bereit zum Herunterladen.',
-    uploadOffsetConflict:
-      'Der Upload-Versatz stimmt nicht mit dem Server-Stand überein. Bitte vom angezeigten Versatz fortsetzen.',
-    uploadTooLarge: 'Der Upload überschreitet die angekündigte Dateigröße.',
-    uploadNotAccepted: 'Für diesen Auftrag können keine Daten mehr hochgeladen werden.',
   },
 
   entities: {
@@ -163,8 +137,7 @@ export const STRINGS = {
     endBeforeStart: 'Das Enddatum darf nicht vor dem Startdatum liegen.',
     invalidEstimatedValue: 'estimatedValue muss ein gültiger numerischer Wert sein.',
     workerNotAssignable: 'Nur aktive Mitarbeiter können zugewiesen werden.',
-    unknownImportError: 'Unbekannter Fehler beim Import.',
-    // Import error translations — never leak pg constraint names, table
+    // Translated database errors — never leak pg constraint names, table
     // names, column names, SQLSTATE codes, or English text. See C-5.
     duplicateNumber: (n: string) => `Projektnummer "${n}" ist bereits vergeben.`,
     foreignKeyViolation: 'Verknüpfter Datensatz existiert nicht (z. B. Kunde).',
@@ -220,7 +193,6 @@ export const STRINGS = {
     hasProjects: 'Kunde kann nicht gelöscht werden, da noch aktive Projekte zugeordnet sind.',
     deleteWithArchived: (name: string, n: number) =>
       `${name} wirklich löschen? Achtung: ${n === 1 ? '1 archiviertes Projekt wird' : `${n} archivierte Projekte werden`} dabei endgültig gelöscht.`,
-    ambiguousName: 'Mehrere Kunden mit diesem Namen gefunden. Import-Zuordnung nicht eindeutig.',
   },
 
   extraction: {
@@ -481,10 +453,8 @@ export const STRINGS = {
   },
 
   /**
-   * Data-exchange surface (ADR-0018, ui/daten.md §8.11). The takeout-zip
-   * Export and Import actions are the only user-facing exchange flows;
-   * the text-row endpoints stay as internal building blocks. Strings
-   * pinned here so the Daten view and the dialogs share one source.
+   * The export on the Daten view (ADR-0018, ui/daten.md §8.11). Strings
+   * pinned here so the view and its dialog share one source.
    */
   dataExchange: {
     exportHeading: 'Export',
@@ -515,61 +485,6 @@ export const STRINGS = {
       'Der Server wurde während des Exports neu gestartet. Bitte den Export erneut starten.',
     /** The reason of a job failure inside the system; its cause goes to the log only. */
     failedInternal: 'Ein interner Fehler ist aufgetreten. Bitte den Vorgang erneut starten.',
-
-    importHeading: 'Import',
-    importDescription:
-      'Für den Umzug auf einen neuen Server: ersetzt dort alle Daten durch ein Archiv. Zum Zurückholen einzelner Dateien das Archiv einfach öffnen.',
-    importAction: 'Import',
-    importPreflightTitle: 'Daten importieren',
-    importPreflightUsers: (n: number) => `${n} Benutzer`,
-    importPreflightCompanyProfile: 'Firmenprofil',
-    importPreflightCustomers: (n: number) => (n === 1 ? '1 Kunde' : `${n} Kunden`),
-    importPreflightProjects: (n: number) => (n === 1 ? '1 Projekt' : `${n} Projekte`),
-    importPreflightAssignments: (n: number) => (n === 1 ? '1 Zuordnung' : `${n} Zuordnungen`),
-    importPreflightInvoices: (n: number) => (n === 1 ? '1 Rechnung' : `${n} Rechnungen`),
-    importPreflightInvoiceSequence: (n: number) =>
-      n === 1 ? '1 Rechnungs-Sequenz' : `${n} Rechnungs-Sequenzen`,
-    importPreflightAttachmentCount: (n: number) => (n === 1 ? '1 Anhang' : `${n} Anhänge`),
-    importPreflightSize: (formatted: string) => `Größe der Anhänge: ${formatted}`,
-    importPreflightConfirm: 'Import starten',
-    importPreflightCancel: 'Abbrechen',
-    importMobileWarning: 'Für Desktop-Nutzung gedacht; Importe können sehr groß sein.',
-    importProgressTitle: 'Import läuft',
-    importProgressCounter: (done: number, total: number) => `${done} / ${total} Dateien`,
-    importProgressBytes: (done: string, total: string) => `${done} / ${total}`,
-    importProgressCurrentFile: (name: string) => `Aktuelle Datei: ${name}`,
-    importParsing: 'ZIP-Datei wird geprüft …',
-    importCancel: 'Abbrechen',
-    importSummaryTitle: 'Import abgeschlossen',
-    importSummaryCommitted: (n: number) => `${n} Anhänge wiederhergestellt`,
-    /** AC-911. */
-    importMissing: (n: number) =>
-      n === 1 ? 'Im Archiv fehlt 1 Datei.' : `Im Archiv fehlen ${n} Dateien.`,
-    importSummaryClose: 'Schließen',
-    importError: 'Import fehlgeschlagen.',
-    importValidationFailed: 'ZIP-Datei ungültig oder unvollständig.',
-    importIncomplete:
-      'Import unvollständig: Die bisherigen Daten wurden bereits ersetzt, aber nicht alle Anhänge wiederhergestellt. Bitte den Import erneut starten.',
-    /** A restart during the upload: nothing was replaced yet. */
-    importRestartedUpload:
-      'Der Server wurde während des Uploads neu gestartet. Bitte den Import erneut starten.',
-    /** A restart while the import ran: the wipe may have committed. */
-    importRestarted:
-      'Der Server wurde während des Imports neu gestartet. Die bisherigen Daten wurden möglicherweise bereits ersetzt. Bitte den Import erneut starten.',
-    importStalled:
-      'Der Upload kam zu lange nicht voran und wurde verworfen. Bitte den Import erneut starten.',
-    // The Papierkorb is not in the archive, so it is lost (AC-432).
-    restoreDestructiveNotice:
-      'Alle Daten auf diesem Server werden unwiderruflich gelöscht, auch Benutzer und Papierkorb, und durch das Archiv ersetzt.',
-    /** AC-367: said before the upload, not only when the import is refused. */
-    restoreNewerInvoiceNotice:
-      'Wurde hier seit dem Export eine Rechnung ausgestellt oder storniert, wird der Import abgelehnt.',
-    restorePhrasePrompt: (phrase: string) => `Zur Bestätigung bitte „${phrase}" eingeben:`,
-
-    // --- Server-side job flow (ui/daten.md §8.11) ---------------
-    // The job model builds/restores on the VPS; the browser triggers, polls,
-    // and downloads/uploads. Reuses the export/import Progress* + Summary* keys
-    // above for the shared readouts; the keys below are job-specific.
     /** AC-432. */
     exportPapierkorbNotice: 'Ohne Papierkorb, Aktivität und Benachrichtigungsregeln.',
     exportUnencryptedNotice:
@@ -577,12 +492,6 @@ export const STRINGS = {
     exportReadyTitle: 'Export bereit',
     exportDownloadAction: 'Herunterladen',
     exportArchiveGone: 'Das Archiv ist nicht mehr verfügbar. Starten Sie einen neuen Export.',
-    importUploadingTitle: 'Hochladen …',
-    importUploadInterruptedTitle:
-      'Upload unterbrochen. Zum Fortsetzen das Archiv über „Import“ erneut wählen.',
-    // A picked file whose size is not the total of the upload in progress.
-    importFileSizeMismatch: 'Diese Datei gehört nicht zum laufenden Import.',
-    importProcessingTitle: 'Wiederherstellung läuft',
   },
 
   /** `Übersicht.html` in the export archive (data-model.md §5.8). */
@@ -861,32 +770,7 @@ export const STRINGS = {
     entityAttachment: 'Anhang',
     entityInvoice: 'Rechnung',
     entityCompanyProfile: 'Firmenprofil',
-    entityDataImport: 'Export/Import',
-    /**
-     * Per-slot count labels for the `data_import` audit row. The
-     * `describeAuditRow` helper composes a single line —
-     * `"Daten importiert: 3 Benutzer, 5 Kunden, …"` — from the
-     * `payload.counts` map the server writes (one slot per envelope
-     * table).
-     * Plural-aware so n=1 reads correctly in German. `company_profile`
-     * is always 0 or 1 (singleton); 1 renders as the bare entity name.
-     * `attachments` is always 0 in the text-leg path (per-attachment
-     * audit happens under the standard `attachment:add` flow) and is
-     * omitted from the rendered list.
-     */
-    dataImportCountUsers: (n: number) => (n === 1 ? '1 Benutzer' : `${n} Benutzer`),
-    dataImportCountCompanyProfile: 'Firmenprofil',
-    dataImportCountCustomers: (n: number) => (n === 1 ? '1 Kunde' : `${n} Kunden`),
-    dataImportCountProjects: (n: number) => (n === 1 ? '1 Projekt' : `${n} Projekte`),
-    dataImportCountProjectWorkers: (n: number) => (n === 1 ? '1 Zuweisung' : `${n} Zuweisungen`),
-    dataImportCountProjectMessages: (n: number) => (n === 1 ? '1 Nachricht' : `${n} Nachrichten`),
-    dataImportCountInvoices: (n: number) => (n === 1 ? '1 Rechnung' : `${n} Rechnungen`),
-    dataImportCountInvoiceSequence: (n: number) =>
-      n === 1 ? '1 Rechnungs-Sequenz' : `${n} Rechnungs-Sequenzen`,
-    /** Defensive — all slots empty (shouldn't reach in normal use). */
-    dataImportCountsEmpty: 'keine Datensätze',
-    /** Description prefix — "Daten importiert: <parts>". */
-    dataImportDescriptionPrefix: 'Daten importiert',
+    entityDataExport: 'Export',
     /** Before/after panel labels in the payload drawer. */
     drawerBefore: 'Vorher',
     drawerAfter: 'Nachher',

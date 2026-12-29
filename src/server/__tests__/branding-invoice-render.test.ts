@@ -232,8 +232,8 @@ describe('InvoiceRenderer branding', () => {
       companyProfile: { ...profile, accentColor: 'not-a-color' },
     });
 
-    // The route layer pattern-pins `accentColor`, but the import path
-    // does not — a restored envelope can carry anything, so the render
+    // The route layer pattern-pins `accentColor`, but `ImportService`
+    // does not — an envelope can carry anything, so the render
     // must land on the brand accent, not merely survive. `%PDF-` alone
     // is true of a black or grey render too.
     expect(Buffer.from(pdfBytes).subarray(0, 5).toString()).toBe('%PDF-');

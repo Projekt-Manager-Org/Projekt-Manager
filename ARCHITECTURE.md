@@ -90,12 +90,12 @@ Each `Owns` cell is a one-line summary. Below it, [§ Directory Detail](#directo
 | `src/server/db/`               | Drizzle schema, connection, SQL migrations and their hand-written parts (`baseline/`), named constraints (`constraints.ts`).                              | Contain business logic                                                    |
 | `src/server/services/`         | Business logic orchestration — one service per entity, plus the audit, backup, notification, attachment, key-envelope, invoice and takeout subsystems.    | Know about HTTP, Fastify, or request objects; query the database directly |
 | `src/server/services/invoice/` | The EN 16931 e-invoicing core (ADR-0026) — Factur-X builder, PDF/A-3 drawer, payload crypto, XSD validation.                                              | Know about HTTP, Fastify, or request objects                              |
-| `src/server/repositories/`     | Database queries, one module per entity or database-wide operation (export and restore, backup), plus the role-based read-scope predicates.               | Know about HTTP or contain business rules; export a table                 |
+| `src/server/repositories/`     | Database queries, one module per entity or database-wide operation (export, load, backup), plus the role-based read-scope predicates.                     | Know about HTTP or contain business rules; export a table                 |
 | `src/server/storage/`          | S3 client, presign / upload / download / hide / restore ops, boot-time safety probes.                                                                     | Import from services, middleware or routes                                |
 | `src/server/middleware/`       | Cookie parsing, session auth, request decoration.                                                                                                         | Contain route handlers or business logic                                  |
 | `src/server/routes/`           | Route definitions, request validation, response serialization.                                                                                            | Access repositories directly (must go through services)                   |
 | `src/server/sse/`              | In-process SSE bus — typed pub/sub fan-out to subscribed connections.                                                                                     | Know about HTTP, Fastify, or request objects                              |
-| `src/server/seed/`             | Seed data split per data class, shipped through the public restore contract.                                                                              | Contain app logic; run in production                                      |
+| `src/server/seed/`             | Seed data split per data class, loaded through `ImportService`.                                                                                           | Contain app logic; run in production                                      |
 | `src/server/` (root files)     | App assembly, entry point, bootstrap, schedulers and reapers; the server-shared leaves (error factories, error formatter, password hashing, static root). | -                                                                         |
 | `src/state/`                   | Zustand stores (one per domain slice), barrel re-export, client-side cache.                                                                               | Access the database or import server code                                 |
 | `src/sse/`                     | Browser-side SSE primitive — `onSseEvent` over an `EventSource`.                                                                                          | Contain business logic or import server code                              |
@@ -129,7 +129,7 @@ Entries are cited by partial path (`routes/auth.ts`), so the citation check (`sc
 - `routes/project-messages.ts` — messages on a project: list, add
 - `routes/storage-usage.ts` — global storage usage
 - `routes/events.ts` — `GET /api/events`, the SSE channel (ADR-0025)
-- `routes/export-jobs.ts` / `routes/import-jobs.ts` — server-side takeout jobs (ADR-0018/0024)
+- `routes/export-jobs.ts` — server-side export job (ADR-0018/0024)
 
 #### `src/server/services/invoice/`
 
@@ -185,12 +185,13 @@ What a filename does not tell you. Not a file list.
 - `KeyEnvelopeService.ts` — the entire crypto perimeter on B2 ciphertext (ADR-0024).
 - `backup.ts`, `backup-drill.ts`, `ephemeralPg.ts`, `backupStorage.ts` — the Layer 2 backup pipeline (ADR-0020).
 - `threshold-monitor.ts` — runs in `app`, not `backup`: the notification publisher binds there.
-- `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-import-runner.ts`, `takeout-archive-layout.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem. `export-overview/` renders the archive's page with React, for its escaping (AC-912). `data-exchange-failure.ts` splits a failed job's German reason from its logged technical cause (AC-809, AC-810). A staged archive is plaintext, password hashes included: files are mode `0600`, in a `0700` folder, and a failed export deletes its own at once.
+- `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-archive-layout.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem. `export-overview/` renders the archive's page with React, for its escaping (AC-912). A staged archive is plaintext: files are mode `0600`, in a `0700` folder, and a failed export deletes its own at once.
+- `ImportService.ts` — loads an export's business data into an empty database. The seed uses it, and the test that an export is complete; a one-off recovery script starts from it ([DATA.md § Ways back](DATA.md#ways-back)). No route reaches it.
 - Bulk download has **no** server-side orchestrator: the browser assembles the zip (ADR-0024). Absence is a decision.
 
-**`src/server/repositories/`** — audited-table writes take a `MutatingDatabase`, which only `mutate()` and the named exemptions (`exemptFromAudit`) mint; `local/audit-write-gate` covers what `tsc` cannot see, raw SQL included (ADR-0021). `scope.ts` holds the role-based read-scope predicates (ADR-0019). `businessData.ts` is export and restore (ADR-0018): the snapshot read and the wipe-and-insert restore, which updates the users that stay: deleting one would clear its activity entries (AC-642). `dataExchangeJob.ts` holds the takeout jobs' queries; `DataExchangeJobService` keeps their state machine and terminal audit row.
+**`src/server/repositories/`** — audited-table writes take a `MutatingDatabase`, which only `mutate()` and the named exemptions (`exemptFromAudit`) mint; `local/audit-write-gate` covers what `tsc` cannot see, raw SQL included (ADR-0021). `scope.ts` holds the role-based read-scope predicates (ADR-0019). `businessData.ts` is the export's snapshot read and the load into an empty database (ADR-0018). `dataExchangeJob.ts` holds the export jobs' queries; `DataExchangeJobService` keeps their state machine and terminal audit row.
 
-**`src/server/seed/`** — `business.ts` seeds through `ImportService.import`, exercising the public restore contract. Only `src/test/api-helpers.ts` inserts users directly.
+**`src/server/seed/`** — `business.ts` seeds through `ImportService.import`. Only `src/test/api-helpers.ts` inserts users directly.
 
 **`src/build/`** — Vite plugins. `brandAppShell.ts` brands `index.html` and generates the PWA manifest. Modules here sit in the Vite config's import graph, and Vite's native config loader does no extension resolution — so their imports carry explicit `.ts` extensions.
 
@@ -213,7 +214,6 @@ Maps spec `[C]` markers (values that vary per deployment) to files. For how oper
 | Per-view nav + route-guard rules (URL ↔ view ↔ access rule)                         | `src/config/routes.ts`                 |
 | Backup-freshness thresholds (amber/red days for backup and drill)                   | `src/config/backupThresholds.ts`       |
 | Threshold-monitor policy (storage warn band, hysteresis, sweep, re-notify)          | `src/config/thresholdMonitor.ts`       |
-| Destructive-restore confirmation phrase                                             | `src/config/dataExchangeConfig.ts`     |
 | Audit retention window (ADR-0021)                                                   | `src/config/auditRetention.ts`         |
 | Audit action → German label map                                                     | `src/config/auditActionLabels.ts`      |
 | Audit list page size                                                                | `src/config/auditPageSize.ts`          |
@@ -294,7 +294,7 @@ Every route keeps the security baseline ([spec §15.34](docs/spec/verification.m
 
 1. **Session** (protected routes): a valid, active session ([AC-574](docs/spec/verification.md#154-authentication)); the cookie is the only credential ([ADR-0005](docs/adr/0005-session-management-httponly-cookies.md), which also defines CSRF protection).
 2. **Permission**: the key [api.md §14.3](docs/spec/api.md#143-authorization-rules) lists for the operation ([AC-576](docs/spec/verification.md#1521-role-scoping)); a worker-reachable route needs an entry in `WORKER_ROUTE_SCOPE` (`src/test/workerScopeGate.ts`).
-3. **Input**: a route schema on body and params; an undefined field is refused ([AC-516](docs/spec/verification.md#1517-data-integrity)). Composite payloads (the import envelope) may validate rows in the service. Queries go through Drizzle's parameterized builders, never SQL assembled from input ([AC-787](docs/spec/verification.md#1534-security-baseline)); lint bans `sql.raw` outside tests, names go through `sql.identifier()`.
+3. **Input**: a route schema on body and params; an undefined field is refused ([AC-516](docs/spec/verification.md#1517-data-integrity)). Queries go through Drizzle's parameterized builders, never SQL assembled from input ([AC-787](docs/spec/verification.md#1534-security-baseline)); lint bans `sql.raw` outside tests, names go through `sql.identifier()`.
 4. **Errors**: throw application errors (`src/server/errors.ts`); the handler keeps internals out of the response ([AC-783](docs/spec/verification.md#1534-security-baseline)).
 5. **Rate limit**: only where the spec defines one ([AC-772](docs/spec/verification.md#154-authentication)).
 6. **Caller-owned records**: derive the owner from the session ([AC-654](docs/spec/verification.md#1524-notifications)); an owner field in the body is an undefined field ([AC-516](docs/spec/verification.md#1517-data-integrity)).
@@ -434,7 +434,7 @@ sequenceDiagram
   Note over B,S: Download: the Service Worker intercepts /encrypted-storage/*, gets a presigned GET + unwrapped DEK, decrypts in the browser
 ```
 
-Attachment upload and download never pass file bytes through the app: ciphertext travels between the browser and B2 over presigned URLs. The server-side byte paths are the export build, the import and the invoice PDF.
+Attachment upload and download never pass file bytes through the app: ciphertext travels between the browser and B2 over presigned URLs. The server-side byte paths are the export build and the invoice PDF.
 
 | Concern                                                                | Where                                                                                                       |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -452,13 +452,13 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 | Boot reconcile: `ready` rows over hidden content → Papierkorb (AC-802) | `src/server/services/attachment-hidden-content-reconcile.ts`, `src/server/storage/keyHistory.ts`            |
 | Storage usage — trigger-maintained side table                          | `project_storage_usage` in `src/server/db/schema.ts`; `src/server/services/StorageUsageService.ts`          |
 | Envelope columns never reach the audit log (AC-240)                    | `AUDIT_EXCLUDED_FIELDS` in `src/server/db/schema.ts`, applied in `src/server/services/mutate.ts`            |
-| Takeout export / import (server-side jobs)                             | `src/server/services/takeout-export-runner.ts`, `src/server/services/takeout-import-runner.ts`              |
+| Full-account export (server-side job)                                  | `src/server/services/takeout-export-runner.ts`                                                              |
 
 ## Realtime Invalidation
 
 Contract: [verification.md §15.28](docs/spec/verification.md#1528-realtime-events); design: [ADR-0025](docs/adr/0025-realtime-ui-invalidation-via-sse.md). One SSE channel (`src/server/routes/events.ts`) carries payload-free invalidation hints; clients refetch.
 
-- **Server:** in-process bus `src/server/sse/bus.ts`; one typed emitter per event in `src/server/sse/emitters.ts`, called post-commit. Every committed change to a project as the API returns it (the project, its workers, its customer, a user's name) emits `project_changed` once; every change of an export or import job but an uploaded chunk emits `data_exchange_job_changed` once. `message_changed` follows a new message and, for the author's name it shows, a renamed or deleted user.
+- **Server:** in-process bus `src/server/sse/bus.ts`; one typed emitter per event in `src/server/sse/emitters.ts`, called post-commit. Every committed change to a project as the API returns it (the project, its workers, its customer, a user's name) emits `project_changed` once; every change of an export job emits `data_exchange_job_changed` once. `message_changed` follows a new message and, for the author's name it shows, a renamed or deleted user.
 - **Catalogue:** `src/config/sseEvents.ts`.
 - **Client:** `src/sse/client.ts` (`onSseEvent`); stores subscribe and refetch. A reconnect checks the session, then re-runs every handler; after a terminal close (a non-200 reconnect) the client checks until it gets an answer, then reopens. The check (`checkSession` in `src/state/authStore.ts`) itself shows the login screen, or the user whose session the browser holds by now ([AC-885](docs/spec/verification.md#154-authentication)).
 - **Session end:** each heartbeat re-validates the stream's session through `AuthService`; an ended session's stream closes (`src/server/routes/events.ts`).
@@ -511,8 +511,7 @@ Workers hold no `invoice:*` permission, so every invoice route refuses them (403
 
 ## Design Decisions (Not ADR-Worthy)
 
-- **Export format**: one zip archive holding a page to read, the attachment files, the data and a manifest ([data-model.md §5.8](docs/spec/data-model.md#58-export-archive)). Import preserves IDs and wipes-then-restores — no merge semantics ([ADR-0018](docs/adr/0018-data-persistence-and-recovery-layered-strategy.md)).
-- **Import zip reader**: `yauzl`, which locates entries through the zip's central directory. Scanning for an entry's end breaks on an attachment that is itself a zip, such as a .docx (#1389). Health as of 2026-12-21: 3.4.0 (2026-06-07), MIT, two maintainers, not archived, [deps.dev](https://deps.dev/npm/yauzl).
+- **Export format**: one zip archive holding a page to read, the attachment files, the data and a manifest ([data-model.md §5.8](docs/spec/data-model.md#58-export-archive)). There is no import ([ADR-0018](docs/adr/0018-data-persistence-and-recovery-layered-strategy.md)).
 - **Project number**: free text, enforced only for uniqueness. The next one ([data-model.md §5.1](docs/spec/data-model.md#51-project-entity)) is derived from the stored projects on request, without a counter: unlike invoice numbers, it need not be gapless.
 - **Site vs billing address**: `projects.siteAddress` (Baustelle) beside `customers.address` (Rechnung) — the standard ERP split; null means "at the billing address". No `addresses` table: no need for several per customer.
 - **Bulk transitions**: not supported.

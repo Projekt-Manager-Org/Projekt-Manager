@@ -51,11 +51,6 @@ Both read the routes through `scripts/lib/route-introspection.ts`. An access gat
 | GET     | `/api/export-jobs`                                  | session | `data:export`          | none          |
 | GET     | `/api/export-jobs/:id`                              | session | `data:export`          | none          |
 | GET     | `/api/export-jobs/:id/download`                     | session | `data:export`          | none          |
-| POST    | `/api/import-jobs`                                  | session | `data:restore`         | none          |
-| GET     | `/api/import-jobs`                                  | session | `data:restore`         | none          |
-| GET     | `/api/import-jobs/:id`                              | session | `data:restore`         | none          |
-| HEAD    | `/api/import-jobs/:id/archive`                      | session | `data:restore`         | none          |
-| PATCH   | `/api/import-jobs/:id/archive`                      | session | `data:restore`         | none          |
 | GET     | `/api/extract/status`                               | session | `customer:write`       | none          |
 | POST    | `/api/extract`                                      | session | `customer:write`       | none          |
 | GET     | `/api/audit`                                        | session | `audit:read`           | none          |
@@ -109,7 +104,7 @@ Every refusal carries one machine-readable code. Categories: [api.md §14.4.1](.
 
 <!-- CHECKED:error-codes:START — mirrors ERROR_CODES (src/server/errors.ts), pinned by src/server/__tests__/error-codes.test.ts. Edit the array, then this block. Not generated — see ARCHITECTURE.md § Design Decisions (documentation drift guards) for why. -->
 
-`INVALID_CREDENTIALS`, `UNAUTHENTICATED`, `SESSION_EXPIRED`, `NOT_PERMITTED`, `VALIDATION_ERROR`, `CONFLICT`, `IDEMPOTENCY_CONFLICT`, `VERSION_CONFLICT`, `NOT_FOUND`, `ROUTE_NOT_FOUND`, `GONE`, `RATE_LIMITED`, `SCHEMA_VERSION_MISMATCH`, `TARGET_NOT_EMPTY`, `RESTORE_CONFIRMATION_MISMATCH`, `MISSING_USER_REFS`, `EXPORT_JOB_ACTIVE`, `IMPORT_JOB_ACTIVE`, `EXPORT_JOB_NOT_READY`, `UPLOAD_OFFSET_CONFLICT`, `UPLOAD_TOO_LARGE`, `UPLOAD_NOT_ACCEPTED`, `BULK_LIMIT_EXCEEDED`, `DEK_UNWRAP_FAILED`, `INVOICE_FROZEN`, `INVOICE_PROJECT_STATE`, `INVOICE_NOT_ISSUED`, `INVOICE_ALREADY_CANCELLED`, `DRAFT_NOT_EXPORTABLE`, `EXPORT_TOO_LARGE`, `COMPANY_PROFILE_REQUIRED`, `CUSTOMER_HAS_INVOICES`, `PROJECT_HAS_INVOICES`, `USER_HAS_INVOICES`, `IMPORT_DROPS_ISSUED_INVOICES`, `SERVER_ERROR`.
+`INVALID_CREDENTIALS`, `UNAUTHENTICATED`, `SESSION_EXPIRED`, `NOT_PERMITTED`, `VALIDATION_ERROR`, `CONFLICT`, `IDEMPOTENCY_CONFLICT`, `VERSION_CONFLICT`, `NOT_FOUND`, `ROUTE_NOT_FOUND`, `GONE`, `RATE_LIMITED`, `EXPORT_JOB_ACTIVE`, `EXPORT_JOB_NOT_READY`, `BULK_LIMIT_EXCEEDED`, `DEK_UNWRAP_FAILED`, `INVOICE_FROZEN`, `INVOICE_PROJECT_STATE`, `INVOICE_NOT_ISSUED`, `INVOICE_ALREADY_CANCELLED`, `DRAFT_NOT_EXPORTABLE`, `EXPORT_TOO_LARGE`, `COMPANY_PROFILE_REQUIRED`, `CUSTOMER_HAS_INVOICES`, `PROJECT_HAS_INVOICES`, `USER_HAS_INVOICES`, `SERVER_ERROR`.
 
 <!-- CHECKED:error-codes:END -->
 

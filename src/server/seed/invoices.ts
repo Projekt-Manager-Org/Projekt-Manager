@@ -5,12 +5,9 @@
  * validate, PDF render, age-wrapped binary persistence, parent-project
  * status transition, audit emission.
  *
- * Loader vs. envelope: the customer / project loaders go through
- * `ImportService.import` because the import envelope is their authored
- * contract. Invoices have NO import envelope (data-model.md §5.8) —
- * they are produced by the issuance atom, not by bulk insert. Calling
- * `InvoiceService` directly is the correct shape, mirroring what every
- * production caller does.
+ * Not through the envelope the other data is loaded from: a loaded invoice
+ * would have no PDF. Calling `InvoiceService` mirrors what every production
+ * caller does.
  *
  * Project-state choreography: `InvoiceIssueService.runIssueInsideTx`
  * rejects any project not in `rechnung_faellig`, and on success flips

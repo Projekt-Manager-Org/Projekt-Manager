@@ -164,7 +164,6 @@ const ANSWERS: Record<string, unknown> = {
     hidden: { plaintext: 1, ciphertext: 1 },
   },
   '/api/export-jobs': { job: null },
-  '/api/import-jobs': { job: null },
   '/api/extract/status': { configured: true },
 };
 

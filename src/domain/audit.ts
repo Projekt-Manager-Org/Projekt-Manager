@@ -18,11 +18,8 @@
  * imported from the server module to respect the layering rule — the
  * domain layer must not depend on server internals.
  *
- * `data_import` is a synthetic type (no physical row) carried by the
- * single audit entry a business-data import (`ImportService`) commit
- * writes (issue #230). The
- * domain row stands alone — `entity_id` is a per-import batch UUID,
- * not a row reference.
+ * `data_export` is a synthetic type (no physical table) carried by the one
+ * entry an export writes when it ends; its `entity_id` is the job's id.
  */
 export type AuditEntityType =
   | 'project'
@@ -33,7 +30,7 @@ export type AuditEntityType =
   | 'attachment'
   | 'invoice'
   | 'company_profile'
-  | 'data_import';
+  | 'data_export';
 
 export type AuditActorKind = 'user' | 'system';
 
@@ -66,7 +63,7 @@ export interface AuditEntry {
    * Parent project's label snapshot at write time (data-model.md §5.10).
    * Non-null for project rows (self-ancestor) and child-entity
    * rows (`project_worker`, `attachment`, `invoice`); null for top-level
-   * entities (`customer`, `user`, `company_profile`, `data_import`).
+   * entities (`customer`, `user`, `company_profile`, `data_export`).
    * Powers the activity dock's single-line row (AC-641) and the global
    * Aktivität view's `Projekt` column (AC-641) without a JOIN.
    */
@@ -174,7 +171,7 @@ export function projectAuditLabel(row: { number: string; title: string }): strin
 /**
  * Em dash for the "Projekt" cell when an audit row has no project
  * ancestor (top-level entities: customer / user / company_profile /
- * data_import). Single visual atom — the user reads "no project"
+ * data_export). Single visual atom — the user reads "no project"
  * without parsing a blank cell.
  */
 export const AUDIT_NO_PROJECT_LABEL = '—';

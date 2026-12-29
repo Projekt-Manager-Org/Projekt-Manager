@@ -3,9 +3,9 @@
  * path convention (`stagedArtifactPath`) and the sweep (`sweepStagedArtifact`).
  *
  * `sweepStagedArtifact` is used at two call sites:
- *   1. Create-time pre-sweep on POST /api/export-jobs and POST /api/import-jobs:
- *      before minting a new job, clear prior staged artifacts of the same kind
- *      so files do not accumulate between back-to-back jobs.
+ *   1. Create-time pre-sweep on POST /api/export-jobs: before minting a new
+ *      job, clear prior staged artifacts so files do not accumulate between
+ *      back-to-back jobs.
  *   2. TTL reaper (takeout-staging-reaper.ts): scheduled sweep of aged artifacts.
  *
  * Both paths call `sweepStagedArtifact` — the logic is identical.
@@ -34,22 +34,12 @@ import { formatErrorChain } from '../format-error-chain.js';
 export const EVENT_TAKEOUT_SWEEP = 'takeout-staged-sweep';
 
 /**
- * Absolute path of a job's staged artifact, by kind — the single source of
- * the staged-file naming convention (was hand-built in the import-jobs route,
- * the boot reaper, and the export builder). The two kinds use distinct names
- * so a back-to-back export+import never collide on disk:
- *   - export → `<jobId>.zip`        (the builder's finished archive)
- *   - import → `import-<jobId>.zip` (the resumable upload target)
- * Rebuildable from (kind, id) alone — callers holding only the row id (boot
- * reaper, create-time pre-sweep) need no `archive_ref`, which is null on a
- * pending row.
+ * Absolute path of a job's staged archive — the single source of the naming
+ * convention. Rebuildable from the id alone: a job that is not ready has no
+ * `archive_ref`.
  */
-export function stagedArtifactPath(
-  stagingDir: string,
-  kind: 'export' | 'import',
-  jobId: string,
-): string {
-  return path.join(stagingDir, kind === 'import' ? `import-${jobId}.zip` : `${jobId}.zip`);
+export function stagedArtifactPath(stagingDir: string, jobId: string): string {
+  return path.join(stagingDir, `${jobId}.zip`);
 }
 
 /**

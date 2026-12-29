@@ -54,22 +54,12 @@ export const AUDIT_ACTION_KEYS = [
   'invoice:delete',
   'invoice:issue',
   'invoice:cancel',
-  // Data-import event (issue #230). One row per business-data import
-  // (`ImportService`) commit,
-  // entity_type='data_import' with a synthetic batch UUID for entity_id;
-  // payload carries per-slot counts.
-  'import_restored',
   // Full-account export-job terminal events (ADR-0018, AC-332). One row per
-  // job at its terminal transition, entity_type='data_import' (the synthetic
+  // job at its terminal transition, entity_type='data_export' (the synthetic
   // deployment-level type) with the job id as entity_id; payload carries the
   // file/byte totals (export_built) or the failure detail (export_failed).
   'export_built',
   'export_failed',
-  // Full-account IMPORT-job terminal failure (AC-332). The success path
-  // reuses `import_restored` (shared with the direct `ImportService` path); a
-  // job that fails writes one `import_failed` row, entity_type='data_import',
-  // the job id as entity_id.
-  'import_failed',
 ] as const;
 
 export type AuditActionKey = (typeof AUDIT_ACTION_KEYS)[number];
@@ -109,10 +99,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditActionKey, string> = {
   'invoice:delete': 'Entwurf gelöscht',
   'invoice:issue': 'Rechnung ausgestellt',
   'invoice:cancel': 'Rechnung storniert',
-  import_restored: 'Daten importiert',
   export_built: 'Export erstellt',
   export_failed: 'Export fehlgeschlagen',
-  import_failed: 'Import fehlgeschlagen',
 };
 
 /**

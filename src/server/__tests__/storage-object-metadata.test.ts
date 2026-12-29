@@ -11,8 +11,7 @@
  * Writers covered here: the browser's presigned PUT (original +
  * thumbnail, including the rejection of a PUT that omits or alters the
  * metadata), invoice issuance and cancellation, and the Papierkorb
- * restore (`copyFromVersion`). The import job's writes are pinned in
- * `data-exchange-import-archive.test.ts`.
+ * restore (`copyFromVersion`).
  *
  * Objects are read with raw S3 commands (`storageObjectMetadata.ts`), not
  * the app's storage client, so the assertions are independent of the

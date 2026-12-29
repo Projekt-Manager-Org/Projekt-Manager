@@ -23,7 +23,7 @@ A job for one customer, moving through the workflow states. Behavior: [verificat
 | `notes`                      | Free text                                                                                                                                               |
 | `deleted`                    | Archived ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md))                                                                                      |
 | `createdAt`, `updatedAt`     | Server time                                                                                                                                             |
-| `createdBy`, `updatedBy`     | The acting user; empty for imported rows without a known actor                                                                                          |
+| `createdBy`, `updatedBy`     | The acting user; empty once that user is deleted                                                                                                        |
 
 The **next project number** is `<year>-<digits>` for the current calendar year in Germany: one more than the highest such number of any project, archived ones included, compared as a number, with at least as many digits as that one and at least three. Without one it is `<year>-001`. It is a suggestion and reserves nothing.
 
@@ -31,20 +31,20 @@ The **next project number** is `<year>-<digits>` for the current calendar year i
 
 A person who can sign in. A user changes their own `themePreference` and `pushMuted` by self-update ([AC-568](verification.md#154-authentication)) and their own password ([AC-547](verification.md#154-authentication)); the other editable fields are administrative. Behavior: [verification.md §15.13](verification.md#1513-user-management).
 
-| Field                    | Constraint                                                                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`                     | UUID                                                                                                                                                         |
-| `username`               | Not blank, at most 255 characters, unique; used to log in; immutable after creation                                                                          |
-| `displayName`            | Not blank, at most 255 characters                                                                                                                            |
-| `passwordHash`           | Salted slow hash ([AC-779](verification.md#1534-security-baseline)); reaches a client only inside an export ([AC-394](verification.md#1513-user-management)) |
-| `roles`                  | One or more of the role set **[C]** ([api.md §14.3](api.md#143-authorization-rules))                                                                         |
-| `email`                  | Optional free text, at most 255 characters                                                                                                                   |
-| `active`                 | Default `true`; `false` means deactivated ([AC-555](verification.md#1513-user-management))                                                                   |
-| `themePreference`        | `light`, `dark` or `system` (follows the operating system); default `system` ([verification.md §15.19](verification.md#1519-theming))                        |
-| `pushMuted`              | Default `false`; mutes push delivery only ([§5.12](#512-push-subscription))                                                                                  |
-| `createdAt`, `updatedAt` | Server time                                                                                                                                                  |
-| `lastLoginAt`            | Time of the last successful login; empty before the first                                                                                                    |
-| `createdBy`, `updatedBy` | The acting user; empty for bootstrapped rows or imported rows without a known actor                                                                          |
+| Field                    | Constraint                                                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                     | UUID                                                                                                                                         |
+| `username`               | Not blank, at most 255 characters, unique; used to log in; immutable after creation                                                          |
+| `displayName`            | Not blank, at most 255 characters                                                                                                            |
+| `passwordHash`           | Salted slow hash ([AC-779](verification.md#1534-security-baseline)); never reaches a client ([AC-394](verification.md#1513-user-management)) |
+| `roles`                  | One or more of the role set **[C]** ([api.md §14.3](api.md#143-authorization-rules))                                                         |
+| `email`                  | Optional free text, at most 255 characters                                                                                                   |
+| `active`                 | Default `true`; `false` means deactivated ([AC-555](verification.md#1513-user-management))                                                   |
+| `themePreference`        | `light`, `dark` or `system` (follows the operating system); default `system` ([verification.md §15.19](verification.md#1519-theming))        |
+| `pushMuted`              | Default `false`; mutes push delivery only ([§5.12](#512-push-subscription))                                                                  |
+| `createdAt`, `updatedAt` | Server time                                                                                                                                  |
+| `lastLoginAt`            | Time of the last successful login; empty before the first                                                                                    |
+| `createdBy`, `updatedBy` | The acting user; empty for bootstrapped rows                                                                                                 |
 
 **Password policy [C]** ([ADR-0006](../adr/0006-password-policy-nist-blocklist.md)): at least 8 characters, at most 72 UTF-8 bytes, not on the common-password blocklist.
 
@@ -67,18 +67,18 @@ A person or company the projects are for. Only `name` is required. Behavior: [ve
 | `notes`                  | Free text                                                                                                                      |
 | `version`                | Concurrency token ([§6.4](#64-concurrency))                                                                                    |
 | `createdAt`, `updatedAt` | Server time                                                                                                                    |
-| `createdBy`, `updatedBy` | The acting user; empty for imported rows without a known actor                                                                 |
+| `createdBy`, `updatedBy` | The acting user; empty once that user is deleted                                                                               |
 
 ### 5.8 Export Archive
 
-The zip file an export produces and an import accepts: the deployment's business data and attachments, in plaintext, for a person to read without the application ([ADR-0018](../adr/0018-data-persistence-and-recovery-layered-strategy.md)). Behavior: [verification.md §15.14](verification.md#1514-data-exchange).
+The zip file an export produces: the deployment's business data and attachments, in plaintext, for a person to read without the application ([ADR-0018](../adr/0018-data-persistence-and-recovery-layered-strategy.md)). Behavior: [verification.md §15.14](verification.md#1514-data-exchange).
 
-| Entry                                                  | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Übersicht.html`                                       | The business data as a page, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `Projekte/<projektnummer> <projekt-titel>/<dateiname>` | One file per attachment in `data.json`: its content as uploaded                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `Technik/data.json`                                    | The business data as data, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `Technik/manifest.json`                                | `{ manifestVersion: 2, appVersion, exportedAt, totalFiles, totalBytes, files: [{ zipPath, sizeBytes, sha256, attachmentId? }], missing: [{ attachmentId, projectId, fileName }] }` — `appVersion`: the commit the exporting application was built from, `null` when unknown; `files`: one entry per other file, `attachmentId` on attachments only; `totalFiles` and `totalBytes` sum `files`; `missing`: the attachments whose content could not be read ([AC-907](verification.md#1514-data-exchange)), and every invoice PDF the deployment lacks since an import, by its download name ([§6.6](#66-referential-integrity)) |
+| Entry                                                  | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Übersicht.html`                                       | The business data as a page, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `Projekte/<projektnummer> <projekt-titel>/<dateiname>` | One file per attachment in `data.json`: its content as uploaded                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `Technik/data.json`                                    | The business data as data, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `Technik/manifest.json`                                | `{ manifestVersion: 2, appVersion, exportedAt, totalFiles, totalBytes, files: [{ zipPath, sizeBytes, sha256, attachmentId? }], missing: [{ attachmentId, projectId, fileName }] }` — `appVersion`: the commit the exporting application was built from, `null` when unknown; `files`: one entry per other file, `attachmentId` on attachments only; `totalFiles` and `totalBytes` sum `files`; `missing`: the attachments whose content could not be read ([AC-907](verification.md#1514-data-exchange)), and every invoice PDF the deployment has no record of, by its download name ([§6.6](#66-referential-integrity)) |
 
 **Names.** Every folder and file name is valid on Windows, the names in a folder are distinct ignoring letter case, and no path is longer than 140 characters. A title or file name that does not fit is changed. A file name always ends in an extension of the file's type; one that does not gets it added. The overview and `data.json` carry the original.
 
@@ -96,7 +96,7 @@ The zip file an export produces and an import accepts: the deployment's business
 
 ```typescript
 interface ExportData {
-  schema_version: 5;
+  schema_version: 6;
   exported_at: string; // ISO 8601
   users: EnvelopeUser[]; // every user, inactive ones included
   company_profile: EnvelopeCompanyProfile[]; // exactly one
@@ -113,7 +113,6 @@ interface EnvelopeUser {
   id: string;
   username: string;
   displayName: string;
-  passwordHash: string; // §5.3
   roles: string[];
   email: string | null;
   active: boolean;
@@ -191,15 +190,7 @@ interface EnvelopeAttachment {
 }
 ```
 
-Fields keep their meaning from their entity in this chapter; timestamps are ISO 8601. Not in the archive: sessions, push subscriptions, storage totals, backup status, notification rules, the audit log and data exchange jobs.
-
-**Valid archive.** Unless [AC-367](verification.md#1514-data-exchange) refuses it, an import accepts an archive if and only if:
-
-- `manifestVersion` and `schema_version` are the current ones;
-- every file the manifest lists is in the archive and matches its SHA-256, and each attachment of `data.json` has its own listed file;
-- every reference in `data.json` resolves within it — users, customers, projects, invoices, attachments — except an invoice's PDF that the manifest lists as `missing`, a user's own `createdBy` / `updatedBy` ([§6.6](#66-referential-integrity)); and a Storno's original is not itself a Storno;
-- no ID, username, project number, invoice number, worker assignment or number sequence occurs twice;
-- invoices meet the rules of [§5.15](#515-invoice-entity) whatever their status; message texts meet those of [§5.19](#519-project-message); attachments carry a valid kind, label, MIME type and file name.
+Fields keep their meaning from their entity in this chapter; timestamps are ISO 8601. Not in the archive: password hashes, sessions, push subscriptions, storage totals, backup status, notification rules, the audit log and data exchange jobs.
 
 ### 5.9 Backup Status
 
@@ -227,28 +218,28 @@ One entry per recorded change to an audited entity — the `entityType` values b
 | `createdAt`           | When the change took effect                                                                                                                                                                                                                                                                                       |
 | `actorKind`           | `user` — a signed-in user made the change; `system` — no user did                                                                                                                                                                                                                                                 |
 | `actorId`             | The user who made the change; `null` for `system`, and once that user is deleted                                                                                                                                                                                                                                  |
-| `actorReason`         | For `system`: what made the change, e.g. `first-run-bootstrap`, `hidden-reaper`, `data_import`; `null` for `user`                                                                                                                                                                                                 |
-| `entityType`          | `project`, `customer`, `user`, `project_worker` (a worker's assignment to a project), `attachment`, `project_message`, `invoice`, `company_profile`, or `data_import` (an export or import job, [AC-332](verification.md#1514-data-exchange))                                                                     |
+| `actorReason`         | For `system`: what made the change, e.g. `first-run-bootstrap`, `hidden-reaper`, `data_export`; `null` for `user`                                                                                                                                                                                                 |
+| `entityType`          | `project`, `customer`, `user`, `project_worker` (a worker's assignment to a project), `attachment`, `project_message`, `invoice`, `company_profile`, or `data_export` (an export job, [AC-332](verification.md#1514-data-exchange))                                                                               |
 | `entityId`            | The changed entity; for `project_worker`, the project                                                                                                                                                                                                                                                             |
 | `entityLabel`         | The entity's name when the change was recorded — for `project_worker`, the worker's; `null` when it has none                                                                                                                                                                                                      |
 | `ancestorEntityLabel` | The name, when the change was recorded, of the project the entity belongs to: the project itself, or the project of a `project_worker`, `attachment`, `project_message` or `invoice`; `null` for every other type                                                                                                 |
 | `action`              | What happened — one of the actions below                                                                                                                                                                                                                                                                          |
 | `payload`             | The change's details: for an update, each updated field before and after, a project's customer with its name; for a creation, the values set; otherwise what the action records — e.g. a purged project's number and title, a job's counts or error. Never a password, an encryption key or the text of a message |
 
-| Action                                                              | On                                                          | Meaning                                                                                         |
-| ------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `create`                                                            | `project`, `customer`, `user`, `project_worker`, `invoice`  | Created                                                                                         |
-| `update`                                                            | `project`, `customer`, `user`, `invoice`, `company_profile` | Changed                                                                                         |
-| `delete`                                                            | `customer`, `user`, `project_worker`                        | Deleted                                                                                         |
-| `archive`, `restore`                                                | `project`                                                   | Archived, restored from the archive ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md))   |
-| `purge`                                                             | `project`                                                   | Permanently deleted                                                                             |
-| `transition:forward`, `transition:backward`                         | `project`                                                   | Status moved forward, backward                                                                  |
-| `deactivate`, `reactivate`, `password-reset`, `password-change`     | `user`                                                      | As named                                                                                        |
-| `attachment:add`, `attachment:hide`, `attachment:restore`           | `attachment`                                                | Upload completed, moved to the Papierkorb, restored from it                                     |
-| `attachment:purge`                                                  | `attachment`                                                | Removed for good from the Papierkorb by the system ([AC-426](verification.md#1526-attachments)) |
-| `message:add`                                                       | `project_message`                                           | Added                                                                                           |
-| `invoice:delete`, `invoice:issue`, `invoice:cancel`                 | `invoice`                                                   | Draft deleted, invoice issued, invoice cancelled                                                |
-| `export_built`, `export_failed`, `import_restored`, `import_failed` | `data_import`                                               | The job's outcome                                                                               |
+| Action                                                          | On                                                          | Meaning                                                                                         |
+| --------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `create`                                                        | `project`, `customer`, `user`, `project_worker`, `invoice`  | Created                                                                                         |
+| `update`                                                        | `project`, `customer`, `user`, `invoice`, `company_profile` | Changed                                                                                         |
+| `delete`                                                        | `customer`, `user`, `project_worker`                        | Deleted                                                                                         |
+| `archive`, `restore`                                            | `project`                                                   | Archived, restored from the archive ([ADR-0017](../adr/0017-soft-delete-as-board-archive.md))   |
+| `purge`                                                         | `project`                                                   | Permanently deleted                                                                             |
+| `transition:forward`, `transition:backward`                     | `project`                                                   | Status moved forward, backward                                                                  |
+| `deactivate`, `reactivate`, `password-reset`, `password-change` | `user`                                                      | As named                                                                                        |
+| `attachment:add`, `attachment:hide`, `attachment:restore`       | `attachment`                                                | Upload completed, moved to the Papierkorb, restored from it                                     |
+| `attachment:purge`                                              | `attachment`                                                | Removed for good from the Papierkorb by the system ([AC-426](verification.md#1526-attachments)) |
+| `message:add`                                                   | `project_message`                                           | Added                                                                                           |
+| `invoice:delete`, `invoice:issue`, `invoice:cancel`             | `invoice`                                                   | Draft deleted, invoice issued, invoice cancelled                                                |
+| `export_built`, `export_failed`                                 | `data_export`                                               | The job's outcome                                                                               |
 
 ### 5.11 Notification Rule
 
@@ -295,11 +286,11 @@ A file attached to a project. Its content lives encrypted in object storage ([AD
 | `mimeType`                                        | One of `image/jpeg`, `image/png`, `image/webp`, `application/pdf`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document`          |
 | `kind`                                            | `photo` for the three image types, `binary` otherwise                                                                                                 |
 | `fileName`                                        | Non-empty, at most 255 characters; no control character (`\x00`–`\x1F`, `\x7F`), no `/` or `\`                                                        |
-| `sizeBytes`                                       | Declared plaintext size of the original; at most the per-file cap **[C]** in force at upload; an import restores it whatever the cap                  |
+| `sizeBytes`                                       | Declared plaintext size of the original; at most the per-file cap **[C]** in force at upload                                                          |
 | `ciphertextSizeBytes`, `ciphertextThumbSizeBytes` | Stored (encrypted) size of the original and of a photo's thumbnail; the thumbnail at most the thumbnail cap **[C]** in force at upload                |
 | `hiddenAt`                                        | When it was hidden — for one moved at start, when its stored content was hidden ([AC-802](verification.md#1526-attachments)); set only while `hidden` |
 | `createdAt`                                       | Upload time                                                                                                                                           |
-| `createdBy`                                       | The uploading user, from the session, never from the request. A full-account import keeps the exported value                                          |
+| `createdBy`                                       | The uploading user, from the session, never from the request                                                                                          |
 
 **Deploy-probe namespace.** Storage keys under `__probe/` hold deploy-preflight sentinels, not attachments.
 
@@ -369,7 +360,7 @@ A bill for a project's work, issued as an e-invoice. A project may have several 
 
 ### 5.16 Invoice Sequence Entity
 
-One counter per calendar year and kind — `invoice` for `RE-` numbers, `storno` for `ST-` numbers. Each starts at 1; only a committed issuance uses a value ([AC-694](verification.md#1530-invoices)), and only a restore or an import skips values ([§6.13](#613-gapless-sequence-allocation)). Restore and import: [§6.13](#613-gapless-sequence-allocation).
+One counter per calendar year and kind — `invoice` for `RE-` numbers, `storno` for `ST-` numbers. Each starts at 1; only a committed issuance uses a value ([AC-694](verification.md#1530-invoices)), and only a restore skips values ([§6.13](#613-gapless-sequence-allocation)).
 
 ### 5.17 Company Profile Entity
 
@@ -388,31 +379,30 @@ The issuing company's identity, printed on every invoice. Exactly one exists ([A
 | `version`                | Concurrency token ([§6.4](#64-concurrency))                                                                                                                               |
 | `updatedAt`, `updatedBy` | Server time; the acting user                                                                                                                                              |
 
-Required means non-empty. The stored profile can still lack one — on a new deployment, or after an import; issuing then fails ([AC-698](verification.md#1530-invoices)). The brand logo is deploy-time branding, not part of the profile ([architecture.md §12.2](architecture.md#122-company-configurable-settings)).
+Required means non-empty. The stored profile can still lack one — on a new deployment; issuing then fails ([AC-698](verification.md#1530-invoices)). The brand logo is deploy-time branding, not part of the profile ([architecture.md §12.2](architecture.md#122-company-configurable-settings)).
 
 ### 5.18 Data Exchange Job
 
-One export or import run. Behavior: [verification.md §15.14](verification.md#1514-data-exchange).
+One export run. Behavior: [verification.md §15.14](verification.md#1514-data-exchange).
 
-| Field          | Constraint                                                                                                                                                                        |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`         | `export` or `import`                                                                                                                                                              |
-| `status`       | `pending` (created; an import's upload not complete) → `running` → `ready`; any in-progress job can end `failed`. In progress: `pending` or `running`; ended: `ready` or `failed` |
-| Progress       | Files and bytes done and in total; the current item                                                                                                                               |
-| `errorDetail`  | The failure reason; set only when `failed`                                                                                                                                        |
-| `missingFiles` | The attachments missing from the archive, each with file name and project; empty unless `ready`                                                                                   |
+| Field          | Constraint                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `status`       | `pending` (created) → `running` → `ready`; any in-progress job can end `failed`. In progress: `pending` or `running`; ended: `ready` or `failed` |
+| Progress       | Files and bytes done and in total; the current item                                                                                              |
+| `errorDetail`  | The failure reason; set only when `failed`                                                                                                       |
+| `missingFiles` | The attachments missing from the archive, each with file name and project; empty unless `ready`                                                  |
 
 ### 5.19 Project Message
 
 A message on a project. Only ever added: no user can change or delete one. Behavior: [verification.md §15.35](verification.md#1535-project-messages).
 
-| Field       | Constraint                                                                                                                 |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `id`        | UUID                                                                                                                       |
-| `projectId` | The project                                                                                                                |
-| `text`      | Plain text with line breaks; at most 2,000 characters (Unicode code points), at least one of them not blank                |
-| `createdAt` | When the server stored it                                                                                                  |
-| `createdBy` | The author, from the session, never from the request; `null` once that user is deleted. An import keeps the exported value |
+| Field       | Constraint                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `id`        | UUID                                                                                                        |
+| `projectId` | The project                                                                                                 |
+| `text`      | Plain text with line breaks; at most 2,000 characters (Unicode code points), at least one of them not blank |
+| `createdAt` | When the server stored it                                                                                   |
+| `createdBy` | The author, from the session, never from the request; `null` once that user is deleted                      |
 
 ---
 
@@ -428,14 +418,14 @@ Saving a customer or the company profile, and saving, discarding or issuing an i
 
 ### 6.6 Referential Integrity
 
-No record refers to a record that does not exist, except where a deleted record may still be named: by an audit entry ([§5.10](#510-audit-log-entity), [AC-642](verification.md#1523-audit-log)), by a notification rule's recipients ([AC-203](verification.md#1524-notifications)), and by a user's own `createdBy` / `updatedBy` ([AC-567](verification.md#1513-user-management)). An invoice names its PDF even when the archive it was imported from lacked the file ([§5.8](#58-export-archive)).
+No record refers to a record that does not exist, except where a deleted record may still be named: by an audit entry ([§5.10](#510-audit-log-entity), [AC-642](verification.md#1523-audit-log)), by a notification rule's recipients ([AC-203](verification.md#1524-notifications)), and by a user's own `createdBy` / `updatedBy` ([AC-567](verification.md#1513-user-management)). An invoice still names its PDF when an operator has removed the file's record ([§5.8](#58-export-archive)).
 
 ### 6.13 Gapless Sequence Allocation
 
-- An invoice number, once issued, is never issued again (§14 Abs. 4 Nr. 4 UStG); a gap is acceptable only after a restore or an import.
-- After a database restore, numbering advances past every number that may have been issued since the backup ([AC-368](verification.md#1522-backup-and-recovery)). An import never lowers it ([AC-369](verification.md#1514-data-exchange)).
+- An invoice number, once issued, is never issued again (§14 Abs. 4 Nr. 4 UStG); a gap is acceptable only after a restore.
+- After a database restore, numbering advances past every number that may have been issued since the backup ([AC-368](verification.md#1522-backup-and-recovery)).
 
 ### 6.14 Immutability of Issued Invoices
 
 - An issued or cancelled invoice is never changed or deleted, except an issued one becoming cancelled ([AC-708](verification.md#1530-invoices)). A correction is a Storno and a new invoice. Its document stays as rendered, under the invoice lock ([AC-710](verification.md#1530-invoices)).
-- An import never removes one ([AC-367](verification.md#1514-data-exchange)). Drafts carry no number and are not protected.
+- Drafts carry no number and are not protected.

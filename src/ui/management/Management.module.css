@@ -551,7 +551,7 @@ fieldset.formGroup {
   position: relative;
 }
 
-/* Import/Export specific */
+/* Daten view */
 .sectionTitle {
   font-size: 1rem;
   font-weight: 600;
@@ -628,7 +628,7 @@ fieldset.formGroup {
   font-size: 0.875rem;
 }
 
-/* Storage-usage row — sits above Export/Import. Both plaintext buckets
+/* Storage-usage row — sits above the export. Both plaintext buckets
    render inline at all times (mobile-first; no hover tooltip). */
 .storageRow {
   display: flex;

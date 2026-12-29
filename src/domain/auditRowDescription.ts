@@ -20,77 +20,6 @@ import { isPayloadDiff } from './audit';
 import type { AuditEntityType, AuditEntry } from './audit';
 
 /**
- * Shape of the `payload.counts` map the server writes on the single
- * `data_import` audit row (the business-data import's own row). Every
- * slot is required to be present in the payload (zero when the slot was
- * empty); the renderer below tolerates missing keys
- * as zero for defense in depth.
- */
-interface ImportCounts {
-  users?: number;
-  company_profile?: number;
-  customers?: number;
-  projects?: number;
-  project_workers?: number;
-  project_messages?: number;
-  invoices?: number;
-  invoice_sequence?: number;
-  attachments?: number;
-}
-
-function extractImportCounts(payload: unknown): ImportCounts | null {
-  if (!payload || typeof payload !== 'object') return null;
-  const obj = payload as { counts?: unknown };
-  if (!obj.counts || typeof obj.counts !== 'object') return null;
-  const c = obj.counts as Record<string, unknown>;
-  const out: ImportCounts = {};
-  for (const key of [
-    'users',
-    'company_profile',
-    'customers',
-    'projects',
-    'project_workers',
-    'project_messages',
-    'invoices',
-    'invoice_sequence',
-    'attachments',
-  ] as const) {
-    const v = c[key];
-    if (typeof v === 'number' && Number.isFinite(v)) {
-      out[key] = v;
-    }
-  }
-  return out;
-}
-
-function describeImportRestored(payload: unknown): string {
-  const counts = extractImportCounts(payload);
-  const prefix = STRINGS.audit.dataImportDescriptionPrefix;
-  if (!counts) return prefix;
-
-  const parts: string[] = [];
-  if ((counts.users ?? 0) > 0) parts.push(STRINGS.audit.dataImportCountUsers(counts.users!));
-  if ((counts.company_profile ?? 0) > 0) parts.push(STRINGS.audit.dataImportCountCompanyProfile);
-  if ((counts.customers ?? 0) > 0)
-    parts.push(STRINGS.audit.dataImportCountCustomers(counts.customers!));
-  if ((counts.projects ?? 0) > 0)
-    parts.push(STRINGS.audit.dataImportCountProjects(counts.projects!));
-  if ((counts.project_workers ?? 0) > 0)
-    parts.push(STRINGS.audit.dataImportCountProjectWorkers(counts.project_workers!));
-  if ((counts.project_messages ?? 0) > 0)
-    parts.push(STRINGS.audit.dataImportCountProjectMessages(counts.project_messages!));
-  if ((counts.invoices ?? 0) > 0)
-    parts.push(STRINGS.audit.dataImportCountInvoices(counts.invoices!));
-  if ((counts.invoice_sequence ?? 0) > 0)
-    parts.push(STRINGS.audit.dataImportCountInvoiceSequence(counts.invoice_sequence!));
-  // `attachments` is always 0 on the text-leg audit; we
-  // omit it from the rendered list even when non-zero (defensive).
-
-  if (parts.length === 0) return `${prefix}: ${STRINGS.audit.dataImportCountsEmpty}`;
-  return `${prefix}: ${parts.join(', ')}`;
-}
-
-/**
  * Shape guard for the transition payload written by the server's
  * `mutate()` helper: `{ before: { status }, after: { status } }`. A
  * defensively narrow check — anything that doesn't match falls back
@@ -206,9 +135,7 @@ export function describeAuditRow(args: {
   // Project-worker assignment and unassignment. The payload carries the
   // assigned user's displayName when the server has it (see
   // ProjectCrudService worker-assignment audit rows); the generic fallback
-  // keeps the string parseable when the payload is null (e.g. an import
-  // path that didn't supply one) or when an older row predates the
-  // displayName field.
+  // keeps the string parseable when the payload carries no name.
   if (entityType === 'project_worker') {
     const name = extractWorkerDisplayName(payload);
     if (action === 'create') {
@@ -224,13 +151,6 @@ export function describeAuditRow(args: {
   // auditActionLabels.ts already carries the German `"Archiviert"` so
   // the generic fallback below handles this cleanly — we rely on that
   // here instead of duplicating the label.
-
-  // Data-import deployment event — render per-slot counts inline so
-  // the operator sees what landed without expanding the payload
-  // drawer (whose JSON shows English keys).
-  if (entityType === 'data_import' && action === 'import_restored') {
-    return describeImportRestored(payload);
-  }
 
   // Generic fallback — the action label alone, localized via the
   // config-layer mapping. Unknown actions surface their raw string (see
@@ -248,7 +168,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   attachment: STRINGS.audit.entityAttachment,
   invoice: STRINGS.audit.entityInvoice,
   company_profile: STRINGS.audit.entityCompanyProfile,
-  data_import: STRINGS.audit.entityDataImport,
+  data_export: STRINGS.audit.entityDataExport,
 };
 
 /**
@@ -259,7 +179,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
 export function describeAuditSubject(entry: AuditEntry): string {
   if (entry.ancestorEntityLabel) return entry.ancestorEntityLabel;
   const type = AUDIT_ENTITY_TYPE_LABELS[entry.entityType];
-  if (!entry.entityLabel || entry.entityType === 'data_import') return type;
+  if (!entry.entityLabel || entry.entityType === 'data_export') return type;
   return `${type} ${entry.entityLabel}`;
 }
 

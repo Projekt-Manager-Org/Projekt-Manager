@@ -17,7 +17,6 @@ import { useCompanyProfileStore } from './companyProfileStore';
 import { useConfirmStore } from './confirmStore';
 import { useCustomerStore } from './customerStore';
 import { useExportJobStore } from './exportJobStore';
-import { useImportJobStore } from './importJobStore';
 import { useInvoiceDetailStore } from './invoiceDetailStore';
 import { useInvoiceListStore } from './invoiceListStore';
 import { useInvoiceStore } from './invoiceStore';
@@ -148,7 +147,6 @@ function clearDownstreamState(): void {
   resetStore(useUserStore);
   // Their own resets also discard a refetch still in flight.
   useExportJobStore.getState().reset();
-  useImportJobStore.getState().reset();
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({

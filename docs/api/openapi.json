@@ -1105,99 +1105,6 @@
         ]
       }
     },
-    "/api/import-jobs": {
-      "post": {
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": ["object", "null"],
-                "additionalProperties": false,
-                "properties": {
-                  "override": {
-                    "type": "boolean"
-                  },
-                  "confirmation_phrase": {
-                    "type": ["string", "null"]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      },
-      "get": {
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
-    "/api/import-jobs/{id}": {
-      "get": {
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "in": "path",
-            "name": "id",
-            "required": true
-          }
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
-    "/api/import-jobs/{id}/archive": {
-      "head": {
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "in": "path",
-            "name": "id",
-            "required": true
-          }
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      },
-      "patch": {
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "in": "path",
-            "name": "id",
-            "required": true
-          }
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
     "/api/extract/status": {
       "get": {
         "security": [
@@ -1270,7 +1177,7 @@
                 "attachment",
                 "invoice",
                 "company_profile",
-                "data_import"
+                "data_export"
               ]
             },
             "in": "query",
@@ -1298,7 +1205,7 @@
                 "attachment",
                 "invoice",
                 "company_profile",
-                "data_import"
+                "data_export"
               ]
             },
             "in": "query",
@@ -1375,10 +1282,8 @@
                 "invoice:delete",
                 "invoice:issue",
                 "invoice:cancel",
-                "import_restored",
                 "export_built",
-                "export_failed",
-                "import_failed"
+                "export_failed"
               ]
             },
             "in": "query",

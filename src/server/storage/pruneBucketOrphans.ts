@@ -36,18 +36,15 @@
  *
  * `AttachmentService.initUpload` INSERTs the `pending` row BEFORE
  * presigning the PUT, so a browser upload is never an orphan mid-flight.
- * The other two writers invert that order:
- *   - `InvoiceBinaryService.persistRendered` PUTs the ciphertext, HEADs
- *     it, then INSERTs the row — inside the issuance transaction, so the
- *     row is invisible until that transaction commits.
- *   - `takeout-import-runner` Pass 2 PUTs original + thumbnail, then
- *     INSERTs.
+ * `InvoiceBinaryService.persistRendered` inverts that order: it PUTs the
+ * ciphertext, HEADs it, then INSERTs the row — inside the issuance
+ * transaction, so the row is invisible until that transaction commits.
  * Between the PUT and the commit the object is listable with no row
  * behind it — indistinguishable from an orphan by set difference alone.
  * `minAgeMinutes` is what makes it distinguishable: an object younger
  * than the cutoff is left alone. Objects whose `LastModified` the
  * provider omits are treated as unknown-age and skipped for the same
- * reason. Reordering the two writers to row-before-PUT was weighed in
+ * reason. Reordering it to row-before-PUT was weighed in
  * #169 and dropped, so the min-age is load-bearing permanently.
  *
  * ## Why the empty-preserve refusal exists

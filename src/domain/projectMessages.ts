@@ -1,6 +1,6 @@
 /**
  * The limits of a message on a project (data-model.md §5.19) — one rule for
- * the form, the write path and the archive import.
+ * the form and the write path.
  */
 
 /** In characters (Unicode code points), as the database and Ajv count them. */

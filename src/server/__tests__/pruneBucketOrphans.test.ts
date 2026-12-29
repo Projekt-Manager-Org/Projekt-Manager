@@ -12,8 +12,7 @@
  *     sentinels) are outside the diff entirely, in every count;
  *   - an unreferenced object younger than `minAgeMinutes`, or carrying
  *     no `lastModified`, is skipped — that window is where the invoice
- *     renderer and the takeout import runner hold a PUT object whose
- *     row has not committed yet;
+ *     renderer holds a PUT object whose row has not committed yet;
  *   - `requireReferencedRows` refuses, before the first hide, when
  *     nothing in a non-empty bucket is referenced — the bucket/database
  *     mismatch fingerprint — and `SEED=force` can opt out.

@@ -74,7 +74,7 @@ function storageClient(): AttachmentStorageClient {
 }
 
 function stagedPathOf(jobId: string): string {
-  return stagedArtifactPath(getEnv().TAKEOUT_STAGING_DIR, 'export', jobId);
+  return stagedArtifactPath(getEnv().TAKEOUT_STAGING_DIR, jobId);
 }
 
 describe('Export job', { timeout: 30_000 }, () => {
@@ -118,7 +118,7 @@ describe('Export job', { timeout: 30_000 }, () => {
   /** The audit entries of a job: action and the system's reason. */
   async function auditActions(jobId: string): Promise<string[]> {
     const res = await db.execute(
-      sql`SELECT action, actor_reason FROM audit_log WHERE entity_type = 'data_import' AND entity_id = ${jobId}`,
+      sql`SELECT action, actor_reason FROM audit_log WHERE entity_type = 'data_export' AND entity_id = ${jobId}`,
     );
     return res.rows.map((r) => `${r.action as string}: ${r.actor_reason as string}`);
   }
@@ -183,32 +183,9 @@ describe('Export job', { timeout: 30_000 }, () => {
     });
   });
 
-  it('#890: the export surfaces do not serve an import job or its uploaded archive', async () => {
-    const jobs = new DataExchangeJobService(db);
-    const job = await jobs.create('import', null);
-    const stagingDir = getEnv().TAKEOUT_STAGING_DIR;
-    const stagedPath = stagedArtifactPath(stagingDir, 'import', job.id);
-    await mkdir(stagingDir, { recursive: true });
-    await writeFile(stagedPath, Buffer.from('uploaded archive'));
-    await db.execute(sql`
-      UPDATE data_exchange_job
-      SET status = 'ready', archive_ref = ${stagedPath}, finished_at = now()
-      WHERE id = ${job.id}
-    `);
-    try {
-      const download = await authGet(ownerToken, `/api/export-jobs/${job.id}/download`);
-      expect(download.statusCode).toBe(404);
-      expect(download.json().code).toBe('NOT_FOUND');
-      const row = await authGet(ownerToken, `/api/export-jobs/${job.id}`);
-      expect(row.statusCode).toBe(404);
-    } finally {
-      await rm(stagedPath, { force: true });
-    }
-  });
-
   it('AC-331: refuses a second export while one is in progress', async () => {
     const jobs = new DataExchangeJobService(db);
-    const { id } = await jobs.create('export', null);
+    const { id } = await jobs.create(null);
     for (const status of ['pending', 'running']) {
       if (status === 'running') await jobs.markRunning(id);
       const second = await authPost(ownerToken, '/api/export-jobs');
@@ -222,7 +199,7 @@ describe('Export job', { timeout: 30_000 }, () => {
   it('AC-331: an ended export does not block a new one', async () => {
     const jobs = new DataExchangeJobService(db);
     for (const end of ['ready', 'failed'] as const) {
-      const { id } = await jobs.create('export', null);
+      const { id } = await jobs.create(null);
       await db.execute(sql`UPDATE data_exchange_job SET status = ${end} WHERE id = ${id}`);
       expect((await readyExport()) === id, end).toBe(false);
       await db.execute(sql`DELETE FROM data_exchange_job`);
@@ -230,7 +207,7 @@ describe('Export job', { timeout: 30_000 }, () => {
   });
 
   it('AC-332, AC-624: a finished export has exactly one audit entry', async () => {
-    expect(await auditActions(await readyExport())).toEqual(['export_built: data_import']);
+    expect(await auditActions(await readyExport())).toEqual(['export_built: data_export']);
   });
 
   it('AC-589: the archive is deleted once the TTL has passed since the export ended', async () => {
@@ -244,7 +221,6 @@ describe('Export job', { timeout: 30_000 }, () => {
       runTakeoutStagingReaper({
         db,
         storage: storageClient(),
-        stagingDir: getEnv().TAKEOUT_STAGING_DIR,
         logger: { info: vi.fn(), error: vi.fn() },
         ttlMinutes: TTL_MINUTES,
       });
@@ -289,26 +265,20 @@ describe('Export job', { timeout: 30_000 }, () => {
   });
 
   describe('restart', () => {
-    /** One job per kind that a restart cut off while pending and while running. */
-    const CUT_OFF = [
-      { kind: 'export', status: 'pending' },
-      { kind: 'export', status: 'running' },
-      { kind: 'import', status: 'pending' },
-      { kind: 'import', status: 'running' },
-    ] as const;
-
-    /** Create the cut-off jobs, each with its partial archive, then boot. */
+    /**
+     * Create a job that a restart cut off while pending and one while running,
+     * each with its partial archive, then boot.
+     */
     async function restart() {
       const stagingDir = getEnv().TAKEOUT_STAGING_DIR;
       await mkdir(stagingDir, { recursive: true });
-      const jobs = CUT_OFF.map(({ kind, status }) => {
+      const jobs = (['pending', 'running'] as const).map((status) => {
         const id = crypto.randomUUID();
-        return { id, kind, status, partial: stagedArtifactPath(stagingDir, kind, id) };
+        return { id, status, partial: stagedArtifactPath(stagingDir, id) };
       });
-      for (const { id, kind, status, partial } of jobs) {
+      for (const { id, status, partial } of jobs) {
         await writeFile(partial, 'partial');
-        await db.execute(sql`
-          INSERT INTO data_exchange_job (id, kind, status) VALUES (${id}, ${kind}, ${status})`);
+        await db.execute(sql`INSERT INTO data_exchange_job (id, status) VALUES (${id}, ${status})`);
       }
       const error = vi.fn();
       await reapAbandonedDataExchangeJobs({ db, stagingDir, logger: { info: vi.fn(), error } });
@@ -321,13 +291,14 @@ describe('Export job', { timeout: 30_000 }, () => {
       return rows[0] as { status: string; error_detail: string; finished_at: string | null };
     }
 
-    it('AC-600: ends every job in progress as failed, drops its partial archive and keeps ended jobs', async () => {
+    it('AC-600: ends every job in progress as failed with its reason, drops its partial archive and keeps ended jobs', async () => {
       const ended = await readyExport();
       const { jobs } = await restart();
 
-      for (const { id, kind, status, partial } of jobs) {
+      for (const { id, status, partial } of jobs) {
         const row = await jobRow(id);
-        expect(row.status, `${status} ${kind}`).toBe('failed');
+        expect(row.status, status).toBe('failed');
+        expect(row.error_detail).toBe(STRINGS.dataExchange.exportRestarted);
         expect(row.finished_at).not.toBeNull();
         expect(existsSync(partial)).toBe(false);
       }
@@ -335,28 +306,14 @@ describe('Export job', { timeout: 30_000 }, () => {
       expect((await download(ended)).statusCode).toBe(200);
     });
 
-    it('AC-595: the reason says whether the earlier data may already be replaced', async () => {
-      const { jobs } = await restart();
-      const reasons = await Promise.all(
-        jobs.map(async ({ id }) => (await jobRow(id)).error_detail),
-      );
-      // A pending import was still uploading; a running one may be mid-restore.
-      expect(reasons).toEqual([
-        STRINGS.dataExchange.exportRestarted,
-        STRINGS.dataExchange.exportRestarted,
-        STRINGS.dataExchange.importRestartedUpload,
-        STRINGS.dataExchange.importRestarted,
-      ]);
-    });
-
     it('AC-810, AC-332: each ended job has a log line with the cause and one audit entry', async () => {
       const { jobs, error } = await restart();
-      for (const { id, kind } of jobs) {
+      for (const { id } of jobs) {
         expect(error).toHaveBeenCalledWith(
           expect.objectContaining({ jobId: id, error_hint: expect.stringContaining('restart') }),
           EVENT_DATA_EXCHANGE_BOOT_REAPER,
         );
-        expect(await auditActions(id)).toEqual([`${kind}_failed: data_import`]);
+        expect(await auditActions(id)).toEqual(['export_failed: data_export']);
       }
     });
   });
@@ -367,9 +324,9 @@ describe('Export job', { timeout: 30_000 }, () => {
    */
   async function runBuildWithWriteFault(): Promise<DataExchangeJob | null> {
     const jobs = new DataExchangeJobService(db);
-    const job = await jobs.create('export', null);
+    const job = await jobs.create(null);
     const stagingDir = getEnv().TAKEOUT_STAGING_DIR;
-    const archivePath = stagedArtifactPath(stagingDir, 'export', job.id);
+    const archivePath = stagedArtifactPath(stagingDir, job.id);
     await mkdir(archivePath, { recursive: true });
 
     const owner = await db.execute(
@@ -407,6 +364,6 @@ describe('Export job', { timeout: 30_000 }, () => {
       status: 'failed',
       errorDetail: STRINGS.dataExchange.failedInternal,
     });
-    expect(await auditActions(job!.id)).toEqual(['export_failed: data_import']);
+    expect(await auditActions(job!.id)).toEqual(['export_failed: data_export']);
   });
 });

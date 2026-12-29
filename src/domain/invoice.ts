@@ -187,8 +187,7 @@ export const INVOICE_TEXT_MAX = {
 
 /**
  * Whether `value` is a string over `max` characters. Counts code
- * points, as JSON Schema's `maxLength` does on the write routes, so an
- * archive of accepted writes passes the import.
+ * points, as JSON Schema's `maxLength` does on the write routes.
  */
 function overLimit(value: unknown, max: number): boolean {
   return typeof value === 'string' && [...value].length > max;
@@ -236,8 +235,8 @@ export function invalidInputLineFields(
 
 /**
  * `invalidInputLineFields` for a stored line, which must also carry the
- * derived `lineTotal` (AC-685). Shared by the issue preconditions and the
- * import (AC-593): a stored mismatch is rejected, never re-derived.
+ * derived `lineTotal` (AC-685): a stored mismatch is rejected at issue, never
+ * re-derived.
  */
 export function invalidStoredLineFields(
   line: unknown,
@@ -248,32 +247,6 @@ export function invalidStoredLineFields(
   const l = line as InvoiceLine;
   if (l.lineTotal !== deriveInvoiceLine(l).lineTotal) invalid.push('lineTotal');
   return invalid;
-}
-
-/**
- * Paths of an invoice's text fields over their §5.15 limit, relative to
- * the invoice — the recipient's and the cancellation reason. Lines are
- * checked by `invalidStoredLineFields`. Used by the import (AC-593).
- */
-export function overLimitInvoiceFields(invoice: {
-  recipient: unknown;
-  cancellationReason: unknown;
-}): string[] {
-  const paths: string[] = [];
-  const r = (invoice.recipient ?? {}) as Record<string, unknown>;
-  const a = (r.address ?? {}) as Record<string, unknown>;
-  const checks: Array<[string, unknown, number]> = [
-    ['recipient.name', r.name, INVOICE_TEXT_MAX.recipientName],
-    ['recipient.address.street', a.street, INVOICE_TEXT_MAX.recipientStreet],
-    ['recipient.address.zip', a.zip, INVOICE_TEXT_MAX.recipientZip],
-    ['recipient.address.city', a.city, INVOICE_TEXT_MAX.recipientCity],
-    ['recipient.ustId', r.ustId, INVOICE_TEXT_MAX.recipientUstId],
-    ['cancellationReason', invoice.cancellationReason, INVOICE_TEXT_MAX.cancellationReason],
-  ];
-  for (const [path, value, max] of checks) {
-    if (overLimit(value, max)) paths.push(path);
-  }
-  return paths;
 }
 
 /**
@@ -370,28 +343,6 @@ export function invoiceTotalsAreFinite(totals: InvoiceTotals): boolean {
     totals.grossGrandTotal,
     ...totals.perRate.flatMap((p) => [p.netSubtotal, p.taxAmount]),
   ].every(Number.isFinite);
-}
-
-/**
- * True when stored `totals` equal the `derived` ones (§5.15 "Totals are
- * server-computed"; AC-593). An overflowing derived amount never matches.
- * `===` treats a negated zero on a Storno as zero.
- */
-export function invoiceTotalsMatch(totals: unknown, derived: InvoiceTotals): boolean {
-  if (typeof totals !== 'object' || totals === null) return false;
-  const t = totals as Partial<InvoiceTotals>;
-  if (!Array.isArray(t.perRate) || t.perRate.length !== derived.perRate.length) return false;
-  return (
-    t.netGrandTotal === derived.netGrandTotal &&
-    t.taxGrandTotal === derived.taxGrandTotal &&
-    t.grossGrandTotal === derived.grossGrandTotal &&
-    derived.perRate.every((d, k) => {
-      const p = t.perRate![k];
-      return (
-        p?.taxRate === d.taxRate && p.netSubtotal === d.netSubtotal && p.taxAmount === d.taxAmount
-      );
-    })
-  );
 }
 
 /**

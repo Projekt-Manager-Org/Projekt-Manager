@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { getTableName, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 
 import { startApp, stopApp } from '../../test/api-helpers.js';
@@ -35,7 +35,7 @@ const DATE_ONLY = new Set(['plannedStart', 'plannedEnd', 'issueDate', 'performan
  * left out on purpose.
  */
 const SLOTS: Array<[slot: string, table: PgTable, leftOut: string[]]> = [
-  ['users', users, []],
+  ['users', users, ['passwordHash']],
   ['company_profile', companyProfile, ['singleton', 'version']],
   ['customers', customers, ['version']],
   ['projects', projects, []],
@@ -43,6 +43,17 @@ const SLOTS: Array<[slot: string, table: PgTable, leftOut: string[]]> = [
   ['project_messages', projectMessages, []],
   ['invoices', invoices, ['version']],
   ['invoice_sequence', invoiceSequence, []],
+];
+
+/** The tables the archive leaves out (ADR-0018 § Decision, "Content set"). */
+const TABLES_LEFT_OUT = [
+  'audit_log',
+  'data_exchange_job',
+  'meta_backup_status',
+  'notification_rule',
+  'project_storage_usage',
+  'push_subscriptions',
+  'sessions',
 ];
 
 /** A database row as the archive writes it. */
@@ -107,13 +118,22 @@ describe('Export envelope (data.json)', () => {
     expect(envelope.projects.length).toBeGreaterThan(0);
   });
 
-  it('AC-583: holds the documented slots and nothing else', async () => {
+  it('AC-583, AC-394: holds the documented slots and nothing else, no password hash among them', async () => {
     const envelope = await exportEnvelope();
     expect(Object.keys(envelope).sort()).toEqual(
       ['schema_version', 'exported_at', 'attachments', ...SLOTS.map(([slot]) => slot)].sort(),
     );
-    expect(envelope.schema_version).toBe(5);
+    expect(envelope.users.filter((u) => 'passwordHash' in u)).toEqual([]);
+    expect(envelope.schema_version).toBe(6);
     expect(new Date(envelope.exported_at).toISOString()).toBe(envelope.exported_at);
+  });
+
+  it('AC-583: no table is missing from data.json unless left out on purpose', async () => {
+    const { rows } = await db.execute<{ name: string }>(sql`
+      SELECT table_name AS name FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`);
+    const archived = ['attachments', ...SLOTS.map(([, table]) => getTableName(table))];
+    expect(rows.map((r) => r.name).sort()).toEqual([...archived, ...TABLES_LEFT_OUT].sort());
   });
 
   it.each(SLOTS)('AC-583: %s holds every row with every field', async (slot, table, leftOut) => {

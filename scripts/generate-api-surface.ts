@@ -33,8 +33,7 @@
  *
  * Fastify exposes a HEAD companion for every GET route. Those companions
  * are filtered out (same URL, same handler reference as the GET), so a
- * HEAD row means a route that was declared HEAD deliberately —
- * `/api/import-jobs/:id/archive`'s tus offset probe is the only one.
+ * HEAD row would mean a route that was declared HEAD deliberately.
  *
  * Every one of those reads lives in `scripts/lib/route-introspection.ts`,
  * shared with `generate-openapi.ts`: both artifacts describe the same

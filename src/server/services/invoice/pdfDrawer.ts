@@ -182,8 +182,8 @@ function drawRight(
  * render an invoice in an accidental black.
  *
  * The route layer pattern-pins `company_profile.accentColor` to these
- * two shapes, but the import path does not — a restored envelope can
- * carry any string — so this is the check that actually runs on the
+ * two shapes, but `ImportService` does not — an envelope can carry any
+ * string — so this is the check that actually runs on the
  * value being drawn.
  */
 function parseHexColor(hex: string): { r: number; g: number; b: number } | null {

@@ -18,7 +18,6 @@ import { customerRoutes } from './routes/customers.js';
 import { userRoutes } from './routes/users.js';
 import { workerRoutes } from './routes/workers.js';
 import { exportJobRoutes } from './routes/export-jobs.js';
-import { importJobRoutes } from './routes/import-jobs.js';
 import { extractRoutes } from './routes/extract.js';
 import { auditRoutes } from './routes/audit.js';
 import { notificationRuleRoutes } from './routes/notification-rules.js';
@@ -156,18 +155,12 @@ function cleanLogArgument(arg: unknown): unknown {
 
 export function buildApp(opts: AppOptions = {}): FastifyInstance {
   // Redact paths that would otherwise leak credentials into structured
-  // logs: any `Authorization` header, the `session` cookie on every
-  // authenticated route, and the `confirmation_phrase` body field carried
-  // by a destructive business-data import (override=true). Fastify's
-  // default request serializer
-  // does not log headers today, so this is defense-in-depth — a future
+  // logs: any `Authorization` header and the `session` cookie on every
+  // authenticated route. Fastify's default request serializer does not log
+  // headers today, so this is defense-in-depth — a future
   // `req.log.info(request.headers, …)` would otherwise serialize them
   // verbatim.
-  const REDACT_PATHS = [
-    'req.headers.authorization',
-    'req.headers.cookie',
-    'req.body.confirmation_phrase',
-  ];
+  const REDACT_PATHS = ['req.headers.authorization', 'req.headers.cookie'];
   const loggerConfig = { redact: REDACT_PATHS, hooks: { logMethod: logWithoutQueryParams } };
   const logger = opts.logStream
     ? { ...loggerConfig, level: 'trace', stream: opts.logStream }
@@ -351,7 +344,6 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
     app.register(userRoutes(opts.db));
     app.register(workerRoutes(opts.db));
     app.register(exportJobRoutes(opts.db));
-    app.register(importJobRoutes(opts.db));
     app.register(extractRoutes(opts.db));
     app.register(auditRoutes(opts.db));
     app.register(notificationRuleRoutes(opts.db));

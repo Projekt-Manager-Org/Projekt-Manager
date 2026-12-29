@@ -129,10 +129,10 @@ export const STORAGE_CONFIG = {
 
   /**
    * Minimum object age, in minutes, before the prune will hide it.
-   * Shields the two writers that PUT bytes before inserting their row
-   * (invoice renderer, takeout import) — see
+   * Shields the invoice renderer, which PUTs bytes before inserting its
+   * row — see
    * `server/storage/pruneBucketOrphans.ts`. 24 h is orders of magnitude
-   * beyond either window, and waiting costs nothing. Source constant,
+   * beyond that window, and waiting costs nothing. Source constant,
    * no env override: not a company setting.
    */
   pruneMinAgeMinutes: 1440,

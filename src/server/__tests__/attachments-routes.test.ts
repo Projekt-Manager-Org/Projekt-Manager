@@ -2043,9 +2043,8 @@ describe('Attachment routes — integration (issue #108)', () => {
       // A row with a real-shaped envelope but a wrapped_dek_version other
       // than 1 or 2 must NOT silently unwrap with a known parser — the
       // service must refuse before invoking `age` so the operator can
-      // identify rows on a legacy or future format. Direct DB seed so the
-      // synthetic version travels exactly as a corrupted bulk-import row
-      // would.
+      // identify rows on a legacy or future format. Direct DB seed: no
+      // write path stores such a version.
       const recipient = process.env.BINARY_AGE_RECIPIENT;
       const identityPath = process.env.BINARY_AGE_IDENTITY_PATH;
       if (!recipient || !identityPath) {

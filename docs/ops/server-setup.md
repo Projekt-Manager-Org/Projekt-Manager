@@ -482,10 +482,10 @@ Unlike Phase 8.1 (which writes `BOOTSTRAP_ADMIN_*` to `.env` and relies on a lat
    docker rm   projekt-manager-app-1 projekt-manager-db-1
    ```
 
-2. Remove the data volume:
+2. Remove the data volume, and the export archives it knew of:
 
    ```bash
-   docker volume rm projekt-manager_pgdata
+   docker volume rm projekt-manager_pgdata projekt-manager_takeout-staging
    ```
 
 3. Bring the stack back up with inline bootstrap env. The `eval "$(age -d …)"` form avoids the process-substitution deadlock (troubleshooting.md):

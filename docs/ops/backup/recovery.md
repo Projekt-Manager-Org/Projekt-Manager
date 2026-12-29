@@ -180,7 +180,7 @@ Two paths exist; this runbook supports **(a) only**. Path (b) — targeted table
    ```
    On start, the app returns attachments hidden since `TS` to the Papierkorb ([AC-802](../../spec/verification.md#1526-attachments)). If that fails, the app refuses to start ([AC-803](../../spec/verification.md#1526-attachments)): read `docker logs projekt-manager-app-1 --tail=50`, fix, re-run `deploy.sh` — moved rows stay moved.
 
-**(b) Targeted restore.** Not in scope. If a partial restore is required, open an issue with the affected tables and timestamp; do not attempt without a new runbook entry.
+**(b) A few records or files.** A targeted restore is not in scope. Take them from the latest export by hand ([Ways back](../../../DATA.md#ways-back)). If that does not cover it, open an issue with the affected tables and timestamp; do not attempt without a new runbook entry.
 
 ## 4. Post-restore checklist
 

@@ -424,6 +424,40 @@ describe('Export archive', () => {
     for (const line of logged) expect(line.error_hint).toBeTruthy();
   });
 
+  // The state a lost storage key leaves (docs/ops/binary-key/recovery.md §4).
+  it('data-model.md §5.8: names an invoice PDF whose record is gone as missing', async () => {
+    const [billed] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
+    const draft = await authPost(ownerToken, '/api/invoices', {
+      projectId: billed,
+      lines: [{ description: 'Anstrich', quantity: 1, unit: 'm²', unitPrice: 100, taxRate: 19 }],
+      performanceDate: '2026-04-10',
+    });
+    expect(draft.statusCode).toBe(201);
+    const url = `/api/invoices/${(draft.json() as { id: string }).id}`;
+    const issued = await authPost(
+      ownerToken,
+      `${url}/issue`,
+      await expectedVersion(ownerToken, url),
+    );
+    expect(issued.statusCode).toBe(200);
+    const invoice = issued.json() as { number: string; renderedPdfBinaryDescriptorId: string };
+    await db.execute(sql`DELETE FROM attachments`);
+
+    const { entries, manifest, job } = await buildAndUnzip(ownerToken);
+
+    expect(manifest.missing).toEqual([
+      {
+        attachmentId: invoice.renderedPdfBinaryDescriptorId,
+        projectId: billed,
+        fileName: expect.stringContaining(invoice.number) as string,
+      },
+    ]);
+    expect(job.missingFiles.map((f) => f.fileName)).toEqual([manifest.missing[0]!.fileName]);
+    expect(entries.get('Übersicht.html')!.toString('utf-8')).toContain(
+      manifest.missing[0]!.fileName,
+    );
+  });
+
   it('#1540: progress shows the total although no file can be read', async () => {
     await seedReadyAttachment({ plaintext: crypto.randomBytes(64), fileName: 'gone.pdf' });
     await db.execute(sql`UPDATE attachments SET original_key = original_key || '.gone'`);
@@ -434,9 +468,8 @@ describe('Export archive', () => {
     expect(frames[0]).toMatchObject({ filesTotal: 1, filesDone: 0, currentItem: 'gone.pdf' });
   });
 
-  // The import refuses an archive whose files and `data.json` disagree. The
-  // window is too short to hit over HTTP, so the build gets a database whose
-  // `transaction` finishes an upload right after the snapshot commits.
+  // The files and `data.json` must agree. The window is too short to hit over
+  // HTTP, so the build gets a database whose `transaction` finishes an upload right after the snapshot commits.
   it('AC-583: an upload finishing after data.json is read is in neither data.json nor the files', async () => {
     const original = await seedReadyAttachment({
       plaintext: crypto.randomBytes(256),

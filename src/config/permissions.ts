@@ -13,7 +13,6 @@ export type Permission =
   | 'user:manage'
   | 'user:delete'
   | 'data:export'
-  | 'data:restore'
   | 'audit:read'
   | 'notifications:manage'
   | 'attachment:read'
@@ -46,8 +45,6 @@ export const IS_TEST_ONLY_ROLE: Record<Role, boolean> = {
 };
 
 // data:export gates the unified business-data export (api.md §14.3).
-// data:restore gates the unified import — owner-only because a restore
-// replaces all business data in a single transaction.
 //
 // audit:read gates the audit surface (verification.md §15.23). Owner and office
 // hold it; worker and bookkeeper do not. The destructive-action predicate
@@ -72,7 +69,6 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'user:manage',
     'user:delete',
     'data:export',
-    'data:restore',
     'audit:read',
     // notifications:manage aligns with user:manage as an admin-only gate
     // (ADR-0023). Rule edits change who-sees-what platform-
