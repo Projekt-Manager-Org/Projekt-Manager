@@ -14,7 +14,7 @@ import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import fs, { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import type pg from 'pg';
 
 import { startApp, stopApp, getApp, login, authGet, authPost } from '../../test/api-helpers.js';
@@ -365,5 +365,29 @@ describe('Export job', { timeout: 30_000 }, () => {
       errorDetail: STRINGS.dataExchange.failedInternal,
     });
     expect(await auditActions(job!.id)).toEqual(['export_failed: data_export']);
+  });
+
+  it('AC-915, AC-809: an export the disk has no room for fails before it writes a file and names the missing space', async () => {
+    await db.execute(sql`
+      INSERT INTO attachments
+        (project_id, status, kind, label, filename, mime_type, size_bytes,
+         ciphertext_size_bytes, original_key, wrapped_dek, wrapped_dek_version)
+      SELECT id, 'ready', 'photo', 'foto', 'gross.jpg', 'image/jpeg', 5368709120,
+        5368709120, 'attachments/gross', 'x', 2
+      FROM projects LIMIT 1`);
+    const real = await fs.statfs(getEnv().TAKEOUT_STAGING_DIR);
+    // 3 GiB free: enough for an export without the attachment.
+    const free = { ...real, bsize: 1, bavail: 3 * 1024 ** 3 };
+    const statfs = vi.spyOn(fs, 'statfs').mockResolvedValue(free);
+    try {
+      // Were the file opened first, the job would fail with that fault instead.
+      const job = await runBuildWithWriteFault();
+      expect(job).toMatchObject({ status: 'failed' });
+      expect(job!.errorDetail).toMatch(
+        /^Auf dem Server fehlt Speicherplatz für den Export: 5,4\d GB werden gebraucht, 3,00 GB sind frei\.$/,
+      );
+    } finally {
+      statfs.mockRestore();
+    }
   });
 });

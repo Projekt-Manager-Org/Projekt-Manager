@@ -485,6 +485,9 @@ export const STRINGS = {
       'Der Server wurde während des Exports neu gestartet. Bitte den Export erneut starten.',
     /** The reason of a job failure inside the system; its cause goes to the log only. */
     failedInternal: 'Ein interner Fehler ist aufgetreten. Bitte den Vorgang erneut starten.',
+    /** AC-915. */
+    failedNoSpace: (needed: string, free: string) =>
+      `Auf dem Server fehlt Speicherplatz für den Export: ${needed} werden gebraucht, ${free} sind frei.`,
     /** AC-432. */
     exportPapierkorbNotice: 'Ohne Papierkorb, Aktivität und Benachrichtigungsregeln.',
     exportUnencryptedNotice:

@@ -29,6 +29,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:backup-roundtrip": "BACKUP_IMAGE=${BACKUP_IMAGE:-ghcr.io/projekt-manager-org/projekt-manager-backup:dev} bash scripts/backup/verify-roundtrip.sh",
+    "test:export-memory": "APP_IMAGE=${APP_IMAGE:-ghcr.io/projekt-manager-org/projekt-manager:dev} bash scripts/export/verify-memory.sh",
     "demo": "npm run demo:record && npm run demo:encode && npm run demo:hero",
     "demo:record": "PLAYWRIGHT_RUN_DEMO=1 playwright test --project=demo --project=demo-mobile --workers=1",
     "demo:encode": "node scripts/demo/encode.mjs --master",

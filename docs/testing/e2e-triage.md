@@ -11,4 +11,6 @@ Triage each red run to the first row that matches. Comment the cause with the fa
 | Runner noise             | A one-off with runner symptoms: setup, service container, network, the job hitting `timeout-minutes` — not a test timeout | Close as runner noise                              |
 | Other flake              | A one-off, none of the above                                                                                              | Close; a second incident makes it a defect         |
 
+The `export-memory` job is no Playwright test: it runs one large export in the app's production limits. `heap out of memory` or `killed for memory: true` in its log is a defect on the first run. Reproduce with `npm run test:export-memory`.
+
 Evidence: the run's `playwright-report-<run id>` artifact, kept 7 days (`npx playwright show-trace <zip>`). Earlier incidents: closed issues titled _E2E is red on main_.

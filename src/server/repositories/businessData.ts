@@ -56,9 +56,20 @@ export async function readBusinessSnapshot(db: Database) {
         .from(invoiceSequence)
         .orderBy(asc(invoiceSequence.year), asc(invoiceSequence.kind));
       // AC-909: only ready rows travel in the envelope. Pending rows
-      // represent uncommitted uploads and are excluded by design.
+      // represent uncommitted uploads and are excluded by design. Without the
+      // wrapped keys: 4.5 KB a row, too much to hold for every photo (#1548).
       const attachmentRows = await tx
-        .select()
+        .select({
+          id: attachments.id,
+          projectId: attachments.projectId,
+          kind: attachments.kind,
+          label: attachments.label,
+          filename: attachments.filename,
+          mimeType: attachments.mimeType,
+          sizeBytes: attachments.sizeBytes,
+          createdAt: attachments.createdAt,
+          createdBy: attachments.createdBy,
+        })
         .from(attachments)
         .where(eq(attachments.status, 'ready'))
         .orderBy(asc(attachments.id));

@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import type { ExportOverviewInput } from '../export-overview/data.js';
-import { renderExportOverview } from '../export-overview/render.js';
+import { exportOverviewParts } from '../export-overview/render.js';
 import type {
   Envelope,
   EnvelopeAttachment,
@@ -116,8 +116,10 @@ function input(over: Partial<Envelope> = {}): ExportOverviewInput {
   };
 }
 
+const htmlOf = (of: ExportOverviewInput) => [...exportOverviewParts(of)].join('');
+
 function open(of: ExportOverviewInput): Document {
-  const html = renderExportOverview(of);
+  const html = htmlOf(of);
   expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
   return new DOMParser().parseFromString(html, 'text/html');
 }
@@ -194,7 +196,7 @@ describe('AC-583: the overview', () => {
   });
 
   it('needs no network: nothing is loaded from elsewhere', () => {
-    const html = renderExportOverview(input());
+    const html = htmlOf(input());
     expect(html).not.toMatch(/(src|href)="(https?:)?\/\//);
     expect(html).not.toMatch(/@import|url\(/);
   });

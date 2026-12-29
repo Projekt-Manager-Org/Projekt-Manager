@@ -226,6 +226,7 @@ Export of the whole deployment. Archive format: [data-model.md §5.8](data-model
 - **AC-587** `[crit]`: When an export fails, the Daten view shows the failure reason.
 - **AC-809** `[crit]`: If an export fails, its failure reason carries no stack trace, SQL text, database identifier or error detail, or server file path.
 - **AC-810** `[crit]`: When an export fails, the system writes a line to the operational log naming the job and the technical cause.
+- **AC-915** `[crit]`: If the server's disk lacks the free space an export needs, the export fails before it writes any part of an archive, and its failure reason names the missing space.
 - **AC-588** `[crit]`: When the download of an export is interrupted, the system lets it resume where it stopped.
 - **AC-589** `[crit]`: When the takeout staging TTL **[C]** has passed since an export ended, the system deletes its archive.
 - **AC-590** `[crit]`: When an export starts, the system deletes the archives of earlier exports.
