@@ -807,7 +807,7 @@ describe('Attachment routes — integration (issue #108)', () => {
       expect(res.json().code).toBe('CONFLICT');
     });
 
-    it('AC-403: completing a completed upload again returns 409 CONFLICT and changes nothing', async () => {
+    it('AC-811: completing a completed upload again answers the attachment and changes nothing', async () => {
       const attId = await seedPendingWithBackingBytes();
       const first = await authPost(
         ownerToken,
@@ -822,10 +822,25 @@ describe('Attachment routes — integration (issue #108)', () => {
         ownerToken,
         `/api/projects/${projectId}/attachments/${attId}/complete`,
       );
-      expect(second.statusCode).toBe(409);
-      expect(second.json().code).toBe('CONFLICT');
+      expect(second.statusCode).toBe(200);
+      expect(second.json()).toEqual(first.json());
       expect(await fetchAttachmentRow(attId)).toEqual(rowBefore);
       expect(await countAuditRows()).toBe(auditBefore);
+    });
+
+    it('AC-811: a completion sent again while the first still runs stores the attachment once', async () => {
+      const attId = await seedPendingWithBackingBytes();
+      const auditBefore = await countAuditRows();
+      const complete = () =>
+        authPost(ownerToken, `/api/projects/${projectId}/attachments/${attId}/complete`);
+
+      const answers = await Promise.all([complete(), complete()]);
+
+      expect(answers.map((res) => [res.statusCode, res.json().id])).toEqual([
+        [200, attId],
+        [200, attId],
+      ]);
+      expect(await countAuditRows()).toBe(auditBefore + 1);
     });
 
     it('returns 404 NOT_FOUND when complete is called on an id the reaper already removed', async () => {

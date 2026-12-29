@@ -9,7 +9,7 @@
  * (AC-755, #1207).
  *
  * The camera button uploads (AC-397, AC-831). Uploads outlive the page
- * (AC-827, AC-828); the open page follows an archive, a permanent delete or a
+ * (AC-827); the open page follows an archive, a permanent delete or a
  * changed assignment by another user (#1401).
  *
  * Estimated value and notes are plain text for whoever may not edit them
@@ -249,7 +249,7 @@ describe('ProjectDetailPage — the camera button', () => {
   });
 });
 
-describe('ProjectDetailPage — leaving the page during an upload (AC-827, AC-828)', () => {
+describe('ProjectDetailPage — leaving the page during an upload', () => {
   type InitResult = Awaited<ReturnType<typeof attachmentApi.initUpload>>;
 
   /** Starts an upload of `dach.jpg`, held at its first request, and leaves the page. */
@@ -286,25 +286,6 @@ describe('ProjectDetailPage — leaving the page during an upload (AC-827, AC-82
     });
 
     await waitFor(() => expect(attachmentApi.signUpload).toHaveBeenCalledTimes(1));
-  });
-
-  it('AC-828: a failure shows a message naming the file, and the project lists it', async () => {
-    const answerInit = await leaveDuringUpload();
-
-    answerInit({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'Speicher nicht erreichbar.' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-
-    await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1));
-    expect(useToastStore.getState().toasts[0]).toMatchObject({
-      kind: 'error',
-      message: expect.stringContaining('dach.jpg'),
-    });
-    renderAt('/projects/p-42');
-    expect(await screen.findByTestId('upload-failed-row')).toHaveTextContent('dach.jpg');
   });
 });
 

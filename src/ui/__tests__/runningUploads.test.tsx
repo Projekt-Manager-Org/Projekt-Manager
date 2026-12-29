@@ -2,8 +2,8 @@
  * Leaving while an upload to a project runs: signing out (AC-880), a reload
  * (AC-879) and another view (AC-827).
  *
- * <App /> with the real stores and API client; only `fetch` is stubbed. That
- * the browser then shows its question: `e2e/unsaved-input.spec.ts`.
+ * <App /> with the real stores and API client; only the network is stubbed.
+ * That the browser then shows its question: `e2e/unsaved-input.spec.ts`.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -59,7 +59,7 @@ describe('AC-880: signing out while an upload runs', () => {
     await userEvent.keyboard('{Enter}');
     noQuestion();
     expect(changes).not.toContain(LOGOUT);
-    expect(screen.getByTestId('upload-progress-region')).toHaveTextContent('plan.pdf');
+    expect(screen.getByTestId('upload-progress')).toBeInTheDocument();
 
     await signOut();
     await click('confirm-ok');

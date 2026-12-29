@@ -1,6 +1,6 @@
 /**
  * <App /> with the real routes, stores and API client, for component tests that
- * need a whole view; only `fetch` is stubbed. Records are written by hand.
+ * need a whole view; only the network is stubbed. Records are written by hand.
  */
 
 import { vi } from 'vitest';
@@ -13,6 +13,7 @@ import type { NotificationRule } from '@/domain/notifications';
 import type { Role } from '@/config/permissions';
 import { APP_ROUTES } from '@/router';
 import { useAuthStore } from '@/state/authStore';
+import { stubStorage, type StoragePut } from './stubbedStorage';
 
 const AT = '2026-04-10T00:00:00Z';
 const STAMPS = { createdAt: AT, updatedAt: AT, createdBy: null, updatedBy: null };
@@ -170,19 +171,26 @@ const ANSWERS: Record<string, unknown> = {
 let signedIn: AuthUser;
 
 /**
- * Stubs `fetch`. `write` answers every change, given its body; without it a
- * change stays open.
+ * Stubs the network. `write` answers every change, given its body; without it a
+ * change stays open. `put` answers the transfers to object storage instead.
  * Returns the changes sent, as `<method> <path>`.
  */
 export function stubServer({
   answers = {},
   write,
+  put,
 }: {
   answers?: Record<string, unknown>;
   write?: (body: Record<string, unknown>) => Response | Promise<Response>;
+  put?: StoragePut;
 } = {}): string[] {
   const all: Record<string, unknown> = { ...ANSWERS, ...answers };
   const changes: string[] = [];
+  stubStorage((url, ...transfer) => {
+    changes.push(`PUT ${url}`);
+    if (put) return put(url, ...transfer);
+    return Promise.resolve(write?.({}) ?? new Promise<Response>(() => {}));
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

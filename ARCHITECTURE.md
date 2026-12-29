@@ -442,6 +442,8 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 | Client re-encode, thumbnail, EXIF                                      | `src/domain/imagePipeline.ts`, parameters in `src/config/attachmentPipeline.ts`                             |
 | Files that never arrived, remembered in the browser (AC-875, AC-876)   | `src/state/unfinishedUploadStore.ts`                                                                        |
 | At most two uploads at a time (#1552)                                  | `src/state/uploadTurns.ts`                                                                                  |
+| Transfer to storage with progress; a hanging connection fails (AC-917) | `src/state/storagePut.ts`, `src/state/uploadStall.ts`                                                       |
+| Upload bar on every view (AC-916, AC-832)                              | `src/ui/layout/UploadBar.tsx`                                                                               |
 | State machine `pending → ready ↔ hidden`, bulk fetch                   | `src/server/services/AttachmentService.ts`                                                                  |
 | DEK wrap / unwrap                                                      | `src/server/services/KeyEnvelopeService.ts`                                                                 |
 | Decrypt-on-fetch and push, one Service Worker                          | `src/sw/index.ts`                                                                                           |

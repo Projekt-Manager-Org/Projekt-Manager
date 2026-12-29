@@ -10,6 +10,7 @@ import type { ApiResult, AttachmentInitResponse, AttachmentSignResponse } from '
 import type { Attachment, AttachmentLabel } from '@/domain/types';
 import type { ProcessedUpload } from '@/domain/imagePipeline';
 import { useAuthStore } from '@/state/authStore';
+import { stubStorage } from '@/test/stubbedStorage';
 
 type ListResult = ApiResult<{ data: Attachment[] }>;
 type InitResult = ApiResult<AttachmentInitResponse>;
@@ -160,6 +161,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -177,8 +179,8 @@ describe('attachmentStore — upload encrypts every object (AC-401, AC-439)', ()
     completeMock.mockResolvedValueOnce(ok(makeAttachment({ id: 'att-enc', projectId: 'proj-1' })));
     listMock.mockResolvedValue(ok({ data: [] }));
     const bodies = new Map<string, Buffer>();
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      bodies.set(String(url), Buffer.from(await (init!.body as Blob).arrayBuffer()));
+    stubStorage(async (url, body) => {
+      bodies.set(url, Buffer.from(await body.arrayBuffer()));
       return new Response(null, { status: 204 });
     });
 

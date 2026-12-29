@@ -31,6 +31,8 @@ The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `A
 │  Header: App Name  |  Navigation (§8.7)                  │
 │                                    [Maria Schmidt ▾]     │
 ├──────────────────────────────────────────────────────────┤
+│ [Upload bar — only while uploads run or have failed]     │
+├──────────────────────────────────────────────────────────┤
 │ [Mutation error banner — only after a failed change]    │
 ├──────────────────────────────────────────────────────────┤
 │                                                          │
@@ -60,6 +62,7 @@ The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `A
   | Otherwise                                                                 | green  | `Backup: aktuell`                            |
 
 - **User menu**: the signed-in user's `displayName` (initials at most 768 px wide), opening the user menu ([§8.7.2](#872-user-menu)).
+- **Upload bar**: one for the uploads to all projects, directly below the header. While any runs: `2 von 5 · 40 %` — arrived, all, transferred share ([AC-916](../verification.md#1526-attachments)). Below it each failed upload with file name, reason, `Erneut versuchen` and `Verwerfen` ([AC-832](../verification.md#1526-attachments)); a file over the size cap only with `Verwerfen` ([AC-831](../verification.md#1526-attachments)).
 - **Mutation error banner**: the message of a failed change made outside a dialog — to a project, the theme, push muting — or in a form, dialog or user panel that was left before the answer ([AC-755](../verification.md#1515-navigation-and-interaction)) — with a dismiss button. Also `Abmelden fehlgeschlagen – Sie sind noch angemeldet. Bitte erneut versuchen.` ([AC-883](../verification.md#154-authentication)). Dialogs and other views, while open, show their own failures in place.
 - **Question before unsaved input is dropped** ([AC-877](../verification.md#1515-navigation-and-interaction)): `Nicht gespeicherte Eingaben verwerfen?` with `Weiter bearbeiten`, which has the focus and which Escape chooses too, and `Verwerfen`. While a save has been running for 10 seconds, instead: `Das Speichern ist noch nicht bestätigt. Trotzdem verlassen? Was nicht gespeichert wurde, geht verloren.` with `Weiter bearbeiten`, likewise, and `Verlassen`.
 - **Question before signing out ends running uploads** ([AC-880](../verification.md#1526-attachments)): `Es laufen noch Uploads. Trotzdem abmelden?` with `Angemeldet bleiben`, which has the focus and which Escape chooses too, and `Abmelden`.

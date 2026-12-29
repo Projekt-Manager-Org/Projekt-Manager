@@ -183,7 +183,7 @@ export async function createPending(
  * pair captured at HEAD-verify time (ADR-0022). Returns the updated row
  * when the status transition was applied; returns null when the row is
  * gone OR already at `ready` — the service layer distinguishes those
- * cases via a follow-up read (404 vs 409; AC-403).
+ * cases via a follow-up read (404 vs replay; AC-811).
  *
  * The WHERE predicate on `status = 'pending'` is the atomic guard that
  * turns the two-call flow (read → write) into a single CAS.

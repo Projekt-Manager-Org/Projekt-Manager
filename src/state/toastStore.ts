@@ -3,15 +3,15 @@
  *
  * Short-lived status surface for events the user initiated but whose
  * outcome is easy to miss in the inline banner flow — the canonical
- * example is an upload that succeeded/failed while the user had
- * scrolled past the UploadCta. Toasts overlay the viewport so they
+ * example is an upload that succeeded while the user had scrolled past
+ * the attachment lists. Toasts overlay the viewport so they
  * stay visible regardless of scroll position.
  *
  * Lifecycle: `show()` appends a toast and starts an auto-dismiss timer.
  * `dismiss(id)` removes it immediately (user close). Durations are
  * per-kind defaults — callers can override for sticky surfaces.
  *
- * Inline banners (UploadCta, management error boxes) still own the
+ * Inline banners (UploadBar, management error boxes) still own the
  * detailed failure surface; toasts are the "did my action land?"
  * signal.
  */
