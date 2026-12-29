@@ -439,10 +439,11 @@ Upload:
 - **AC-830** `[crit]`: When a user uploads a JPEG photo, the system keeps its EXIF metadata, GPS position included.
 - **AC-831** `[crit]`: If a file picked for upload is over the per-file size cap **[C]** — a photo after re-encoding — or of a type outside the whitelist ([data-model.md §5.13](data-model.md#513-attachment)), the system uploads nothing of it and shows a German message naming the file and the reason.
 - **AC-408** `[crit]`: If an upload stays incomplete longer than the orphan-reaper TTL **[C]**, the system deletes it and its stored objects.
-- **AC-832** `[crit]`: If an upload fails for a reason other than those of [AC-831](#1526-attachments), the system shows a German error beside the file until the user dismisses it or starts the upload again, which works without picking the file again.
+- **AC-832** `[crit]`: If an upload fails for a reason other than those of [AC-831](#1526-attachments), the system shows on every view a German error naming the file until the user dismisses it or starts the upload again; both work on every view, the latter without picking the file again.
+- **AC-917** `[crit]`: If an upload's connection makes no progress for 30 seconds, the upload fails ([AC-832](#1526-attachments)) and the user's waiting uploads go on.
 - **AC-827** `[crit]`: While a user's uploads to a project are running, when the user switches to another view, the system continues them and asks nothing on their account.
 - **AC-880** `[crit]`: If the user signs out while the open page is running an upload to a project, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and signs out only when the user confirms; otherwise the user stays signed in and the upload continues.
-- **AC-828** `[crit]`: If an upload fails while the user is on another view, the system shows a German error message naming the file, and the project lists it as failed.
+- **AC-916** `[crit]`: While a user's uploads to projects are running, the system shows on every view how many of them there are, how many have arrived, and the transferred share of them all in percent.
 - **AC-875** `[crit]`: When a user opens a project that offers them the upload, the system names each file they picked for it in the same browser that did not arrive, with the time it was picked — except files refused ([AC-831](#1526-attachments)) or dismissed ([AC-832](#1526-attachments)), and those whose upload an open page still runs or shows as failed.
 - **AC-876** `[crit]`: The system keeps naming a file of [AC-875](#1526-attachments) until it arrives, the user picks a file of that name again, which removes one of them, or hides the notice, which removes all of that project.
 
