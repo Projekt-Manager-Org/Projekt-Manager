@@ -46,6 +46,8 @@ export interface RunExportBuildDeps {
   binaryAgeIdentityPath: string;
   /** VPS-local staging directory (TAKEOUT_STAGING_DIR). */
   stagingDir: string;
+  /** The commit this application was built from; `null` when unknown. */
+  appVersion: string | null;
 }
 
 /**
@@ -68,6 +70,7 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
       binaryAgeIdentityPath: deps.binaryAgeIdentityPath,
       stagingDir: deps.stagingDir,
       jobId,
+      appVersion: deps.appVersion,
       onProgress: async (p) => {
         // Throttling lives in the builder (≈1/s); this sink just forwards
         // the counters. `filesTotal`/`bytesTotal` ride every tick so the
@@ -95,13 +98,14 @@ export async function runExportBuild(deps: RunExportBuildDeps): Promise<void> {
       bytesDone: result.bytesDone,
       currentItem: null,
     });
-    await jobs.markReady(jobId, result.archiveRef, {
+    await jobs.markReady(jobId, result.archiveRef, result.missingFiles, {
       action: 'export_built',
       entityLabel: 'Export erstellt',
       payload: {
         filesTotal: result.filesTotal,
         filesDone: result.filesDone,
         bytesDone: result.bytesDone,
+        filesMissing: result.missingFiles.length,
       },
     });
   } catch (err) {

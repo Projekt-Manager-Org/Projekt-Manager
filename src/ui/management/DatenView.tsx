@@ -27,6 +27,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useExportJobStore } from '@/state/exportJobStore';
 import { useImportJobStore } from '@/state/importJobStore';
 import { exportDownloadFilename } from '@/ui/utils/exportDownloadFilename';
+import { MissingFiles } from './MissingFiles';
 import { StorageUsageRow } from './StorageUsageRow';
 import { VollstaendigerExportDialog } from './VollstaendigerExportDialog';
 import { VollstaendigerImportDialog } from './VollstaendigerImportDialog';
@@ -121,6 +122,15 @@ export function DatenView() {
               active build); guarded by !exportDialogOpen so they never
               co-render with the dialog's own ready view — one
               `export-job-download` at a time. */}
+          {!exportDialogOpen && exportJob?.status === 'ready' && exportJob.archiveAvailable && (
+            <MissingFiles
+              heading={STRINGS.dataExchange.exportMissing(
+                exportJob.missingFiles.length,
+                exportJob.filesTotal,
+              )}
+              files={exportJob.missingFiles}
+            />
+          )}
           {!exportDialogOpen && exportJob?.status === 'ready' && (
             <div className={styles.inlineGroup} data-testid="export-job-status">
               {exportJob.archiveAvailable ? (

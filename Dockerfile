@@ -13,8 +13,7 @@ COPY . .
 # chip. CI passes `--build-arg GIT_SHA=<sha>`; local `docker build`
 # without the arg falls through to vite's git rev-parse, and if that
 # also fails (no .git in the build context) vite emits an empty string
-# and the chip stays hidden. Runtime image needs nothing — once baked
-# into dist/, the SHA is part of the JS chunk bytes.
+# and the chip stays hidden. The server reads it at run time (below).
 ARG GIT_SHA=""
 ENV GIT_SHA=$GIT_SHA
 
@@ -133,6 +132,11 @@ RUN mkdir -p /var/lib/projekt-manager/takeout \
  && chmod 0700 /var/lib/projekt-manager/takeout
 
 USER app
+
+# For the export's manifest (data-model.md §5.8). Last, so a new commit does
+# not rebuild the layers above.
+ARG GIT_SHA=""
+ENV GIT_SHA=$GIT_SHA
 
 EXPOSE 3000
 

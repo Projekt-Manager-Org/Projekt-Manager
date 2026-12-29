@@ -242,7 +242,8 @@ export interface Envelope {
    */
   invoice_sequence: EnvelopeInvoiceSequence[];
   /**
-   * Attachments — every row with `status = 'ready'`. The export emits
+   * Attachments — every row with `status = 'ready'`; in an archive, those
+   * with a file in it (data-model.md §5.8). The export emits
    * the field unconditionally (empty array when no ready rows exist);
    * the business-data import (`ImportService`) never inserts attachment
    * rows and ignores any `attachments` key on the envelope
@@ -250,6 +251,13 @@ export interface Envelope {
    * import envelope.
    */
   attachments: EnvelopeAttachment[];
+}
+
+/** An attachment an archive lacks, as the Daten view names it (data-model.md §5.18). */
+export interface MissingFile {
+  fileName: string;
+  /** Number and title of its project. */
+  project: string;
 }
 
 export interface ImportOptions {

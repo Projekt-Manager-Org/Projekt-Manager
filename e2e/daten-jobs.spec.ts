@@ -58,6 +58,7 @@ interface JobRow {
   startedAt: string | null;
   finishedAt: string | null;
   archiveAvailable: boolean;
+  missingFiles: { fileName: string; project: string }[];
 }
 
 /** The server's latest row: `page.request` bypasses `page.route`. */
@@ -177,12 +178,12 @@ test('AC-586: a ready export downloads from the dialog and, after a page load, f
   await page.getByTestId('export-job-start').click();
   await expect(page.getByTestId('export-job-ready')).toBeVisible({ timeout: 60_000 });
   const link = page.getByTestId('export-job-download');
-  expect(await downloadedEntries(page, link)).toContain('data.json');
+  expect(await downloadedEntries(page, link)).toContain('Übersicht.html');
 
   await page.reload();
   const inline = page.getByTestId('export-job-status').getByTestId('export-job-download');
   await expect(inline).toBeVisible();
-  expect(await downloadedEntries(page, inline)).toContain('data.json');
+  expect(await downloadedEntries(page, inline)).toContain('Übersicht.html');
 });
 
 test('AC-602: the view shows a running export’s progress as the server advances it', async ({
@@ -228,7 +229,7 @@ test('AC-602: the view shows a running export’s progress as the server advance
 });
 
 /**
- * A valid zip of exactly 10 MiB with no `data.json`: its import fails and
+ * A valid zip of exactly 10 MiB that is no export archive: its import fails and
  * changes nothing (AC-593). It spans two upload chunks, so an upload can stop
  * between them.
  */

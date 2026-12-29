@@ -121,7 +121,7 @@ const importOnlyMessage = (what, targets) =>
 function serverImportZones() {
   // First, so each zone below replaces it for its own directory.
   const unplaced = importZone(
-    ['src/server/*/**/*.ts'],
+    ['src/server/*/**/*.{ts,tsx}'],
     ['src/server/routes/**', 'src/server/seed/**', 'src/server/**/__tests__/**'],
     [String.raw`^\.\.`, '^@/'],
     'This src/server/ directory has no import zone: place it in SERVER_IMPORT_ZONES (eslint.config.js).',
@@ -136,14 +136,14 @@ function serverImportZones() {
         // siblings at any depth.
         const fileDir = [dir, ...Array(depth - 1).fill('x')].join('/');
         return importZone(
-          [`src/${dir}/${'*/'.repeat(depth - 1)}*.ts`],
+          [`src/${dir}/${'*/'.repeat(depth - 1)}*.{ts,tsx}`],
           ignores,
           bannedImportRegexes(fileDir, [...new Set([fileDir, dir, ...targets])]),
           message,
         );
       }),
       importZone(
-        [`src/${dir}/${'*/'.repeat(SERVER_ZONE_MAX_DEPTH)}**/*.ts`],
+        [`src/${dir}/${'*/'.repeat(SERVER_ZONE_MAX_DEPTH)}**/*.{ts,tsx}`],
         ignores,
         [String.raw`^\.\.`, '^@/'],
         `Nested deeper than SERVER_ZONE_MAX_DEPTH (${SERVER_ZONE_MAX_DEPTH}) in eslint.config.js: raise it.`,
@@ -253,6 +253,11 @@ export default tseslint.config(
       ],
     },
   },
+  // Rendered once on the server; nothing to refresh.
+  {
+    files: ['src/server/**/*.tsx'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
   // Config layer — imports nothing application-internal.
   {
     files: ['src/config/**/*.{ts,tsx}'],
@@ -357,7 +362,7 @@ export default tseslint.config(
   //   - services/ephemeralPg.ts: a separate, throwaway database.
   //   - seed/, seed.ts, tests: not production code paths.
   {
-    files: ['src/server/**/*.ts'],
+    files: ['src/server/**/*.{ts,tsx}'],
     ignores: [
       'src/server/repositories/**',
       'src/server/db/auditLogRemoval.ts',
@@ -385,7 +390,7 @@ export default tseslint.config(
   // scripts/check-eslint-suppressions.sh fails on any src/server/ line naming
   // one of these rules or the guard.
   {
-    files: ['src/server/**/*.ts'],
+    files: ['src/server/**/*.{ts,tsx}'],
     ignores: ['src/server/**/__tests__/**'],
     plugins: { '@eslint-community/eslint-comments': eslintComments },
     rules: {
@@ -407,7 +412,7 @@ export default tseslint.config(
   },
   // Repositories may query; they may not hand a table to anyone else.
   {
-    files: ['src/server/repositories/**/*.ts'],
+    files: ['src/server/repositories/**/*.{ts,tsx}'],
     ignores: ['src/server/repositories/**/__tests__/**'],
     plugins: { local: localPlugin },
     rules: {
@@ -420,7 +425,7 @@ export default tseslint.config(
   // eslint-rules/audit-write-gate.mjs; wiring:
   // eslint-rules/__tests__/audit-write-gate-config.test.mjs.
   {
-    files: ['src/server/**/*.ts'],
+    files: ['src/server/**/*.{ts,tsx}'],
     ignores: ['src/server/services/mutate.ts', 'src/server/**/__tests__/**'],
     plugins: { local: localPlugin },
     rules: { 'local/audit-write-gate': ['error', { sqlTables: AUDITED_SQL_TABLES }] },
@@ -433,7 +438,7 @@ export default tseslint.config(
     rules: { 'local/audit-write-gate': ['error', {}] },
   },
   {
-    files: ['src/server/repositories/**/*.ts'],
+    files: ['src/server/repositories/**/*.{ts,tsx}'],
     ignores: ['src/server/repositories/**/__tests__/**'],
     plugins: { local: localPlugin },
     rules: {
@@ -466,7 +471,7 @@ export default tseslint.config(
   //
   // Scenario coverage: `scripts/__tests__/check-route-registration.test.sh`.
   {
-    files: ['src/server/**/*.ts'],
+    files: ['src/server/**/*.{ts,tsx}'],
     ignores: ['src/server/routes/**', 'src/server/app.ts', 'src/server/**/__tests__/**'],
     rules: {
       'no-restricted-syntax': [
@@ -484,7 +489,7 @@ export default tseslint.config(
   },
   // The files the route-registration ban leaves out.
   {
-    files: ['src/server/routes/**/*.ts', 'src/server/app.ts'],
+    files: ['src/server/routes/**/*.{ts,tsx}', 'src/server/app.ts'],
     ignores: ['src/server/**/__tests__/**'],
     rules: {
       'no-restricted-syntax': ['error', BARE_REPLY_SEND, ERROR_MESSAGE_READ],

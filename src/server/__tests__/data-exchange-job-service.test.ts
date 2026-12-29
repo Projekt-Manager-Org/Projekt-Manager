@@ -54,7 +54,7 @@ describe('DataExchangeJobService', () => {
       await eventsDuring(() => jobs.markRunning(built.id));
       await eventsDuring(() => jobs.updateProgress(built.id, { filesDone: 1 }));
       await eventsDuring(() =>
-        jobs.markReady(built.id, null, { action: 'export_built', ...audit }),
+        jobs.markReady(built.id, null, [], { action: 'export_built', ...audit }),
       );
 
       const broken = await eventsDuring(() => jobs.create('import', null));

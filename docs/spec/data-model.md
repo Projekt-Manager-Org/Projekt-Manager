@@ -71,13 +71,28 @@ A person or company the projects are for. Only `name` is required. Behavior: [ve
 
 ### 5.8 Export Archive
 
-The zip file an export produces and an import accepts: the deployment's business data and attachments, in plaintext ([ADR-0018](../adr/0018-data-persistence-and-recovery-layered-strategy.md)). Behavior: [verification.md §15.14](verification.md#1514-data-exchange).
+The zip file an export produces and an import accepts: the deployment's business data and attachments, in plaintext, for a person to read without the application ([ADR-0018](../adr/0018-data-persistence-and-recovery-layered-strategy.md)). Behavior: [verification.md §15.14](verification.md#1514-data-exchange).
 
-| Entry                                                                     | Content                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `data.json`                                                               | The business data, below                                                                                                                                                                                                                 |
-| `manifest.json`                                                           | `{ manifestVersion: 1, exportedAt, totalFiles, totalBytes, files: [{ zipPath, sizeBytes, sha256, attachmentId? }] }` — one entry per other file, `data.json` first and without `attachmentId`; `totalFiles` and `totalBytes` sum `files` |
-| `attachments/<projektnummer>-<projekt-titel>/<attachment-id>-<dateiname>` | One file per attachment in `data.json`: its content as uploaded. Each path component follows the file-name rules of [§5.13](#513-attachment)                                                                                             |
+| Entry                                                  | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Übersicht.html`                                       | The business data as a page, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `Projekte/<projektnummer> <projekt-titel>/<dateiname>` | One file per attachment in `data.json`: its content as uploaded                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `Technik/data.json`                                    | The business data as data, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `Technik/manifest.json`                                | `{ manifestVersion: 2, appVersion, exportedAt, totalFiles, totalBytes, files: [{ zipPath, sizeBytes, sha256, attachmentId? }], missing: [{ attachmentId, projectId, fileName }] }` — `appVersion`: the commit the exporting application was built from, `null` when unknown; `files`: one entry per other file, `attachmentId` on attachments only; `totalFiles` and `totalBytes` sum `files`; `missing`: the attachments whose content could not be read ([AC-907](verification.md#1514-data-exchange)), and every invoice PDF the deployment lacks since an import, by its download name ([§6.6](#66-referential-integrity)) |
+
+**Names.** Every folder and file name is valid on Windows, the names in a folder are distinct ignoring letter case, and no path is longer than 140 characters. A title or file name that does not fit is changed. A file name always ends in an extension of the file's type; one that does not gets it added. The overview and `data.json` carry the original.
+
+**Overview.** `Übersicht.html` is in German and opens in a browser without the application or a network. Dates and times are German local time. It shows:
+
+- that the archive must be unpacked before its files open;
+- the time of the export and, if attachments are missing, how many of how many, each with its file name and project;
+- the open invoices: `issued`, not a Storno, and the project not in Erledigt. Each with its number, issue date, customer, project, the project's state and gross total; and that incoming payments are not recorded there;
+- every customer with name, phone, email, address, USt-IdNr. and notes;
+- under each customer, every project with number, title, state, whether it is archived, site address, planned dates, estimated value, assigned workers and notes;
+- under each project, its messages with author and time; its invoices with number, issue date, status as in the invoice list ([ui/invoices.md §8.16.1](ui/invoices.md#8161-list)), gross total and a link to the PDF — or, with no PDF in the archive, recipient and lines; its attachments, each a link with label and upload date, photos as pictures;
+- every project once more in a table, with number, title, customer and state;
+- a search that leaves only the open invoices, customers and table rows holding every word typed;
+- that the Papierkorb, the activity and the notification rules are not in the archive, that the archive is not encrypted, and that `Technik` is not needed for reading.
 
 ```typescript
 interface ExportData {
@@ -91,7 +106,7 @@ interface ExportData {
   project_messages: EnvelopeProjectMessage[];
   invoices: EnvelopeInvoice[]; // every status
   invoice_sequence: EnvelopeInvoiceSequence[];
-  attachments: EnvelopeAttachment[]; // status `ready` only — not pending, not in the Papierkorb
+  attachments: EnvelopeAttachment[]; // those with a file in the archive; never pending or in the Papierkorb
 }
 
 interface EnvelopeUser {
@@ -148,7 +163,7 @@ interface EnvelopeInvoice {
   totals: InvoiceTotals; // §5.15
   cancellationOf: string | null; // the cancelled original, on a Storno only
   cancellationReason: string | null;
-  renderedPdfBinaryDescriptorId: string | null; // an `attachments` entry: the invoice's PDF
+  renderedPdfBinaryDescriptorId: string | null; // the invoice's PDF: an `attachments` or a `missing` entry
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;
@@ -180,9 +195,9 @@ Fields keep their meaning from their entity in this chapter; timestamps are ISO 
 
 **Valid archive.** Unless [AC-367](verification.md#1514-data-exchange) refuses it, an import accepts an archive if and only if:
 
-- `schema_version` is the current one;
+- `manifestVersion` and `schema_version` are the current ones;
 - every file the manifest lists is in the archive and matches its SHA-256, and each attachment of `data.json` has its own listed file;
-- every reference in `data.json` resolves within it — users, customers, projects, invoices, attachments — except a user's own `createdBy` / `updatedBy` ([§6.6](#66-referential-integrity)), and a Storno's original is not itself a Storno;
+- every reference in `data.json` resolves within it — users, customers, projects, invoices, attachments — except an invoice's PDF that the manifest lists as `missing`, a user's own `createdBy` / `updatedBy` ([§6.6](#66-referential-integrity)); and a Storno's original is not itself a Storno;
 - no ID, username, project number, invoice number, worker assignment or number sequence occurs twice;
 - invoices meet the rules of [§5.15](#515-invoice-entity) whatever their status; message texts meet those of [§5.19](#519-project-message); attachments carry a valid kind, label, MIME type and file name.
 
@@ -379,12 +394,13 @@ Required means non-empty. The stored profile can still lack one — on a new dep
 
 One export or import run. Behavior: [verification.md §15.14](verification.md#1514-data-exchange).
 
-| Field         | Constraint                                                                                                                                                                        |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`        | `export` or `import`                                                                                                                                                              |
-| `status`      | `pending` (created; an import's upload not complete) → `running` → `ready`; any in-progress job can end `failed`. In progress: `pending` or `running`; ended: `ready` or `failed` |
-| Progress      | Files and bytes done and in total; the current item                                                                                                                               |
-| `errorDetail` | The failure reason; set only when `failed`                                                                                                                                        |
+| Field          | Constraint                                                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`         | `export` or `import`                                                                                                                                                              |
+| `status`       | `pending` (created; an import's upload not complete) → `running` → `ready`; any in-progress job can end `failed`. In progress: `pending` or `running`; ended: `ready` or `failed` |
+| Progress       | Files and bytes done and in total; the current item                                                                                                                               |
+| `errorDetail`  | The failure reason; set only when `failed`                                                                                                                                        |
+| `missingFiles` | The attachments missing from the archive, each with file name and project; empty unless `ready`                                                                                   |
 
 ### 5.19 Project Message
 
@@ -412,7 +428,7 @@ Saving a customer or the company profile, and saving, discarding or issuing an i
 
 ### 6.6 Referential Integrity
 
-No record refers to a record that does not exist, except where a deleted record may still be named: by an audit entry ([§5.10](#510-audit-log-entity), [AC-642](verification.md#1523-audit-log)), by a notification rule's recipients ([AC-203](verification.md#1524-notifications)), and by a user's own `createdBy` / `updatedBy` ([AC-567](verification.md#1513-user-management)).
+No record refers to a record that does not exist, except where a deleted record may still be named: by an audit entry ([§5.10](#510-audit-log-entity), [AC-642](verification.md#1523-audit-log)), by a notification rule's recipients ([AC-203](verification.md#1524-notifications)), and by a user's own `createdBy` / `updatedBy` ([AC-567](verification.md#1513-user-management)). An invoice names its PDF even when the archive it was imported from lacked the file ([§5.8](#58-export-archive)).
 
 ### 6.13 Gapless Sequence Allocation
 

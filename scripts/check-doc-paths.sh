@@ -256,9 +256,12 @@ ALLOWLIST=(
 
   # (6) Members of the takeout archive, created at export time.
   "DATA.md|data.json"
-  "DATA.md|manifest.json"
+  "DATA.md|Übersicht.html"
+  "docs/adr/0018-data-persistence-and-recovery-layered-strategy.md|data.json"
   "docs/spec/data-model.md|data.json"
-  "docs/spec/data-model.md|manifest.json"
+  "docs/spec/data-model.md|Technik/data.json"
+  "docs/spec/data-model.md|Technik/manifest.json"
+  "docs/spec/data-model.md|Übersicht.html"
 
   # (6) The backup status object in the backup bucket.
   "docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md|status/latest.json"

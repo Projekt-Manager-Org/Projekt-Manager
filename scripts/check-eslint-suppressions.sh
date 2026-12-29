@@ -85,7 +85,7 @@ status=0
 # shellcheck disable=SC2086 # GUARDED_RULES is a space-separated list
 guarded="$(printf '%s|' $GUARDED_RULES)eslint-comments/"
 if [[ -d "$ROOT/src/server" ]]; then
-  disables="$(grep -rEn --include='*.ts' --exclude-dir=__tests__ \
+  disables="$(grep -rEn --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ \
     "(${guarded})" "$ROOT/src/server" || true)"
   if [[ -n "$disables" ]]; then
     while IFS= read -r line; do

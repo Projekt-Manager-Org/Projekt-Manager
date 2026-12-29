@@ -388,6 +388,7 @@ describe('Export job', { timeout: 30_000 }, () => {
           binaryAgeRecipient: process.env.BINARY_AGE_RECIPIENT ?? '',
           binaryAgeIdentityPath: process.env.BINARY_AGE_IDENTITY_PATH ?? '',
           stagingDir,
+          appVersion: null,
         }),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error('runExportBuild hung — never reached terminal')), 8000),

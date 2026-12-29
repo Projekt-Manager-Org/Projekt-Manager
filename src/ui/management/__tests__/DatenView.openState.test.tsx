@@ -71,6 +71,7 @@ function makeJob(overrides: Partial<DataExchangeJobDto>): DataExchangeJobDto {
     startedAt: null,
     finishedAt: null,
     archiveAvailable: true,
+    missingFiles: [],
     ...overrides,
   };
 }
@@ -119,6 +120,22 @@ describe('DatenView — the latest export', () => {
     await act(async () => sseHandlers.get(DATA_EXCHANGE_JOB_CHANGED)!.forEach((h) => h()));
 
     expect(screen.queryByTestId('export-job-download')).not.toBeInTheDocument();
+  });
+
+  it('AC-908: names the files its archive lacks while the download is offered', async () => {
+    const missingFiles = [{ fileName: 'a.jpg', project: '2026-009 Hof' }];
+    const job = makeJob({ status: 'ready', filesTotal: 340, missingFiles });
+    exportGetLatestMock.mockResolvedValue(ok({ job }));
+    render(<DatenView />);
+
+    expect(await screen.findByTestId('export-job-download')).toBeInTheDocument();
+    const notice = screen.getByTestId('missing-files');
+    expect(notice).toHaveTextContent('In diesem Export fehlt 1 von 340 Dateien.');
+    expect(notice).toHaveTextContent('a.jpg – 2026-009 Hof');
+
+    exportGetLatestMock.mockResolvedValue(ok({ job: { ...job, archiveAvailable: false } }));
+    await act(async () => sseHandlers.get(DATA_EXCHANGE_JOB_CHANGED)!.forEach((h) => h()));
+    expect(screen.queryByTestId('missing-files')).not.toBeInTheDocument();
   });
 
   it('AC-587: a failed export shows its reason', async () => {

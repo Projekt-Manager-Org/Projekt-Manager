@@ -27,6 +27,7 @@ function makeJob(overrides: Partial<DataExchangeJobDto> = {}): DataExchangeJobDt
     startedAt: null,
     finishedAt: null,
     archiveAvailable: true,
+    missingFiles: [],
     ...overrides,
   };
 }
@@ -148,4 +149,27 @@ it('AC-587: an export that fails while the dialog is open shows its reason', () 
   });
 
   expect(screen.getByTestId('export-job-error')).toHaveTextContent('Tresor nicht erreichbar');
+});
+
+it('AC-908: a ready export says which files its archive lacks beside the download', () => {
+  useExportJobStore.setState({ job: makeJob({ status: 'running' }) });
+  render(<VollstaendigerExportDialog onClose={vi.fn()} />);
+  const ready = makeJob({ status: 'ready', filesTotal: 340 });
+
+  act(() => useExportJobStore.setState({ job: ready }));
+  expect(screen.getByTestId('export-job-download')).toBeInTheDocument();
+  expect(screen.queryByTestId('missing-files')).not.toBeInTheDocument();
+
+  const missingFiles = [
+    { fileName: 'a.jpg', project: '2026-009 Hof' },
+    { fileName: 'b.pdf', project: '2026-011 Gastraum' },
+  ];
+  act(() => useExportJobStore.setState({ job: { ...ready, missingFiles } }));
+  expect(screen.getByTestId('export-job-download')).toBeInTheDocument();
+  const notice = screen.getByTestId('missing-files');
+  expect(notice).toHaveTextContent(
+    'In diesem Export fehlen 2 von 340 Dateien. Alles andere ist enthalten.',
+  );
+  expect(notice).toHaveTextContent('a.jpg – 2026-009 Hof');
+  expect(notice).toHaveTextContent('b.pdf – 2026-011 Gastraum');
 });

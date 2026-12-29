@@ -1,71 +1,33 @@
 /**
- * Full-account takeout EXPORT builder — ADR-0018 / ADR-0024,
- * data-model.md §5.8, §5.18.
+ * Full-account takeout EXPORT builder — ADR-0018 / ADR-0024: assembles the
+ * staged archive of data-model.md §5.8 that a `ready` export job serves.
  *
- * Assembles the staged archive a `ready` export job serves:
+ * Bounded memory (multi-GB takeouts): entries stream into the zip as they are
+ * built, and at most ONE attachment is held at a time, so peak memory follows
+ * the per-file cap ([C], architecture.md §12.2), not the archive size. The
+ * overview, `data.json` and the manifest are buffered whole: business rows,
+ * bounded by row count.
  *
- *   data.json                                   — the ExportService envelope (AC-583)
- *   attachments/<nummer>-<titel>/<id>-<datei>   — every status='ready'
- *                                                 attachment as PLAINTEXT
- *   manifest.json                               — server-computed coverage +
- *                                                 per-entry SHA-256
+ * Per attachment: unwrap the row's `wrappedDek` with the operator-loaded
+ * binary `age` identity, fetch the ciphertext by `originalKey`, decrypt, and
+ * append the plaintext. The GCM tag is VERIFIED before the plaintext enters
+ * the archive (GCM cannot authenticate a partial stream).
  *
- * Bounded memory (core PR goal — multi-GB takeouts). The zip is opened
- * once and entries STREAM into it as they are built; the builder holds at
- * most ONE attachment in memory at a time, so peak memory scales with the
- * per-file cap ([C], architecture.md §12.2) — NOT with the archive size. A
- * takeout of thousands of files (or a raised per-file cap) streams to disk
- * without ever buffering the batch. The only component buffered whole is
- * `data.json` — business *rows*, bounded by row count, not attachment bytes.
+ * An attachment that cannot be read is left out, named as missing in the
+ * overview, the manifest and the job, and logged with its cause (AC-907,
+ * AC-910). Any other fault — envelope read, disk write — fails the job.
  *
- * Per-attachment build: unwrap the row's `wrappedDek` against the
- * operator-loaded binary `age` identity, fetch the ciphertext from object
- * storage by `originalKey`, AES-256-GCM-decrypt (wire shape
- * `nonce(12)||ct||tag(16)`), and append the plaintext to the zip. The whole
- * attachment is buffered and its GCM tag VERIFIED (`final()`) before the
- * plaintext enters the archive — only authentic bytes are ever written
- * (authenticated-before-release; GCM cannot authenticate a partial stream).
- * A per-row failure (unwrap / fetch / decrypt throws) FAILS THE JOB
- * (AC-585): an archive missing a row is a worthless backup, and shipping
- * it as `ready` hands the operator a restore that cannot work. No partial
- * artifact is ever labelled success — the operator re-runs the export.
- *
- * THE ENVELOPE IS THE SINGLE SOURCE OF TRUTH for what the archive
- * contains. The build iterates `envelope.attachments` and looks up only
- * the columns the envelope deliberately withholds (`originalKey`,
- * `wrappedDek` — data-model.md §5.8 / ADR-0024), keyed by the envelope's own ids;
- * archive paths come from the envelope's `projects` + `fileName`. There
- * is no second `WHERE status='ready'` query, so envelope↔manifest parity
- * — the invariant the importer enforces before the wipe — holds by
- * CONSTRUCTION rather than by agreement between two reads.
- *
- * That matters because the envelope is read inside a `repeatable read
- * read only` snapshot that commits before the build starts. A second,
- * later read would see a different set: an upload completing mid-build
- * would land in the archive but not the envelope, producing a `ready`
- * archive the importer rejects — with healthy-looking counters and no
- * bad row anywhere. Deriving from the envelope makes the export a clean
- * point-in-time snapshot: a row that arrives after it is simply not in
- * this backup, which is the correct semantics.
- *
- * The snapshot pins the ROW SET, not the bytes. `originalKey` is fetched
- * live, so a row hidden or purged after the snapshot commits (hide writes
- * a delete marker — its bytes become a noncurrent version) FAILS the build
- * instead of being read from that version. Loud and re-runnable, which is
- * the right trade for a backup; version-pinned reads are the fix if this
- * ever becomes a real nuisance.
- *
- * The manifest reflects what is IN the archive: `data.json` is the first
- * entry (no `attachmentId`), then each archived attachment (with
- * `attachmentId`); it excludes itself. `totalFiles === files.length`,
- * `totalBytes === Σ sizeBytes`, and every `sha256` is the hex SHA-256 of
- * that entry's exact bytes.
+ * The envelope alone says which attachments travel. It is read in a
+ * `repeatable read read only` snapshot that commits before the build starts; a
+ * second `WHERE status='ready'` query would see a different set, and an upload
+ * finishing meanwhile would land in the archive but not in `data.json`. The
+ * build looks up only the columns the envelope withholds (`originalKey`,
+ * `wrappedDek` — ADR-0024), by the envelope's ids. The snapshot pins the rows,
+ * not the bytes: an attachment hidden or purged meanwhile is named as missing.
  *
  * Plaintext stages only inside the trust radius (the VPS-local
- * `TAKEOUT_STAGING_DIR`, dir 0700 / file 0600 so the plaintext superset —
- * all business data + every `passwordHash` — is not world-readable);
- * B2 sees only per-attachment ciphertext (ADR-0024 invariant). The
- * finished zip lands at `<TAKEOUT_STAGING_DIR>/<jobId>.zip`.
+ * `TAKEOUT_STAGING_DIR`, dir 0700 / file 0600: the archive holds all business
+ * data and every `passwordHash`); B2 sees only per-attachment ciphertext.
  */
 
 import crypto from 'node:crypto';
@@ -84,48 +46,21 @@ import { KeyEnvelopeService } from './KeyEnvelopeService.js';
 import { decryptInvoicePayload } from './invoice/payloadCrypto.js';
 import { ciphertextOf } from '../../domain/objectBody.js';
 import { stagedArtifactPath } from './takeout-staging.js';
+import {
+  createArchivePaths,
+  DATA_PATH,
+  MANIFEST_PATH,
+  MANIFEST_VERSION,
+  OVERVIEW_PATH,
+  type Manifest,
+  type ManifestFileEntry,
+  type MissingAttachment,
+} from './takeout-archive-layout.js';
+import { renderExportOverview } from './export-overview/render.js';
+import type { Envelope, MissingFile } from '../../domain/dataExchange.js';
+import { buildInvoiceDownloadFilename } from '../../domain/invoice.js';
 import type { AuthUser } from '../middleware/auth.js';
-import { STRINGS } from '../../config/strings.js';
-import { JobFailure } from './data-exchange-failure.js';
 import { formatErrorChain } from '../format-error-chain.js';
-
-/**
- * Filename-component sanitiser: a single zip-path segment follows the
- * file-name rules (data-model.md §5.13) — ≤255 chars, no control bytes
- * (`\x00–\x1F`, `\x7F`), no `/` `\` — and carries no `"` either. A
- * violating char is replaced with `_`; an over-length result is
- * truncated. So the archive path can never break the zip's directory grammar or smuggle a
- * separator that would inflate the segment count.
- */
-const PATH_SEGMENT_MAX = 255;
-// eslint-disable-next-line no-control-regex
-const UNSAFE_PATH_BYTES = /[\x00-\x1f\x7f/\\"]/g;
-
-export function sanitisePathSegment(raw: string): string {
-  const replaced = raw.replace(UNSAFE_PATH_BYTES, '_');
-  const truncated =
-    replaced.length > PATH_SEGMENT_MAX ? replaced.slice(0, PATH_SEGMENT_MAX) : replaced;
-  // `.` / `..` carry no unsafe byte but are relative-navigation tokens —
-  // map them to `_` so a segment can never smuggle path traversal into the
-  // archive entry name (archiver only strips a *leading* `../`).
-  if (truncated === '.' || truncated === '..') return '_';
-  return truncated;
-}
-
-interface ManifestFileEntry {
-  zipPath: string;
-  sizeBytes: number;
-  sha256: string;
-  attachmentId?: string;
-}
-
-interface Manifest {
-  manifestVersion: 1;
-  exportedAt: string;
-  totalFiles: number;
-  totalBytes: number;
-  files: ManifestFileEntry[];
-}
 
 export interface BuildExportArchiveDeps {
   db: Database;
@@ -141,12 +76,12 @@ export interface BuildExportArchiveDeps {
   stagingDir: string;
   /** The job id — names the staged zip and threads into progress. */
   jobId: string;
+  /** The commit this application was built from; `null` when unknown. */
+  appVersion: string | null;
   /**
    * Progress sink. The builder throttles calls (~1/s) so a many-file
    * job does not emit a frame per file (AC-602). `filesTotal` /
-   * `filesDone` / `bytesTotal` / `bytesDone` count only attachments —
-   * `data.json` and `manifest.json` are archive entries, not attachment
-   * "files".
+   * `filesDone` / `bytesTotal` / `bytesDone` count only attachments.
    */
   onProgress: (p: {
     filesTotal: number;
@@ -160,14 +95,16 @@ export interface BuildExportArchiveDeps {
 export interface BuildExportArchiveResult {
   /** Absolute path of the staged zip — recorded as `archiveRef` on markReady. */
   archiveRef: string;
-  /** Count of `ready` attachments archived (excludes data.json / manifest.json). */
+  /** Count of attachments the archive should hold, the missing ones included. */
   filesTotal: number;
-  /** Count archived so far — equals `filesTotal` on a successful build. */
+  /** Count archived. */
   filesDone: number;
   /** Summed plaintext size of all `ready` attachments (the denominator). */
   bytesTotal: number;
-  /** Summed plaintext bytes archived — equals `bytesTotal` on success. */
+  /** Summed plaintext bytes archived. */
   bytesDone: number;
+  /** The attachments the archive lacks (AC-907). */
+  missingFiles: MissingFile[];
 }
 
 /**
@@ -187,37 +124,38 @@ const PROGRESS_THROTTLE_MS = 1000;
 
 /**
  * Build the staged export archive and return its location + counters.
- * Throws on ANY failure — wholesale (envelope read, disk write, archive
- * finalize) or per-row (a single attachment that will not decrypt). The
- * caller maps that to `failed` and unlinks the partial staged file.
+ * Throws when the archive itself cannot be built (envelope read, disk write,
+ * archive finalize). The caller maps that to `failed` and unlinks the partial
+ * staged file.
  */
 export async function buildExportArchive(
   deps: BuildExportArchiveDeps,
 ): Promise<BuildExportArchiveResult> {
-  const exportedAt = new Date().toISOString();
-
   // 1. Materialize the envelope. ExportService runs its own
-  //    REPEATABLE READ READ ONLY snapshot; serialize once to a Buffer so
-  //    the manifest hashes the exact bytes that land in the zip. Buffered
-  //    whole by design — it is business rows, bounded by row count.
+  //    REPEATABLE READ READ ONLY snapshot.
   const envelope = await new ExportService(deps.db).export(deps.caller);
-  const dataJsonBytes = Buffer.from(JSON.stringify(envelope), 'utf-8');
 
-  // 2. The archive set IS the envelope's attachment set. Look up only the
-  //    withheld crypto/storage columns, keyed by the envelope's ids, and
-  //    index the envelope's projects for the `<nummer>-<titel>` path
-  //    segment. ExportService already orders attachments by id, so the
-  //    archive layout stays deterministic without a second sort.
+  // 2. The archive set IS the envelope's attachment set. Oldest first, so the
+  //    same names get the same ` (2)` in each export.
+  const attachments = [...envelope.attachments].sort((a, b) =>
+    `${a.createdAt} ${a.id}` < `${b.createdAt} ${b.id}` ? -1 : 1,
+  );
   const keysById = await loadAttachmentKeys(
     deps.db,
-    envelope.attachments.map((a) => a.id),
+    attachments.map((a) => a.id),
   );
   const projectById = new Map(envelope.projects.map((p) => [p.id, p]));
-  const filesTotal = envelope.attachments.length;
+  const projectOf = (projectId: string) => {
+    const project = projectById.get(projectId);
+    if (!project) throw new Error(`project ${projectId} not in envelope`);
+    return project;
+  };
+  const missing: MissingAttachment[] = invoicePdfsNotHeld(envelope);
+  const filesTotal = attachments.length + missing.length;
   // bytesTotal is the live readout's denominator (data-model.md §5.18,
   // ui/daten.md §8.11): the summed plaintext size of every row in the
   // envelope, known up front from its metadata.
-  const bytesTotal = envelope.attachments.reduce((sum, a) => sum + a.sizeBytes, 0);
+  const bytesTotal = attachments.reduce((sum, a) => sum + a.sizeBytes, 0);
 
   // 3. Open the staged zip and stream entries into it AS THEY ARE BUILT.
   //    Dir 0700 / file 0600 keep the staged plaintext off other UIDs on
@@ -267,7 +205,18 @@ export async function buildExportArchive(
     identityPath: deps.binaryAgeIdentityPath,
   });
 
+  const nextPath = createArchivePaths();
+  const pathById = new Map<string, string>();
   const manifestFiles: ManifestFileEntry[] = [];
+  const addFile = async (bytes: Buffer, zipPath: string, attachmentId?: string): Promise<void> => {
+    await appendEntry(bytes, zipPath);
+    manifestFiles.push({
+      zipPath,
+      sizeBytes: bytes.length,
+      sha256: sha256Hex(bytes),
+      ...(attachmentId ? { attachmentId } : {}),
+    });
+  };
   let filesDone = 0;
   let bytesDone = 0;
   let lastProgressAt = 0;
@@ -280,83 +229,46 @@ export async function buildExportArchive(
   };
 
   try {
-    // data.json is the first archive entry (and first manifest entry).
-    await appendEntry(dataJsonBytes, 'data.json');
-    manifestFiles.push({
-      zipPath: 'data.json',
-      sizeBytes: dataJsonBytes.length,
-      sha256: sha256Hex(dataJsonBytes),
-    });
-
-    for (const att of envelope.attachments) {
-      // A row present in the envelope snapshot but gone by the time the
-      // keys are read (hard-deleted mid-build) cannot be archived, and an
-      // archive missing an envelope row is unrestorable — fail, naming it.
-      const keys = keysById.get(att.id);
-      if (!keys) {
-        throw new Error(`attachment ${att.id} vanished between the snapshot and the build`);
+    for (const att of attachments) {
+      const project = projectOf(att.projectId);
+      // One attachment in memory at a time. The await on the storage fetch
+      // paces the loop: the local disk write of the previous entry drains
+      // while the next is fetched, so the archiver queue stays shallow.
+      const plaintext = await readAttachment(att.id, keysById.get(att.id), deps, envelopeService);
+      if (!plaintext) {
+        missing.push({ attachmentId: att.id, projectId: project.id, fileName: att.fileName });
+        await emitProgress(att.fileName, false);
+        continue;
       }
-      const project = projectById.get(att.projectId);
-      if (!project) {
-        throw new Error(`attachment ${att.id} references project ${att.projectId} not in envelope`);
-      }
-
-      // Buffer ONE attachment and GCM-verify it before it enters the
-      // archive. The await on the storage fetch paces the loop: the local
-      // disk write of the previous entry drains while the next is fetched,
-      // so the archiver queue stays shallow (bounded memory).
-      // The user finds the file by its name and project (AC-585).
-      const plaintext = await decryptAttachment(
-        att.id,
-        keys,
-        deps.storage,
-        envelopeService,
-        deps.logger,
-      ).catch((err: unknown) => {
-        throw new JobFailure(
-          STRINGS.dataExchange.exportAttachmentUnreadable(
-            att.fileName,
-            `${project.number} ${project.title}`,
-          ),
-          err,
-        );
-      });
-
-      const dirSegment = sanitisePathSegment(`${project.number}-${project.title}`);
-      const fileSegment = sanitisePathSegment(`${att.id}-${att.fileName}`);
-      const zipPath = `attachments/${dirSegment}/${fileSegment}`;
-      await appendEntry(plaintext, zipPath);
-      manifestFiles.push({
-        zipPath,
-        sizeBytes: plaintext.length,
-        sha256: sha256Hex(plaintext),
-        attachmentId: att.id,
-      });
+      const zipPath = nextPath(project, att);
+      await addFile(plaintext, zipPath, att.id);
+      pathById.set(att.id, zipPath);
 
       filesDone += 1;
       bytesDone += plaintext.length;
       await emitProgress(att.fileName, false);
     }
 
-    // Envelope↔manifest coverage — the invariant the importer enforces
-    // before the wipe. Structural (the loop pushes exactly one entry per
-    // envelope attachment, and ids are unique), so a count match implies
-    // set equality; kept as a one-line tripwire against a future edit
-    // that reintroduces a second source for the archive set.
-    if (filesDone !== filesTotal) {
-      throw new Error(`archived ${filesDone} of ${filesTotal} envelope attachments`);
-    }
+    // After the attachments: only now is known which ones the archive holds.
+    const archived: Envelope = {
+      ...envelope,
+      attachments: envelope.attachments.filter((a) => pathById.has(a.id)),
+    };
+    const overview = renderExportOverview({ envelope: archived, pathById, missing });
+    await addFile(Buffer.from(overview, 'utf-8'), OVERVIEW_PATH);
+    await addFile(toJson(archived), DATA_PATH);
 
-    // manifest.json is appended LAST and is NOT in `manifestFiles` (it
-    // reflects what is in the archive and excludes itself).
+    // Last, and not in its own list.
     const manifest: Manifest = {
-      manifestVersion: 1,
-      exportedAt,
+      manifestVersion: MANIFEST_VERSION,
+      appVersion: deps.appVersion,
+      exportedAt: envelope.exported_at,
       totalFiles: manifestFiles.length,
       totalBytes: manifestFiles.reduce((sum, f) => sum + f.sizeBytes, 0),
       files: manifestFiles,
+      missing,
     };
-    await appendEntry(Buffer.from(JSON.stringify(manifest), 'utf-8'), 'manifest.json');
+    await appendEntry(toJson(manifest), MANIFEST_PATH);
 
     // Fire finalize (NOT awaited — archiver's finalize() promise never
     // settles on a write-side fault; see the `piped` note above) and await
@@ -374,15 +286,31 @@ export async function buildExportArchive(
   // Final progress frame so the readout settles on the terminal counts.
   await emitProgress(null, true);
 
-  return { archiveRef, filesTotal, filesDone, bytesTotal, bytesDone };
+  const missingFiles = missing.map(({ fileName, projectId }) => {
+    const { number, title } = projectOf(projectId);
+    return { fileName, project: `${number} ${title}` };
+  });
+  return { archiveRef, filesTotal, filesDone, bytesTotal, bytesDone, missingFiles };
 }
 
 /**
- * Load the withheld crypto/storage columns for exactly the envelope's
- * attachment ids. No status filter and no project join: the envelope
- * already settled WHICH rows travel (`status='ready'` inside its own
- * snapshot, AC-431), so re-deriving that set here is what let the two
- * reads disagree. An id with no row is caught by the caller.
+ * The invoice PDFs the deployment itself lacks: the archive it was imported
+ * from named them as missing (data-model.md §6.6).
+ */
+function invoicePdfsNotHeld({ invoices, attachments }: Envelope): MissingAttachment[] {
+  const held = new Set(attachments.map((a) => a.id));
+  return invoices.flatMap((invoice) => {
+    const attachmentId = invoice.renderedPdfBinaryDescriptorId;
+    if (!attachmentId || held.has(attachmentId)) return [];
+    const fileName = buildInvoiceDownloadFilename(invoice);
+    return [{ attachmentId, projectId: invoice.projectId, fileName }];
+  });
+}
+
+/**
+ * The withheld crypto/storage columns for exactly the envelope's attachment
+ * ids. No status filter: the envelope already settled which rows travel
+ * (AC-909).
  */
 async function loadAttachmentKeys(
   db: Database,
@@ -403,40 +331,43 @@ async function loadAttachmentKeys(
 }
 
 /**
- * Decrypt one attachment to plaintext. Any per-row fault (missing wrapped
- * DEK, unwrap failure, storage fetch failure, AES-256-GCM verify failure)
- * is logged and RETHROWN naming the row — it fails the whole build
- * (AC-585). A backup that silently omits a file is not a backup.
+ * One attachment's plaintext, or `null` when it cannot be read: no row or
+ * wrapped DEK, unwrap failure, storage fetch failure, GCM verify failure. The
+ * cause is logged with the attachment's id (AC-910).
  *
  * Transient storage faults are already retried inside the S3 client (SDK
- * default: 3 attempts, standard mode with backoff), so reaching this
- * catch on a fetch means the object is genuinely unreachable.
+ * default: 3 attempts, standard mode with backoff).
  */
-async function decryptAttachment(
+async function readAttachment(
   attachmentId: string,
-  keys: AttachmentKeys,
-  storage: AttachmentStorageClient,
+  keys: AttachmentKeys | undefined,
+  { storage, logger, jobId }: Pick<BuildExportArchiveDeps, 'storage' | 'logger' | 'jobId'>,
   envelopeService: KeyEnvelopeService,
-  logger: ServiceLogger,
-): Promise<Buffer> {
+): Promise<Buffer | null> {
   try {
-    if (!keys.wrappedDek) {
-      throw new Error('wrapped_dek missing on ready row');
-    }
+    if (!keys) throw new Error('row deleted since the export started');
+    if (!keys.wrappedDek) throw new Error('wrapped_dek missing on ready row');
     const dek = await envelopeService.unwrap(Buffer.from(keys.wrappedDek, 'base64'));
     const { data } = await storage.download(keys.originalKey);
     const body = data instanceof Buffer ? data : Buffer.from(data);
-    const plaintext = decryptInvoicePayload(ciphertextOf(body, keys.wrappedDekVersion), dek);
-    return Buffer.from(plaintext);
+    return Buffer.from(decryptInvoicePayload(ciphertextOf(body, keys.wrappedDekVersion), dek));
   } catch (err) {
-    const hint = formatErrorChain(err);
     logger.error(
-      { event: 'takeout-export-row-failed', attachment_id: attachmentId, error_hint: hint },
+      {
+        event: 'takeout-export-row-failed',
+        jobId,
+        attachment_id: attachmentId,
+        error_hint: formatErrorChain(err),
+      },
       'takeout-export-row-failed',
     );
-    // The technical cause, naming the row, for the operator's log (AC-810).
-    throw new Error(`attachment ${attachmentId} could not be read: ${hint}`, { cause: err });
+    return null;
   }
+}
+
+/** Indented: a person may open it. */
+function toJson(value: unknown): Buffer {
+  return Buffer.from(JSON.stringify(value, null, 2), 'utf-8');
 }
 
 function sha256Hex(bytes: Buffer): string {

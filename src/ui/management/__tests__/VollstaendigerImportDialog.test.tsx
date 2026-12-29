@@ -28,6 +28,7 @@ function makeJob(overrides: Partial<DataExchangeJobDto> = {}): DataExchangeJobDt
     startedAt: null,
     finishedAt: null,
     archiveAvailable: true,
+    missingFiles: [],
     ...overrides,
   };
 }
@@ -276,4 +277,15 @@ it('AC-587: an import that fails while the dialog is open shows its reason', () 
   });
 
   expect(screen.getByTestId('import-job-error')).toHaveTextContent('Tresor nicht erreichbar');
+});
+
+it('AC-911: the result of an import names the files its archive lacks', () => {
+  const missingFiles = [{ fileName: 'a.jpg', project: '2026-009 Hof' }];
+  useImportJobStore.setState({ job: makeJob({ status: 'ready', filesDone: 3, missingFiles }) });
+  render(<VollstaendigerImportDialog file={null} onClose={vi.fn()} />);
+
+  expect(screen.getByTestId('import-job-restored')).toHaveTextContent('3 Anhänge');
+  const notice = screen.getByTestId('missing-files');
+  expect(notice).toHaveTextContent('Im Archiv fehlt 1 Datei.');
+  expect(notice).toHaveTextContent('a.jpg – 2026-009 Hof');
 });

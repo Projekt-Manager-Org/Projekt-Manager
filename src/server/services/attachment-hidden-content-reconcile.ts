@@ -4,7 +4,7 @@
  *
  * A database restore rolls rows back to the dump; the bucket does not. An
  * attachment hidden after the dump comes back `ready` over a delete marker:
- * "Datei fehlt" (AC-436), every export fails on it (AC-585), and the bytes
+ * "Datei fehlt" (AC-436), every export lacks it (AC-907), and the bytes
  * are reaped `L` days after the hide with no Papierkorb entry to restore
  * them from. This moves each such row to the Papierkorb, `hiddenAt` set to
  * when its own version went noncurrent, so the Papierkorb window (AC-426) ends

@@ -356,6 +356,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-412 | retired | —                                                                                  |
 | AC-417 | retired | —                                                                                  |
 | AC-427 | retired | —                                                                                  |
+| AC-431 | retired | —                                                                                  |
 | AC-433 | retired | —                                                                                  |
 | AC-434 | retired | —                                                                                  |
 | AC-435 | retired | —                                                                                  |
@@ -416,6 +417,7 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-579 | retired | —                                                                                  |
 | AC-581 | retired | —                                                                                  |
 | AC-584 | retired | —                                                                                  |
+| AC-585 | retired | —                                                                                  |
 | AC-601 | retired | —                                                                                  |
 | AC-603 | retired | —                                                                                  |
 | AC-604 | retired | —                                                                                  |

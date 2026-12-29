@@ -408,6 +408,9 @@ export const envSchema = z.object({
     (v) => (v === '' ? undefined : v),
     z.string().default(path.join(os.tmpdir(), 'projekt-manager-takeout')),
   ),
+  // The commit the image was built from, for the export's manifest
+  // (data-model.md §5.8). Baked into the image (Dockerfile), never configured.
+  GIT_SHA: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   // ---------------------------------------------------------------
   // Invoice retention (ADR-0026, architecture.md §12.2, AC-710).
   // Per-object Compliance lock (days from write) on every rendered

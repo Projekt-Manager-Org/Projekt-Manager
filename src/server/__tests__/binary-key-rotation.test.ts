@@ -361,7 +361,7 @@ describe('Binary key rotation (#554, #1240)', () => {
           entries.some(([, bytes]) => Buffer.from(bytes).equals(photos[generation].plaintext)),
           `${generation} photo`,
         ).toBe(true);
-        const pdf = entries.find(([name]) => name.includes(invoices[generation].pdfDescriptorId));
+        const pdf = entries.find(([name]) => name.includes(invoices[generation].number));
         expect(pdf, `${generation} invoice PDF entry`).toBeDefined();
         expect(Buffer.from(pdf![1].subarray(0, 5)).toString('utf-8')).toBe('%PDF-');
       }

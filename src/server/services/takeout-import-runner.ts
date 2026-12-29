@@ -26,7 +26,7 @@
  * Two passes over the staged file (re-read from local disk — cheap):
  *   PASS 1 — VALIDATE BEFORE WIPE: stream once, hashing each entry one at a
  *     time and buffering only `data.json` + `manifest.json`. Verify every
- *     entry's SHA-256 against the manifest, manifest↔envelope coverage
+ *     listed file's SHA-256, manifest↔envelope coverage
  *     parity, attachment-id uniqueness, attachment→project referential
  *     integrity, each attachment's kind/label/mimeType against the
  *     `attachments` CHECK enums (so a tampered envelope can't survive to
@@ -54,9 +54,7 @@
  *     regenerated thumbnail (see below). Progress is throttled (~1/s).
  *     The pass ends by asserting EVERY envelope attachment was inserted —
  *     a restore short of its own envelope fails rather than reporting
- *     `ready`, the import-side mirror of the export builder's coverage
- *     check (AC-585). A backup half-restored under a green label is how
- *     the operator finds out too late.
+ *     `ready` (AC-595).
  *
  * Photo-thumbnail regeneration (AC-596): the export bundles only originals
  * (EnvelopeAttachment carries no thumb), so for each `kind='photo'` row the
@@ -101,8 +99,14 @@ import {
 import { RESTORE_CONFIRMATION_PHRASE } from '../../config/dataExchangeConfig.js';
 import { STRINGS } from '../../config/strings.js';
 import { describeJobFailure, JobFailure } from './data-exchange-failure.js';
-import type { Envelope, EnvelopeAttachment } from '../../domain/dataExchange.js';
+import type { Envelope, EnvelopeAttachment, MissingFile } from '../../domain/dataExchange.js';
 import { formatErrorChain } from '../format-error-chain.js';
+import {
+  DATA_PATH,
+  MANIFEST_PATH,
+  MANIFEST_VERSION,
+  type Manifest,
+} from './takeout-archive-layout.js';
 
 export interface RunTakeoutImportDeps {
   db: Database;
@@ -157,21 +161,6 @@ function storageKey(projectId: string, attachmentId: string, suffix: 'orig' | 't
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Manifest shapes as produced by takeout-export-builder.ts. */
-interface ManifestFileEntry {
-  zipPath: string;
-  sizeBytes: number;
-  sha256: string;
-  attachmentId?: string;
-}
-interface Manifest {
-  manifestVersion: number;
-  exportedAt: string;
-  totalFiles: number;
-  totalBytes: number;
-  files: ManifestFileEntry[];
-}
-
 /**
  * Invoke `onEntry(name, bytes)` for each entry of the zip on disk, awaiting it
  * before reading the next one, so at most ONE entry is buffered
@@ -205,6 +194,8 @@ interface ValidatedArchive {
   attachmentById: Map<string, EnvelopeAttachment>;
   /** zipPath → attachmentId, for matching a Pass-2 entry to its envelope row. */
   attachmentIdByZipPath: Map<string, string>;
+  /** The attachments the archive names as missing (AC-911). */
+  missingFiles: MissingFile[];
 }
 
 /**
@@ -215,32 +206,40 @@ interface ValidatedArchive {
 async function validateArchive(deps: RunTakeoutImportDeps): Promise<ValidatedArchive> {
   let dataJson: Buffer | null = null;
   let manifestJson: Buffer | null = null;
-  // Hash of every attachment entry, computed one entry at a time (we keep the
-  // 64-char digest, never the bytes — bounded by file count, not by size).
+  // Hash of every entry, computed one entry at a time (we keep the 64-char
+  // digest, never the bytes — bounded by file count, not by size).
   const sha256ByZipPath = new Map<string, string>();
 
   await forEachZipEntry(deps.stagedPath, async (name, bytes) => {
-    if (name === 'data.json') {
-      dataJson = bytes;
-    } else if (name === 'manifest.json') {
+    if (name === MANIFEST_PATH) {
       manifestJson = bytes;
-    } else {
-      sha256ByZipPath.set(name, sha256Hex(bytes));
+      return;
     }
+    if (name === DATA_PATH) dataJson = bytes;
+    sha256ByZipPath.set(name, sha256Hex(bytes));
   });
 
-  if (!dataJson) throw new Error('archive is missing data.json');
-  if (!manifestJson) throw new Error('archive is missing manifest.json');
+  if (!manifestJson) throw new Error(`archive is missing ${MANIFEST_PATH}`);
+  if (!dataJson) throw new Error(`archive is missing ${DATA_PATH}`);
 
   const envelope = JSON.parse((dataJson as Buffer).toString('utf-8')) as Envelope;
   const manifest = JSON.parse((manifestJson as Buffer).toString('utf-8')) as Manifest;
-
-  // data.json integrity (its manifest entry carries no attachmentId).
-  const dataJsonEntry = manifest.files.find((f) => f.zipPath === 'data.json');
-  if (!dataJsonEntry) throw new Error('manifest.json has no entry for data.json');
-  if (sha256Hex(dataJson as Buffer) !== dataJsonEntry.sha256) {
-    throw new Error('data.json SHA-256 does not match manifest');
+  if (manifest.manifestVersion !== MANIFEST_VERSION) {
+    throw new Error(`manifest version ${manifest.manifestVersion} is not ${MANIFEST_VERSION}`);
   }
+
+  // Every listed file is present and intact, and listed once. Pass 2 matches
+  // an archive entry back to its row by its path: two ids sharing a path would
+  // collapse into one, and the other would silently never be restored.
+  const listedPaths = new Set<string>();
+  for (const { zipPath, sha256 } of manifest.files) {
+    const actual = sha256ByZipPath.get(zipPath);
+    if (actual === undefined) throw new Error(`archive is missing listed file ${zipPath}`);
+    if (actual !== sha256) throw new Error(`SHA-256 mismatch for ${zipPath}`);
+    if (listedPaths.has(zipPath)) throw new Error(`duplicate zipPath ${zipPath} in manifest`);
+    listedPaths.add(zipPath);
+  }
+  if (!listedPaths.has(DATA_PATH)) throw new Error(`manifest has no entry for ${DATA_PATH}`);
 
   const attachmentEntries = manifest.files.filter((f) => f.attachmentId);
 
@@ -312,7 +311,22 @@ async function validateArchive(deps: RunTakeoutImportDeps): Promise<ValidatedArc
     }
   }
 
-  // Invoice → rendered PDF. No FK holds it, so a missing PDF would
+  // What the archive itself says it lacks.
+  const projectById = new Map(envelope.projects.map((p) => [p.id, p]));
+  const missingIds = new Set<string>();
+  const missingFiles = manifest.missing.map(({ attachmentId, projectId, fileName }) => {
+    const project = projectById.get(projectId);
+    if (!project) {
+      throw new Error(`missing attachment ${attachmentId} references project ${projectId}`);
+    }
+    if (!isSafeFileName(fileName)) {
+      throw new Error(`missing attachment ${attachmentId} has an unsafe fileName`);
+    }
+    missingIds.add(attachmentId);
+    return { fileName, project: `${project.number} ${project.title}` };
+  });
+
+  // Invoice → rendered PDF. No FK holds it, so an unnamed gap would
   // otherwise restore as `ready` with the invoice's document gone. Only a
   // draft has none (data-model.md §5.15).
   for (const inv of envelope.invoices) {
@@ -320,33 +334,16 @@ async function validateArchive(deps: RunTakeoutImportDeps): Promise<ValidatedArc
     if (pdfId == null) {
       if (inv.status !== 'draft')
         throw new Error(`invoice ${inv.id} is ${inv.status} but has no PDF`);
-    } else if (!envelopeAttachmentIds.has(pdfId)) {
+    } else if (!envelopeAttachmentIds.has(pdfId) && !missingIds.has(pdfId)) {
       throw new Error(`invoice ${inv.id} references PDF attachment ${pdfId} not in envelope`);
     }
   }
 
-  // Per-attachment presence + SHA-256 (computed in the streaming pass above).
-  const attachmentIdByZipPath = new Map<string, string>();
-  for (const entry of attachmentEntries) {
-    const actual = sha256ByZipPath.get(entry.zipPath);
-    if (actual === undefined)
-      throw new Error(`archive is missing attachment entry ${entry.zipPath}`);
-    if (actual !== entry.sha256) {
-      throw new Error(`SHA-256 mismatch for ${entry.zipPath}`);
-    }
-    // zipPath uniqueness. Pass 2 matches an archive entry back to its row
-    // through THIS map, so two ids sharing a path collapse into one and the
-    // loser is silently never restored — id-uniqueness above does not catch
-    // it. Rejected here, pre-wipe, rather than surviving into a truncated
-    // target (AC-593).
-    if (attachmentIdByZipPath.has(entry.zipPath)) {
-      throw new Error(`duplicate zipPath ${entry.zipPath} in manifest`);
-    }
-    attachmentIdByZipPath.set(entry.zipPath, entry.attachmentId!);
-  }
-
+  const attachmentIdByZipPath = new Map(
+    attachmentEntries.map((entry) => [entry.zipPath, entry.attachmentId!]),
+  );
   const attachmentById = new Map(envelope.attachments.map((a) => [a.id, a]));
-  return { envelope, attachmentById, attachmentIdByZipPath };
+  return { envelope, attachmentById, attachmentIdByZipPath, missingFiles };
 }
 
 /**
@@ -361,11 +358,11 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
     // PASS 1 — validate before any destructive write (AC-593). Every
     // integrity check shows the user one reason; the log names the check
     // (AC-810).
-    const { envelope, attachmentById, attachmentIdByZipPath } = await validateArchive(deps).catch(
-      (err: unknown) => {
-        throw new JobFailure(STRINGS.dataExchange.importValidationFailed, err);
-      },
-    );
+    const { envelope, attachmentById, attachmentIdByZipPath, missingFiles } = await validateArchive(
+      deps,
+    ).catch((err: unknown) => {
+      throw new JobFailure(STRINGS.dataExchange.importValidationFailed, err);
+    });
 
     // RESTORE — business rows via the shared override transaction. This
     // replaces the importable set with IDs preserved and ends every session
@@ -421,9 +418,8 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
 
     try {
       await forEachZipEntry(deps.stagedPath, async (name, plaintext) => {
-        if (name === 'data.json' || name === 'manifest.json') return;
         const attachmentId = attachmentIdByZipPath.get(name);
-        if (!attachmentId) return; // not an attachment entry (validated in Pass 1)
+        if (!attachmentId) return; // overview, data or manifest
         const att = attachmentById.get(attachmentId);
         if (!att) return; // parity-checked in Pass 1
 
@@ -522,9 +518,8 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
       // Coverage — every envelope attachment landed. Structural after Pass 1
       // (one manifest entry per envelope id, each with a distinct zipPath
       // present in the archive), so this is a tripwire against a future edit
-      // that reintroduces a way to drop an entry, not a routine branch. It
-      // mirrors the export builder's check: a restore short of its envelope
-      // is an incomplete restore, and `ready` is the one thing it must not
+      // that reintroduces a way to drop an entry, not a routine branch. A
+      // restore short of its envelope is an incomplete restore, and `ready` is the one thing it must not
       // be called. The wipe has already committed by here — failing does not
       // undo it, but it is the difference between an operator who knows and
       // one who finds out at the next restore.
@@ -535,10 +530,10 @@ export async function runTakeoutImport(deps: RunTakeoutImportDeps): Promise<void
       envelopeService.close();
     }
 
-    await jobs.markReady(jobId, deps.stagedPath, {
+    await jobs.markReady(jobId, deps.stagedPath, missingFiles, {
       action: 'import_restored',
       entityLabel: 'Import wiederhergestellt',
-      payload: { filesTotal, filesDone, bytesDone },
+      payload: { filesTotal, filesDone, bytesDone, filesMissing: missingFiles.length },
     });
   } catch (err) {
     // Past the wipe, the user must learn the earlier data is gone (AC-595).
