@@ -39,7 +39,7 @@ describe('CSP for attachment upload pipeline', () => {
   });
 
   async function getCsp(): Promise<string> {
-    app = buildApp({ logger: false });
+    app = buildApp();
     await app.ready();
     const res = await app.inject({ method: 'GET', url: '/does-not-exist' });
     const header = res.headers['content-security-policy'];

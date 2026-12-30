@@ -61,7 +61,7 @@ For docs prose, backslash escape reads cleanest. For commit messages (which GitH
 
 **Trap:** The "Push-Benachrichtigungen aktivieren" affordance triggers the browser's permission prompt, the user grants it, and the UI then flashes "Push-Benachrichtigungen sind auf diesem Server nicht konfiguriert" without ever subscribing. No push messages arrive. Easy to mistake for a CORS or service-worker regression because the symptom sits on the client side.
 
-**First check:** the boot-time feature manifest. Search the most recent app logs for `event=config-feature-manifest`; the line names every feature with its state and (when disabled) the missing variable:
+**First check:** the boot-time feature manifest. Search the most recent app logs for `config-feature-manifest`; the line names every feature with its state and (when disabled) the missing variable:
 
 ```bash
 docker compose logs app --no-log-prefix | grep config-feature-manifest | tail -1

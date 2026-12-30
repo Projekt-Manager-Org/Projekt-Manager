@@ -70,7 +70,7 @@ describe('registerStaticAssets — the tier reaches the response', () => {
     writeFileSync(join(distDir, 'sw.js'), 'self.addEventListener("push", () => {});');
     writeFileSync(join(distDir, 'favicon.svg'), '<svg/>');
 
-    app = buildApp({ logger: false, rateLimit: false });
+    app = buildApp({ rateLimit: false });
     await registerStaticAssets(app, distDir);
     installSpaAwareNotFoundHandler(app);
     await app.ready();

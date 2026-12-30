@@ -528,7 +528,7 @@ describe('start.ts call-site pins for the startup guards', () => {
     expect(open, 'probe sits inside a try block').not.toContain(true);
 
     expect(stripped).toMatch(
-      /\bstart\(\)\s*\.catch\(\s*\(\w*\)\s*=>\s*\{[^}]*\bprocess\.exit\(1\)/,
+      /\bstart\(\)\s*\.catch\(\s*\(\w*\)\s*=>\s*\{(?:(?!\n\}\);)[^])*\bprocess\.exit\(1\)/,
     );
   });
 

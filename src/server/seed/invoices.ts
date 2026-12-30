@@ -32,17 +32,17 @@ import { eq } from 'drizzle-orm';
 
 import type { Database } from '../db/connection.js';
 import { projects } from '../db/schema.js';
+import { logger } from '../logger.js';
 import { createInvoiceService } from '../services/InvoiceService.js';
 import type { ServiceLogger } from '../services/Logger.js';
 import { getSeededUserIds } from './users.js';
 import type { InvoiceLine, TaxMode } from '../../domain/invoice.js';
 
 // `info` is silenced — routine seed invoice creation should not flood
-// the dev startup log. `error` still goes to console so a broken seed
-// is visible.
+// the dev startup log. `error` is logged so a broken seed is visible.
 const SEED_LOG: ServiceLogger = {
   info: () => {},
-  error: (ctx, evt) => console.error(`[seed/invoices] ${evt}`, ctx),
+  error: (ctx, evt) => logger.error(ctx, `[seed/invoices] ${evt}`),
 };
 
 type RestorableProjectStatus = 'abgerechnet' | 'erledigt' | 'abnahme';

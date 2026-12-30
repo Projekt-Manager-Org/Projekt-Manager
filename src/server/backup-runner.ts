@@ -65,6 +65,7 @@ import {
 } from './services/backupStorage.js';
 import { probeBackupStorage } from './services/backupStorageProbe.js';
 import { formatErrorChain } from './format-error-chain.js';
+import { logger } from './logger.js';
 
 /**
  * Re-exported so the shipped bundle exposes it.
@@ -235,10 +236,10 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
     await removeLeftoverWorkDirs();
     await probeBackupStorage(storage);
   } catch (err) {
-    process.stderr.write(`backup-runner: schedule: ${formatErrorChain(err)}\n`);
+    logger.fatal({ error_message: formatErrorChain(err) }, 'backup-schedule-failed');
     return 1;
   }
-  process.stdout.write(`backup-runner: schedule: storage ok bucket=${storage.bucket}\n`);
+  logger.info({ bucket: storage.bucket }, 'backup-storage-ok');
 
   const { db, pool } = openBackupDatabase(env.DATABASE_URL);
 
@@ -249,11 +250,7 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
   // confirm the schedule is loaded.
   for (const job of jobs) {
     const next = job.nextRun();
-    process.stdout.write(
-      `backup-runner: schedule: registered ${job.name ?? '<unnamed>'} next=${
-        next?.toISOString() ?? 'none'
-      }\n`,
-    );
+    logger.info({ job: job.name, next: next?.toISOString() ?? null }, 'backup-schedule-registered');
   }
 
   // Graceful shutdown — SIGTERM arrives from `docker stop` with a
@@ -264,7 +261,7 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
   const stopAndExit = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
-    process.stdout.write(`backup-runner: schedule: ${signal} received, draining\n`);
+    logger.info({ signal }, 'backup-schedule-draining');
     for (const job of jobs) job.stop();
     const drainDeadline = Date.now() + 9000;
     while (jobs.some((j) => j.isBusy()) && Date.now() < drainDeadline) {
@@ -333,19 +330,19 @@ export function createBackupHandler(deps: BackupHandlerDeps): () => Promise<numb
         now: new Date(),
       });
       if (result.ok) {
-        process.stdout.write(
-          `backup-runner: run ok dump=${result.uploadedKeys.dump} manifest=${result.uploadedKeys.manifest}\n`,
+        logger.info(
+          { dump: result.uploadedKeys.dump, manifest: result.uploadedKeys.manifest },
+          'backup-run-ok',
         );
         return 0;
       }
-      process.stderr.write(
-        `backup-runner: run failed reason=${JSON.stringify(result.error)}` +
-          (result.failedTable ? ` failedTable=${result.failedTable}` : '') +
-          '\n',
+      logger.error(
+        { error_message: result.error, failedTable: result.failedTable },
+        'backup-run-failed',
       );
       return 1;
     } catch (err) {
-      process.stderr.write(`backup-runner: run unexpected error: ${formatErrorChain(err)}\n`);
+      logger.error({ error_message: formatErrorChain(err) }, 'backup-run-failed');
       return 1;
     }
   };
@@ -391,17 +388,16 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
       });
 
       if (result.outcome === 'ok') {
-        process.stdout.write('backup-runner: drill ok\n');
+        logger.info('backup-drill-ok');
         return 0;
       }
       if (result.outcome === 'skipped') {
-        process.stdout.write(`backup-runner: drill skipped reason=${result.reason ?? 'unknown'}\n`);
+        logger.info({ reason: result.reason }, 'backup-drill-skipped');
         return 0;
       }
-      process.stderr.write(
-        `backup-runner: drill failed reason=${result.reason ?? 'unknown'}` +
-          (result.mismatchedTable ? ` mismatchedTable=${result.mismatchedTable}` : '') +
-          '\n',
+      logger.error(
+        { error_message: result.reason, mismatchedTable: result.mismatchedTable },
+        'backup-drill-failed',
       );
       return 1;
     } catch (err) {
@@ -412,7 +408,7 @@ function createDrillHandler(deps: DrillHandlerDeps): () => Promise<number> {
         /\/run\/backup-key\/[^\s"'`]*/g,
         '<redacted-identity-path>',
       );
-      process.stderr.write(`backup-runner: drill unexpected error: ${scrubbed}\n`);
+      logger.error({ error_message: scrubbed }, 'backup-drill-failed');
       return 1;
     }
   };
@@ -502,7 +498,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main()
     .then((code) => process.exit(code))
     .catch((err) => {
-      process.stderr.write(`backup-runner: fatal: ${formatErrorChain(err)}\n`);
+      logger.fatal({ error_message: formatErrorChain(err) }, 'backup-runner-failed');
       process.exit(1);
     });
 }

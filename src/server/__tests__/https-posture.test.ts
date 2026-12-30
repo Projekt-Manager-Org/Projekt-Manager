@@ -25,7 +25,7 @@ describe('AC-776: HSTS', () => {
   ])(
     'tells the browser on %s to use HTTPS only, subdomains included, for 180 days',
     async (_what, url, status) => {
-      app = buildApp({ logger: false });
+      app = buildApp();
       app.get('/ok', async () => ({ ok: true }));
       app.get('/boom', async () => {
         throw new Error('boom');

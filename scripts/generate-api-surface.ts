@@ -167,7 +167,7 @@ async function collectRoutes(): Promise<RouteOptions[]> {
     const conn = createDatabase();
     pool = conn.pool;
 
-    app = buildApp({ logger: false, db: conn.db });
+    app = buildApp({ db: conn.db });
     const collected = recordRoutes(app);
     await app.ready();
     return collected;

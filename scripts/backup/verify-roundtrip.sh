@@ -597,7 +597,7 @@ fi
 
 docker run -d --name "$SCHEDULE_CONTAINER" "${runner_container[@]}" "$BACKUP_IMAGE" schedule >/dev/null
 started=$SECONDS
-until docker logs "$SCHEDULE_CONTAINER" 2>&1 | grep -q 'schedule: registered'; do
+until docker logs "$SCHEDULE_CONTAINER" 2>&1 | grep -q backup-schedule-registered; do
   if [ $((SECONDS - started)) -ge "$READY_TIMEOUT" ]; then
     docker logs "$SCHEDULE_CONTAINER" >&2
     echo "ERROR: the schedule did not start" >&2

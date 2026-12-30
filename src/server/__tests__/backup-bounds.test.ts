@@ -31,6 +31,7 @@ import { createDatabase, type Database } from '../db/connection.js';
 import { seed } from '../seed.js';
 import { makeStubUploader, fakeEncrypt } from '../../test/backupTestHarness.js';
 import { createBackupHandler, openBackupDatabase } from '../backup-runner.js';
+import { logger } from '../logger.js';
 import { computeManifestInInstance, probeSocket } from '../services/ephemeralPg.js';
 import { buildClient } from '../services/backupStorage.js';
 
@@ -208,7 +209,7 @@ describe('Layer 2 backup — the status write is bounded (§15.22 AC-345)', () =
     // stale badge go red on schedule.
     const blocker = await blockerPool.connect();
     const { uploader, uploads } = makeStubUploader();
-    const log = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const log = vi.spyOn(logger, 'error').mockReturnValue();
     try {
       await blocker.query('BEGIN');
       await blocker.query('LOCK TABLE meta_backup_status IN ACCESS EXCLUSIVE MODE');
@@ -231,7 +232,7 @@ describe('Layer 2 backup — the status write is bounded (§15.22 AC-345)', () =
       // The row cannot be written, so the log carries the reason. Drizzle's
       // own message is only "Failed query: INSERT …"; Postgres' reason sits
       // on `cause` (#1153).
-      expect(log.mock.calls.map(([line]) => String(line)).join('')).toMatch(/lock timeout/);
+      expect(JSON.stringify(log.mock.calls)).toMatch(/lock timeout/);
 
       expect(uploads).toHaveLength(0);
     } finally {

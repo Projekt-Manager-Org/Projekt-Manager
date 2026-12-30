@@ -23,6 +23,7 @@ import { embedInvoiceFonts, toPrintable } from './invoiceFonts.js';
 import { loadBrandLogo, type LogoAsset } from './logoAsset.js';
 import type { PrecedingInvoice } from './facturXmlBuilder.js';
 import { formatErrorChain } from '../../format-error-chain.js';
+import { logger } from '../../logger.js';
 
 interface DrawCursor {
   page: PDFPage;
@@ -282,7 +283,7 @@ async function embedLogo(doc: PDFDocument, logo: LogoAsset): Promise<PDFImage | 
     if (colorSpace.toString() === 'DeviceCMYK') throw new Error('CMYK, PDF/A-3 needs RGB or grey');
     return await doc.embedJpg(logo.bytes);
   } catch (err) {
-    console.warn(
+    logger.warn(
       `[branding] the configured logo is not embeddable (${logo.format}: ${formatErrorChain(
         err,
       )}) — logo omitted from rendered invoices.`,

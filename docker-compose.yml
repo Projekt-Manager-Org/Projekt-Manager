@@ -334,8 +334,7 @@ services:
       # Container-local timezone. croner reads `timezone: 'Europe/Berlin'`
       # explicitly inside scheduleSubcommand (#199), so the schedule is
       # not load-bearing on this env var — it is informational for
-      # `new Date().toLocaleString()` calls and for human-readable
-      # `console.log` timestamps in `docker compose logs backup`.
+      # `new Date().toLocaleString()` calls. Log lines carry UTC.
       # The node:<.nvmrc>-alpine base bundles full ICU + tzdata so no OS
       # `tzdata` package is required (was dropped from Dockerfile.backup
       # with the croner rearchitecture).

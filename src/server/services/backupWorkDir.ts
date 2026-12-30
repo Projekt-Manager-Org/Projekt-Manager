@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { formatErrorChain } from '../format-error-chain.js';
+import { logger } from '../logger.js';
 
 /** Shared with the fetch directory of `scripts/ops/drill-backup.sh`. */
 const WORK_DIR_PREFIX = 'backup-work-';
@@ -24,7 +25,7 @@ export async function withWorkDir<T>(work: (dir: string) => Promise<T>): Promise
   } finally {
     // The verdict of the run stands; the next start deletes the rest.
     await fs.rm(dir, REMOVE).catch((err: unknown) => {
-      process.stderr.write(`backup-runner: cannot delete ${dir}: ${formatErrorChain(err)}\n`);
+      logger.error({ dir, error_message: formatErrorChain(err) }, 'backup-work-dir-not-deleted');
     });
   }
 }

@@ -25,6 +25,7 @@ import { users } from './db/schema.js';
 import { loadBusiness } from './seed/business.js';
 import { loadInvoices } from './seed/invoices.js';
 import { loadNotificationRules } from './seed/notificationRules.js';
+import { logger } from './logger.js';
 import { hashPassword } from './password.js';
 import { SEED_DEFAULT_PASSWORD } from '../test/seedAssumptions.js';
 
@@ -41,7 +42,7 @@ export async function seed(db: Database, opts: { force?: boolean } = {}): Promis
   if (!opts.force) {
     const existing = await db.select({ id: users.id }).from(users).limit(1);
     if (existing.length > 0) {
-      console.log('Database already seeded — skipping. Set SEED=force to wipe and re-seed.');
+      logger.info('Database already seeded — skipping. Set SEED=force to wipe and re-seed.');
       return;
     }
   }
@@ -97,7 +98,7 @@ export async function seed(db: Database, opts: { force?: boolean } = {}): Promis
   // real rendered PDFs, real binary descriptors, and real audit rows.
   await loadInvoices(db, { now });
 
-  console.warn(
+  logger.warn(
     `⚠  Seed-Daten geladen. Alle Benutzer haben das Standardpasswort "${SEED_DEFAULT_PASSWORD}". ` +
       'Passwörter müssen vor Produktiveinsatz geändert werden.',
   );

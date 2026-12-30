@@ -34,6 +34,7 @@ import type pg from 'pg';
 import { validateEnvRuntime } from '../config/env.js';
 import { createDatabase, type Database } from '../db/connection.js';
 import { ageDecrypt, buildHandlers } from '../backup-runner.js';
+import { logger } from '../logger.js';
 import { ageEncrypt, pgDumpSource } from '../services/backup.js';
 import { ephemeralPgVerify } from '../services/ephemeralPg.js';
 
@@ -196,7 +197,8 @@ it('AC-620: the database password pg_dump prints is not in the reason', async ()
 describe("the service's backup and drill", () => {
   let db: Database;
   let pool: pg.Pool;
-  let log: string[];
+  /** Each line's level and what it was called with. */
+  let log: [level: string, ...args: unknown[]][];
 
   beforeAll(async () => {
     ({ db, pool } = createDatabase());
@@ -206,8 +208,10 @@ describe("the service's backup and drill", () => {
 
   beforeEach(() => {
     log = [];
-    for (const stream of [process.stdout, process.stderr]) {
-      vi.spyOn(stream, 'write').mockImplementation((text) => log.push(String(text)) > 0);
+    for (const level of ['info', 'error'] as const) {
+      vi.spyOn(logger, level).mockImplementation((...args: unknown[]) => {
+        log.push([level, ...args]);
+      });
     }
   });
 
@@ -232,19 +236,25 @@ describe("the service's backup and drill", () => {
     standIn('pg_dump', 'echo "no server" >&2; exit 1');
 
     expect(await handlers('/run/backup-key/identity').backupHandler()).toBe(1);
-    expect(log.join('')).toMatch(
-      /^backup-runner: run failed reason="source-capture: pg_dump .*: no server"/,
-    );
+    expect(log).toEqual([
+      [
+        'error',
+        expect.objectContaining({
+          error_message: expect.stringMatching(/^source-capture: pg_dump .*: no server/),
+        }),
+        'backup-run-failed',
+      ],
+    ]);
   });
 
   it('AC-168, AC-616: the drill handler runs a drill; one skipped for its key is no error', async () => {
     expect(await handlers('/run/backup-key/not-loaded').drillHandler()).toBe(0);
-    expect(log.join('')).toBe('backup-runner: drill skipped reason=key-absent\n');
+    expect(log).toEqual([['info', { reason: 'key-absent' }, 'backup-drill-skipped']]);
   });
 
   it('AC-346: a drill that throws ends that run alone', async () => {
     // Refused before the drill starts: a key outside its tmpfs directory.
     expect(await handlers('/etc/hostname').drillHandler()).toBe(1);
-    expect(log.join('')).toMatch(/^backup-runner: drill unexpected error: /);
+    expect(log).toEqual([['error', { error_message: expect.any(String) }, 'backup-drill-failed']]);
   });
 });

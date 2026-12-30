@@ -49,7 +49,7 @@ let errorSpy: ReturnType<typeof vi.spyOn>;
 
 describe('AC-769: global error handler 4xx pass-through', () => {
   beforeAll(async () => {
-    app = buildApp({ logger: false, rateLimit: false });
+    app = buildApp({ rateLimit: false });
     // buildApp leaves the not-found handler to the composer (start.ts
     // mounts an SPA-aware variant); install the API-only one here so
     // the ROUTE_NOT_FOUND branch is exercised.
@@ -330,7 +330,7 @@ describe('AC-783: error responses carry no stack trace, database identifier or f
   }
 
   async function respond(make: () => Error) {
-    const probe = Fastify({ logger: false });
+    const probe = Fastify();
     installErrorHandler(probe);
     probe.get('/fail', async () => {
       const err = make();
@@ -377,7 +377,7 @@ describe('production composition — SPA-aware not-found handler', () => {
     distDir = mkdtempSync(join(tmpdir(), 'spa-fallback-test-'));
     writeFileSync(join(distDir, 'index.html'), '<!doctype html><body>SPA</body>');
 
-    app = buildApp({ logger: false, rateLimit: false });
+    app = buildApp({ rateLimit: false });
     // Production helper, not a hand-rolled option set — otherwise this
     // proves the fallback under options start.ts does not use.
     await registerStaticAssets(app, distDir);

@@ -48,7 +48,7 @@ async function resolveIp(
   if (cidrs === undefined) delete process.env.TRUSTED_PROXY_CIDRS;
   else process.env.TRUSTED_PROXY_CIDRS = cidrs;
   try {
-    const app = buildApp({ logger: false, rateLimit: false });
+    const app = buildApp({ rateLimit: false });
     // buildApp mounts no route that echoes the resolved IP; add one before
     // ready() so the assertion reads exactly what the handlers would see.
     app.get('/__ip', (req) => ({ ip: req.ip }));

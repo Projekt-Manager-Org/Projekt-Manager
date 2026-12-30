@@ -22,6 +22,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { BRANDING } from '../../../config/brandingConfig.js';
+import { logger } from '../../logger.js';
 import { DIST_ROOT, PUBLIC_ROOT } from '../../staticRoot.js';
 
 /**
@@ -48,7 +49,7 @@ const MAX_LOGO_BYTES = 2 * 1024 * 1024;
  * the sentence that actually tells the operator what to fix.
  */
 function warn(detail: string): void {
-  console.warn(`[branding] ${detail} — logo omitted from rendered invoices.`);
+  logger.warn(`[branding] ${detail} — logo omitted from rendered invoices.`);
 }
 
 export type LogoFormat = 'png' | 'jpg';

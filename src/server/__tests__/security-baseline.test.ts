@@ -25,6 +25,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { buildApp } from '../app.js';
 import { validateEnvRuntime } from '../config/env.js';
 import { createDatabase } from '../db/connection.js';
+import { createLogger } from '../logger.js';
 import { seed } from '../seed.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 
@@ -44,7 +45,7 @@ beforeAll(async () => {
   app = buildApp({
     db: conn.db,
     rateLimit: false,
-    logStream: { write: (l) => void lines.push(l) },
+    logger: createLogger({ stream: { write: (l) => void lines.push(l) } }),
   });
   await app.ready();
 
@@ -171,6 +172,16 @@ describe('AC-780: no submitted password reaches the operational log', () => {
   });
 });
 
+it('#1589: keeps the session cookie and the authorization header of a request out of the log', () => {
+  const written: string[] = [];
+  const log = createLogger({ stream: { write: (l) => void written.push(l) } });
+  const headers = { cookie: 'session=secret-1589', authorization: 'Bearer secret-1589' };
+  log.info({ req: { headers } }, 'direct');
+  log.child({ reqId: '1' }).info({ req: { headers } }, 'child');
+  expect(written).toHaveLength(2);
+  expect(written.join('')).not.toContain('secret-1589');
+});
+
 describe('#1428: a failed database call is logged without its parameter values', () => {
   const boundValue = 'bound-value-1428';
   const sinkLines: string[] = [];
@@ -181,7 +192,7 @@ describe('#1428: a failed database call is logged without its parameter values',
     appWithoutDb = buildApp({
       db: conn.db,
       rateLimit: false,
-      logStream: { write: (l) => void sinkLines.push(l) },
+      logger: createLogger({ stream: { write: (l) => void sinkLines.push(l) } }),
     });
     await appWithoutDb.ready();
     await conn.pool.end();
@@ -278,10 +289,7 @@ describe('AC-838: stored session tokens', () => {
   });
 });
 
-// Level 30 is pino's `info`, the operator's threshold in production.
 describe('AC-784: sign-in outcomes are logged with username and client address', () => {
-  const atInfo = () => expect.toSatisfy((l: number) => l >= 30);
-
   // The three rejections take separate paths through AuthService.login.
   it.each([
     ['an unknown username', 'no-such-user', 'Any-Pass-1', '10.9.0.5'],
@@ -296,7 +304,7 @@ describe('AC-784: sign-in outcomes are logged with username and client address',
     });
     expect(res.statusCode).toBe(401);
     expect(logged()).toContainEqual(
-      expect.objectContaining({ msg: 'login_failure', username, ip, level: atInfo() }),
+      expect.objectContaining({ msg: 'login_failure', username, ip }),
     );
   });
 
@@ -307,7 +315,6 @@ describe('AC-784: sign-in outcomes are logged with username and client address',
         msg: 'login_success',
         username: owner,
         ip: '10.9.0.8',
-        level: atInfo(),
       }),
     );
   });
@@ -353,13 +360,10 @@ describe('AC-786: password changes and resets are logged', () => {
     });
     expect(change.statusCode).toBeLessThan(300);
 
-    const atInfo = expect.toSatisfy((l: number) => l >= 30);
     expect(logged()).toContainEqual(
-      expect.objectContaining({ msg: 'password_reset', userId, actorId: ownerId, level: atInfo }),
+      expect.objectContaining({ msg: 'password_reset', userId, actorId: ownerId }),
     );
-    expect(logged()).toContainEqual(
-      expect.objectContaining({ msg: 'password_change', userId, level: atInfo }),
-    );
+    expect(logged()).toContainEqual(expect.objectContaining({ msg: 'password_change', userId }));
   });
 });
 

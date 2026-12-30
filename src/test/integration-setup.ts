@@ -97,6 +97,7 @@
  *    same `process.exit()` reason as the two above.
  */
 
+import { logger } from '../server/logger.js';
 import pg from 'pg';
 import { ageKeyPair } from './ageKeys.js';
 import { writeFileSync, unlinkSync } from 'node:fs';
@@ -204,3 +205,11 @@ writeFileSync(path.join(os.tmpdir(), `projekt-manager-storage-prefix-${process.p
 process.env.TAKEOUT_STAGING_DIR =
   process.env.TAKEOUT_STAGING_DIR_TEST ??
   path.join(os.tmpdir(), `projekt-manager-takeout-test-${process.pid}`);
+
+// ---------------------------------------------------------------------
+// Quiet server log
+// ---------------------------------------------------------------------
+
+// The seed logs in every file. A test that reads lines passes its own stream
+// or spies on the logger.
+logger.level = 'error';

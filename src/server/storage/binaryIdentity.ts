@@ -32,6 +32,7 @@
 import { spawn } from 'node:child_process';
 import { access, readFile } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
+import { logger as serverLogger } from '../logger.js';
 
 /**
  * Path to the system `age-keygen` binary. Pinned absolute so a
@@ -314,7 +315,7 @@ export interface AssertBinaryIdentityOptions {
    */
   progressLogIntervalMs?: number;
   /**
-   * Logger sink for progress lines. Defaults to bare `console.log`.
+   * Logger sink for progress lines. Defaults to the server's logger.
    * Tests pass a no-op or capturing logger.
    */
   logger?: { info: (msg: string) => void };
@@ -349,7 +350,7 @@ export async function assertBinaryIdentityLoaded(
     waitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS,
     pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
     progressLogIntervalMs = DEFAULT_PROGRESS_LOG_INTERVAL_MS,
-    logger = { info: (msg: string): void => console.log(msg) },
+    logger = serverLogger,
   } = options;
 
   const startTime = Date.now();

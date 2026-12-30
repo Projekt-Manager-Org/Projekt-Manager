@@ -96,8 +96,10 @@ export function featureStatus(env: FeatureSource, feature: FeatureName): Feature
   return { enabled: true };
 }
 
+const EVENT_FEATURE_MANIFEST = 'config-feature-manifest';
+
 export interface ManifestLogger {
-  info: (ctx: Record<string, unknown>, event?: string) => void;
+  info: (ctx: Record<string, unknown>, event: string) => void;
 }
 
 /**
@@ -125,7 +127,7 @@ export function emitFeatureManifest(env: Env, logger: ManifestLogger): void {
       ? { state: 'enabled', reason: undefined }
       : { state: 'disabled', reason: status.reason };
   }
-  logger.info({ event: 'config-feature-manifest', features });
+  logger.info({ event: EVENT_FEATURE_MANIFEST, features }, EVENT_FEATURE_MANIFEST);
 }
 
 /**

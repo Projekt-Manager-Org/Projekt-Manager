@@ -71,7 +71,7 @@ describe('AC-772: sign-in and password-change rate limits (end-to-end)', () => {
     await seed(conn.db, { force: true });
 
     // Rate limiting ENABLED — this is the whole point of the file.
-    app = buildApp({ logger: false, db: conn.db, rateLimit: true });
+    app = buildApp({ db: conn.db, rateLimit: true });
     await app.ready();
   });
 

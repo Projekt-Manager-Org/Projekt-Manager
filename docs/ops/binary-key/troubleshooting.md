@@ -24,14 +24,14 @@ The boot probe is the most common failure surface — by design ([ADR-0024 §Dec
 docker logs projekt-manager-app-1 --tail=50
 ```
 
-Expected progress log line during the wait:
+Expected `msg` of the progress lines during the wait:
 
 ```
 binary-identity probe: waiting up to 300s for /run/binary-key/identity (paste via load-binary-key)
 binary-identity probe: still waiting for /run/binary-key/identity (30s elapsed, 270s remaining)
 ```
 
-Expected log line after the timeout (or on a hard failure — perms drift, malformed paste, keyring mismatch):
+Expected `error_message` of the `start-failed` line after the timeout (or on a hard failure — perms drift, malformed paste, keyring mismatch):
 
 ```
 Refusing to start: binary-identity probe failed (ADR-0024) — binary `age` identity not loaded: file at BINARY_AGE_IDENTITY_PATH is absent. ... (probe waited 300s for the file to appear)

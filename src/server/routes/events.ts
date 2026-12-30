@@ -54,6 +54,8 @@ export function eventsRoutes(db: Database) {
       // Hand the response off to the route — Fastify must not try to
       // close it on its own when the async handler returns.
       reply.hijack();
+      // The request's own line comes only when the stream ends.
+      request.log.info({ req: request }, 'event stream opened');
 
       // Token is guaranteed present — `authenticate` rejects a missing
       // cookie before the handler runs. Captured here so the heartbeat

@@ -23,7 +23,7 @@ async function gatedApp(
   onSendDelay: () => Promise<unknown>,
   user?: AuthUser,
 ) {
-  const app = Fastify({ logger: false });
+  const app = Fastify();
   await app.register(cookie);
   if (user) {
     app.addHook('onRequest', async (request) => {

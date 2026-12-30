@@ -30,12 +30,8 @@ export interface BootstrapAdminConfig {
 
 /**
  * Minimal logger shape for startup code. Intentionally narrower than the
- * service-layer `ServiceLogger` (which is structured pino-style): bootstrap
- * runs before the Fastify app exists (and therefore before `app.log`), so
- * it cannot depend on Fastify's logger and uses plain string messages that
- * map naturally to `console.warn` / `console.error` in start.ts. Keeping
- * the interface narrow also keeps the tests trivially mockable with
- * `vi.fn()` without needing a full pino double.
+ * service-layer `ServiceLogger`: bootstrap logs plain messages, and tests
+ * mock it with `vi.fn()` without a full pino double.
  */
 export interface BootstrapAdminLogger {
   warn(message: string): void;

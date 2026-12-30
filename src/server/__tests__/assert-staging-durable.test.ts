@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { assertStagingDurable } from '../config/assertStagingDurable.js';
+import { logger } from '../logger.js';
 
 /**
  * Linux filesystem magic numbers (linux/magic.h).
@@ -101,7 +102,7 @@ describe('assertStagingDurable — pure guard', () => {
   // ------------------------------------------------------------------ //
 
   it('development + tmpfs magic → does not throw', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 
     expect(() =>
       assertStagingDurable({
@@ -119,7 +120,7 @@ describe('assertStagingDurable — pure guard', () => {
   });
 
   it('test env + tmpfs magic → does not throw', () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(logger, 'warn').mockImplementation(() => {});
 
     expect(() =>
       assertStagingDurable({
@@ -135,7 +136,7 @@ describe('assertStagingDurable — pure guard', () => {
   // ------------------------------------------------------------------ //
 
   it('production + disk-backed → no warning, no throw', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 
     assertStagingDurable({
       stagingDir: STAGING_DIR,
