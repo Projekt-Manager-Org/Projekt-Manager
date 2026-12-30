@@ -119,7 +119,7 @@ services:
       # OpenRouter LLM extraction (ADR-0016). Optional — feature is
       # disabled when the key is absent.
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-2.5-flash-lite}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
       # Periodic session-reaper cadence. Default 60 min matches env.ts;
       # lower values tighten revocation latency at the cost of more DB
       # traffic. Forwarded explicitly so the container sees the override

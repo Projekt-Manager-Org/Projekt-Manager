@@ -67,6 +67,8 @@ After a deploy that recreated the containers it asks for two pastes, each only w
 
 The script: fetches origin, refuses unless CI passed the SHA ([§ CI check](#ci-check)), checks it out, refuses if the host drifted from the Docker pins (`scripts/ops/docker-converge.sh --check`), decrypts `secrets.env.age` into the shell env (capture-then-`eval`; no plaintext file — Docker still keeps the values in the container config, [ADR-0012](../adr/0012-manual-pull-based-deploy-over-wireguard.md)), sets `APP_IMAGE_TAG=sha-<sha>`, runs `docker compose pull app backup db && docker compose up -d` under the deploy profiles (`scripts/lib/deploy-compose.sh`, shared with the nightly inventory scan) — `db` carries the new tag too, so every deploy restarts Postgres (up to 60 s to stop) — prompts for the binary keyring via `load-binary-key` when the app container's tmpfs is empty, polls `/api/health` for 60s, reloads Caddy, polls `https://$DOMAIN/api/health` through Caddy from the host for 120s (`scripts/smoke-caddy-health.sh`), and — when the backup container's tmpfs is empty — prompts the operator to paste the age private identity into `/run/backup-key/identity` via the existing `load-backup-key` tool (no key persisted to disk). A failed or skipped paste warns but does not abort the deploy; reload manually with `docker exec -it projekt-manager-backup-1 load-backup-key`.
 
+It refuses when `.env` lacks a key that `.env.production.example` sets, and warns when `.env` sets one the example does not name. To set an optional key, uncomment its line in place, and only if the value differs from the default.
+
 Finally — only after the stack is verified healthy — it garbage-collects superseded images. App/backup layers are `node_modules`-heavy (thousands of tiny files) and accumulate one image-set per deploy, exhausting inodes long before disk bytes if left unbounded. Retention is count-based: it keeps the most-recent `DEPLOY_IMAGE_RETENTION` (default `3`) tags per repo image — current + 2 rollback targets — and prunes BuildKit cache older than `DEPLOY_BUILD_CACHE_MAX_AGE` (default `168h`). GC runs last and is failure-tolerant; a reclaim hiccup never fails an already-successful deploy.
 
 ## CI check
@@ -156,7 +158,7 @@ Layer 1 (required):
 
 Layer 1 (optional):
 
-- `OPENROUTER_API_KEY` -- LLM extraction (ADR-0016); declare it empty when the feature is unused.
+- `OPENROUTER_API_KEY` -- LLM extraction (ADR-0016); declare it empty when the feature is unused. Set the OpenRouter account to "ZDR only" ([ADR-0016](../adr/0016-llm-email-extraction-via-server-proxied-openrouter.md#decision)).
 - `VAPID_PRIVATE_KEY` -- Web Push signing key (ADR-0023). Generate once with `npx web-push generate-vapid-keys --json` and keep the `privateKey` value stable across deploys (rotating invalidates every browser subscription). The matching public key is derived at startup. Unset = push dispatch is a no-op, UI shows "nicht konfiguriert". `VAPID_SUBJECT` (e.g. `mailto:admin@<your-domain>`) is non-secret and lives in the plain `.env` next to `DOMAIN`.
 
 Layer 2 (required — without them the app refuses to start, [AC-774](../spec/verification.md#1522-backup-and-recovery)):

@@ -16,6 +16,7 @@ import {
   assertBackupInProduction,
   assertStoragePublicEndpointInProduction,
   assertTrustedProxyInProduction,
+  DEFAULT_LLM_MODEL,
   envSchema,
   validateEnvAggregated,
   validateEnvRuntime,
@@ -61,7 +62,7 @@ function makeEnv(overrides: Partial<Env>): Env {
     BOOTSTRAP_ADMIN_PASSWORD: undefined,
     BOOTSTRAP_ADMIN_DISPLAY_NAME: undefined,
     OPENROUTER_API_KEY: undefined,
-    OPENROUTER_MODEL: 'google/gemini-2.5-flash-lite',
+    OPENROUTER_MODEL: DEFAULT_LLM_MODEL,
     SESSION_CLEANUP_INTERVAL_MINUTES: 60,
     AUDIT_RETENTION_WINDOW_DAYS: undefined,
     AUDIT_RETENTION_INTERVAL_MINUTES: 1440,
@@ -387,6 +388,18 @@ describe('envSchema AUDIT_RETENTION_WINDOW_DAYS empty-string handling', () => {
   it('still rejects 0 and negatives', () => {
     expect(() => envSchema.parse({ ...minimal, AUDIT_RETENTION_WINDOW_DAYS: '0' })).toThrow();
     expect(() => envSchema.parse({ ...minimal, AUDIT_RETENTION_WINDOW_DAYS: '-5' })).toThrow();
+  });
+});
+
+// ADR-0016 § Decision: the model defaults to DEFAULT_LLM_MODEL. Compose
+// forwards an unset one as "".
+describe('envSchema OPENROUTER_MODEL', () => {
+  const minimal = { NODE_ENV: 'development', DATABASE_URL: 'postgres://x' };
+
+  it.each([undefined, ''])('%j: the default model', (value) => {
+    expect(envSchema.parse({ ...minimal, OPENROUTER_MODEL: value }).OPENROUTER_MODEL).toBe(
+      DEFAULT_LLM_MODEL,
+    );
   });
 });
 

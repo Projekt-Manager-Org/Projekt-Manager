@@ -1,7 +1,7 @@
 # ADR-0016: LLM email extraction via server-proxied OpenRouter
 
 - **Status:** Accepted
-- **Date:** 2026-04-13
+- **Date:** 2026-04-13 (provider restriction 2026-12-30)
 - **Confidence:** High
 
 ## Context
@@ -20,7 +20,9 @@ The key is rate-limited and spend-capped on OpenRouter's dashboard, bounding com
 
 Proxy OpenRouter calls through a server route (`POST /api/extract`). The API key lives as `OPENROUTER_API_KEY` in `secrets.env.age`, managed identically to existing deployment secrets (Postgres password, MinIO credentials, Cloudflare token). The key never reaches the browser.
 
-The LLM model defaults to a hardcoded constant (`google/gemini-2.5-flash-lite`) with an optional `OPENROUTER_MODEL` env var override. Model selection is a technical/operational decision, not exposed in the UI.
+The LLM model defaults to a hardcoded constant (`DEFAULT_LLM_MODEL` in `src/server/config/env.ts`) with an optional `OPENROUTER_MODEL` env var override. Model selection is a technical/operational decision, not exposed in the UI.
+
+OpenRouter routes a model to any company that serves it, and by default that includes ones that store inputs or train on them. Every request therefore sets `zdr: true` and `data_collection: 'deny'`; an override model needs at least one provider that qualifies, otherwise extraction fails. OpenRouter's `zdr` still admits providers that retain text for abuse prevention unless the account's [privacy settings](https://openrouter.ai/docs/guides/features/zdr.md) say "ZDR only", so each deployment's account must be set to that.
 
 ## Alternatives Considered
 
@@ -57,10 +59,10 @@ Ruled out: with a per-installation key, the env var already holds the secret sec
 
 ## Dep lifecycle health (as of 2026-05-15)
 
-| Dep                                  | Status                                                        | Notes                                                                                                                                                                                                                                                        |
-| ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| OpenRouter (SaaS)                    | Active commercial provider, founded 2023, well-funded         | Multi-model gateway with OpenAI-API-compatible surface. Exit ramp is structural: the proxy route is provider-agnostic, so switching to any OpenAI-compatible provider (or direct provider integrations — Anthropic, Google AI, OpenAI) is an env-var change. |
-| Model `google/gemini-2.5-flash-lite` | Google-managed, subject to Google's model retirement schedule | Pinned as hardcoded constant with `OPENROUTER_MODEL` env override; rollover when the model retires is a no-code change. OpenRouter's model catalog is the authoritative "alive" check.                                                                       |
+| Dep                         | Status                                                | Notes                                                                                                                                                                                                                                                                               |
+| --------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenRouter (SaaS)           | Active commercial provider, founded 2023, well-funded | Multi-model gateway with OpenAI-API-compatible surface. Exit ramp is structural: the proxy route is provider-agnostic, so switching to any OpenAI-compatible provider (or direct provider integrations — Anthropic, Google AI, OpenAI) is a small change in `ExtractionService.ts`. |
+| Model (`DEFAULT_LLM_MODEL`) | Subject to its vendor's retirement schedule           | Pinned as hardcoded constant with `OPENROUTER_MODEL` env override; rollover when the model retires is a no-code change. OpenRouter's model catalog is the authoritative "alive" check.                                                                                              |
 
 ## References
 

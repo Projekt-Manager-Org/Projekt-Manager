@@ -185,6 +185,17 @@ it('AC-737: sends the whole email text and a fixed prompt, whoever asks and what
   expect(second![1].body).toBe(first![1].body);
 });
 
+it('AC-923: allows only providers that neither retain the email text nor train on it', async () => {
+  answerWith('{}');
+
+  await extract('Bitte streichen.');
+
+  const [, init] = upstream.mock.calls[0] as [string, RequestInit];
+  expect(JSON.parse(String(init.body))).toMatchObject({
+    provider: { zdr: true, data_collection: 'deny' },
+  });
+});
+
 describe('AC-733: a failing service or an unusable answer', () => {
   const answers: [string, () => Promise<Response>][] = [
     ['the service cannot be reached', () => Promise.reject(new TypeError(`${UPSTREAM} failed`))],

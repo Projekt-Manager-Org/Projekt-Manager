@@ -275,6 +275,7 @@ Screen: [ui/email-intake.md §8.12](ui/email-intake.md#812-email-data-intake). W
 
 - **AC-102** `[crit]`: If the email text is blank or longer than 50,000 characters, the system refuses the extraction as a validation error.
 - **AC-737** `[crit]`: When the user extracts, the system sends the extraction service the pasted email text and no stored data ([ADR-0016](../adr/0016-llm-email-extraction-via-server-proxied-openrouter.md)).
+- **AC-923** `[crit]`: When the user extracts, the system instructs the extraction service to use only providers that neither retain the email text nor train on it ([ADR-0016](../adr/0016-llm-email-extraction-via-server-proxied-openrouter.md)).
 - **AC-732** `[crit]`: When an extraction succeeds, the system fills the review form's fields with what it found in the email and, except for the project number ([AC-894](#1512-projects)), leaves the rest empty.
 - **AC-739** `[crit]`: When an extraction succeeds, the system stores nothing until the user saves the review form.
 - **AC-738** `[crit]`: If email extraction is not configured, the system refuses email text within the [AC-102](#1518-email-data-intake) bounds as a server error that names no configuration.
