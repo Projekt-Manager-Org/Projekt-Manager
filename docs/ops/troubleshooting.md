@@ -2,6 +2,18 @@
 
 Knowledge learned the hard way. Each entry names the trap, the root cause, and the workaround — in that order. Add new entries as they are discovered; keep them terse.
 
+## `docker logs` does not reach back past the last deploy
+
+**Root cause:** `docker logs` shows one container, and a deploy that changes a service replaces its container.
+
+**Workaround:** the systemd journal keeps the lines of replaced containers too ([server-setup.md § Phase 4](server-setup.md#phase-4----docker)). As `deploy`:
+
+```bash
+journalctl CONTAINER_NAME=projekt-manager-app-1 --since -7d -o cat
+```
+
+The journal's own priority only tells stdout (`info`) from stderr (`err`). The level is in the line: JSON from the app, the backup and Caddy, plain text from Postgres.
+
 ## Caddy `{$VAR:default}` does not default empty strings
 
 **Trap:** `{$ACME_CA_URL:https://acme-v02.api.letsencrypt.org/directory}` in a Caddyfile does **not** fall back to the default when `ACME_CA_URL=""`. Only _unset_ triggers the default — an empty value is substituted verbatim, which Caddy then treats as an invalid ACME endpoint.

@@ -14,8 +14,16 @@
 #   docker compose -f docker-compose.yml -f docker-compose.storage-emulator.yml \
 #                  -f docker-compose.dev.yml up -d
 
+# Dev containers stay out of the developer's system journal.
+x-logging: &dev-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 services:
   app:
+    logging: *dev-logging
     # Build from source in dev instead of pulling the prod image
     # from GHCR (see ADR-0011). Compose merges this with the base
     # file, so the `image:` tag from docker-compose.yml becomes the
@@ -39,6 +47,7 @@ services:
       - containerised-app
 
   backup:
+    logging: *dev-logging
     # Build from source in dev instead of pulling the prod image from
     # GHCR, mirroring the `app` entry above. Without this, exercising
     # the backup image locally means waiting for a merge: CI pushes
@@ -71,6 +80,7 @@ services:
         APP_IMAGE_TAG: ${APP_IMAGE_TAG}
 
   db:
+    logging: *dev-logging
     # Built locally, like `app` above: the base `image:` names GHCR.
     build: ./docker/db
     # Loopback only (#838): the seed superuser's password is public, and
@@ -90,6 +100,7 @@ services:
       - '127.0.0.1:9001:9001'
 
   caddy:
+    logging: *dev-logging
     # Caddy requires CLOUDFLARE_API_TOKEN for DNS-01 TLS — not available
     # in dev. Gate it behind a profile so it never starts when the dev
     # overlay is active. Production uses docker-compose.yml alone (no
