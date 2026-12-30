@@ -3,7 +3,7 @@
  *
  * The encoding parameters are `[C]` per
  * [architecture.md §12.2](../../docs/spec/architecture.md#122-company-configurable-settings),
- * read by `src/domain/imagePipeline.ts` and `videoShrink.ts`.
+ * read by `src/domain/imagePipeline.ts` and `videoProcessing.ts`.
  * Longest edge and quality are calibrated so a worker phone photo fits
  * well within the per-file cap (`ATTACHMENT_CONFIG.perFileCapBytes`)
  * with EXIF (including GPS) preserved. The caps themselves live in

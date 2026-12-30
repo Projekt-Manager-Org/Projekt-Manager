@@ -205,13 +205,13 @@ test('#1531: a video picked without a connection is shrunk and uploaded at the s
   const projectId = await createProject(page.request, 'Video');
   await openProject(page, projectId);
   const clip = path.join(FIXTURES, 'clip.mp4');
-  await page.route('**/videoShrink*', (route) => route.abort());
+  await page.route('**/videoProcessing*', (route) => route.abort());
 
   await page.getByTestId('attachment-photo-input').setInputFiles(clip);
 
   const row = page.getByTestId('upload-failed-row');
   await expect(row).toContainText('Videobearbeitung konnte nicht geladen werden');
-  await page.unroute('**/videoShrink*');
+  await page.unroute('**/videoProcessing*');
   await row.getByRole('button', { name: 'Erneut versuchen' }).click();
 
   await expect(page.getByTestId('attachment-thumbnail')).toBeVisible({ timeout: 30_000 });
@@ -238,6 +238,26 @@ test('AC-918, AC-919, AC-921: a video is shrunk with its time and position, and 
       timeout: 30_000,
     })
     .toEqual([180, 320]);
+  // Guards against a blank or wrongly rotated thumbnail; the Android detached-<video>
+  // path is verified on a real device.
+  const thumbnailFrame = await thumbnail.evaluate((el: HTMLImageElement) => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [el.naturalWidth, el.naturalHeight];
+    const context = canvas.getContext('2d')!;
+    context.drawImage(el, 0, 0);
+    const pixels = context.getImageData(0, 0, el.naturalWidth, el.naturalHeight).data;
+    let opaque = 0;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i]! > 0) opaque++;
+    const redder = (y: number) => {
+      const [red, , blue] = context.getImageData(el.naturalWidth / 4, y, 1, 1).data;
+      return red! > blue!;
+    };
+    return {
+      opaqueShare: opaque / (pixels.length / 4),
+      edges: { upper: redder(5), lower: redder(el.naturalHeight - 5) },
+    };
+  });
+  expect(thumbnailFrame).toEqual({ opaqueShare: 1, edges: { upper: false, lower: true } });
   await thumbnail.click();
   const video = page.getByTestId('photo-lightbox').locator('video');
   // Autoplay with sound may be refused; the click on the thumbnail allows it.
