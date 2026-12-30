@@ -14,7 +14,7 @@ import { startSessionReaper } from '../session-reaper.js';
 function makeLogger() {
   return {
     info: vi.fn<(msg: string) => void>(),
-    error: vi.fn<(reason: string, msg: string) => void>(),
+    error: vi.fn<(context: { error_message: string }, msg: string) => void>(),
   };
 }
 
@@ -120,9 +120,9 @@ describe('startSessionReaper', () => {
     await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
 
     for (const msg of ['session_reaper_sweep_failed', 'session_reaper_sustained_failure']) {
-      const [reason] = logger.error.mock.calls.find((c) => c[1] === msg)!;
-      expect(reason).toContain('lock timeout');
-      expect(reason).not.toContain('bound-value');
+      const [{ error_message }] = logger.error.mock.calls.find((c) => c[1] === msg)!;
+      expect(error_message).toContain('lock timeout');
+      expect(error_message).not.toContain('bound-value');
     }
     await reaper.stop();
   });

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { logger } from '../logger.js';
 
 /**
  * Linux filesystem magic numbers that indicate RAM-backed storage.
@@ -33,7 +34,7 @@ export interface AssertStagingDurableParams {
  * - In production (`NODE_ENV === 'production'`): throws if `fsType` is
  *   tmpfs (0x01021994) or ramfs (0x858458f6). The thrown error propagates
  *   to `start().catch(…)` which exits non-zero.
- * - Outside production: emits a one-line `console.warn` when staging is
+ * - Outside production: logs a warning when staging is
  *   RAM-backed but never blocks boot.
  *
  * Pure function — no I/O. The caller is responsible for creating the
@@ -62,8 +63,8 @@ export function assertStagingDurable({
     );
   }
 
-  console.warn(
-    `WARNING: TAKEOUT_STAGING_DIR (${stagingDir}) is on a ${fsName} (RAM-backed) ` +
+  logger.warn(
+    `TAKEOUT_STAGING_DIR (${stagingDir}) is on a ${fsName} (RAM-backed) ` +
       `filesystem. This is acceptable in development but would OOM-kill a ` +
       `production container on a large export. Pin a disk-backed volume in prod.`,
   );

@@ -52,11 +52,11 @@ On the VPS, as `deploy`:
 docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js drill
 ```
 
-Expected one-liners on stdout:
+Expected `msg` of the JSON line on stdout:
 
-- `backup-runner: drill ok` — full Tier 2 round-trip succeeded. `meta_backup_status.lastDrillAt` advanced and `lastDrillOk` is true.
-- `backup-runner: drill skipped reason=key-absent` — no identity at `/run/backup-key/identity`. Load the key via [§Loading](#loading-the-backup-key-on-the-vps) and retry. Skip is not a failure ([AC-168](../../spec/verification.md#1522-backup-and-recovery)), so the status row is not mutated.
-- `backup-runner: drill failed reason=...` — something between download, decrypt, and verify broke. `lastDrillOk=false`, `lastDrillError` carries the cue, and the badge shows red `Drill: fehlgeschlagen`; see [troubleshooting.md](troubleshooting.md).
+- `backup-drill-ok` — full Tier 2 round-trip succeeded. `meta_backup_status.lastDrillAt` advanced and `lastDrillOk` is true.
+- `backup-drill-skipped`, `reason` `key-absent` — no identity at `/run/backup-key/identity`. Load the key via [§Loading](#loading-the-backup-key-on-the-vps) and retry. Skip is not a failure ([AC-168](../../spec/verification.md#1522-backup-and-recovery)), so the status row is not mutated.
+- `backup-drill-failed` — something between download, decrypt, and verify broke; `error_message` says what. `lastDrillOk=false`, `lastDrillError` carries the cue, and the badge shows red `Drill: fehlgeschlagen`; see [troubleshooting.md](troubleshooting.md).
 
 > A drill verifies the **latest** backup. After a deploy that adds a table, no existing dump has it yet, so the drill fails (`verify: Failed query: ... FROM "<new_table>"`) until a backup runs against the new schema. Take one `run`, then re-run `drill` to clear the red badge:
 >

@@ -145,7 +145,7 @@ async function buildExpectedDoc(): Promise<string> {
     const conn = createDatabase();
     pool = conn.pool;
 
-    app = buildApp({ logger: false, db: conn.db, rateLimit: false, openapi: DOC_OPTIONS });
+    app = buildApp({ db: conn.db, rateLimit: false, openapi: DOC_OPTIONS });
 
     const routes = recordRoutes(app);
     await app.ready();

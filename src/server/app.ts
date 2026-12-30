@@ -5,12 +5,13 @@
  * and all route plugins registered.
  */
 
-import Fastify from 'fastify';
+import { randomUUID } from 'node:crypto';
+import Fastify, { LogController } from 'fastify';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Database } from './db/connection.js';
 import { authRoutes } from './routes/auth.js';
 import { projectRoutes } from './routes/projects.js';
@@ -44,7 +45,7 @@ import { WebPushDispatcher } from './services/WebPushDispatcher.js';
 import { getEnv } from './config/env.js';
 import type { VapidKeyMaterial } from './config/vapid.js';
 import { installErrorHandler } from './error-handler.js';
-import { withoutQueryParams } from './format-error-chain.js';
+import type { Logger } from './logger.js';
 import { installUndefinedBodyGuard } from './undefined-body-guard.js';
 import { installNoStoreDefault } from './no-store-default.js';
 
@@ -71,14 +72,8 @@ export interface OpenApiDocOptions {
 }
 
 export interface AppOptions {
-  logger?: boolean;
-  /**
-   * Tests only: log into this sink instead of stdout, with the production
-   * redaction and hook, at level `trace` — so a test sees every line, and
-   * checks a line's level itself where the operator's `info` threshold
-   * matters.
-   */
-  logStream?: { write(line: string): void };
+  /** Omitted: the app logs nothing. */
+  logger?: Logger;
   db?: Database;
   /** Set false to disable rate limiting (useful in tests). Defaults to true. */
   rateLimit?: boolean;
@@ -136,42 +131,45 @@ function extractOrigin(endpoint: string | undefined): string | null {
   }
 }
 
-type LogMethod = (this: unknown, ...args: unknown[]) => void;
-
 /**
- * pino's `logMethod` hook: the values of a failed database call stay out of
- * the line (#1428). Not an `err` serializer: without a message of its own a
- * line repeats the error's as `msg`, which no serializer sees.
+ * One line per request, when it is answered or its connection is lost
+ * (#1589). Fastify writes two by default, and only the first one names the URL.
  */
-function logWithoutQueryParams(this: unknown, args: unknown[], method: LogMethod): void {
-  const [first, ...rest] = args;
-  method.apply(this, [cleanLogArgument(first), ...rest]);
-}
+class OneLinePerRequest extends LogController {
+  override incomingRequest(request: FastifyRequest, reply: FastifyReply): void {
+    // Read now: a closed connection has no address.
+    const { method, url, host, ip } = request;
+    reply.raw.once('close', () => {
+      // Fastify calls `requestCompleted` only for a response that was sent.
+      if (reply.raw.writableFinished) return;
+      request.log.info(
+        { req: { method, url, host, ip }, responseTime: reply.elapsedTime },
+        'request aborted',
+      );
+    });
+  }
 
-function cleanLogArgument(arg: unknown): unknown {
-  if (arg instanceof Error) return withoutQueryParams(arg);
-  if (typeof arg !== 'object' || arg === null || !('err' in arg)) return arg;
-  return { ...arg, err: withoutQueryParams(arg.err) };
+  override requestCompleted(
+    error: Error | null | undefined,
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): void {
+    const line = { req: request, res: reply, responseTime: reply.elapsedTime };
+    if (error) request.log.error({ ...line, err: error }, 'request errored');
+    else request.log.info(line, 'request completed');
+  }
 }
 
 export function buildApp(opts: AppOptions = {}): FastifyInstance {
-  // Redact paths that would otherwise leak credentials into structured
-  // logs: any `Authorization` header and the `session` cookie on every
-  // authenticated route. Fastify's default request serializer does not log
-  // headers today, so this is defense-in-depth — a future
-  // `req.log.info(request.headers, …)` would otherwise serialize them
-  // verbatim.
-  const REDACT_PATHS = ['req.headers.authorization', 'req.headers.cookie'];
-  const loggerConfig = { redact: REDACT_PATHS, hooks: { logMethod: logWithoutQueryParams } };
-  const logger = opts.logStream
-    ? { ...loggerConfig, level: 'trace', stream: opts.logStream }
-    : opts.logger === true
-      ? loggerConfig
-      : (opts.logger ?? false);
   // Read once, before the Fastify factory — `trustProxy` below needs it.
   const env = getEnv();
+  const loggerInstance: FastifyBaseLogger | undefined = opts.logger;
   const app = Fastify({
-    logger,
+    loggerInstance,
+    logController: new OneLinePerRequest(),
+    // Fastify's own ids start again at `req-1` with the process, and the audit
+    // log keeps them as `correlation_id`.
+    genReqId: () => randomUUID(),
     // Refuse a body field the route's schema does not define instead of
     // stripping it, Fastify's default (AC-516). A stripped
     // field answers 2xx for a write that never happened.

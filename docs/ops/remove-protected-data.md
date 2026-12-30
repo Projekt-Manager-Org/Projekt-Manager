@@ -14,7 +14,7 @@ A real invoice that is wrong is not a case for this: cancel it in the app. Wheth
 
 ## Before
 
-1. Take a backup; it must print `run ok`. It is the only way back.
+1. Take a backup; it must print `backup-run-ok`. It is the only way back.
 
    ```bash
    docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run

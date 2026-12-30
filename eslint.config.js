@@ -43,23 +43,27 @@ const ROUTES_BANNED = ['**/repositories/**', '**/db/schema*', '**/db/connection*
 // The error formatter imports nothing and is the one way to turn an error
 // into text (`ERROR_MESSAGE_READ` below), so the lower zones list it too.
 const ERROR_FORMATTER = 'server/format-error-chain.js';
+// The logger (#1589) reads only the formatter.
+const LOGGER = 'server/logger.js';
 const SERVER_LEAVES = [
   'server/errors.js',
   'server/password.js',
   'server/staticRoot.js',
   ERROR_FORMATTER,
+  LOGGER,
 ];
-const SERVER_LEAF_TARGETS = ['domain', 'config'];
+const SERVER_LEAF_TARGETS = [ERROR_FORMATTER, 'domain', 'config'];
 const SERVER_IMPORT_ZONES = {
-  'server/config': [ERROR_FORMATTER, 'config'],
-  'server/db': ['server/config', ERROR_FORMATTER, 'config'],
-  'server/sse': [ERROR_FORMATTER, ...SERVER_LEAF_TARGETS],
+  'server/config': [ERROR_FORMATTER, LOGGER, 'config'],
+  'server/db': ['server/config', ERROR_FORMATTER, LOGGER, 'config'],
+  'server/sse': SERVER_LEAF_TARGETS,
   'server/repositories': ['server/db', ERROR_FORMATTER, 'domain', 'config'],
   'server/storage': [
     'server/repositories',
     'server/db',
     'server/config',
     ERROR_FORMATTER,
+    LOGGER,
     'domain',
     'config',
   ],
@@ -90,9 +94,10 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function bannedImportRegexes(fileDir, targets) {
   const alternative = (target, ref) =>
     target.endsWith('.js') ? `${escapeRegex(ref)}$` : `${escapeRegex(ref)}/(?!\\.)`;
-  const relative = targets.map((target) =>
-    alternative(target, path.posix.relative(fileDir, target) || '.'),
-  );
+  const relative = targets.map((target) => {
+    const ref = path.posix.relative(fileDir, target) || '.';
+    return alternative(target, ref.startsWith('.') ? ref : `./${ref}`);
+  });
   const aliased = targets.map((target) => alternative(target, `@/${target}`));
   return [`^(?!${relative.join('|')})\\.`, `^(?!${aliased.join('|')})@/`];
 }
@@ -449,6 +454,13 @@ export default tseslint.config(
         { tables: AUDITED_TABLES, sqlTables: AUDITED_SQL_TABLES },
       ],
     },
+  },
+  // A line past the logger has no level, so no search for errors finds it
+  // (#1589). The pre-flight CLI prints for the operator's terminal.
+  {
+    files: ['src/server/**/*.{ts,tsx}'],
+    ignores: ['src/server/deploy-preflight-cli.ts', 'src/server/**/__tests__/**'],
+    rules: { 'no-console': 'error' },
   },
   // HTTP routes belong to the app factory, never to the instance it
   // returns. `scripts/generate-openapi.ts` builds the published

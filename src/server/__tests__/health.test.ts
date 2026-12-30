@@ -134,7 +134,7 @@ describe('probeHealth', () => {
 
 describe('GET /api/health', () => {
   async function inject(deps: HealthDeps | null) {
-    const app = Fastify({ logger: false });
+    const app = Fastify();
     await app.register(healthRoutes(deps));
     await app.ready();
     try {

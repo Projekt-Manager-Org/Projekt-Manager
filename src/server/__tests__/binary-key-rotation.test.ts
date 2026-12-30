@@ -262,7 +262,7 @@ describe('Binary key rotation (#554, #1240)', () => {
       activeOnly.close();
     }
 
-    rotated = buildApp({ logger: false, db: getDb(), rateLimit: false });
+    rotated = buildApp({ db: getDb(), rateLimit: false });
     await rotated.ready();
   });
 

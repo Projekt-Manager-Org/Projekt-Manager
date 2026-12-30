@@ -73,7 +73,7 @@ export type AuditHandler = (rows: readonly AuditLogRow[]) => void | Promise<void
  * publisher emits, so there is no `info` surface to wire.
  */
 export interface OperationalLogger {
-  error: (payload: object) => void;
+  error: (payload: object, msg: string) => void;
 }
 
 /**
@@ -128,11 +128,14 @@ export async function dispatch(rows: readonly AuditLogRow[]): Promise<void> {
       await handler(rows);
     } catch (err) {
       for (const row of rows) {
-        logger?.error({
-          event: EVENT_HANDLER_ERROR,
-          audit_entry_id: row.id,
-          error_message: formatErrorChain(err),
-        });
+        logger?.error(
+          {
+            event: EVENT_HANDLER_ERROR,
+            audit_entry_id: row.id,
+            error_message: formatErrorChain(err),
+          },
+          EVENT_HANDLER_ERROR,
+        );
       }
     }
   }

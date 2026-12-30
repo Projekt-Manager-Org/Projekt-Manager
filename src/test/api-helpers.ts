@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../server/app.js';
 import { validateEnvRuntime } from '../server/config/env.js';
 import { createDatabase } from '../server/db/connection.js';
+import { createLogger } from '../server/logger.js';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { seed } from '../server/seed.js';
 import { deactivateUser as deactivateUserRepo } from '../server/repositories/user.js';
@@ -49,7 +50,7 @@ const migrationsFolder = path.resolve(__dirname, '../server/db/migrations');
 export async function startApp(
   opts: {
     beforeReady?: (app: FastifyInstance) => void;
-    /** Receives the app's log lines (`buildApp`'s `logStream`); none are kept otherwise. */
+    /** Receives the app's log lines, `trace` and up; none are kept otherwise. */
     logStream?: { write(line: string): void };
   } = {},
 ): Promise<FastifyInstance> {
@@ -72,8 +73,12 @@ export async function startApp(
   await seed(db, { force: true });
 
   app = opts.logStream
-    ? buildApp({ logStream: opts.logStream, db, rateLimit: false })
-    : buildApp({ logger: false, db, rateLimit: false });
+    ? buildApp({
+        logger: createLogger({ level: 'trace', stream: opts.logStream }),
+        db,
+        rateLimit: false,
+      })
+    : buildApp({ db, rateLimit: false });
   opts.beforeReady?.(app);
   await app.ready();
   return app;

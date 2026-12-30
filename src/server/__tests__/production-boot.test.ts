@@ -56,10 +56,11 @@ function run(env: Record<string, string>): Promise<{ exitCode: number; output: s
   });
 }
 
-function manifestLines(output: string): Record<string, unknown>[] {
+/** Every line of `output`; throws on one that is not JSON. */
+function logLines(output: string): Record<string, unknown>[] {
   return output
     .split('\n')
-    .filter((l) => l.includes('config-feature-manifest'))
+    .filter((l) => l !== '')
     .map((l) => JSON.parse(l) as Record<string, unknown>);
 }
 
@@ -81,8 +82,11 @@ describe.concurrent('production start', { timeout: 30_000 }, () => {
       BOOTSTRAP_ADMIN_USERNAME: 'admin',
     });
     expect(output).toContain(REACHED_DATABASE);
-    expect(manifestLines(output)).toEqual([
+    expect(logLines(output).filter((l) => l.msg === 'config-feature-manifest')).toEqual([
       {
+        level: 'info',
+        time: expect.any(String),
+        msg: 'config-feature-manifest',
         event: 'config-feature-manifest',
         features: {
           push: { state: 'enabled' },
@@ -95,5 +99,25 @@ describe.concurrent('production start', { timeout: 30_000 }, () => {
         },
       },
     ]);
+  });
+
+  it('#1589: every line is JSON with level and time, and the last one says why it ended', async (ctx) => {
+    const { output } = await run({
+      ...PRODUCTION,
+      TAKEOUT_STAGING_DIR: stagingDirIn(ON_DISK, ctx),
+    });
+    const lines = logLines(output);
+    for (const line of lines) {
+      expect(line).toMatchObject({
+        level: expect.stringMatching(/^(info|warn|error|fatal)$/),
+        time: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/),
+        msg: expect.any(String),
+      });
+    }
+    expect(lines.at(-1)).toMatchObject({
+      level: 'fatal',
+      msg: 'start-failed',
+      error_message: expect.stringContaining(REACHED_DATABASE),
+    });
   });
 });

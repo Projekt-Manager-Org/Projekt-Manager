@@ -475,7 +475,7 @@ runs:
         echo "::endgroup::"
 
         echo "::group::Scheduler registered both cron jobs?"
-        # scheduleSubcommand logs one "registered <name> next=..." line
+        # scheduleSubcommand logs one "backup-schedule-registered" line
         # per croner job at boot. Confirming both are present
         # catches a regression where a job's cron expression is
         # malformed (croner throws at construction → only the earlier
@@ -487,8 +487,8 @@ runs:
         backup_logs=$(docker logs projekt-manager-backup-1 2>&1)
         echo "$backup_logs"
         for name in backup-weekday backup-weekend; do
-          if ! printf '%s' "$backup_logs" | grep -q "schedule: registered ${name} next="; then
-            echo "::error::scheduler did not log a 'registered ${name}' line at boot"
+          if ! printf '%s' "$backup_logs" | grep -q "\"job\":\"${name}\".*\"msg\":\"backup-schedule-registered\""; then
+            echo "::error::scheduler did not log a backup-schedule-registered line for ${name} at boot"
             exit 1
           fi
         done

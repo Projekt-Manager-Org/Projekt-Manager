@@ -32,8 +32,6 @@ import { pushSubscriptions } from '../db/schema.js';
 import { publishSystemEvent, whenPushesSent } from '../services/notification-publisher.js';
 import type { PushSendResult } from '../services/PushDispatcher.js';
 
-const PINO_ERROR = 50;
-
 let ownerToken: string;
 let officeToken: string;
 const logLines: string[] = [];
@@ -140,7 +138,7 @@ describe('a push that fails (ARCHITECTURE.md, Errors)', () => {
 
     expect(logLines).toHaveLength(1);
     expect(JSON.parse(logLines[0]!)).toMatchObject({
-      level: PINO_ERROR,
+      level: 'error',
       event: 'push-failed',
       eventClass: 'backup.failed',
       error: 'push refused',

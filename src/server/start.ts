@@ -24,6 +24,7 @@ import {
 import { emitFeatureManifest } from './config/features.js';
 import { resolveVapidKeyMaterial, withDevVapidDefaults } from './config/vapid.js';
 import { formatErrorChain } from './format-error-chain.js';
+import { logger } from './logger.js';
 import { assertBaselineLedgerMatchesFile } from './db/baseline-guard.js';
 import { createDatabase } from './db/connection.js';
 import { seed } from './seed.js';
@@ -102,11 +103,8 @@ async function start(): Promise<void> {
   // reports on an unverified env.
   // The manifest reports on the env with the dev VAPID defaults applied:
   // push resolves from the same env below, so the two agree.
-  const vapidLogger = { info: (m: string) => console.log(m), warn: (m: string) => console.warn(m) };
-  const featureEnv = withDevVapidDefaults(env, { logger: vapidLogger });
-  emitFeatureManifest(featureEnv, {
-    info: (ctx) => console.log(JSON.stringify(ctx)),
-  });
+  const featureEnv = withDevVapidDefaults(env, { logger });
+  emitFeatureManifest(featureEnv, logger);
 
   const { db, pool } = createDatabase();
 
@@ -130,9 +128,7 @@ async function start(): Promise<void> {
   // throwing subscriber would be silently swallowed. No subscribers are
   // registered yet — #112 adds them — but the logger must already be
   // wired when the first dispatch happens.
-  setAuditPublisherLogger({
-    error: (payload) => console.error(payload),
-  });
+  setAuditPublisherLogger(logger);
 
   await runStartupSeed(env, {
     seed: (opts) => seed(db, opts),
@@ -141,7 +137,7 @@ async function start(): Promise<void> {
         db,
         storage: createStorageClientFromEnv(env),
         listBucketObjects: createBucketObjectLister(storageConfigFromEnv(env)),
-        logger: { info: (m) => console.log(m), warn: (m) => console.warn(m) },
+        logger,
         bucketLabel: env.STORAGE_BUCKET,
         // Both guards are off for the same reason: the caller just
         // truncated `attachments` and owns every byte in the bucket.
@@ -151,7 +147,7 @@ async function start(): Promise<void> {
         minAgeMinutes: 0,
         requireReferencedRows: false,
       }),
-    warn: (m) => console.warn(m),
+    warn: (m) => logger.warn(m),
   });
 
   // First-run admin bootstrap (ADR-0010 / issue #57). Runs AFTER migrate
@@ -164,7 +160,7 @@ async function start(): Promise<void> {
       password: env.BOOTSTRAP_ADMIN_PASSWORD,
       displayName: env.BOOTSTRAP_ADMIN_DISPLAY_NAME,
     },
-    { warn: (m) => console.warn(m), error: (m) => console.error(m) },
+    logger,
   );
 
   // AC-96: refuse while any project holds a state the configuration dropped.
@@ -173,7 +169,7 @@ async function start(): Promise<void> {
   // Clean up expired sessions on startup
   const deleted = await deleteExpiredSessions(db);
   if (deleted > 0) {
-    console.log(`Cleaned up ${deleted} expired sessions.`);
+    logger.info(`Cleaned up ${deleted} expired sessions.`);
   }
 
   // Reconcile abandoned data-exchange jobs on boot (data-model.md §5.18).
@@ -184,13 +180,10 @@ async function start(): Promise<void> {
   const reapedJobs = await reapAbandonedDataExchangeJobs({
     db,
     stagingDir: env.TAKEOUT_STAGING_DIR,
-    logger: {
-      info: (ctx, event) => console.log(event, ctx),
-      error: (ctx, event) => console.error(event, ctx),
-    },
+    logger,
   });
   if (reapedJobs > 0) {
-    console.log(`Reaped ${reapedJobs} abandoned data-exchange job(s) on boot.`);
+    logger.info(`Reaped ${reapedJobs} abandoned data-exchange job(s) on boot.`);
   }
 
   // Schedule periodic cleanup so long-running deployments don't accumulate
@@ -199,10 +192,7 @@ async function start(): Promise<void> {
   const reaper = startSessionReaper({
     db,
     intervalMinutes: env.SESSION_CLEANUP_INTERVAL_MINUTES,
-    logger: {
-      info: (msg) => console.log(msg),
-      error: (reason, msg) => console.error(msg, reason),
-    },
+    logger,
   });
 
   // Schedule audit-log retention cleanup (AC-632). Default cadence is
@@ -214,10 +204,7 @@ async function start(): Promise<void> {
     db,
     intervalMinutes: env.AUDIT_RETENTION_INTERVAL_MINUTES,
     windowDays: env.AUDIT_RETENTION_WINDOW_DAYS ?? AUDIT_RETENTION.windowDays,
-    logger: {
-      info: (ctx, event) => console.log(event, ctx),
-      error: (ctx, event) => console.error(event, ctx),
-    },
+    logger,
   });
 
   // Attachment orphan reaper (AC-408). Sweeps pending rows past the
@@ -256,11 +243,7 @@ async function start(): Promise<void> {
   await reconcileHiddenContent({
     db,
     storage: storageConfigFromEnv(env),
-    // One JSON line per start: the recovery runbook greps its counts.
-    logger: {
-      info: (ctx) => console.log(JSON.stringify(ctx)),
-      error: (ctx) => console.error(JSON.stringify(ctx)),
-    },
+    logger,
   });
 
   const attachmentReaper = startAttachmentOrphanReaperScheduler({
@@ -269,10 +252,7 @@ async function start(): Promise<void> {
     intervalMinutes: env.ATTACHMENT_ORPHAN_REAPER_INTERVAL_MINUTES ?? 5,
     ttlMinutes:
       env.ATTACHMENT_ORPHAN_REAPER_TTL_MINUTES ?? ATTACHMENT_CONFIG.orphanReaperTtlMinutes,
-    logger: {
-      info: (ctx, event) => console.log(event, ctx),
-      error: (ctx, event) => console.error(event, ctx),
-    },
+    logger,
   });
 
   // Attachment hidden reaper (AC-426). Hard-deletes hidden rows older
@@ -286,10 +266,7 @@ async function start(): Promise<void> {
       env.ATTACHMENT_HIDDEN_REAPER_INTERVAL_MINUTES ??
       ATTACHMENT_CONFIG.hiddenReaperIntervalMinutes,
     ttlMinutes: papierkorbWindowDays * MINUTES_PER_DAY,
-    logger: {
-      info: (ctx, event) => console.log(event, ctx),
-      error: (ctx, event) => console.error(event, ctx),
-    },
+    logger,
   });
 
   // Takeout staging reaper (AC-589). Sweeps `ready`
@@ -302,10 +279,7 @@ async function start(): Promise<void> {
     storage: attachmentStorageForReaper,
     intervalMinutes: TAKEOUT_STAGING_REAPER_INTERVAL_MINUTES,
     ttlMinutes: env.TAKEOUT_STAGING_TTL_MINUTES,
-    logger: {
-      info: (ctx, event) => console.log(event, ctx),
-      error: (ctx, event) => console.error(event, ctx),
-    },
+    logger,
   });
 
   // Bucket-orphan prune (issue #169 item A). Reconciles the bucket
@@ -323,10 +297,7 @@ async function start(): Promise<void> {
     bucketLabel: env.STORAGE_BUCKET,
     intervalMinutes: STORAGE_CONFIG.pruneIntervalMinutes,
     minAgeMinutes: STORAGE_CONFIG.pruneMinAgeMinutes,
-    logger: {
-      info: (ctx, event) => console.log(event, ctx),
-      error: (ctx, event) => console.error(event, ctx),
-    },
+    logger,
   });
 
   // Threshold monitor (#122). Evaluates two standing conditions and
@@ -341,10 +312,7 @@ async function start(): Promise<void> {
   const thresholdMonitor = startThresholdMonitorScheduler({
     db,
     quotaGb: env.STORAGE_QUOTA_GB,
-    logger: {
-      info: (ctx, event) => console.log(event, ctx),
-      error: (ctx, event) => console.error(event, ctx),
-    },
+    logger,
   });
 
   // Storage client for the health probe. Instantiated once at startup and
@@ -357,10 +325,10 @@ async function start(): Promise<void> {
   // registered by buildApp — routes mounted here would be invisible to
   // the generated OpenAPI document.
   const app = buildApp({
-    logger: true,
+    logger,
     db,
     health: { pool, storage: storageClient },
-    vapid: resolveVapidKeyMaterial({ env: featureEnv, logger: vapidLogger }),
+    vapid: resolveVapidKeyMaterial({ env: featureEnv, logger }),
   });
 
   // Serve the Vite-built frontend from dist/ — production only. Gate on
@@ -418,25 +386,15 @@ async function start(): Promise<void> {
 // wrong choice — the process state is undefined after an uncaught
 // exception per the Node.js docs.
 process.on('uncaughtException', (err) => {
-  console.error(
-    JSON.stringify({
-      event: 'uncaught-exception',
-      message: formatErrorChain(err),
-    }),
-  );
+  logger.fatal({ error_message: formatErrorChain(err) }, 'uncaught-exception');
   process.exit(1);
 });
 process.on('unhandledRejection', (reason) => {
-  console.error(
-    JSON.stringify({
-      event: 'unhandled-rejection',
-      message: formatErrorChain(reason),
-    }),
-  );
+  logger.fatal({ error_message: formatErrorChain(reason) }, 'unhandled-rejection');
   process.exit(1);
 });
 
 start().catch((err) => {
-  console.error('Failed to start server:', formatErrorChain(err));
+  logger.fatal({ error_message: formatErrorChain(err) }, 'start-failed');
   process.exit(1);
 });
