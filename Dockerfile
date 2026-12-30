@@ -29,6 +29,7 @@ FROM node:24.24.0-alpine@sha256:315dfd2667ee8871f17e3ff68ceb3712a85c42f503568531
 WORKDIR /app
 
 COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/LICENSE ./LICENSE
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 
