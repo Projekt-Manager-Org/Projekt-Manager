@@ -57,9 +57,10 @@ Antworte ausschließlich mit validem JSON im folgenden Format, ohne Erklärungen
 Regeln:
 - Extrahiere nur Informationen, die tatsächlich in der E-Mail stehen.
 - Setze Felder auf null, wenn die Information nicht vorhanden ist.
-- Der Projekttitel soll kurz und beschreibend sein (z.B. "Fassadenanstrich Einfamilienhaus").
+- Der Projekttitel soll kurz und beschreibend sein (z.B. "Fassadenanstrich Einfamilienhaus"). Nennt die E-Mail keine konkrete Arbeit, ist er null.
 - Kundenname: bevorzuge den Firmennamen, falls vorhanden, sonst den Personennamen.
-- Wenn die E-Mail nur eine einzige Adresse enthält, gehört sie zu "customer" und project.siteAddress bleibt null.
+- Wenn die E-Mail nur eine einzige Adresse enthält, gehört sie immer zu "customer", auch wenn dort gearbeitet werden soll, und project.siteAddress bleibt null.
+- Wenn die E-Mail mehrere Baustellen nennt, bleibt project.siteAddress null.
 - Setze project.siteAddress nur dann auf ein Objekt { "street", "zip", "city" }, wenn die E-Mail eine zweite, klar abweichende Baustellenadresse nennt (typisch: Hausverwaltung, Vermieter, Bauträger). Felder, die dort fehlen, sind null.`;
 
 /**
