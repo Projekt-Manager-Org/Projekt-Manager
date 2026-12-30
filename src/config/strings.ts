@@ -999,6 +999,7 @@ export const STRINGS = {
     empty: 'Noch keine Nachrichten',
     write: 'Nachricht schreiben',
     send: 'Senden',
+    sendShortcut: 'Strg+Enter sendet',
     /** After the name of the user's own messages. */
     own: '(Sie)',
     tooLong: (max: number, length: number) =>

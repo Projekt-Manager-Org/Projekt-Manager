@@ -150,6 +150,24 @@ describe('sending', () => {
     expect(reloadAsks()).toBe(false);
   });
 
+  it.each(['Control', 'Meta'])('#1584: %s+Enter sends as Senden does', async (key) => {
+    const { sent, changes, store } = stubSends();
+    openAs('worker', '/projects/geplant');
+    const pressShortcut = () => userEvent.keyboard(`{${key}>}{Enter}{/${key}}`);
+
+    await userEvent.type(await input(), ' ');
+    await pressShortcut();
+    expect(changes).toEqual([]);
+
+    await userEvent.type(await input(), 'Gerüst steht.');
+    await pressShortcut();
+    await pressShortcut();
+    expect(changes).toEqual([SEND]);
+    expect(sent[0]!.body).toMatchObject({ text: 'Gerüst steht.' });
+    await store(0);
+    expect(await input()).toHaveValue('');
+  });
+
   it('AC-903: is not repeated while it runs', async () => {
     const { changes, store } = stubSends();
     openAs('worker', '/projects/geplant');
