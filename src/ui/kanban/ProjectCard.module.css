@@ -27,6 +27,8 @@
 }
 
 .projectNumber {
+  /* Pushes the unread mark to the right edge. */
+  flex: 1;
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-secondary);

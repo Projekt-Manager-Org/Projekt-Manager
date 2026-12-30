@@ -24,6 +24,7 @@ import { useToastStore } from '@/state/toastStore';
 import { confirmLeave, hasUnsavedInput } from '@/state/unsavedInput';
 import { useFieldSavedWhenLeft } from '@/hooks/useFieldSavedWhenLeft';
 import { usePermission } from '@/hooks/usePermission';
+import { useEndUnreadMark } from '@/hooks/useEndUnreadMark';
 import { ATTACHMENT_MIME_WHITELIST } from '@/domain/attachments';
 import { formatCurrencyDE, formatDateRange } from '@/domain/dateFormat';
 import { buildProjectBundleFilename } from '@/domain/filename';
@@ -163,6 +164,7 @@ function ProjectPage({ projectId }: { projectId: string }) {
   const isListed = storeProject !== undefined;
   const isUnavailable = state.kind === 'not_permitted' || state.kind === 'not_found';
   const needsReload = project !== null && isListed === isUnavailable;
+  useEndUnreadMark(project !== null && !isUnavailable ? projectId : null);
   useEffect(() => {
     if (!needsReload) return;
     let cancelled = false;

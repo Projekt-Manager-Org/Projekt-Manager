@@ -5,6 +5,7 @@ import { useAuthStore } from '@/state/authStore';
 import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { subscribeProjectStoresToSse } from '@/state/projectSseSubscription';
+import { subscribeUnreadStoreToSse } from '@/state/unreadSseSubscription';
 import { subscribeInvoiceStoreToSse } from '@/state/invoiceSseSubscription';
 import { subscribeAttachmentStoreToSse } from '@/state/attachmentSseSubscription';
 import { subscribeMessageStoreToSse } from '@/state/messageSseSubscription';
@@ -185,6 +186,11 @@ export function App() {
   useEffect(() => {
     if (!userId) return;
     return subscribeMessageStoreToSse();
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    return subscribeUnreadStoreToSse();
   }, [userId]);
 
   if (authUser) {
