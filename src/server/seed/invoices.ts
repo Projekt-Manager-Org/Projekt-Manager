@@ -10,8 +10,8 @@
  * caller does.
  *
  * Project-state choreography: `InvoiceIssueService.runIssueInsideTx`
- * rejects any project not in `rechnung_faellig`, and on success flips
- * it to `abgerechnet`. To populate the later-state projects with
+ * rejects a final invoice whose project is not in `rechnung_faellig`, and
+ * on success flips it to `abgerechnet`. To populate the later-state projects with
  * their historical invoices, this loader temporarily sets each
  * project's status to `rechnung_faellig` before issuing, and restores
  * the original target afterward. Cancellation does NOT touch project

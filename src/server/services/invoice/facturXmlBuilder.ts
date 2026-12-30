@@ -10,7 +10,8 @@
  *     conformant tier of Factur-X — what B2B receivers expect.
  *   - GuidelineSpecifiedDocumentContextParameter ID pinned to
  *     `urn:cen.eu:en16931:2017` (Comfort profile identifier).
- *   - TypeCode = `380` (Commercial Invoice) for a regular invoice,
+ *   - TypeCode = `380` (Commercial Invoice) for a final invoice, `386`
+ *     (Prepayment Invoice) for an Abschlagsrechnung,
  *     `381` (Credit Note / Stornorechnung) for a Storno row. Storno
  *     detection: `invoice.cancellationOf !== null` is the load-bearing
  *     signal; `number.startsWith('ST-')` is a fallback in case the test
@@ -40,7 +41,9 @@
  */
 
 import {
+  deductedAmounts,
   negateInvoiceTotals,
+  type DeductedAmount,
   type Invoice,
   type InvoiceIssuerSnapshot,
   type InvoiceLine,
@@ -48,7 +51,12 @@ import {
   type TaxMode,
 } from '../../../domain/invoice.js';
 import { formatDecimal } from '../../../domain/money.js';
-import { taxModeCategoryCode, taxModeExemptionReason } from './boilerplate.js';
+import {
+  deductionLabel,
+  expectedPerformance,
+  taxModeCategoryCode,
+  taxModeExemptionReason,
+} from './boilerplate.js';
 
 /** The complement of XML 1.0's `Char` production (§2.2). */
 const XML_FORBIDDEN = /[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu;
@@ -250,6 +258,21 @@ function renderLineItem(line: InvoiceLine, index: number, mode: TaxMode, sign: 1
   return parts.join('');
 }
 
+/**
+ * A deduction as a negative line. Not as a prepaid amount (BT-113): that is
+ * gross and would leave its VAT in the totals (ADR-0026 § Abschlagsrechnungen).
+ */
+function deductionLine(amount: DeductedAmount): InvoiceLine {
+  return {
+    description: deductionLabel(amount),
+    quantity: 1,
+    unit: '',
+    unitPrice: -amount.net,
+    taxRate: amount.taxRate,
+    lineTotal: -amount.net,
+  };
+}
+
 /** The invoice a Storno cancels, as the customer knows it (BT-25, BT-26). */
 export interface PrecedingInvoice {
   number: string;
@@ -267,7 +290,8 @@ export function buildFacturXml(invoice: Invoice, preceding?: PrecedingInvoice): 
   if (storno && !preceding) {
     throw new Error('buildFacturXml: a Storno needs its preceding invoice (BT-25)');
   }
-  const typeCode = storno ? '381' : '380';
+  const abschlag = invoice.type === 'abschlag';
+  const typeCode = storno ? '381' : abschlag ? '386' : '380';
   // A credit note's type code carries the sign; its amounts render
   // negated (data-model.md §5.15, signed XML amounts).
   const sign = storno ? -1 : 1;
@@ -280,13 +304,12 @@ export function buildFacturXml(invoice: Invoice, preceding?: PrecedingInvoice): 
     throw new Error('buildFacturXml: invoice.number is null — renderer invoked pre-allocation');
   }
   const issueDateBasic = dateBasic(invoice.issueDate ?? new Date());
-  // performanceDate must be present at issuance per the service's
-  // pre-condition check (AC-697); a null here mirrors that
+  // A final invoice's performanceDate must be present at issuance per the
+  // service's pre-condition check (AC-697); a null here mirrors that
   // invariant break.
-  if (invoice.performanceDate === null) {
+  if (!abschlag && invoice.performanceDate === null) {
     throw new Error('buildFacturXml: performanceDate is null — renderer invoked pre-validation');
   }
-  const performanceDateBasic = dateBasic(invoice.performanceDate);
 
   const parts: string[] = [];
   parts.push('<?xml version="1.0" encoding="UTF-8"?>');
@@ -316,9 +339,13 @@ export function buildFacturXml(invoice: Invoice, preceding?: PrecedingInvoice): 
   // IncludedNote — render the statutory boilerplate so receivers see
   // it inside the XML AND on the human-readable PDF.
   const exemptionReason = taxModeExemptionReason(taxMode);
-  if (exemptionReason) {
+  const notes = [
+    ...(exemptionReason ? [exemptionReason] : []),
+    ...(abschlag ? [expectedPerformance(invoice.performanceDate)] : []),
+  ];
+  for (const note of notes) {
     parts.push('<ram:IncludedNote>');
-    parts.push(`<ram:Content>${escapeXmlText(exemptionReason)}</ram:Content>`);
+    parts.push(`<ram:Content>${escapeXmlText(note)}</ram:Content>`);
     parts.push('</ram:IncludedNote>');
   }
   parts.push('</rsm:ExchangedDocument>');
@@ -326,8 +353,9 @@ export function buildFacturXml(invoice: Invoice, preceding?: PrecedingInvoice): 
   // SupplyChainTradeTransaction — lines + parties + delivery + totals.
   parts.push('<rsm:SupplyChainTradeTransaction>');
 
-  // Lines (one IncludedSupplyChainTradeLineItem per row).
-  invoice.lines.forEach((line, idx) => {
+  // Lines (one IncludedSupplyChainTradeLineItem per row), then the deductions.
+  const deductions = deductedAmounts(invoice.deductions).map(deductionLine);
+  [...invoice.lines, ...deductions].forEach((line, idx) => {
     parts.push(renderLineItem(line, idx, taxMode, sign));
   });
 
@@ -340,13 +368,18 @@ export function buildFacturXml(invoice: Invoice, preceding?: PrecedingInvoice): 
   parts.push(renderRecipientBlock(invoice.recipient));
   parts.push('</ram:ApplicableHeaderTradeAgreement>');
 
-  // ApplicableHeaderTradeDelivery — Leistungsdatum.
+  // ApplicableHeaderTradeDelivery — Leistungsdatum. It states an actual
+  // delivery (BT-72), so an Abschlagsrechnung leaves it empty.
   parts.push('<ram:ApplicableHeaderTradeDelivery>');
-  parts.push('<ram:ActualDeliverySupplyChainEvent>');
-  parts.push('<ram:OccurrenceDateTime>');
-  parts.push(`<udt:DateTimeString format="102">${performanceDateBasic}</udt:DateTimeString>`);
-  parts.push('</ram:OccurrenceDateTime>');
-  parts.push('</ram:ActualDeliverySupplyChainEvent>');
+  if (!abschlag && invoice.performanceDate !== null) {
+    parts.push('<ram:ActualDeliverySupplyChainEvent>');
+    parts.push('<ram:OccurrenceDateTime>');
+    parts.push(
+      `<udt:DateTimeString format="102">${dateBasic(invoice.performanceDate)}</udt:DateTimeString>`,
+    );
+    parts.push('</ram:OccurrenceDateTime>');
+    parts.push('</ram:ActualDeliverySupplyChainEvent>');
+  }
   parts.push('</ram:ApplicableHeaderTradeDelivery>');
 
   // ApplicableHeaderTradeSettlement — currency + tax aggregates + totals.

@@ -10,6 +10,7 @@
  */
 
 import Big from 'big.js';
+import type { WorkflowState } from '../config/stateConfig.js';
 import { ADDRESS_MAX } from './address.js';
 import { sanitiseFilenameSegment } from './filename.js';
 import { hasAtMostDecimals, round2, round2Decimal } from './money.js';
@@ -17,6 +18,26 @@ import { hasAtMostDecimals, round2, round2Decimal } from './money.js';
 /** §5.15 — three-state machine: draft (editable) → issued (frozen) → cancelled (flag). */
 export const INVOICE_STATUSES = ['draft', 'issued', 'cancelled'] as const;
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+
+/**
+ * §5.15 — `final` bills the whole work, less its deductions; `abschlag` is an
+ * Abschlagsrechnung, a part of the price before the work is accepted.
+ */
+export const INVOICE_TYPES = ['final', 'abschlag'] as const;
+export type InvoiceType = (typeof INVOICE_TYPES)[number];
+
+const ISSUABLE_TYPE: Partial<Record<WorkflowState, InvoiceType>> = {
+  beauftragt: 'abschlag',
+  geplant: 'abschlag',
+  in_arbeit: 'abschlag',
+  abnahme: 'abschlag',
+  rechnung_faellig: 'final',
+};
+
+/** The type a project in `status` can issue, if any (AC-940, AC-941). */
+export function issuableInvoiceType(status: WorkflowState): InvoiceType | null {
+  return ISSUABLE_TYPE[status] ?? null;
+}
 
 /**
  * §5.15 / §5.17 — the supported tax modes (ADR-0026 § Tax modes), each
@@ -66,13 +87,29 @@ export interface InvoiceRecipientSnapshot {
   ustId?: string | null;
 }
 
-/** §5.15 totals shape — server-computed from `lines + taxMode`. */
+/** §5.15 totals shape — server-computed from lines, tax mode and deductions. */
 export interface InvoiceTotals {
   perRate: { taxRate: number; netSubtotal: number; taxAmount: number }[];
   netGrandTotal: number;
   taxGrandTotal: number;
   grossGrandTotal: number;
 }
+
+/** §5.15 — what a final invoice deducts for one Abschlagsrechnung. */
+export interface InvoiceDeduction {
+  /** The Abschlagsrechnung, with its number and issue date. */
+  invoiceId: string;
+  number: string;
+  issueDate: string;
+  /** Whether it was cancelled when the user was shown it (AC-942). */
+  cancelled: boolean;
+  /** EUR including VAT. */
+  received: number;
+  perRate: { taxRate: number; net: number }[];
+}
+
+/** A deduction as the client writes it; the server derives the rest (§5.15). */
+export type InvoiceDeductionInput = Pick<InvoiceDeduction, 'invoiceId' | 'cancelled' | 'received'>;
 
 /**
  * §5.15 — the API-facing invoice shape returned by every read endpoint
@@ -83,6 +120,7 @@ export interface Invoice {
   id: string;
   number: string | null;
   status: InvoiceStatus;
+  type: InvoiceType;
 
   projectId: string;
   cancellationOf: string | null;
@@ -90,6 +128,8 @@ export interface Invoice {
   issuer: InvoiceIssuerSnapshot;
   recipient: InvoiceRecipientSnapshot;
   lines: InvoiceLine[];
+  /** Empty on an Abschlagsrechnung. */
+  deductions: InvoiceDeduction[];
   taxMode: TaxMode;
   profile: InvoiceProfile;
   totals: InvoiceTotals;
@@ -270,8 +310,88 @@ export function labelForTaxMode(
   }
 }
 
+/** An issued or cancelled invoice, which always has a number and an issue date. */
+export type NumberedInvoice = Invoice & { number: string; issueDate: string };
+
+/** Whether final invoices of its project deduct `invoice` (§5.15 `deductions`). */
+export function isDeductible(invoice: Invoice): invoice is NumberedInvoice {
+  return (
+    invoice.type === 'abschlag' && invoice.status !== 'draft' && invoice.cancellationOf === null
+  );
+}
+
+/** What was received on an Abschlagsrechnung until the user says otherwise (§5.15). */
+export function defaultReceived(abschlag: Pick<Invoice, 'status' | 'totals'>): number {
+  return abschlag.status === 'cancelled' ? 0 : abschlag.totals.grossGrandTotal;
+}
+
+/** Whether `received` is an amount §5.15 allows on `abschlag`. */
+export function isValidReceived(received: number, abschlag: Pick<Invoice, 'totals'>): boolean {
+  return (
+    received >= 0 && received <= abschlag.totals.grossGrandTotal && hasAtMostDecimals(received, 2)
+  );
+}
+
 /**
- * Re-derive totals from a line list + tax mode. The service calls this
+ * The deduction for `received` on `abschlag`: split over its rates in
+ * proportion to their gross amounts, the highest rate taking the rest, each
+ * share then less its VAT (§5.15).
+ */
+export function deriveInvoiceDeduction(
+  abschlag: Pick<NumberedInvoice, 'id' | 'number' | 'issueDate' | 'taxMode' | 'totals'>,
+  { cancelled, received }: Omit<InvoiceDeductionInput, 'invoiceId'>,
+): InvoiceDeduction {
+  const { perRate, grossGrandTotal } = abschlag.totals;
+  let rest = new Big(received);
+  const netOf = (band: InvoiceTotals['perRate'][number], isLast: boolean): number => {
+    if (received === 0) return 0;
+    const bandGross = new Big(band.netSubtotal).plus(band.taxAmount);
+    const share = isLast ? rest : round2Decimal(bandGross.times(received).div(grossGrandTotal));
+    rest = rest.minus(share);
+    return round2(share.times(100).div(100 + band.taxRate));
+  };
+  return {
+    invoiceId: abschlag.id,
+    number: abschlag.number,
+    issueDate: abschlag.issueDate,
+    cancelled,
+    received,
+    perRate:
+      abschlag.taxMode === 'reverse_charge'
+        ? [{ taxRate: 0, net: received }]
+        : perRate.map((band, i) => ({
+            taxRate: band.taxRate,
+            net: netOf(band, i === perRate.length - 1),
+          })),
+  };
+}
+
+/** One deducted net amount of an Abschlagsrechnung, as the documents and screens list it. */
+export interface DeductedAmount {
+  invoiceId: string;
+  number: string;
+  issueDate: string;
+  taxRate: number;
+  net: number;
+}
+
+/** The amounts a final invoice shows and subtracts: none for a deduction of 0 (§5.15). */
+export function deductedAmounts(deductions: InvoiceDeduction[]): DeductedAmount[] {
+  return deductions
+    .filter((d) => d.received !== 0)
+    .flatMap(({ invoiceId, number, issueDate, perRate }) =>
+      perRate.map(({ taxRate, net }) => ({ invoiceId, number, issueDate, taxRate, net })),
+    );
+}
+
+/** The sum of the line totals, which an invoice with deductions shows first (§5.15). */
+export function sumOfLines(lines: Pick<InvoiceLine, 'lineTotal'>[]): number {
+  return round2(sum(lines.map((l) => l.lineTotal)));
+}
+
+/**
+ * Re-derive totals from a line list + tax mode, less the deductions of a
+ * final invoice (AC-935). The service calls this
  * on every draft PATCH and on the issue transaction so totals are never
  * client-trusted (AC-685).
  *
@@ -280,12 +400,16 @@ export function labelForTaxMode(
  * `reverse_charge`: no VAT on lines — taxGrandTotal=0,
  *   perRate=[], grossGrandTotal=netGrandTotal.
  */
-export function computeInvoiceTotals(lines: InvoiceLine[], mode: TaxMode): InvoiceTotals {
-  if (lines.length === 0) {
-    return { perRate: [], netGrandTotal: 0, taxGrandTotal: 0, grossGrandTotal: 0 };
-  }
-
-  const net = round2Decimal(sum(lines.map((l) => l.lineTotal)));
+export function computeInvoiceTotals(
+  lines: InvoiceLine[],
+  mode: TaxMode,
+  deductions: InvoiceDeduction[] = [],
+): InvoiceTotals {
+  const amounts = [
+    ...lines.map(({ taxRate, lineTotal }) => ({ taxRate, net: lineTotal })),
+    ...deductedAmounts(deductions).map(({ taxRate, net }) => ({ taxRate, net: -net })),
+  ];
+  const net = round2Decimal(sum(amounts.map((a) => a.net)));
   const netGrandTotal = net.toNumber();
 
   if (mode === 'reverse_charge') {
@@ -299,15 +423,13 @@ export function computeInvoiceTotals(lines: InvoiceLine[], mode: TaxMode): Invoi
 
   // standard — aggregate by tax rate.
   const byRate = new Map<number, number[]>();
-  for (const line of lines) {
-    const lineTotals = byRate.get(line.taxRate) ?? [];
-    lineTotals.push(line.lineTotal);
-    byRate.set(line.taxRate, lineTotals);
+  for (const { taxRate, net: amount } of amounts) {
+    byRate.set(taxRate, [...(byRate.get(taxRate) ?? []), amount]);
   }
   const perRate = [...byRate.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([taxRate, lineTotals]) => {
-      const netSubtotal = round2Decimal(sum(lineTotals));
+    .map(([taxRate, nets]) => {
+      const netSubtotal = round2Decimal(sum(nets));
       return {
         taxRate,
         netSubtotal,
@@ -355,6 +477,14 @@ export function negateInvoiceLines(lines: InvoiceLine[]): InvoiceLine[] {
     ...line,
     unitPrice: -line.unitPrice,
     lineTotal: -line.lineTotal,
+  }));
+}
+
+/** Negate a final invoice's deductions for its Storno (AC-945); `received` stays what was received. */
+export function negateInvoiceDeductions(deductions: InvoiceDeduction[]): InvoiceDeduction[] {
+  return deductions.map((d) => ({
+    ...d,
+    perRate: d.perRate.map(({ taxRate, net }) => ({ taxRate, net: -net })),
   }));
 }
 

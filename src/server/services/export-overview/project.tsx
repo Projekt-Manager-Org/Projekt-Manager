@@ -15,6 +15,7 @@ import {
   formatDateRange,
   formatMessageTimeDE,
 } from '../../../domain/dateFormat.js';
+import { deductedAmounts } from '../../../domain/invoice.js';
 import type { Address } from '../../../domain/types.js';
 import type { OverviewData } from './data.js';
 
@@ -57,7 +58,12 @@ export function ProjectLink({ project }: { project: EnvelopeProject }) {
 export function InvoiceLink({ data, invoice }: { data: OverviewData; invoice: EnvelopeInvoice }) {
   const name = invoice.number ?? STRINGS.invoices.statusDraft;
   const path = data.pathById.get(invoice.renderedPdfBinaryDescriptorId ?? '');
-  return path ? <a href={hrefOf(path)}>{name}</a> : <>{name}</>;
+  return (
+    <>
+      {path ? <a href={hrefOf(path)}>{name}</a> : name}
+      {invoice.type === 'abschlag' && ` ${STRINGS.invoices.typeNames.abschlag}`}
+    </>
+  );
 }
 
 function Invoice({ data, invoice }: { data: OverviewData; invoice: EnvelopeInvoice }) {
@@ -82,6 +88,16 @@ function Invoice({ data, invoice }: { data: OverviewData; invoice: EnvelopeInvoi
               <li key={i}>
                 {line.description}: {line.quantity.toLocaleString('de-DE')} {line.unit} ×{' '}
                 {formatCurrencyDE(line.unitPrice)} = {formatCurrencyDE(line.lineTotal)}
+              </li>
+            ))}
+            {deductedAmounts(invoice.deductions).map((amount) => (
+              <li key={`${amount.invoiceId}-${amount.taxRate}`}>
+                {STRINGS.invoices.totalsDeduction(
+                  amount.number,
+                  formatCalendarDateDE(amount.issueDate),
+                  amount.taxRate,
+                )}
+                : {formatCurrencyDE(-amount.net)}
               </li>
             ))}
           </ul>

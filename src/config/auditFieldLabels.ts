@@ -58,6 +58,7 @@ export const AUDIT_FIELD_LABELS = {
 
   // Invoice
   cancellationReason: STRINGS.invoices.detailLabelCancellationReason,
+  deductions: STRINGS.invoices.deductionsHeading,
   issueDate: STRINGS.invoices.detailLabelIssueDate,
   issuer: STRINGS.invoices.detailHeadingIssuer,
   lines: STRINGS.invoices.detailHeadingLines,
@@ -66,6 +67,7 @@ export const AUDIT_FIELD_LABELS = {
   recipient: STRINGS.invoices.detailHeadingRecipient,
   taxMode: STRINGS.invoices.detailLabelTaxMode,
   totals: STRINGS.invoices.detailHeadingTotals,
+  type: STRINGS.invoices.detailLabelType,
 
   // Company profile, and an invoice's issuer
   accentColor: STRINGS.companyProfile.accentColor,

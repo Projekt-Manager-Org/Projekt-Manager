@@ -125,7 +125,7 @@ describe('Export envelope (data.json)', () => {
       ['schema_version', 'exported_at', 'attachments', ...SLOTS.map(([slot]) => slot)].sort(),
     );
     expect(envelope.users.filter((u) => 'passwordHash' in u)).toEqual([]);
-    expect(envelope.schema_version).toBe(7);
+    expect(envelope.schema_version).toBe(8);
     expect(new Date(envelope.exported_at).toISOString()).toBe(envelope.exported_at);
   });
 

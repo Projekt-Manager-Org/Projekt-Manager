@@ -11,6 +11,8 @@ function mkInvoice(id: string, cancellationOf: string | null): Invoice {
     status: 'issued',
     projectId: 'p1',
     cancellationOf,
+    type: 'final',
+    deductions: [],
     issuer: {
       companyName: 'Test',
       address: { street: 's', zip: 'z', city: 'c' },

@@ -71,6 +71,8 @@ const invoice: Invoice = {
   status: 'issued',
   projectId: '00000000-0000-0000-0000-000000000099',
   cancellationOf: null,
+  type: 'final',
+  deductions: [],
   issuer: {
     companyName: 'Test Maler GmbH',
     address: { street: 'Werkstr. 1', zip: '10115', city: 'Berlin' },

@@ -57,6 +57,7 @@ BEGIN
     -- shape the mechanism can take.
     IF NEW.id              <> OLD.id              THEN RAISE EXCEPTION 'invoices: id frozen on issued rows'              USING ERRCODE = 'P0001'; END IF;
     IF NEW.project_id      <> OLD.project_id      THEN RAISE EXCEPTION 'invoices: project_id frozen on issued rows'      USING ERRCODE = 'P0001'; END IF;
+    IF NEW.type            <> OLD.type            THEN RAISE EXCEPTION 'invoices: type frozen on issued rows'            USING ERRCODE = 'P0001'; END IF;
     IF NEW.number          <> OLD.number          THEN RAISE EXCEPTION 'invoices: number frozen on issued rows'          USING ERRCODE = 'P0001'; END IF;
     IF NEW.issue_date      <> OLD.issue_date      THEN RAISE EXCEPTION 'invoices: issue_date frozen on issued rows'      USING ERRCODE = 'P0001'; END IF;
     IF NEW.performance_date IS DISTINCT FROM OLD.performance_date
@@ -66,6 +67,7 @@ BEGIN
     IF NEW.issuer::text    <> OLD.issuer::text    THEN RAISE EXCEPTION 'invoices: issuer frozen on issued rows'          USING ERRCODE = 'P0001'; END IF;
     IF NEW.recipient::text <> OLD.recipient::text THEN RAISE EXCEPTION 'invoices: recipient frozen on issued rows'       USING ERRCODE = 'P0001'; END IF;
     IF NEW.lines::text     <> OLD.lines::text     THEN RAISE EXCEPTION 'invoices: lines frozen on issued rows'           USING ERRCODE = 'P0001'; END IF;
+    IF NEW.deductions::text <> OLD.deductions::text THEN RAISE EXCEPTION 'invoices: deductions frozen on issued rows'    USING ERRCODE = 'P0001'; END IF;
     IF NEW.totals::text    <> OLD.totals::text    THEN RAISE EXCEPTION 'invoices: totals frozen on issued rows'          USING ERRCODE = 'P0001'; END IF;
     IF NEW.cancellation_of IS DISTINCT FROM OLD.cancellation_of
        THEN RAISE EXCEPTION 'invoices: cancellation_of frozen on issued rows' USING ERRCODE = 'P0001'; END IF;

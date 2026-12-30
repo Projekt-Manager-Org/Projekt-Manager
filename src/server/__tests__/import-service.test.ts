@@ -28,6 +28,7 @@ const CUSTOMER = id(11);
 const PROJECT = id(21);
 const ORIGINAL = id(31);
 const STORNO = id(32);
+const ABSCHLAG = id(33);
 
 /**
  * Fills every column in at least one row and leaves the nullable ones empty in
@@ -76,6 +77,17 @@ function buildEnvelope(): Envelope {
     createdBy: OWNER,
     updatedBy: WORKER,
   };
+  /** 100 € received on `ABSCHLAG`; `sign` -1 on a Storno. */
+  const deductions = (sign: 1 | -1) => [
+    {
+      invoiceId: ABSCHLAG,
+      number: 'RE-2026-0002',
+      issueDate: '2026-01-10',
+      cancelled: false,
+      received: 100,
+      perRate: [{ taxRate: 19, net: sign * 84.03 }],
+    },
+  ];
 
   return {
     schema_version: SCHEMA_VERSION,
@@ -212,6 +224,8 @@ function buildEnvelope(): Envelope {
         ...invoice,
         ...amounts(25),
         id: ORIGINAL,
+        type: 'final',
+        deductions: deductions(1),
         status: 'cancelled',
         number: 'RE-2026-0001',
         issueDate: '2026-01-15',
@@ -224,8 +238,26 @@ function buildEnvelope(): Envelope {
       },
       {
         ...invoice,
+        ...amounts(20),
+        id: ABSCHLAG,
+        type: 'abschlag',
+        deductions: [],
+        status: 'issued',
+        number: 'RE-2026-0002',
+        issueDate: '2026-01-10',
+        recipient: recipient(),
+        cancellationOf: null,
+        cancellationReason: null,
+        renderedPdfBinaryDescriptorId: id(53),
+        createdAt: '2026-01-10T00:00:00.000Z',
+        updatedAt: '2026-01-10T00:00:00.000Z',
+      },
+      {
+        ...invoice,
         ...amounts(-25),
         id: STORNO,
+        type: 'final',
+        deductions: deductions(-1),
         status: 'issued',
         number: 'ST-2026-0001',
         issueDate: '2026-01-20',
@@ -238,7 +270,7 @@ function buildEnvelope(): Envelope {
       },
     ],
     invoice_sequence: [
-      { year: 2026, kind: 'invoice', nextValue: 2, updatedAt: '2026-01-15T00:00:00.000Z' },
+      { year: 2026, kind: 'invoice', nextValue: 3, updatedAt: '2026-01-15T00:00:00.000Z' },
       { year: 2026, kind: 'storno', nextValue: 2, updatedAt: '2026-01-20T00:00:00.000Z' },
     ],
     attachments: [],

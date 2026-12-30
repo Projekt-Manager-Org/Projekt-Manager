@@ -37,7 +37,7 @@ interface Project {
   customerId: string;
 }
 
-/** A seeded project a draft can be issued for. Issuing uses it up (AC-692). */
+/** A seeded project a draft can be issued for. Issuing uses it up (AC-938). */
 async function rechnungFaelligProjectId(ownerToken: string): Promise<string> {
   const [id] = await projectIdsInStatus(ownerToken, 'rechnung_faellig');
   if (!id) throw new Error('seed missing project in rechnung_faellig');

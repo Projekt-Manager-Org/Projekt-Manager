@@ -49,7 +49,7 @@ const FACTORY_CALLS: [name: string, invoke: () => AppError][] = [
   ['bulkLimitExceeded', () => errors.bulkLimitExceeded({ limits: { maxFiles: 1, maxBytes: 1 } })],
   ['dekUnwrapFailed', () => errors.dekUnwrapFailed()],
   ['invoiceFrozen', () => errors.invoiceFrozen()],
-  ['invoiceProjectState', () => errors.invoiceProjectState()],
+  ['invoiceProjectState', () => errors.invoiceProjectState('final')],
   ['invoiceNotIssued', () => errors.invoiceNotIssued()],
   ['invoiceAlreadyCancelled', () => errors.invoiceAlreadyCancelled()],
   ['companyProfileRequired', () => errors.companyProfileRequired({ missingFields: [] })],

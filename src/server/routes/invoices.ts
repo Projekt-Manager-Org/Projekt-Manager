@@ -34,12 +34,19 @@ import {
   type ExportInput,
   type ExportFilterInput,
 } from '../services/InvoiceExportService.js';
-import type { InvoiceLineInput, InvoiceRecipientSnapshot, TaxMode } from '../../domain/invoice.js';
+import type {
+  InvoiceDeductionInput,
+  InvoiceLineInput,
+  InvoiceRecipientSnapshot,
+  InvoiceType,
+  TaxMode,
+} from '../../domain/invoice.js';
 import {
   TAX_MODES,
   INVOICE_STATUSES,
   INVOICE_TAX_RATES,
   INVOICE_TEXT_MAX,
+  INVOICE_TYPES,
 } from '../../domain/invoice.js';
 import { buildContentDisposition } from '../storage/client.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
@@ -48,9 +55,8 @@ import { LIST_OFFSET_SCHEMA } from './list-offset.js';
 
 /**
  * Shared JSON-schema fragment for an `InvoiceLineInput`. No `lineTotal`:
- * the service derives it, and `totals` from `lines + taxMode`, on
- * every successful write (AC-685). A
- * client-sent `lineTotal` is refused as an undefined field (AC-516).
+ * the service derives it, and `totals`, on every successful write
+ * (AC-685, AC-935). A client-sent `lineTotal` is refused as an undefined field (AC-516).
  */
 const lineSchema = {
   type: 'object',
@@ -63,6 +69,26 @@ const lineSchema = {
     unitPrice: { type: 'number', minimum: 0 },
     taxRate: { type: 'number', enum: INVOICE_TAX_RATES },
   },
+} as const;
+
+/**
+ * What the user entered per Abschlagsrechnung. Its number, date and net
+ * amounts are derived; the upper limit and the decimals are checked against
+ * the Abschlagsrechnung by the service (AC-686).
+ */
+const deductionsSchema = {
+  type: 'array',
+  items: {
+    type: 'object',
+    required: ['invoiceId', 'cancelled', 'received'],
+    additionalProperties: false,
+    properties: {
+      invoiceId: { type: 'string', format: 'uuid' },
+      cancelled: { type: 'boolean' },
+      received: { type: 'number', minimum: 0 },
+    },
+  },
+  maxItems: 500,
 } as const;
 
 /** Field limits: data-model.md §5.15 (`recipient`). */
@@ -196,11 +222,13 @@ export function invoiceRoutes(db: Database) {
             properties: {
               id: { type: 'string', format: 'uuid' },
               projectId: { type: 'string', format: 'uuid' },
+              type: { type: 'string', enum: [...INVOICE_TYPES] },
               // `maxItems` caps renderer-CPU amplification on a single
               // accepted request. 500 is the practical upper bound on a
               // single invoice (a long-form construction project at one
               // unit per line); routes that exceed it should be split.
               lines: { type: 'array', items: lineSchema, maxItems: 500 },
+              deductions: deductionsSchema,
               recipient: recipientSchema,
               taxMode: { type: 'string', enum: [...TAX_MODES] },
               // ISO-8601 calendar date. The month/day groups are pinned
@@ -221,7 +249,9 @@ export function invoiceRoutes(db: Database) {
         const body = request.body as {
           id?: string;
           projectId: string;
+          type?: InvoiceType;
           lines?: InvoiceLineInput[];
+          deductions?: InvoiceDeductionInput[];
           recipient?: Partial<InvoiceRecipientSnapshot>;
           taxMode?: TaxMode;
           performanceDate?: string | null;
@@ -230,7 +260,9 @@ export function invoiceRoutes(db: Database) {
           {
             ...(body.id !== undefined ? { id: body.id } : {}),
             projectId: body.projectId,
+            ...(body.type !== undefined ? { type: body.type } : {}),
             ...(body.lines !== undefined ? { lines: body.lines } : {}),
+            ...(body.deductions !== undefined ? { deductions: body.deductions } : {}),
             ...(body.recipient !== undefined ? { recipient: body.recipient } : {}),
             ...(body.taxMode !== undefined ? { taxMode: body.taxMode } : {}),
             ...(body.performanceDate !== undefined
@@ -265,6 +297,7 @@ export function invoiceRoutes(db: Database) {
               expectedVersion: EXPECTED_VERSION_SCHEMA,
               // See POST handler — same `maxItems` + ISO-8601 rationale.
               lines: { type: 'array', items: lineSchema, maxItems: 500 },
+              deductions: deductionsSchema,
               recipient: recipientSchema,
               taxMode: { type: 'string', enum: [...TAX_MODES] },
               performanceDate: {
@@ -281,6 +314,7 @@ export function invoiceRoutes(db: Database) {
         const body = request.body as {
           expectedVersion: number;
           lines?: InvoiceLineInput[];
+          deductions?: InvoiceDeductionInput[];
           recipient?: InvoiceRecipientSnapshot;
           taxMode?: TaxMode;
           performanceDate?: string | null;
@@ -290,6 +324,7 @@ export function invoiceRoutes(db: Database) {
           body.expectedVersion,
           {
             ...(body.lines !== undefined ? { lines: body.lines } : {}),
+            ...(body.deductions !== undefined ? { deductions: body.deductions } : {}),
             ...(body.recipient !== undefined ? { recipient: body.recipient } : {}),
             ...(body.taxMode !== undefined ? { taxMode: body.taxMode } : {}),
             // The service treats `'performanceDate' in input` as the

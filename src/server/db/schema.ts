@@ -899,6 +899,8 @@ export const invoices = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     status: text('status').notNull().default('draft'),
+    // Final invoice or Abschlagsrechnung; fixed from creation.
+    type: text('type').notNull().default('final'),
     // Null while status = 'draft'; pinned to RE-YYYY-NNNN or
     // ST-YYYY-NNNN by the regex CHECK below once issued.
     number: text('number'),
@@ -907,8 +909,9 @@ export const invoices = pgTable(
     // calendar date, not a moment. Matches data-model.md §5.15 line
     // 546 (`issueDate?: string; // ISO 8601 date`).
     issueDate: date('issue_date', { mode: 'date' }),
-    // Leistungsdatum per §14 UStG — editable in draft, required at
-    // issuance, frozen thereafter. Date (not timestamp) — a calendar
+    // Leistungsdatum per §14 UStG — editable in draft, required to issue
+    // a final invoice, frozen thereafter; on an Abschlagsrechnung the
+    // expected date, optional. Date (not timestamp) — a calendar
     // date is the right granularity for §14 UStG.
     performanceDate: date('performance_date', { mode: 'date' }),
     taxMode: text('tax_mode').notNull().default('standard'),
@@ -923,6 +926,10 @@ export const invoices = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
     lines: jsonb('lines')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // What a final invoice deducts, one entry per Abschlagsrechnung.
+    deductions: jsonb('deductions')
       .notNull()
       .default(sql`'[]'::jsonb`),
     totals: jsonb('totals')
@@ -966,6 +973,7 @@ export const invoices = pgTable(
       .on(table.number)
       .where(sql`${table.number} IS NOT NULL`),
     check('invoices_status_valid', sql`${table.status} IN ('draft', 'issued', 'cancelled')`),
+    check('invoices_type_valid', sql`${table.type} IN ('final', 'abschlag')`),
     check('invoices_tax_mode_valid', sql`${table.taxMode} IN ('standard', 'reverse_charge')`),
     check('invoices_profile_valid', sql`${table.profile} IN ('zugferd-en16931')`),
     // Defense-in-depth backstop on direct DB writes (seed scripts,

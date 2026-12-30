@@ -14,7 +14,14 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { WorkflowState } from '../../config/stateConfig.js';
 import { formatDateOnly } from '../../domain/dateFormat.js';
-import type { InvoiceLine, InvoiceRecipientSnapshot, TaxMode } from '../../domain/invoice.js';
+import type {
+  InvoiceDeduction,
+  InvoiceDeductionInput,
+  InvoiceLine,
+  InvoiceRecipientSnapshot,
+  InvoiceType,
+  TaxMode,
+} from '../../domain/invoice.js';
 import type { NotificationRecipientSpec } from '../../domain/notifications.js';
 import { extractSqlState, extractPgConstraint, idempotencyConflict } from '../errors.js';
 
@@ -161,6 +168,8 @@ export interface InvoiceDraftIncoming {
   projectId: string;
   /** Derived lines (`lineTotal` included), as the create stores them. */
   lines: InvoiceLine[];
+  type: InvoiceType;
+  deductions: InvoiceDeductionInput[];
   recipient?: Partial<InvoiceRecipientSnapshot>;
   taxMode?: TaxMode;
   performanceDate: Date | null;
@@ -170,6 +179,8 @@ export interface InvoiceDraftStored {
   status: string;
   projectId: string;
   lines: unknown;
+  type: string;
+  deductions: unknown;
   recipient: unknown;
   taxMode: string;
   performanceDate: Date | null;
@@ -178,8 +189,9 @@ export interface InvoiceDraftStored {
 const RECIPIENT_FIELDS = ['name', 'address', 'ustId'] as const;
 
 /**
- * A recipient field or tax mode the create leaves unset comes from the
- * customer or the company profile, so it is not compared (AC-127).
+ * A recipient field, tax mode or deduction the create leaves unset comes from
+ * the customer, the company profile or the Abschlagsrechnung, so it is not
+ * compared (AC-127).
  */
 export function invoiceDraftMatches(
   incoming: InvoiceDraftIncoming,
@@ -188,7 +200,13 @@ export function invoiceDraftMatches(
   // A create stores a draft; one issued since is no longer what it stored.
   if (stored.status !== 'draft') return false;
   if (incoming.projectId !== stored.projectId) return false;
+  if (incoming.type !== stored.type) return false;
   if (!isDeepStrictEqual(incoming.lines, stored.lines)) return false;
+  const storedDeductions = stored.deductions as InvoiceDeduction[];
+  for (const { invoiceId, cancelled, received } of incoming.deductions) {
+    const deduction = storedDeductions.find((d) => d.invoiceId === invoiceId);
+    if (deduction?.cancelled !== cancelled || deduction.received !== received) return false;
+  }
   const storedRecipient = stored.recipient as InvoiceRecipientSnapshot;
   for (const field of RECIPIENT_FIELDS) {
     const value = incoming.recipient?.[field];

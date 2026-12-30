@@ -11,6 +11,7 @@ import type { WorkflowState } from '@/config/stateConfig';
 import type { ThemePreference } from '@/config/themeStorage';
 import type { Address } from './types';
 import type {
+  InvoiceDeduction,
   InvoiceIssuerSnapshot,
   InvoiceLine,
   InvoiceProfile,
@@ -18,11 +19,12 @@ import type {
   InvoiceSequenceKind,
   InvoiceStatus,
   InvoiceTotals,
+  InvoiceType,
   TaxMode,
 } from './invoice';
 
 /** The envelope's format version. A load refuses any other: there is no migration between formats (ADR-0018). */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export interface EnvelopeCustomer {
   id: string;
@@ -131,7 +133,7 @@ export interface EnvelopeCompanyProfile {
 
 /**
  * Immutable issued invoice snapshot. Every contributing value (issuer,
- * recipient, lines, totals, profile) is frozen on the row at issuance
+ * recipient, lines, deductions, totals, profile) is frozen on the row at issuance
  * (ADR-0026, data-model.md §5.15). Storno rows
  * carry a non-null `cancellationOf`. `renderedPdfBinaryDescriptorId`
  * references an attachment.
@@ -140,6 +142,7 @@ export interface EnvelopeInvoice {
   id: string;
   projectId: string;
   status: InvoiceStatus;
+  type: InvoiceType;
   number: string | null;
   issueDate: string | null;
   performanceDate: string | null;
@@ -148,6 +151,7 @@ export interface EnvelopeInvoice {
   issuer: InvoiceIssuerSnapshot;
   recipient: InvoiceRecipientSnapshot;
   lines: InvoiceLine[];
+  deductions: InvoiceDeduction[];
   totals: InvoiceTotals;
   cancellationOf: string | null;
   cancellationReason: string | null;

@@ -13,6 +13,7 @@ import type { WorkflowState } from '../../config/stateConfig.js';
 import type { ThemePreference } from '../../config/themeStorage.js';
 import type { AttachmentKind, AttachmentLabel } from '../../domain/types.js';
 import type {
+  InvoiceDeduction,
   InvoiceIssuerSnapshot,
   InvoiceLine,
   InvoiceProfile,
@@ -20,6 +21,7 @@ import type {
   InvoiceSequenceKind,
   InvoiceStatus,
   InvoiceTotals,
+  InvoiceType,
   TaxMode,
 } from '../../domain/invoice.js';
 
@@ -143,6 +145,7 @@ export class ExportService {
         id: i.id,
         projectId: i.projectId,
         status: i.status as InvoiceStatus,
+        type: i.type as InvoiceType,
         number: i.number,
         issueDate: i.issueDate ? formatDateOnly(i.issueDate) : null,
         performanceDate: i.performanceDate ? formatDateOnly(i.performanceDate) : null,
@@ -151,6 +154,7 @@ export class ExportService {
         issuer: i.issuer as InvoiceIssuerSnapshot,
         recipient: i.recipient as InvoiceRecipientSnapshot,
         lines: i.lines as InvoiceLine[],
+        deductions: i.deductions as InvoiceDeduction[],
         totals: i.totals as InvoiceTotals,
         cancellationOf: i.cancellationOf,
         cancellationReason: i.cancellationReason,

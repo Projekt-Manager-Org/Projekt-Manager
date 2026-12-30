@@ -16,6 +16,7 @@
  */
 
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Database } from '../db/connection.js';
 import { getCustomerRowForShare } from '../repositories/customer.js';
 import type { AuthUser } from '../middleware/auth.js';
@@ -31,6 +32,8 @@ import {
   invoiceTotalsAreFinite,
   TAX_MODES,
   type Invoice,
+  type InvoiceDeduction,
+  type InvoiceDeductionInput,
   type InvoiceLine,
   type InvoiceLineInput,
   type InvoiceTotals,
@@ -38,6 +41,7 @@ import {
   type InvoiceRecipientSnapshot,
   type TaxMode,
   type InvoiceProfile,
+  type InvoiceType,
 } from '../../domain/invoice.js';
 import {
   toInvoiceResponse,
@@ -74,6 +78,7 @@ import { createStorageClientFromEnv } from '../storage/fromEnv.js';
 import { getEnv } from '../config/env.js';
 import { DB_CONSTRAINTS } from '../db/constraints.js';
 import { createIdempotent, invoiceDraftMatches } from './idempotency.js';
+import { resolveDeductions } from './invoiceDeductions.js';
 import { getInvoiceObjectLockDays } from '../config/index.js';
 
 /** Re-export the read-side opts shape so routes don't import the repo. */
@@ -134,9 +139,13 @@ function assertLineRatesFor(lines: InvoiceLine[], mode: TaxMode): void {
   }
 }
 
-/** Re-derive `totals` (AC-685); an amount that overflows a double is rejected (AC-686). */
-function deriveTotals(lines: InvoiceLine[], mode: TaxMode): InvoiceTotals {
-  const totals = computeInvoiceTotals(lines, mode);
+/** Re-derive `totals` (AC-685, AC-935); an amount that overflows a double is rejected (AC-686). */
+function deriveTotals(
+  lines: InvoiceLine[],
+  mode: TaxMode,
+  deductions: InvoiceDeduction[],
+): InvoiceTotals {
+  const totals = computeInvoiceTotals(lines, mode, deductions);
   if (!invoiceTotalsAreFinite(totals)) throw validationError(STRINGS.errors.invalidInput);
   return totals;
 }
@@ -145,7 +154,10 @@ export interface CreateDraftInput {
   /** Client-supplied, so a retry after a lost response replays (AC-811). */
   id?: string;
   projectId: string;
+  /** Default: a final invoice. */
+  type?: InvoiceType;
   lines?: InvoiceLineInput[];
+  deductions?: InvoiceDeductionInput[];
   recipient?: Partial<InvoiceRecipientSnapshot>;
   taxMode?: TaxMode;
   performanceDate?: string | null;
@@ -153,6 +165,8 @@ export interface CreateDraftInput {
 
 export interface UpdateDraftInput {
   lines?: InvoiceLineInput[];
+  /** One left out keeps its stored amount (AC-934). */
+  deductions?: InvoiceDeductionInput[];
   recipient?: InvoiceRecipientSnapshot;
   taxMode?: TaxMode;
   performanceDate?: string | null;
@@ -260,11 +274,12 @@ export class InvoiceService {
    * load-bearing snapshot point (AC-691).
    */
   async createDraft(
-    input: CreateDraftInput,
+    { type = 'final', deductions = [], ...fields }: CreateDraftInput,
     userId: string,
     log: ServiceLogger,
     correlationId?: string | null,
   ): Promise<Invoice> {
+    const input = { ...fields, type, deductions };
     const lines = deriveInvoiceLines(input.lines ?? []);
 
     if (input.taxMode !== undefined && !TAX_MODES.includes(input.taxMode)) {
@@ -294,7 +309,7 @@ export class InvoiceService {
   }
 
   private async insertDraft(
-    input: CreateDraftInput,
+    input: CreateDraftInput & Required<Pick<CreateDraftInput, 'type' | 'deductions'>>,
     lines: InvoiceLine[],
     performanceDate: Date | null,
     id: string,
@@ -368,17 +383,25 @@ export class InvoiceService {
             : customerRecipient;
 
           assertLineRatesFor(lines, taxMode);
-          const totals = deriveTotals(lines, taxMode);
+          const deductions = await resolveDeductions(
+            tx,
+            input.projectId,
+            input.type,
+            input.deductions,
+          );
+          const totals = deriveTotals(lines, taxMode, deductions);
 
           const row = await insertInvoiceDraft(tx, {
             id,
             projectId: input.projectId,
+            type: input.type,
             performanceDate,
             taxMode,
             profile: profileLiteral,
             issuer: placeholderIssuer,
             recipient,
             lines,
+            deductions,
             totals,
             createdBy: userId,
             updatedBy: userId,
@@ -391,10 +414,12 @@ export class InvoiceService {
             after: {
               projectId: row.projectId,
               status: row.status,
+              type: row.type,
               taxMode: row.taxMode,
               profile: row.profile,
               recipient: row.recipient,
               lines: row.lines,
+              deductions: row.deductions,
               totals: row.totals,
             },
             // Ancestor link: every invoice mutation surfaces under the
@@ -414,7 +439,7 @@ export class InvoiceService {
   /**
    * PATCH a draft row. Rejected with `INVOICE_FROZEN` (422) if the
    * row's status is not `'draft'`. Server re-derives `totals` from the
-   * post-patch `lines + taxMode` on every successful PATCH (AC-685).
+   * post-patch lines, tax mode and deductions on every successful PATCH (AC-685).
    */
   async updateDraft(
     id: string,
@@ -444,7 +469,15 @@ export class InvoiceService {
           const nextTaxMode: TaxMode = (input.taxMode ?? before.taxMode) as TaxMode;
           const nextLines: InvoiceLine[] = inputLines ?? (before.lines as InvoiceLine[]);
           assertLineRatesFor(nextLines, nextTaxMode);
-          const nextTotals = deriveTotals(nextLines, nextTaxMode);
+          const beforeDeductions = before.deductions as InvoiceDeduction[];
+          const nextDeductions = await resolveDeductions(
+            tx,
+            before.projectId,
+            before.type as InvoiceType,
+            input.deductions ?? [],
+            beforeDeductions,
+          );
+          const nextTotals = deriveTotals(nextLines, nextTaxMode, nextDeductions);
           const nextPerformanceDate =
             'performanceDate' in input
               ? input.performanceDate
@@ -472,6 +505,7 @@ export class InvoiceService {
           const row = await updateInvoiceDraft(tx, id, {
             taxMode: nextTaxMode,
             lines: nextLines,
+            deductions: nextDeductions,
             totals: nextTotals,
             recipient: nextRecipient,
             performanceDate: nextPerformanceDate,
@@ -489,6 +523,13 @@ export class InvoiceService {
           if (input.lines !== undefined) {
             beforeFields.lines = before.lines;
             afterFields.lines = nextLines;
+          }
+          const deductionsChanged = !isDeepStrictEqual(beforeDeductions, nextDeductions);
+          if (deductionsChanged) {
+            beforeFields.deductions = beforeDeductions;
+            afterFields.deductions = nextDeductions;
+          }
+          if (input.lines !== undefined || deductionsChanged) {
             beforeFields.totals = before.totals;
             afterFields.totals = nextTotals;
           }
@@ -569,8 +610,10 @@ export class InvoiceService {
             before: {
               projectId: before.projectId,
               status: before.status,
+              type: before.type,
               taxMode: before.taxMode,
               lines: before.lines,
+              deductions: before.deductions,
               totals: before.totals,
             },
             after: {},

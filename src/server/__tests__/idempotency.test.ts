@@ -484,6 +484,7 @@ describe('Idempotent create with client-supplied id', () => {
 
     it.each([
       ['projectId', () => ({ projectId: otherProjectId })],
+      ['type', () => ({ type: 'abschlag' })],
       [
         'lines',
         () => ({ lines: [{ ...draftLine, description: 'Fliesen verfugen' }, anfahrtLine] }),
