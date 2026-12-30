@@ -420,8 +420,10 @@ describe('a video whose picture the browser cannot show', () => {
     expect(tile.querySelector('img')).toBeNull();
     await userEvent.click(tile);
     const dialog = screen.getByRole('dialog');
+    const video = () => dialog.querySelector('video');
+    await waitFor(() => expect(video()).toBeInTheDocument());
     // jsdom: `videoWidth` is 0.
-    react(await waitFor(() => dialog.querySelector('video')!));
+    react(video()!);
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Dieser Browser kann das Bild des Videos nicht anzeigen.',
