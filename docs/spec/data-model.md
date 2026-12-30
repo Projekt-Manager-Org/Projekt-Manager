@@ -190,7 +190,7 @@ interface EnvelopeAttachment {
 }
 ```
 
-Fields keep their meaning from their entity in this chapter; timestamps are ISO 8601. Not in the archive: password hashes, sessions, push subscriptions, storage totals, backup status, notification rules, the audit log and data exchange jobs.
+Fields keep their meaning from their entity in this chapter; timestamps are ISO 8601. Not in the archive: password hashes, sessions, push subscriptions, storage totals, backup status, notification rules, unread marks, the audit log and data exchange jobs.
 
 ### 5.9 Backup Status
 
@@ -243,7 +243,7 @@ One entry per recorded change to an audited entity — the `entityType` values b
 
 ### 5.11 Notification Rule
 
-A rule names an event class and who receives a push when an event of it fires. The event classes are closed: users choose among them and never define one ([ADR-0023](../adr/0023-notification-rules-db-stored-closed-event-catalog.md)). Behavior: [verification.md §15.24](verification.md#1524-notifications).
+A rule names an event class and who receives a push, and for a project class an unread mark ([§5.20](#520-unread-mark)), when an event of it fires. The event classes are closed: users choose among them and never define one ([ADR-0023](../adr/0023-notification-rules-db-stored-closed-event-catalog.md)). Behavior: [verification.md §15.24](verification.md#1524-notifications).
 
 | Field                    | Meaning                                                                  | Constraint                                                                             |
 | ------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
@@ -403,6 +403,10 @@ A message on a project. Only ever added: no user can change or delete one. Behav
 | `text`      | Plain text with line breaks; at most 2,000 characters (Unicode code points), at least one of them not blank |
 | `createdAt` | When the server stored it                                                                                   |
 | `createdBy` | The author, from the session, never from the request; `null` once that user is deleted                      |
+
+### 5.20 Unread Mark
+
+Marks a project as unread for a user, from an event ([AC-927](verification.md#1524-notifications)) until they view the project ([AC-929](verification.md#1524-notifications)). It holds no time. Behavior: [verification.md §15.24](verification.md#1524-notifications).
 
 ---
 

@@ -23,37 +23,37 @@ Every operation on protected data needs an active session ([AC-574](verification
 
 <!-- CHECKED:permissions-table:END -->
 
-| Area               | Operation                                                       | Needs                                                                                                                   |
-| ------------------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Projects           | list, read, list workers                                        | `project:read`                                                                                                          |
-|                    | create, read the next number                                    | `project:create`                                                                                                        |
-|                    | edit, assign workers                                            | `project:update`                                                                                                        |
-|                    | change dates                                                    | `project:dates`                                                                                                         |
-|                    | transition                                                      | `project:transition`                                                                                                    |
-|                    | archive, restore                                                | `project:delete`                                                                                                        |
-|                    | delete permanently                                              | `project:purge`                                                                                                         |
-| Customers          | list, read                                                      | `customer:read`                                                                                                         |
-|                    | create, edit, extract from an email                             | `customer:write`                                                                                                        |
-|                    | delete                                                          | `customer:delete`                                                                                                       |
-| Attachments        | list, view, download, ZIP                                       | `attachment:read`                                                                                                       |
-|                    | upload                                                          | `attachment:write`                                                                                                      |
-|                    | hide                                                            | `attachment:hide`; a worker only their own uploads within the grace window ([AC-411](verification.md#1526-attachments)) |
-|                    | list and restore the Papierkorb                                 | `attachment:trash`                                                                                                      |
-| Project messages   | read                                                            | `project:read`                                                                                                          |
-|                    | write                                                           | `message:write`                                                                                                         |
-| Invoices           | list, list years, read, PDF, export                             | `invoice:read`                                                                                                          |
-|                    | create, edit, delete a draft, issue, cancel                     | `invoice:write`                                                                                                         |
-| Company profile    | read                                                            | —                                                                                                                       |
-|                    | edit                                                            | role `owner`                                                                                                            |
-| Users              | list, read                                                      | `user:read`                                                                                                             |
-|                    | create, edit, deactivate, reactivate, reset password            | `user:manage`                                                                                                           |
-|                    | delete                                                          | `user:delete`                                                                                                           |
-| Own account        | change password                                                 | `auth:change-password`                                                                                                  |
-|                    | read, preferences, sign out, push subscription, realtime events | —                                                                                                                       |
-| Data               | export, storage totals                                          | `data:export`                                                                                                           |
-| Backup status      | read                                                            | role `owner` ([AC-614](verification.md#1522-backup-and-recovery))                                                       |
-| Audit log          | read                                                            | `audit:read`; office sees no destructive entries ([AC-182](verification.md#1523-audit-log))                             |
-| Notification rules | list, read, create, edit, delete                                | `notifications:manage`                                                                                                  |
+| Area               | Operation                                                                     | Needs                                                                                                                   |
+| ------------------ | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Projects           | list, read, list workers                                                      | `project:read`                                                                                                          |
+|                    | create, read the next number                                                  | `project:create`                                                                                                        |
+|                    | edit, assign workers                                                          | `project:update`                                                                                                        |
+|                    | change dates                                                                  | `project:dates`                                                                                                         |
+|                    | transition                                                                    | `project:transition`                                                                                                    |
+|                    | archive, restore                                                              | `project:delete`                                                                                                        |
+|                    | delete permanently                                                            | `project:purge`                                                                                                         |
+| Customers          | list, read                                                                    | `customer:read`                                                                                                         |
+|                    | create, edit, extract from an email                                           | `customer:write`                                                                                                        |
+|                    | delete                                                                        | `customer:delete`                                                                                                       |
+| Attachments        | list, view, download, ZIP                                                     | `attachment:read`                                                                                                       |
+|                    | upload                                                                        | `attachment:write`                                                                                                      |
+|                    | hide                                                                          | `attachment:hide`; a worker only their own uploads within the grace window ([AC-411](verification.md#1526-attachments)) |
+|                    | list and restore the Papierkorb                                               | `attachment:trash`                                                                                                      |
+| Project messages   | read                                                                          | `project:read`                                                                                                          |
+|                    | write                                                                         | `message:write`                                                                                                         |
+| Invoices           | list, list years, read, PDF, export                                           | `invoice:read`                                                                                                          |
+|                    | create, edit, delete a draft, issue, cancel                                   | `invoice:write`                                                                                                         |
+| Company profile    | read                                                                          | —                                                                                                                       |
+|                    | edit                                                                          | role `owner`                                                                                                            |
+| Users              | list, read                                                                    | `user:read`                                                                                                             |
+|                    | create, edit, deactivate, reactivate, reset password                          | `user:manage`                                                                                                           |
+|                    | delete                                                                        | `user:delete`                                                                                                           |
+| Own account        | change password                                                               | `auth:change-password`                                                                                                  |
+|                    | read, preferences, sign out, push subscription, unread marks, realtime events | —                                                                                                                       |
+| Data               | export, storage totals                                                        | `data:export`                                                                                                           |
+| Backup status      | read                                                                          | role `owner` ([AC-614](verification.md#1522-backup-and-recovery))                                                       |
+| Audit log          | read                                                                          | `audit:read`; office sees no destructive entries ([AC-182](verification.md#1523-audit-log))                             |
+| Notification rules | list, read, create, edit, delete                                              | `notifications:manage`                                                                                                  |
 
 ---
 
