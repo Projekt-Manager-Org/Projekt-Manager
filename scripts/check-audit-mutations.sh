@@ -135,10 +135,10 @@ ALLOWLIST=(
   # Invoice seed loader — issuance/cancellation/draft writes all run
   # through `createInvoiceService()` (audited). The single raw
   # `.update(projects)` is fixture-shaping: to attach invoices to
-  # projects whose target demo state is `erledigt` / `abnahme`, the
-  # seed flips the project to `rechnung_faellig` (the only state
-  # `InvoiceIssueService` accepts for a final invoice), issues through the service, then
-  # flips the project to its target state. That second flip is not a
+  # projects whose target demo state is `erledigt`, the seed flips the
+  # project to `rechnung_faellig` (the only state `InvoiceIssueService`
+  # accepts for a final invoice), issues through the service, then flips
+  # the project to its target state. That second flip is not a
   # legal state-machine transition (workflows.md §projectStatus); the
   # seed steps outside the machine on purpose to compose a varied dev
   # landscape. TRUNCATE has just run — no users observe the moves.
