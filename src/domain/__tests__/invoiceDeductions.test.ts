@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeInvoiceTotals,
+  deductedAmounts,
   deriveInvoiceDeduction,
   deriveInvoiceLine,
   type InvoiceDeduction,
@@ -104,5 +105,10 @@ describe('AC-935: totals with deductions', () => {
     expect(computeInvoiceTotals(work, 'standard', [nothing])).toEqual(
       computeInvoiceTotals(work, 'standard'),
     );
+  });
+
+  it('a rate without an amount, as of a free line, is not deducted', () => {
+    const deduction = received(1190, 'standard', [7, 0], [19, 1000]);
+    expect(deductedAmounts([deduction])).toMatchObject([{ taxRate: 19, net: 1000 }]);
   });
 });

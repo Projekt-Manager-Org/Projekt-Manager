@@ -375,13 +375,13 @@ export interface DeductedAmount {
   net: number;
 }
 
-/** The amounts a final invoice shows and subtracts: none for a deduction of 0 (§5.15). */
+/** The amounts a final invoice shows and subtracts: those other than 0 (§5.15). */
 export function deductedAmounts(deductions: InvoiceDeduction[]): DeductedAmount[] {
   return deductions
-    .filter((d) => d.received !== 0)
     .flatMap(({ invoiceId, number, issueDate, perRate }) =>
       perRate.map(({ taxRate, net }) => ({ invoiceId, number, issueDate, taxRate, net })),
-    );
+    )
+    .filter(({ net }) => net !== 0);
 }
 
 /** The sum of the line totals, which an invoice with deductions shows first (§5.15). */
