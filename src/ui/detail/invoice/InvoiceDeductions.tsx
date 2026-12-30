@@ -9,9 +9,9 @@ import styles from './InvoiceSection.module.css';
 
 interface Props {
   deductions: DeductionDraft[];
-  /** What another user stored instead of the entries (AC-379). */
-  storedInstead: DeductionDraft[] | undefined;
-  onChange: (next: DeductionDraft[]) => void;
+  /** The amount another user stored instead of the entry (AC-379). */
+  storedInstead: (deduction: DeductionDraft) => string | undefined;
+  onChange: (next: DeductionDraft) => void;
 }
 
 export function InvoiceDeductions({ deductions, storedInstead, onChange }: Props) {
@@ -23,10 +23,8 @@ export function InvoiceDeductions({ deductions, storedInstead, onChange }: Props
         <DeductionRow
           key={deduction.abschlag.id}
           deduction={deduction}
-          stored={storedInstead?.find((d) => d.abschlag.id === deduction.abschlag.id)?.received}
-          onChange={(received) =>
-            onChange(deductions.map((d) => (d === deduction ? { ...d, received } : d)))
-          }
+          stored={storedInstead(deduction)}
+          onChange={(received) => onChange({ ...deduction, received })}
         />
       ))}
     </section>

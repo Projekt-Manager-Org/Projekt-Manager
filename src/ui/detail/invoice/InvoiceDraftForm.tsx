@@ -52,10 +52,12 @@ import { useInvoiceStore } from '@/state/invoiceStore';
 import { decimalInputValue, parseDecimalInput } from '@/ui/utils/decimalInput';
 import { dateInputValue } from '../dateInputValue';
 import {
-  deductionDrafts,
+  deductionField,
+  deductionFields,
+  deductionsIn,
   derivedDeductions,
   toWireDeductions,
-  type DeductionDraft,
+  type DeductionFields,
 } from './deductionDrafts';
 import { InvoiceDeductionRows } from './InvoiceDeductionRows';
 import { InvoiceDeductions } from './InvoiceDeductions';
@@ -130,20 +132,15 @@ function linesFromInvoice(inv: Invoice): LineDraft[] {
   }));
 }
 
-/** What the user can change; the lines count as one field, the deductions too (AC-379). */
-interface FormValues extends RecipientDraft {
+/** What the user can change; the lines count as one field (AC-379). */
+interface FormValues extends RecipientDraft, DeductionFields {
   lines: LineDraft[];
   /** `undefined` in a new draft until the user picks one. */
   taxMode: TaxMode | undefined;
   performanceDate: string;
-  /** Empty on an Abschlagsrechnung. */
-  deductions: DeductionDraft[];
 }
 
-function valuesFromInvoice(
-  inv: Invoice,
-  defaultPerformanceDate: string | null,
-): Omit<FormValues, 'deductions'> {
+function valuesFromInvoice(inv: Invoice, defaultPerformanceDate: string | null): FormValues {
   return {
     name: inv.recipient.name,
     street: inv.recipient.address?.street ?? '',
@@ -237,7 +234,7 @@ export function InvoiceDraftForm({
   // does: the save sends what the user was shown (AC-942).
   const projectInvoices = useInvoiceStore((s) => s.byProject[projectId]) ?? NO_INVOICES;
   const deductionsNow =
-    type === 'final' ? deductionDrafts(projectInvoices, loaded?.deductions ?? []) : [];
+    type === 'final' ? deductionFields(projectInvoices, loaded?.deductions ?? []) : {};
   const { values, stored, setValue, storedInstead, storedHint } = useFormValues<FormValues>(
     loaded
       ? {
@@ -247,18 +244,19 @@ export function InvoiceDraftForm({
             loaded,
             draft?.performanceDate || type === 'abschlag' ? null : defaultPerformanceDate,
           ),
-          deductions: deductionsNow,
+          ...deductionsNow,
         }
       : {
           ...fallbackRecipient,
           lines: [emptyLine()],
           taxMode: undefined,
           performanceDate: dateInputValue(defaultPerformanceDate),
-          deductions: deductionsNow,
+          ...deductionsNow,
         },
     loaded?.version ?? null,
   );
-  const { lines, performanceDate, deductions } = values;
+  const { lines, performanceDate } = values;
+  const deductions = useMemo(() => deductionsIn(values), [values]);
   // A new draft follows the company's default until the user picks a mode
   // (AC-683). While that default is not loaded, the form says so, shows no
   // totals, and the create leaves the mode to the server.
@@ -609,8 +607,8 @@ export function InvoiceDraftForm({
 
             <InvoiceDeductions
               deductions={deductions}
-              storedInstead={storedInstead('deductions')}
-              onChange={(next) => setValue('deductions', next)}
+              storedInstead={(deduction) => storedInstead(deductionField(deduction))?.received}
+              onChange={(next) => setValue(deductionField(next), next)}
             />
 
             <section

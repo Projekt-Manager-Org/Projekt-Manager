@@ -19,12 +19,19 @@ export interface DeductionDraft {
   received: string;
 }
 
+/** Each deduction is a form field of its own: another user may change one of them (AC-379). */
+export type DeductionFields = Record<`deduction-${string}`, DeductionDraft>;
+
+const keyOf = (invoiceId: string) => `deduction-${invoiceId}` as const;
+
+export const deductionField = ({ abschlag }: DeductionDraft) => keyOf(abschlag.id);
+
 /**
  * One per Abschlagsrechnung among the project's `invoices`, oldest first. One
  * cancelled since the draft was `saved` starts at its default again.
  */
-export function deductionDrafts(invoices: Invoice[], saved: InvoiceDeduction[]): DeductionDraft[] {
-  return invoices
+export function deductionFields(invoices: Invoice[], saved: InvoiceDeduction[]): DeductionFields {
+  const drafts = invoices
     .filter(isDeductible)
     .sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.number.localeCompare(b.number))
     .map((invoice) => {
@@ -37,6 +44,14 @@ export function deductionDrafts(invoices: Invoice[], saved: InvoiceDeduction[]):
         received: decimalInputValue(kept?.received ?? defaultReceived(invoice)),
       };
     });
+  return Object.fromEntries(drafts.map((draft) => [deductionField(draft), draft]));
+}
+
+/** The deductions among the values of a form, in the order of `deductionFields`. */
+export function deductionsIn(values: DeductionFields): DeductionDraft[] {
+  return Object.keys(values).flatMap((key) =>
+    key.startsWith('deduction-') ? [values[key as keyof DeductionFields]!] : [],
+  );
 }
 
 /** `null` while the entry is no amount §5.15 allows (AC-936). */

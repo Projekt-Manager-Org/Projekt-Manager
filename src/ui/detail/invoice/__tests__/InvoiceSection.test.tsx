@@ -1235,8 +1235,12 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
   const sent = () => vi.mocked(invoicesApi.updateDraft).mock.calls;
 
   /** Opens the draft; the first save is refused as stale, `theirs` being stored. */
-  async function openStale(theirs: Invoice, opened = OPENED) {
-    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [opened, ABSCHLAG], total: 2 } });
+  async function openStale(theirs: Invoice, opened = OPENED, abschlaege = [ABSCHLAG]) {
+    const project = (draft: Invoice) => ({
+      ok: true as const,
+      data: { data: [draft, ...abschlaege], total: 1 + abschlaege.length },
+    });
+    listByProjectMock.mockResolvedValue(project(opened));
     vi.mocked(invoicesApi.updateDraft)
       .mockReset()
       .mockResolvedValue({ ok: true, data: theirs })
@@ -1246,7 +1250,7 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
       });
     renderSection({ search: '' });
     await userEvent.click(await screen.findByTestId('invoice-draft-edit'));
-    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [theirs, ABSCHLAG], total: 2 } });
+    listByProjectMock.mockResolvedValue(project(theirs));
   }
 
   it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
@@ -1335,6 +1339,33 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
     expect(date()).toHaveAccessibleDescription('Gespeichert: 03.02.2026');
     expect(amount()).toHaveValue('700');
     expect(amount()).toHaveAccessibleDescription(/^Gespeichert: 900/);
+  });
+
+  // Kept with it, the other amounts would undo what a colleague entered.
+  it('AC-379: takes the stored received amount of an Abschlagsrechnung the user did not change', async () => {
+    const other = { ...ABSCHLAG, id: 'a-2', number: 'RE-2026-0002' };
+    const both = (gross: number, net: number): Invoice['deductions'] => [
+      ...received(1190, 1000),
+      { ...received(gross, net)[0]!, invoiceId: other.id, number: other.number },
+    ];
+    const opened = { ...OPENED, deductions: both(1190, 1000) };
+    await openStale({ ...opened, version: 2, deductions: both(595, 500) }, opened, [
+      ABSCHLAG,
+      other,
+    ]);
+    const amounts = () => screen.getAllByRole('textbox', { name: 'Erhalten (€ brutto)' });
+    enter(amounts()[0]!, '700');
+    await save();
+
+    await screen.findByText(/^Inzwischen geändert/);
+    expect(amounts().map((input) => (input as HTMLInputElement).value)).toEqual(['700', '595']);
+    for (const input of amounts()) expect(input).not.toHaveAccessibleDescription();
+    await save();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]![2].deductions).toEqual([
+      { invoiceId: 'a-1', cancelled: false, received: 700 },
+      { invoiceId: 'a-2', cancelled: false, received: 595 },
+    ]);
   });
 
   // The form fills an empty date with the planned end; that date is not stored.
