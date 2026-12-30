@@ -43,6 +43,7 @@ import { auditLog, AUDIT_EXCLUDED_FIELDS } from '../db/schema.js';
 import { insertAuditEntry } from '../repositories/audit.js';
 import { dispatch, type AuditLogRow } from './audit-publisher.js';
 import type { AuditAction } from '../../config/auditActionLabels.js';
+import type { LabelledFields } from '../../config/auditFieldLabels.js';
 
 /**
  * The actor context for a mutation.
@@ -69,7 +70,7 @@ export interface MutateContext {
  * work against the transaction handle and returns enough information
  * for `mutate()` to write the audit row.
  */
-export interface MutateSpec<T> {
+export interface MutateSpec<T, B extends object, A extends object> {
   entityType: AuditEntityType;
   /**
    * One of the pinned action keys from `auditActionLabels.ts` — the DB
@@ -96,14 +97,15 @@ export interface MutateSpec<T> {
    *   - Transition: `before` and `after` carry `status` and
    *     `statusChangedAt`.
    */
-  run: (tx: MutatingDatabase) => Promise<MutateResult<T>>;
+  run: (tx: MutatingDatabase) => Promise<MutateResult<T, B, A>>;
 }
 
-export interface MutateResult<T> {
+export interface MutateResult<T, B extends object, A extends object> {
   entityId: string;
   value: T;
-  before?: unknown;
-  after?: unknown;
+  /** Every key needs a label in `auditFieldLabels.ts`, or it does not compile. */
+  before?: LabelledFields<B>;
+  after?: LabelledFields<A>;
   /**
    * Human-readable label for the entity at event-time (e.g. a project's
    * "Innenraumgestaltung Weber", a customer's "Firma Weber GmbH"). Frozen
@@ -157,7 +159,11 @@ export interface MutateResult<T> {
  *
  * Return value is whatever the service callback returned in `value`.
  */
-export async function mutate<T>(db: Database, ctx: MutateContext, spec: MutateSpec<T>): Promise<T> {
+export async function mutate<T, B extends object, A extends object>(
+  db: Database,
+  ctx: MutateContext,
+  spec: MutateSpec<T, B, A>,
+): Promise<T> {
   // `validateContext` runs inside `mutateInTx` — no need to duplicate it
   // here. The earlier outer call was defensive but also a lie: it implied
   // that the context was pre-validated before the transaction, when in
@@ -195,10 +201,10 @@ export async function mutate<T>(db: Database, ctx: MutateContext, spec: MutateSp
  * Writes belong inside `spec.run`: it gets the `MutatingDatabase` that
  * audited-table writes require, and the caller's `tx` is not one.
  */
-export async function mutateInTx<T>(
+export async function mutateInTx<T, B extends object, A extends object>(
   tx: TxHandle,
   ctx: MutateContext,
-  spec: MutateSpec<T>,
+  spec: MutateSpec<T, B, A>,
 ): Promise<{ value: T; auditRow: AuditLogRow }> {
   validateContext(ctx);
 

@@ -45,9 +45,8 @@ function resolveActorLabel(entry: AuditEntry) {
  * A `payload !== null` check would still render an empty drawer, which
  * is worse than hiding the toggle.
  *
- * Free-shape payloads (no `before` / `after` at all) fall through to
- * `true` — `PayloadDrawer` has a JSON fallback for those, and hiding
- * them would lose information.
+ * A payload without `before` / `after` (an export's) falls through to
+ * `true` — `PayloadDrawer` lists its values.
  */
 function hasRenderablePayload(payload: unknown): boolean {
   if (payload == null) return false;

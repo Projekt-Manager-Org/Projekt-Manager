@@ -48,6 +48,7 @@ import { getCustomerRow } from '../repositories/customer.js';
 import { STATE_KEYS } from '../../config/stateConfig.js';
 import type { WorkflowState } from '../../config/stateConfig.js';
 import { STRINGS } from '../../config/strings.js';
+import type { AuditFields } from '../../config/auditFieldLabels.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
 import { DB_CONSTRAINTS } from '../db/constraints.js';
 import {
@@ -86,7 +87,7 @@ function projectUpdatableDiff(row: {
   siteAddress: { street: string; zip: string; city: string } | null;
   estimatedValue: string | null;
   notes: string | null;
-}): Record<string, unknown> {
+}): AuditFields {
   return {
     title: row.title,
     siteAddress: row.siteAddress ?? null,
@@ -505,8 +506,8 @@ export class ProjectCrudService {
               });
               if (!updated) throw new ProjectNotFoundError();
 
-              const before: Record<string, unknown> = {};
-              const after: Record<string, unknown> = {};
+              const before: AuditFields = {};
+              const after: AuditFields = {};
               const priorDiff = projectUpdatableDiff({
                 title: priorRow.title,
                 siteAddress: priorRow.siteAddress ?? null,

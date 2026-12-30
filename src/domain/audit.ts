@@ -77,7 +77,7 @@ export interface AuditEntry {
   /**
    * The field-level diff payload (jsonb on the server). `unknown`
    * is deliberate — the payload shape varies by action and entity
-   * type and is rendered by a shape-tolerant drawer.
+   * type; the details drawer renders it.
    */
   payload: unknown | null;
   correlationId: string | null;

@@ -60,6 +60,7 @@ import {
   versionConflict,
 } from '../errors.js';
 import { STRINGS } from '../../config/strings.js';
+import type { AuditFields } from '../../config/auditFieldLabels.js';
 import { isOutOfScope } from '../repositories/scope.js';
 import { emitInvoiceChanged } from '../sse/emitters.js';
 import { InvoiceBinaryService, type InvoiceBinaryDeps } from './InvoiceBinaryService.js';
@@ -479,8 +480,8 @@ export class InvoiceService {
 
           // Capture only the changed fields in the audit payload —
           // matches the §5.10 "changed fields only" rule.
-          const beforeFields: Record<string, unknown> = {};
-          const afterFields: Record<string, unknown> = {};
+          const beforeFields: AuditFields = {};
+          const afterFields: AuditFields = {};
           if (input.taxMode !== undefined && before.taxMode !== input.taxMode) {
             beforeFields.taxMode = before.taxMode;
             afterFields.taxMode = input.taxMode;

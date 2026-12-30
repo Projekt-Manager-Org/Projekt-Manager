@@ -291,69 +291,141 @@ describe.each(['list', 'table', 'compact'] as const)('ActivityFeed — as a %s',
   });
 });
 
+async function showEntry(payload: unknown, layout: 'list' | 'table' = 'list') {
+  listMock.mockResolvedValue(auditPage([auditEntry({ action: 'update', payload })]));
+  render(<ActivityFeed filters={{}} filterKey="k" testId="feed" layout={layout} />);
+  await screen.findByTestId('activity-feed-row-audit-1');
+}
+
+async function openDetails(payload: unknown, layout?: 'list' | 'table') {
+  await showEntry(payload, layout);
+  fireEvent.click(screen.getByRole('button', { name: STRINGS.audit.detailsShow }));
+}
+
+/** The text of each cell of the opened details, row by row, without the header. */
+function detailRows() {
+  const table = within(screen.getByTestId('activity-feed-drawer-content')).getByRole('table');
+  return within(table)
+    .getAllByRole('row')
+    .map((row) =>
+      within(row)
+        .queryAllByRole('cell')
+        .map((cell) => cell.textContent.replaceAll('\u00a0', ' ')),
+    )
+    .filter((cells) => cells.length > 0);
+}
+
 describe.each(['list', 'table'] as const)('AC-186: Details anzeigen in the %s', (layout) => {
-  const open = async (payload: unknown) => {
-    const entries = [auditEntry({ action: 'update', payload })];
-    listMock.mockResolvedValue(auditPage(entries));
-    render(<ActivityFeed filters={{}} filterKey="k" testId="feed" layout={layout} />);
-    await screen.findByTestId('activity-feed-row-audit-1');
-  };
-  const button = () => screen.queryByRole('button', { name: STRINGS.audit.detailsShow });
-
-  it('shows each updated field before and after', async () => {
-    await open({
-      before: { notes: 'Leiter', plannedStart: null, active: true },
-      after: {
-        notes: 'Pumpe',
-        plannedStart: '2026-05-04',
-        estimatedValue: 7,
-        active: false,
-        siteAddress: { city: 'Köln' },
+  it('shows each updated field before and after, in German', async () => {
+    await openDetails(
+      {
+        before: { notes: 'Leiter', plannedStart: null },
+        after: { notes: 'Pumpe', plannedStart: '2026-05-04T00:00:00.000Z', title: 'Fassade' },
       },
-    });
-    fireEvent.click(button()!);
-
-    const table = within(screen.getByTestId('activity-feed-drawer-content')).getByRole('table');
-    const rows = within(table).getAllByRole('row');
-    expect(
-      rows.map((row) =>
-        within(row)
-          .queryAllByRole('cell')
-          .map((c) => c.textContent),
-      ),
-    ).toEqual([
-      [],
-      ['notes', 'Leiter', 'Pumpe'],
-      ['plannedStart', '—', '2026-05-04'],
-      ['active', 'true', 'false'],
-      ['estimatedValue', '—', '7'],
-      ['siteAddress', '—', '{"city":"Köln"}'],
+      layout,
+    );
+    expect(detailRows()).toEqual([
+      ['Notizen', 'Leiter', 'Pumpe'],
+      ['Beginn', '—', '04.05.2026'],
+      ['Titel', '—', 'Fassade'],
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: STRINGS.audit.detailsHide }));
     expect(screen.queryByTestId('activity-feed-drawer-content')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['a creation', { before: {}, after: { name: 'Huber' } }],
-    ['a deletion', { before: { name: 'Huber' }, after: {} }],
-  ])('shows the values of %s', async (_change, payload) => {
-    await open(payload);
-    fireEvent.click(button()!);
-    expect(screen.getByTestId('activity-feed-drawer-content')).toHaveTextContent('Huber');
-  });
-
-  it('shows the details of an export', async () => {
-    await open({ filesTotal: 12 });
-    fireEvent.click(button()!);
-    expect(screen.getByTestId('activity-feed-drawer-content')).toHaveTextContent(
-      '"filesTotal": 12',
-    );
-  });
-
   it('is not offered on an entry without details', async () => {
-    await open({ before: {}, after: {} });
-    expect(button()).not.toBeInTheDocument();
+    await showEntry({ before: {}, after: {} }, layout);
+    expect(
+      screen.queryByRole('button', { name: STRINGS.audit.detailsShow }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe('AC-186: the details of an entry', () => {
+  it('shows the values of a deletion', async () => {
+    await openDetails({ before: { name: 'Huber' }, after: {} });
+    expect(detailRows()).toEqual([['Name', 'Huber', '—']]);
+  });
+
+  it('shows the counts of an export', async () => {
+    await openDetails({ filesTotal: 12, filesDone: 11, bytesDone: 2048, filesMissing: 1 });
+    expect(detailRows()).toEqual([
+      ['Dateien gesamt', '12'],
+      ['Dateien im Archiv', '11'],
+      ['Größe der Dateien', '2 KB'],
+      ['Fehlende Dateien', '1'],
+    ]);
+  });
+
+  it('leaves out internal IDs', async () => {
+    await openDetails({
+      before: {},
+      after: { projectId: 'p-1', userId: 'u-1', displayName: 'Jan' },
+    });
+    expect(detailRows()).toEqual([['Anzeigename', '—', 'Jan']]);
+  });
+
+  const address = { street: 'Domplatz 1', zip: '50667', city: 'Köln' };
+
+  // User-facing text is German (kickoff.md § Done when).
+  it.each([
+    ['status', 'in_arbeit', 'In Arbeit'],
+    ['status', 'draft', 'Entwurf'],
+    ['statusChangedAt', '2026-05-04T22:30:00.000Z', '05.05.2026 00:30'],
+    ['hiddenAt', '2026-05-04T22:30:00.000Z', '05.05.2026 00:30'],
+    ['issueDate', '2026-05-04T00:00:00.000Z', '04.05.2026'],
+    ['performanceDate', '2026-05-04T00:00:00.000Z', '04.05.2026'],
+    ['mimeType', 'application/pdf', 'PDF'],
+    ['sizeBytes', 2048, '2 KB'],
+    ['profile', 'zugferd-en16931', 'ZUGFeRD (EN 16931)'],
+    ['defaultTaxMode', 'standard', 'Regulär'],
+    ['estimatedValue', '8500.00', '8.500,00 €'],
+    ['active', false, 'Nein'],
+    ['roles', ['owner', 'office'], 'Inhaber, Büro'],
+    ['label', 'aufmass', 'Aufmaß'],
+    ['taxMode', 'reverse_charge', 'Reverse-Charge §13b'],
+    ['siteAddress', address, 'Domplatz 1, 50667 Köln'],
+    ['address', { street: '', zip: '', city: '' }, '—'],
+    ['companyName', '', '—'],
+    ['lines', [], '—'],
+    [
+      'issuer',
+      { companyName: 'Berger', address },
+      'Firmenname: Berger\nAdresse: Domplatz 1, 50667 Köln',
+    ],
+    [
+      'recipient',
+      { name: 'Huber', address, ustId: null },
+      'Name: Huber\nAdresse: Domplatz 1, 50667 Köln\nUSt-IdNr.: —',
+    ],
+    [
+      'lines',
+      [
+        {
+          description: 'Gerüst',
+          quantity: 1.5,
+          unit: 'Woche',
+          unitPrice: 850,
+          lineTotal: 1275,
+          taxRate: 19,
+        },
+      ],
+      'Gerüst: 1,5 Woche × 850,00 € = 1.275,00 €, MwSt 19%',
+    ],
+    [
+      'totals',
+      {
+        perRate: [{ taxRate: 19, netSubtotal: 100, taxAmount: 19 }],
+        netGrandTotal: 100,
+        taxGrandTotal: 19,
+        grossGrandTotal: 119,
+      },
+      'Nettosumme: 100,00 €\nMwSt 19%: 19,00 €\nBruttosumme: 119,00 €',
+    ],
+  ])('shows a recorded %s (%j) in German', async (key, value, shown) => {
+    await openDetails({ before: {}, after: { [key]: value } });
+    expect(detailRows()[0]?.[2]).toBe(shown);
   });
 });
 

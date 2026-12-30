@@ -217,6 +217,7 @@ Maps spec `[C]` markers (values that vary per deployment) to files. For how oper
 | Threshold-monitor policy (storage warn band, hysteresis, sweep, re-notify)          | `src/config/thresholdMonitor.ts`       |
 | Audit retention window (ADR-0021)                                                   | `src/config/auditRetention.ts`         |
 | Audit action → German label map                                                     | `src/config/auditActionLabels.ts`      |
+| Audit payload field → German label map                                              | `src/config/auditFieldLabels.ts`       |
 | Audit list page size                                                                | `src/config/auditPageSize.ts`          |
 | Notification event catalog + German labels (ADR-0023)                               | `src/config/notificationEvents.ts`     |
 | Role keys (typed `AccountRoleKey` enum)                                             | `src/config/roleKeys.ts`               |

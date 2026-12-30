@@ -34,6 +34,7 @@ import { listKeysForProject } from '../repositories/attachment.js';
 import type { AttachmentStorageClient } from '../storage/client.js';
 import { DB_CONSTRAINTS } from '../db/constraints.js';
 import { STRINGS } from '../../config/strings.js';
+import type { AuditFields } from '../../config/auditFieldLabels.js';
 import { notFound, notPermitted, conflict, extractSqlState, versionConflict } from '../errors.js';
 import { customerMatches, createIdempotent } from './idempotency.js';
 import type { ServiceLogger } from './Logger.js';
@@ -57,7 +58,7 @@ import { bestEffortHideStorageKeys } from './AttachmentService.js';
  * `Record<string, unknown>` subset so the service can include only the
  * fields that actually changed (update) or the new row (create).
  */
-type CustomerDiff = Record<string, unknown>;
+type CustomerDiff = AuditFields;
 
 function customerDiffFields(row: {
   name: string;

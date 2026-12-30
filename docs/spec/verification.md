@@ -367,7 +367,7 @@ The record of changes to audited entities; design in [ADR-0021](../adr/0021-audi
 - **AC-626** `[crit]`: Every activity surface lists audit entries newest first.
 - **AC-628** `[crit]`: When a user chooses `Ältere anzeigen`, the system adds the next older entries below those shown.
 - **AC-629** `[crit]`: When a user sets valid filters on the Aktivität view, the system shows only the entries matching all of them.
-- **AC-186** `[crit]`: When a user chooses `Details anzeigen` on an entry of the project activity feed or the Aktivität view, the system shows its details ([data-model.md §5.10](data-model.md#510-audit-log-entity) `payload`) — for an update, each updated field's value before and after.
+- **AC-186** `[crit]`: When a user chooses `Details anzeigen` on an entry of the project activity feed or the Aktivität view, the system shows its details ([data-model.md §5.10](data-model.md#510-audit-log-entity) `payload`) without internal IDs — for an update, each updated field's value before and after.
 - **AC-641** `[crit]`: The Aktivität view and the activity dock show for each entry what was changed: the project it belongs to or, without one, the entity's type and recorded name ([data-model.md §5.10](data-model.md#510-audit-log-entity)); an entry about a project's assignment, attachment, message or invoice says so.
 - **AC-863** `[crit]`: The activity dock, and the Aktivität view while `Alles anzeigen` is on, list every entry disclosed to the user ([AC-625](#1523-audit-log)).
 - **AC-864** `[crit]`: If loading the entries of an activity surface fails, the system shows a German error message, not an empty list.

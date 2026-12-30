@@ -1,57 +1,44 @@
 /**
- * Render a before/after field diff for an audit-row payload.
- *
- * The payload is typed as `unknown` on the API boundary because the
- * shape depends on the action and entity type (data-model.md §5.10).
- * Rendering is shape-tolerant: if the payload carries `before` /
- * `after` objects, the drawer emits a simple table; otherwise it
- * falls back to a pretty-printed JSON block (same information, just
- * less structured).
+ * The details of an audit entry (AC-186): a table of its recorded fields,
+ * before and after the change. An export records plain values instead of a
+ * change (AC-332); they show in one column.
  */
 
+import { labelForAuditField } from '@/config/auditFieldLabels';
 import { STRINGS } from '@/config/strings';
 import { isPayloadDiff } from '@/domain/audit';
+import { formatAuditValue, NO_VALUE } from './auditFieldValue';
 import styles from './ActivityFeedRow.module.css';
 
 interface Props {
   payload: unknown;
 }
 
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined) return '—';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
+interface Column {
+  heading: string;
+  values: Record<string, unknown>;
+}
+
+function columnsOf(payload: unknown): Column[] {
+  if (isPayloadDiff(payload)) {
+    return [
+      { heading: STRINGS.audit.drawerBefore, values: payload.before ?? {} },
+      { heading: STRINGS.audit.drawerAfter, values: payload.after ?? {} },
+    ];
   }
+  return [{ heading: STRINGS.ui.value, values: payload as Record<string, unknown> }];
 }
 
 export function PayloadDrawer({ payload }: Props) {
-  if (!isPayloadDiff(payload)) {
-    // Fallback: pretty JSON. Better than nothing and keeps the drawer
-    // meaningful for payloads the UI has not specifically learned.
-    const formatted = (() => {
-      try {
-        return JSON.stringify(payload, null, 2);
-      } catch {
-        return String(payload);
-      }
-    })();
-    return (
-      <pre className={styles.drawerValue} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
-        {formatted}
-      </pre>
-    );
-  }
+  const columns = columnsOf(payload);
+  const keys = new Set(columns.flatMap(({ values }) => Object.keys(values)));
+  const rows = [...keys].flatMap((key) => {
+    const label = labelForAuditField(key);
+    return label === null ? [] : [{ key, label }];
+  });
 
-  const before = payload.before ?? {};
-  const after = payload.after ?? {};
-  const fieldKeys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
-
-  if (fieldKeys.length === 0) {
-    return <span className={styles.drawerValueNull}>—</span>;
+  if (rows.length === 0) {
+    return <span className={styles.drawerValueNull}>{NO_VALUE}</span>;
   }
 
   return (
@@ -59,28 +46,28 @@ export function PayloadDrawer({ payload }: Props) {
       <thead>
         <tr>
           <th>{STRINGS.audit.drawerField}</th>
-          <th>{STRINGS.audit.drawerBefore}</th>
-          <th>{STRINGS.audit.drawerAfter}</th>
+          {columns.map(({ heading }) => (
+            <th key={heading}>{heading}</th>
+          ))}
         </tr>
       </thead>
       <tbody>
-        {fieldKeys.map((key) => {
-          const beforeVal = (before as Record<string, unknown>)[key];
-          const afterVal = (after as Record<string, unknown>)[key];
-          const beforeIsNull = beforeVal === null || beforeVal === undefined;
-          const afterIsNull = afterVal === null || afterVal === undefined;
-          return (
-            <tr key={key}>
-              <td>{key}</td>
-              <td className={beforeIsNull ? styles.drawerValueNull : styles.drawerValue}>
-                {formatValue(beforeVal)}
-              </td>
-              <td className={afterIsNull ? styles.drawerValueNull : styles.drawerValue}>
-                {formatValue(afterVal)}
-              </td>
-            </tr>
-          );
-        })}
+        {rows.map(({ key, label }) => (
+          <tr key={key}>
+            <td>{label}</td>
+            {columns.map(({ heading, values }) => {
+              const text = formatAuditValue(key, values[key]);
+              return (
+                <td
+                  key={heading}
+                  className={text === NO_VALUE ? styles.drawerValueNull : styles.drawerValue}
+                >
+                  {text}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
       </tbody>
     </table>
   );

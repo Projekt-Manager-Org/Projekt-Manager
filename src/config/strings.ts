@@ -780,6 +780,8 @@ export const STRINGS = {
     drawerBefore: 'Vorher',
     drawerAfter: 'Nachher',
     drawerField: 'Feld',
+    yes: 'Ja',
+    no: 'Nein',
     heading: 'Aktivität',
     allActors: 'Alle Akteure',
     allActions: 'Alle Aktionen',
