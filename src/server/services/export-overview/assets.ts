@@ -6,6 +6,7 @@
 export const OVERVIEW_CSS = `
 :root{--ink:#1f2421;--soft:#5c655f;--line:#d9ddd8;--bg:#f4f5f2;--link:#0b57a4;--warn:#8a2f00}
 *{box-sizing:border-box}
+html{scroll-padding-top:120px}
 body{margin:0;font:16px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg);overflow-wrap:anywhere}
 main,header>div{max-width:960px;margin:0 auto;padding:0 20px}
 header{background:#fff;border-bottom:1px solid var(--line);padding:22px 0}
@@ -29,7 +30,6 @@ p{margin:6px 0}
 .gap{color:var(--warn);font-weight:600}
 .gaps{border:2px solid var(--warn);background:#fff;padding:10px 16px;margin:20px 0;border-radius:4px}
 .customer{background:#fff;border:1px solid var(--line);border-radius:4px;padding:16px 20px;margin:12px 0}
-.customer,.project{scroll-margin-top:80px}
 .project{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
 .no{color:var(--soft);font-weight:400}
 .state{font-weight:400;font-size:13px;border:1px solid var(--line);border-radius:3px;padding:1px 7px;margin-left:10px;white-space:nowrap}
