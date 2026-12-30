@@ -1,7 +1,7 @@
 # ADR-0016: LLM email extraction via server-proxied OpenRouter
 
 - **Status:** Accepted
-- **Date:** 2026-04-13
+- **Date:** 2026-04-13 (provider restriction 2026-12-30)
 - **Confidence:** High
 
 ## Context
@@ -21,6 +21,8 @@ The key is rate-limited and spend-capped on OpenRouter's dashboard, bounding com
 Proxy OpenRouter calls through a server route (`POST /api/extract`). The API key lives as `OPENROUTER_API_KEY` in `secrets.env.age`, managed identically to existing deployment secrets (Postgres password, MinIO credentials, Cloudflare token). The key never reaches the browser.
 
 The LLM model defaults to a hardcoded constant (`DEFAULT_LLM_MODEL` in `src/server/config/env.ts`) with an optional `OPENROUTER_MODEL` env var override. Model selection is a technical/operational decision, not exposed in the UI.
+
+OpenRouter routes a model to any company that serves it, and by default that includes ones that store inputs or train on them. Every request therefore sets `zdr: true` and `data_collection: 'deny'`; an override model needs at least one provider that qualifies, otherwise extraction fails. OpenRouter's `zdr` still admits providers that retain text for abuse prevention unless the account's [privacy settings](https://openrouter.ai/docs/guides/features/zdr.md) say "ZDR only", so each deployment's account must be set to that.
 
 ## Alternatives Considered
 

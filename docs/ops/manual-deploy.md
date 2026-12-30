@@ -156,7 +156,7 @@ Layer 1 (required):
 
 Layer 1 (optional):
 
-- `OPENROUTER_API_KEY` -- LLM extraction (ADR-0016); declare it empty when the feature is unused.
+- `OPENROUTER_API_KEY` -- LLM extraction (ADR-0016); declare it empty when the feature is unused. Set the OpenRouter account to "ZDR only" ([ADR-0016](../adr/0016-llm-email-extraction-via-server-proxied-openrouter.md#decision)).
 - `VAPID_PRIVATE_KEY` -- Web Push signing key (ADR-0023). Generate once with `npx web-push generate-vapid-keys --json` and keep the `privateKey` value stable across deploys (rotating invalidates every browser subscription). The matching public key is derived at startup. Unset = push dispatch is a no-op, UI shows "nicht konfiguriert". `VAPID_SUBJECT` (e.g. `mailto:admin@<your-domain>`) is non-secret and lives in the plain `.env` next to `DOMAIN`.
 
 Layer 2 (required — without them the app refuses to start, [AC-774](../spec/verification.md#1522-backup-and-recovery)):

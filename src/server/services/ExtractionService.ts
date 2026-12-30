@@ -64,6 +64,12 @@ Regeln:
 - Setze project.siteAddress nur dann auf ein Objekt { "street", "zip", "city" }, wenn die E-Mail eine zweite, klar abweichende Baustellenadresse nennt (typisch: Hausverwaltung, Vermieter, Bauträger). Felder, die dort fehlen, sind null.`;
 
 /**
+ * A model may be served by many companies; without this, OpenRouter also
+ * picks ones that store inputs or train on them (AC-923).
+ */
+const PROVIDER_ROUTING = { zdr: true, data_collection: 'deny' };
+
+/**
  * Validate and clamp an LLM-extracted field: must be a string or null,
  * truncated to maxLen, the field's limit. Non-string values → null.
  */
@@ -96,6 +102,7 @@ export class ExtractionService {
         },
         body: JSON.stringify({
           model: env.OPENROUTER_MODEL,
+          provider: PROVIDER_ROUTING,
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             { role: 'user', content: emailText },
