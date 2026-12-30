@@ -167,7 +167,7 @@ const SURFACES = new Set(Object.values(TEXT_ON).flat());
 
 // --- Tests -----------------------------------------------------------------
 
-describe.each(THEMES)('AC-851: text contrast, %s theme', (_, theme) => {
+describe.each(THEMES)('#1024: text contrast, %s theme', (_, theme) => {
   const pairs = Object.entries(TEXT_ON).flatMap(([text, surfaces]) =>
     surfaces.map((surface) => [text, surface] as const),
   );
@@ -177,7 +177,7 @@ describe.each(THEMES)('AC-851: text contrast, %s theme', (_, theme) => {
   });
 });
 
-describe('AC-851: stylesheets paint text and backgrounds with checked tokens', () => {
+describe('#1024: stylesheets paint text and backgrounds with checked tokens', () => {
   it('every `color` and background value is a token or paints no color of its own', () => {
     const raw = PAINT.filter(
       ([p, v]) => !TOKEN_REF.test(v) && !(p === 'color' ? NO_TEXT_PAINT : NO_SURFACE_PAINT).test(v),

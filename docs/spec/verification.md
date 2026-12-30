@@ -291,7 +291,6 @@ The preference values: [data-model.md §5.3](data-model.md#53-user-entity). The 
 - **AC-118** `[crit]`: If a submitted theme preference is not one of its values, the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-848** `[crit]`: When a user selects a theme in the user menu, the system shows that theme.
 - **AC-120** `[crit]`: When a user signs in or the app loads with a valid session, the system applies the user's stored theme preference, whatever this device applied before.
-- **AC-851** `[crit]`: Every text color meets WCAG AA contrast, 4.5:1, against every surface color it may be placed on, in both themes.
 
 ### 15.20 Branding
 
