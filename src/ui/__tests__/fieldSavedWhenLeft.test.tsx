@@ -1,7 +1,8 @@
 /**
  * A field that saves when the user leaves it keeps what they typed: while
  * another user changes the same field (AC-881), and when its save fails
- * (AC-882). What leaving the page does with it: `unsavedInput.test.tsx`.
+ * (AC-882). It says when it saves and that it did (#1583). What leaving the
+ * page does with it: `unsavedInput.test.tsx`.
  *
  * <App /> with the real stores and API client; only `fetch` is stubbed.
  */
@@ -111,8 +112,67 @@ async function open({ path, field }: Field) {
 }
 
 const hint = (value: string) => `Inzwischen geändert: „${value}“`;
+const WILL_SAVE = 'Wird beim Verlassen des Feldes gespeichert';
+const SAVED = 'Gespeichert';
 const retry = () => screen.getByRole('button', { name: 'Erneut speichern' });
 const expectNoMark = () => expect(screen.queryByText('Nicht gespeichert')).not.toBeInTheDocument();
+
+describe('#1583: a field says when it saves, and that it did', () => {
+  it.each(FIELDS)('$field: from the first change until the next one', async (row) => {
+    stubSaving(row);
+    const { input, enter, stored } = await open(row);
+    expect(input).not.toHaveAccessibleDescription();
+
+    enter(row.text);
+    expect(input).toHaveAccessibleDescription(WILL_SAVE);
+    enter(stored);
+    expect(input).not.toHaveAccessibleDescription();
+
+    enter(row.text);
+    await userEvent.tab();
+    await waitFor(() => expect(input).toHaveAccessibleDescription(SAVED));
+
+    enter(`${row.text}1`);
+    expect(input).toHaveAccessibleDescription(WILL_SAVE);
+  });
+
+  // A line that goes away on leaving moves the button the user is pressing.
+  it('keeps the line while the save runs', async () => {
+    const answer = deferred<Response>();
+    stubServer({ write: () => answer.promise });
+    const { input, enter } = await open(TITLE);
+    enter(TITLE.text);
+
+    await userEvent.tab();
+
+    expect(input).toHaveAccessibleDescription(WILL_SAVE);
+  });
+
+  it("does not call another user's later value saved", async () => {
+    stubSaving(TITLE);
+    const { input, enter } = await open(TITLE);
+    enter(TITLE.text);
+    await userEvent.tab();
+    await waitFor(() => expect(input).toHaveAccessibleDescription(SAVED));
+
+    await theirsArrives(TITLE, TITLE.theirs);
+
+    expect(input).toHaveValue(TITLE.shown);
+    expect(input).not.toHaveAccessibleDescription();
+  });
+
+  it.each(FIELDS.filter((f) => ['title', 'displayName'].includes(f.key)))(
+    '$field: promises nothing while empty, which is not saved',
+    async (row) => {
+      stubSaving(row);
+      const { input, enter } = await open(row);
+
+      enter(' ');
+
+      expect(input).not.toHaveAccessibleDescription();
+    },
+  );
+});
 
 afterEach(() => {
   useProjectStore.setState({ projects: [], mutationError: null });
@@ -129,16 +189,16 @@ describe("AC-881: another user's change to the field being edited", () => {
     await theirsArrives(row, row.theirs);
 
     expect(input).toHaveValue(row.text);
-    expect(input).toHaveAccessibleDescription(hint(row.shown));
+    expect(input).toHaveAccessibleDescription(`${hint(row.shown)} ${WILL_SAVE}`);
     expect(bodies).toEqual([]);
 
     await userEvent.tab();
-    await waitFor(() => expect(input).not.toHaveAccessibleDescription());
+    await waitFor(() => expect(input).toHaveAccessibleDescription(SAVED));
     expect(bodies).toEqual([{ [row.key]: row.sent }]);
     expect(reloadAsks()).toBe(false);
 
     enter(`${row.text}1`);
-    expect(input).not.toHaveAccessibleDescription();
+    expect(input).toHaveAccessibleDescription(WILL_SAVE);
   });
 
   it.each(FIELDS)('$field: text put to their value is not sent', async (row) => {
@@ -155,7 +215,7 @@ describe("AC-881: another user's change to the field being edited", () => {
     expect(input).toHaveValue(row.shown);
 
     enter(row.text);
-    expect(input).not.toHaveAccessibleDescription();
+    expect(input).toHaveAccessibleDescription(WILL_SAVE);
   });
 
   it('names a value that was removed', async () => {
@@ -167,7 +227,7 @@ describe("AC-881: another user's change to the field being edited", () => {
 
     await theirsArrives(notes, null);
 
-    expect(input).toHaveAccessibleDescription('Inzwischen geändert: (leer)');
+    expect(input).toHaveAccessibleDescription(`Inzwischen geändert: (leer) ${WILL_SAVE}`);
   });
 
   it.each(FIELDS)('$field: without changed text, their value shows (AC-833)', async (row) => {
@@ -195,7 +255,7 @@ describe("AC-881: another user's change to the field being edited", () => {
     await act(async () => answer.resolve(json({ ...PROJECT, title: 'Neu' })));
 
     expect(input).toHaveValue('Neuer Titel');
-    await waitFor(() => expect(input).not.toHaveAccessibleDescription());
+    await waitFor(() => expect(input).toHaveAccessibleDescription(WILL_SAVE));
     expect(reloadAsks()).toBe(true);
   });
 });
@@ -229,7 +289,7 @@ describe('AC-878: a field whose save takes long', () => {
 
     await act(async () => answer.resolve(json({ ...row.record, [row.key]: row.sent })));
     expect(screen.queryByText(SAVING)).not.toBeInTheDocument();
-    expect(input).not.toHaveAccessibleDescription();
+    expect(input).toHaveAccessibleDescription(SAVED);
   });
 
   it('the value stored before, put back meanwhile, is saved too', async () => {

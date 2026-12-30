@@ -2,8 +2,8 @@
  * A field that saves when the user leaves it: going back, switching the view
  * and signing out leave it too, and a reload asks (AC-878, AC-879). What the
  * user typed stays until it is saved: another user's change shows below it
- * (AC-881), and a failed save marks it (AC-882). `FieldSaveState` shows both, and
- * that a save takes long.
+ * (AC-881), and a failed save marks it (AC-882). `FieldSaveState` shows both,
+ * that leaving saves, that a save takes long, and that it is done.
  */
 
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
@@ -32,6 +32,8 @@ export function useFieldSavedWhenLeft(
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState<{ text: string } | null>(null);
   const [savingLong, setSavingLong] = useState(false);
+  /** The text of the last save that worked. */
+  const [saved, setSaved] = useState<string | null>(null);
   const stateId = useId();
   /** The latest save; `edited` once the text changed after it. */
   const attempt = useRef<RunningSave & { running: boolean; edited: boolean }>(undefined);
@@ -67,16 +69,17 @@ export function useFieldSavedWhenLeft(
     };
     attempt.current = current;
     setSaving(sent);
-    current.outcome = current.outcome.then((saved) => {
+    current.outcome = current.outcome.then((worked) => {
       current.running = false;
       setSaving((now) => (now === sent ? null : now));
-      if (attempt.current === current && !current.edited) setFailed(!saved);
-      if (saved) {
+      if (attempt.current === current && !current.edited) setFailed(!worked);
+      if (worked) {
+        setSaved(sent.text);
         // The change that arrived was this one, or this one replaced it.
         setChangedElsewhere(false);
         setDraft((now) => (now === draft ? null : now));
       }
-      return saved;
+      return worked;
     });
   };
 
@@ -100,13 +103,24 @@ export function useFieldSavedWhenLeft(
   }, [saving]);
   const showSaving = saving !== null && savingLong;
 
-  const hasState = changed && (changedElsewhere || failed || showSaving);
+  const isRefusedEmpty = required && !normalize(draft ?? stored);
+  // Stays until the save has an answer or takes long: a line that goes away on
+  // leaving would move the button the user is just pressing.
+  const showSavedOnLeave = changed && !failed && !showSaving && !isRefusedEmpty;
+  const showSaved = !changed && saved === stored;
+
+  const hasState =
+    showSavedOnLeave || showSaved || (changed && (changedElsewhere || failed || showSaving));
 
   return {
     value: draft ?? stored,
     /** What another user stored while the field holds other text. */
     storedElsewhere: changed && changedElsewhere ? stored : undefined,
     failed: changed && failed,
+    /** Leaving the field saves its text. */
+    savedOnLeave: showSavedOnLeave,
+    /** The stored value is the one saved here. */
+    saved: showSaved,
     /** A save has been running for a while. */
     saving: showSaving,
     /** Names `FieldSaveState` while it shows something. */
@@ -121,7 +135,7 @@ export function useFieldSavedWhenLeft(
     },
     onBlur: () => {
       if (isAskingToDiscard()) return;
-      if (!changed || (required && !normalize(draft ?? ''))) showStored();
+      if (!changed || isRefusedEmpty) showStored();
       else if (attempt.current?.edited !== false) send();
     },
     retry: () => {

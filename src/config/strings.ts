@@ -270,7 +270,9 @@ export const STRINGS = {
     /** What another user stored in the field being edited (AC-881). */
     changedMeanwhile: (value: string) => `Inzwischen geändert: ${value ? `„${value}“` : '(leer)'}`,
     notSaved: 'Nicht gespeichert',
+    savedOnLeave: 'Wird beim Verlassen des Feldes gespeichert',
     saving: 'Wird gespeichert…',
+    saved: 'Gespeichert',
     saveAgain: 'Erneut speichern',
     /** What is stored in a form field the user changed too (AC-379). */
     storedInstead: (value: string) => `Gespeichert: ${value || '(leer)'}`,
