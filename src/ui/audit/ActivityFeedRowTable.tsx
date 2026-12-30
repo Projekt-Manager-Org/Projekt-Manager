@@ -31,9 +31,7 @@ function resolveActorLabel(entry: AuditEntry) {
 
 /**
  * Structural empty-payload detection. Mirrors `ActivityFeedRow.tsx` —
- * see its comment for the rationale. Falls back to `true` for
- * free-shape payloads (no `before` / `after` keys) because
- * `PayloadDrawer` has a JSON fallback for those.
+ * see its comment for the rationale.
  */
 function hasRenderablePayload(payload: unknown): boolean {
   if (payload == null) return false;

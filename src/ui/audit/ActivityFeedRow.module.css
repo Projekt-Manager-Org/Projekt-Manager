@@ -110,7 +110,12 @@
   word-break: break-word;
 }
 
+.drawerTable td:first-child {
+  word-break: normal;
+}
+
 .drawerValue {
+  white-space: pre-line;
   font-family: 'Menlo', 'Consolas', monospace;
   font-size: 0.7rem;
   color: var(--color-text);

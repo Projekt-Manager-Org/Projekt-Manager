@@ -40,6 +40,7 @@ import {
 import type { MissingFile } from '../../domain/dataExchange.js';
 import { emitDataExchangeJobChanged } from '../sse/emitters.js';
 import { dispatchAuditRows, toAuditLogRow } from './mutate.js';
+import type { AuditFields } from '../../config/auditFieldLabels.js';
 
 /** Row shape as selected from the DB (counters are plain numbers). */
 export type DataExchangeJob = DataExchangeJobRow;
@@ -95,7 +96,7 @@ export interface ProgressUpdate {
 interface TerminalAuditRow {
   action: 'export_built' | 'export_failed';
   entityLabel: string;
-  payload: Record<string, unknown>;
+  payload: AuditFields;
 }
 
 export class DataExchangeJobService {
@@ -133,7 +134,7 @@ export class DataExchangeJobService {
     id: string,
     archiveRef: string | null,
     missingFiles: MissingFile[],
-    auditPayload: Record<string, unknown>,
+    auditPayload: AuditFields,
   ): Promise<DataExchangeJob> {
     return this.terminalAndEmit(
       id,

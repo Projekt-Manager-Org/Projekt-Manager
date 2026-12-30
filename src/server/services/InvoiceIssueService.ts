@@ -65,6 +65,7 @@ import {
   versionConflict,
 } from '../errors.js';
 import { STRINGS } from '../../config/strings.js';
+import type { AuditFields } from '../../config/auditFieldLabels.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
 import {
   emitInvoiceChanged,
@@ -161,8 +162,8 @@ export class InvoiceIssueService {
     entityId: string;
     entityLabel: string | null;
     value: InvoiceRow;
-    before: Record<string, unknown>;
-    after: Record<string, unknown>;
+    before: AuditFields;
+    after: AuditFields;
     ancestorEntityType: 'project';
     ancestorEntityId: string;
     ancestorEntityLabel: string;

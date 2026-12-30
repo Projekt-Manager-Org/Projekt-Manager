@@ -26,6 +26,7 @@ import { emit } from './events.js';
 import type { ServiceLogger } from './Logger.js';
 import { mutate, mutateInTx, type MutateContext, type MutateSpec } from './mutate.js';
 import type { AuditLogRow } from './audit-publisher.js';
+import type { AuditFields } from '../../config/auditFieldLabels.js';
 import { projectAuditLabel } from '../../domain/audit.js';
 import { emitProjectChanged } from '../sse/emitters.js';
 
@@ -39,30 +40,32 @@ function transitionSpec(
   userId: string,
   expectedStatus: WorkflowState,
   now: Date,
-): MutateSpec<TransitionResult> {
+): MutateSpec<TransitionResult, AuditFields, AuditFields> {
   return {
     entityType: 'project',
     action: direction === 'forward' ? 'transition:forward' : 'transition:backward',
     run: async (tx) => {
       const repo = direction === 'forward' ? transitionForwardRepo : transitionBackwardRepo;
       const repoResult = await repo(tx, projectId, userId, expectedStatus, now);
+      // data-model.md §5.10: a transition's before/after carry
+      // BOTH `status` and `statusChangedAt`. The prior
+      // `statusChangedAt` is read atomically with the UPDATE in
+      // the repo (SELECT FOR UPDATE) so the audit view can show
+      // the exact duration the row spent in the previous state.
+      const before: AuditFields = {
+        status: repoResult.before,
+        statusChangedAt: repoResult.beforeStatusChangedAt.toISOString(),
+      };
+      const after: AuditFields = {
+        status: repoResult.project.status,
+        statusChangedAt: repoResult.project.statusChangedAt,
+      };
       return {
         entityId: projectId,
         entityLabel: projectAuditLabel(repoResult.project),
         value: repoResult,
-        // data-model.md §5.10: a transition's before/after carry
-        // BOTH `status` and `statusChangedAt`. The prior
-        // `statusChangedAt` is read atomically with the UPDATE in
-        // the repo (SELECT FOR UPDATE) so the audit view can show
-        // the exact duration the row spent in the previous state.
-        before: {
-          status: repoResult.before,
-          statusChangedAt: repoResult.beforeStatusChangedAt.toISOString(),
-        },
-        after: {
-          status: repoResult.project.status,
-          statusChangedAt: repoResult.project.statusChangedAt,
-        },
+        before,
+        after,
         ancestorEntityType: 'project',
         ancestorEntityId: projectId,
         ancestorEntityLabel: projectAuditLabel(repoResult.project),

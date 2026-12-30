@@ -37,6 +37,7 @@ import {
   versionConflict,
 } from '../errors.js';
 import { STRINGS } from '../../config/strings.js';
+import type { AuditFields } from '../../config/auditFieldLabels.js';
 import type { ServiceLogger } from './Logger.js';
 import {
   findCompanyProfile,
@@ -218,7 +219,7 @@ export class CompanyProfileService {
           // Capture only the snapshotted fields the spec lists in §5.17
           // for `payload.before` / `payload.after` — id/updatedAt/
           // updatedBy are server-managed.
-          const beforePayload: Record<string, unknown> = {
+          const beforePayload: AuditFields = {
             companyName: before.companyName,
             address: before.address,
             taxId: before.taxId,
@@ -228,7 +229,7 @@ export class CompanyProfileService {
             footerText: before.footerText,
             defaultTaxMode: before.defaultTaxMode,
           };
-          const afterPayload: Record<string, unknown> = {
+          const afterPayload: AuditFields = {
             companyName: after.companyName,
             address: after.address,
             taxId: after.taxId,

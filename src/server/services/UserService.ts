@@ -35,6 +35,7 @@ import { deletePushSubscriptionsByUserId } from '../repositories/pushSubscriptio
 import { hashPassword } from '../password.js';
 import { checkPasswordPolicy } from '../config/password-policy.js';
 import { STRINGS } from '../../config/strings.js';
+import type { AuditFields } from '../../config/auditFieldLabels.js';
 import { hasPermission } from '../../config/permissions.js';
 import {
   notFound,
@@ -179,8 +180,8 @@ export class UserService {
           const updated = await updateUserRepo(tx, id, actorId, data);
           if (!updated) throw notFound(STRINGS.entities.user);
 
-          const before: Record<string, unknown> = {};
-          const after: Record<string, unknown> = {};
+          const before: AuditFields = {};
+          const after: AuditFields = {};
           if (data.displayName !== undefined) {
             before.displayName = prior.displayName;
             after.displayName = updated.displayName;
