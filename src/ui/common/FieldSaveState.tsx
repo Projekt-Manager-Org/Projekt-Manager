@@ -1,7 +1,7 @@
 /**
  * Below a field that saves when the user leaves it: what another user stored
- * meanwhile (AC-881), that its text is not saved (AC-882), or is being saved. The field names
- * it in `aria-describedby`.
+ * meanwhile (AC-881), and whether its text is not saved (AC-882), will be, is
+ * being or has been saved. The field names it in `aria-describedby`.
  */
 
 import { STRINGS } from '@/config/strings';
@@ -10,7 +10,7 @@ import { FieldHint } from './FieldHint';
 import styles from './FieldSaveState.module.css';
 
 export function FieldSaveState({ field }: { field: FieldSavedWhenLeft }) {
-  const { describedBy, storedElsewhere, failed, saving, retry } = field;
+  const { describedBy, storedElsewhere, failed, savedOnLeave, saving, saved, retry } = field;
   if (!describedBy) return null;
   return (
     <div className={styles.state}>
@@ -18,7 +18,9 @@ export function FieldSaveState({ field }: { field: FieldSavedWhenLeft }) {
         {storedElsewhere !== undefined && (
           <FieldHint>{STRINGS.ui.changedMeanwhile(storedElsewhere)}</FieldHint>
         )}
-        {saving && <span className={styles.saving}>{STRINGS.ui.saving}</span>}
+        {savedOnLeave && <span className={styles.progress}>{STRINGS.ui.savedOnLeave}</span>}
+        {saving && <span className={styles.progress}>{STRINGS.ui.saving}</span>}
+        {saved && <span className={styles.progress}>{STRINGS.ui.saved}</span>}
         {failed && !saving && <span className={styles.failed}>{STRINGS.ui.notSaved}</span>}
       </div>
       {failed && (
