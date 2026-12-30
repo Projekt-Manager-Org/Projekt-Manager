@@ -65,6 +65,29 @@ function extractWorkerDisplayName(payload: unknown): string | null {
   return null;
 }
 
+/** The name in a recorded invoice recipient (data-model.md §5.15). */
+function recipientName(recipient: unknown): string | null {
+  const name = (recipient as { name?: unknown } | null | undefined)?.name;
+  return typeof name === 'string' && name.length > 0 ? name : null;
+}
+
+/**
+ * An invoice `update` is always a draft's: issuing and cancelling are actions
+ * of their own. The recipient is named only when nothing else was recorded, as
+ * when a customer edit corrects the draft (AC-543); a save in the draft form
+ * records its lines too.
+ */
+function describeDraftUpdate(payload: unknown): string {
+  const diff = isPayloadDiff(payload) ? payload : {};
+  if (Object.keys(diff.after ?? {}).join() !== 'recipient') {
+    return `Rechnungsentwurf: ${labelForAuditAction('update')}`;
+  }
+  const from = recipientName(diff.before?.recipient);
+  const to = recipientName(diff.after?.recipient);
+  const names = from && to && from !== to ? `: ${from} → ${to}` : '';
+  return `Rechnungsentwurf: Empfänger geändert${names}`;
+}
+
 /**
  * Detect whether an `update` payload on a project touched the planned
  * dates (plannedStart / plannedEnd). Either side of the diff having the
@@ -101,6 +124,7 @@ function extractCustomerChange(payload: unknown): { from: string; to: string } |
  *   - "Mitarbeiter zugewiesen: Jan Nowak"    — project_worker create
  *   - "Zuweisung aufgehoben: Jan Nowak"      — project_worker delete
  *   - "Archiviert"                           — project archive
+ *   - "Rechnungsentwurf: Empfänger geändert: Alt GmbH → Neu GmbH" — invoice update
  */
 export function describeAuditRow(args: {
   action: string;
@@ -145,6 +169,8 @@ export function describeAuditRow(args: {
       return name ? `Zuweisung aufgehoben: ${name}` : 'Zuweisung aufgehoben';
     }
   }
+
+  if (entityType === 'invoice' && action === 'update') return describeDraftUpdate(payload);
 
   // Soft-delete on project ships as the `archive` action (ADR-0017 —
   // non-destructive, recoverable). The label mapping in

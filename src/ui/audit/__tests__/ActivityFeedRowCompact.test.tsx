@@ -73,6 +73,33 @@ it.each<[string, Partial<AuditEntry>, string]>([
   expect(lineOf(overrides)).toBe(`Ola Owner·${line}28.05.2026 14:30`);
 });
 
+const FAMILIE = { recipient: { name: 'Familie Müller', address: { city: 'Köln' } } };
+const PETERS = { recipient: { name: 'Herr Peters', address: { city: 'Köln' } } };
+const MOVED = { recipient: { name: 'Herr Peters', address: { city: 'Bonn' } } };
+
+it.each([
+  {
+    changed: 'only its recipient',
+    payload: { before: FAMILIE, after: PETERS },
+    line: 'Empfänger geändert: Familie Müller → Herr Peters',
+  },
+  {
+    changed: "only its recipient's address",
+    payload: { before: PETERS, after: MOVED },
+    line: 'Empfänger geändert',
+  },
+  {
+    changed: 'its lines and its recipient, not reduced to the recipient',
+    payload: { before: { lines: [], ...FAMILIE }, after: { lines: [{}], ...PETERS } },
+    line: 'Aktualisiert',
+  },
+])('#1578: the line names an invoice draft and what changed: $changed', ({ payload, line }) => {
+  const entry = { entityType: 'invoice', entityLabel: null, action: 'update', payload } as const;
+  expect(lineOf(entry)).toBe(
+    `Ola Owner·2026-001 Vorgang·Rechnungsentwurf: ${line}28.05.2026 14:30`,
+  );
+});
+
 it.each<[string, Partial<AuditEntry>, string]>([
   ['a user deleted since', { actorDisplayName: null }, 'Benutzer'],
   ['the system, with its reason', { actorKind: 'system', actorReason: 'x' }, 'System (x)'],
