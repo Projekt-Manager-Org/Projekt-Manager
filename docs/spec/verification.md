@@ -353,7 +353,7 @@ The database backup the [kickoff](../project/kickoff.md#done-when-final-product)
 The record of changes to audited entities; design in [ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md). What an entry holds: [data-model.md §5.10](data-model.md#510-audit-log-entity). Surfaces: the project activity feed ([ui/workflow-views.md §8.4.1](ui/workflow-views.md#841-activity-feed)), the Aktivität view ([ui/management.md §8.13](ui/management.md#813-audit-view)) and the activity dock ([§15.32](#1532-activity-dock)).
 
 - **AC-623** `[crit]`: When a change to an audited entity takes effect, the system records exactly one audit entry for it, naming the entity and the action ([data-model.md §5.10](data-model.md#510-audit-log-entity)); a change that does not take effect records none.
-- **AC-862** `[crit]`: The system records no audit entry for ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)): sign-ins and sessions; a user's own theme and push mute; notification rules; `backup.failed` and `disk.threshold_reached` events; uploads that never complete; the entities removed with a purged project.
+- **AC-862** `[crit]`: The system records no audit entry for ([ADR-0021](../adr/0021-audit-log-and-notifications-single-write-path.md)): sign-ins and sessions; a user's own theme and push mute; unread marks; notification rules; `backup.failed` and `disk.threshold_reached` events; uploads that never complete; the entities removed with a purged project.
 - **AC-624** `[crit]`: Each audit entry names who made the change: the signed-in user who made it, or the system with a non-empty reason for a change no user made directly — including the end of an export ([AC-332](#1514-data-exchange)).
 - **AC-630** `[crit]`: When a change updates fields, its audit entry records each updated field's value before and after the change, except passwords and encryption keys ([AC-240](#1526-attachments)).
 - **AC-188** `[crit]`: An audit entry keeps the entity label it was recorded with; a later rename, deletion or purge of the entity leaves it unchanged.
@@ -374,7 +374,7 @@ The record of changes to audited entities; design in [ADR-0021](../adr/0021-audi
 
 ### 15.24 Notifications
 
-Pushes to users' devices, by the notification rules; design in [ADR-0023](../adr/0023-notification-rules-db-stored-closed-event-catalog.md). Rules and event classes: [data-model.md §5.11](data-model.md#511-notification-rule). Who may manage rules: [api.md §14.3](api.md#143-authorization-rules). Screens: [ui/management.md §8.14](ui/management.md#814-notification-rules-view), the user menu ([ui/index.md §8.7.2](ui/index.md#872-user-menu)).
+Pushes to users' devices and unread marks on projects, by the notification rules; design in [ADR-0023](../adr/0023-notification-rules-db-stored-closed-event-catalog.md). Rules and event classes: [data-model.md §5.11](data-model.md#511-notification-rule). Who may manage rules: [api.md §14.3](api.md#143-authorization-rules). Screens: [ui/management.md §8.14](ui/management.md#814-notification-rules-view), the user menu ([ui/index.md §8.7.2](ui/index.md#872-user-menu)).
 
 Rules and recipients:
 
@@ -413,6 +413,15 @@ Devices:
 - **AC-679** `[crit]`: When a user signs in on a device that is not registered for them, the system stops pushing to the device.
 - **AC-657** `[crit]`: When a user is deleted, the system removes their devices' registrations.
 - **AC-658** `[crit]`: The `Stummschalten` toggle shows and sets the user's push mute ([AC-195](#1524-notifications)), the same on every device they sign in on.
+
+Unread marks ([data-model.md §5.20](data-model.md#520-unread-mark)):
+
+- **AC-927** `[crit]`: When an event of a project class fires ([data-model.md §5.11](data-model.md#511-notification-rule)), the system marks its project unread for each recipient ([AC-192](#1524-notifications)), users with push muted included, except the user who caused the event.
+- **AC-928** `[crit]`: While a project is unread for the user, the system marks it on the board and in Meine Projekte; a collapsed column holding such a project carries the mark in its place.
+- **AC-929** `[crit]`: When a user views the Project Detail Page of a project that is unread for them, or it becomes unread while they view it, the system ends their mark on it. A page is viewed once it shows the project, in a hidden tab or window once the user returns to it.
+- **AC-930** `[crit]`: If ending a mark fails, the project stays marked, without an error message.
+- **AC-931** `[crit]`: No caller can read or end another user's marks.
+- **AC-932** `[crit]`: If loading the user's marks fails, the system shows on the board and in Meine Projekte a German error message and `Erneut versuchen`, which reloads them; marks already loaded stay.
 
 Screens:
 
@@ -518,7 +527,7 @@ Optional features and their configuration: [architecture.md §12.6](architecture
 Live refresh, while a view's realtime event connection is up: AC-833, [AC-602](#1514-data-exchange), [AC-823](#1514-data-exchange). After a lost connection: AC-682. Design: [ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md).
 
 - **AC-680** `[crit]`: Realtime events carry only the kind of data that changed, never the data itself ([ADR-0025](../adr/0025-realtime-ui-invalidation-via-sse.md)).
-- **AC-833** `[crit]`: When a project — its customer and assigned workers included —, an attachment, a project message — its author's name included —, a storage total, an invoice or an audit entry is added, changed or removed, every open view that shows or would list it shows the change within 2 seconds, without a reload; a field with changed text as in [AC-881](#1515-navigation-and-interaction).
+- **AC-833** `[crit]`: When a project — its customer and assigned workers included —, an attachment, a project message — its author's name included —, an unread mark, a storage total, an invoice or an audit entry is added, changed or removed, every open view that shows or would list it shows the change within 2 seconds, without a reload; a field with changed text as in [AC-881](#1515-navigation-and-interaction).
 - **AC-682** `[crit]`: While an open view's session is valid, if the view lost its realtime event connection, it shows current data within 30 seconds of the server being reachable again, without a reload.
 - **AC-275** `[crit]`: When a session ends ([data-model.md §5.4](data-model.md#54-session)), the system closes that session's realtime event connections within one heartbeat interval **[C]** ([architecture.md §12.2](architecture.md#122-company-configurable-settings)).
 
@@ -624,7 +633,7 @@ The periodic check that fires the two system events ([data-model.md §5.11](data
 
 ### 15.34 Security Baseline
 
-Cross-cutting security properties. Elsewhere: authentication ([AC-574](#154-authentication)), authorization ([AC-576](#1521-role-scoping)), undefined fields ([AC-516](#1517-data-integrity)), rate limits ([AC-772](#154-authentication)), HTTPS ([AC-775](#156-deployment), [AC-776](#156-deployment)), sessions and sign-in ([AC-552](#154-authentication), [AC-781](#154-authentication), [AC-784](#154-authentication), [AC-838](#154-authentication)), password changes ([AC-786](#154-authentication)), caller-owned records ([AC-654](#1524-notifications)).
+Cross-cutting security properties. Elsewhere: authentication ([AC-574](#154-authentication)), authorization ([AC-576](#1521-role-scoping)), undefined fields ([AC-516](#1517-data-integrity)), rate limits ([AC-772](#154-authentication)), HTTPS ([AC-775](#156-deployment), [AC-776](#156-deployment)), sessions and sign-in ([AC-552](#154-authentication), [AC-781](#154-authentication), [AC-784](#154-authentication), [AC-838](#154-authentication)), password changes ([AC-786](#154-authentication)), caller-owned records ([AC-654](#1524-notifications), [AC-931](#1524-notifications)).
 
 - **AC-779** `[crit]`: The system stores a password only as a salted, deliberately slow hash ([ADR-0006](../adr/0006-password-policy-nist-blocklist.md)).
 - **AC-780** `[crit]`: The system writes no submitted password to the operational log.

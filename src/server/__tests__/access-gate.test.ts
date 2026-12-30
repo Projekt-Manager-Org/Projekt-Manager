@@ -99,6 +99,8 @@ const NEEDS: Record<string, Need> = {
   'POST /api/push-subscriptions': SESSION,
   'DELETE /api/push-subscriptions': SESSION,
   'DELETE /api/push-subscriptions/:id': SESSION,
+  'GET /api/projects/unread': SESSION,
+  'DELETE /api/projects/:id/unread': SESSION,
   'GET /api/events': SESSION,
   // Data
   'POST /api/export-jobs': 'data:export',

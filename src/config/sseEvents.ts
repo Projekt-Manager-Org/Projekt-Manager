@@ -28,6 +28,9 @@ export const MESSAGE_CHANGED = 'message_changed' as const;
 
 export const PROJECT_CHANGED = 'project_changed' as const;
 
+/** Fired when a user's unread marks changed: an event added some, or viewing a project ended one. */
+export const UNREAD_CHANGED = 'unread_changed' as const;
+
 export const INVOICE_CHANGED = 'invoice_changed' as const;
 
 export const AUDIT_CHANGED = 'audit_changed' as const;
@@ -54,6 +57,7 @@ export const SSE_EVENT_NAMES = [
   ATTACHMENT_CHANGED,
   MESSAGE_CHANGED,
   PROJECT_CHANGED,
+  UNREAD_CHANGED,
   INVOICE_CHANGED,
   AUDIT_CHANGED,
   DATA_EXCHANGE_JOB_CHANGED,

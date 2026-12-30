@@ -32,6 +32,7 @@ import {
 } from '../../test/fixtures/notificationEvents.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import type { AuditEntry } from '../../domain/audit.js';
+import { insertUnreadMarks } from '../repositories/projectUnread.js';
 import { runAttachmentHiddenReaper } from '../services/attachment-hidden-reaper.js';
 import { publishSystemEvent } from '../services/notification-publisher.js';
 
@@ -827,6 +828,16 @@ describe('AC-862: what the log leaves out', () => {
       'the own push mute',
       async () => async () =>
         succeeded(await authPatch(owner, '/api/auth/me', { pushMuted: true })),
+    ],
+    [
+      'an unread mark set and ended',
+      async () => {
+        const { id } = await createProject(owner, 'anfrage');
+        return async () => {
+          await insertUnreadMarks(getDb(), id, [ids.owner]);
+          succeeded(await authDelete(owner, `/api/projects/${id}/unread`));
+        };
+      },
     ],
     [
       'a notification rule created, changed and deleted',

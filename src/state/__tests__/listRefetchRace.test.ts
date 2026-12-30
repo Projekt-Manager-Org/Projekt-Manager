@@ -31,6 +31,7 @@ const attachmentListMock = vi.fn();
 const trashListMock = vi.fn();
 const messageListMock = vi.fn();
 const storageUsageMock = vi.fn();
+const unreadListMock = vi.fn();
 
 vi.mock('@/api/client', () => ({
   authApi: { me: vi.fn(), login: vi.fn(), logout: vi.fn() },
@@ -64,6 +65,7 @@ vi.mock('@/api/client', () => ({
   },
   messageApi: { list: (...args: unknown[]) => messageListMock(...args) },
   storageUsageApi: { getGlobal: () => storageUsageMock() },
+  unreadApi: { list: () => unreadListMock() },
   workerApi: { list: vi.fn() },
   userApi: { list: vi.fn() },
 }));
@@ -76,6 +78,7 @@ const { useInvoiceDetailStore } = await import('@/state/invoiceDetailStore');
 const { useAttachmentStore } = await import('@/state/attachmentStore');
 const { useMessageStore } = await import('@/state/messageStore');
 const { useStorageUsageStore } = await import('@/state/storageUsageStore');
+const { useUnreadStore } = await import('@/state/unreadStore');
 
 beforeEach(() => {
   customerListMock.mockReset();
@@ -374,6 +377,14 @@ describe('#1401: live refetches — the newer answer stays', () => {
       fetch: () => useStorageUsageStore.getState().refresh(),
       shown: () => [useStorageUsageStore.getState().data],
       error: () => undefined,
+    },
+    {
+      name: 'unread marks',
+      mock: unreadListMock,
+      answer: (id: string) => ({ ok: true, data: { projectIds: [id] } }),
+      fetch: () => useUnreadStore.getState().fetch(),
+      shown: () => [...useUnreadStore.getState().projectIds],
+      error: () => useUnreadStore.getState().loadError,
     },
   ];
 

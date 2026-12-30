@@ -6,6 +6,8 @@ import { isAgingBold, getAgingText } from '@/domain/aging';
 import { useProjectTransition } from '@/hooks/useProjectTransition';
 import { usePermission } from '@/hooks/usePermission';
 import { useOpenProject } from '@/hooks/useOpenProject';
+import { useUnreadStore } from '@/state/unreadStore';
+import { UnreadMark } from '@/ui/common/UnreadMark';
 import styles from './ProjectCard.module.css';
 
 interface ProjectCardProps {
@@ -16,6 +18,7 @@ export function ProjectCard({ project }: ProjectCardProps) {
   const { canForward, canBackward, forward, backward, inFlight } = useProjectTransition(project);
   const canTransition = usePermission('project:transition');
   const openProject = useOpenProject();
+  const unread = useUnreadStore((s) => s.projectIds.has(project.id));
   const config = STATE_CONFIG_MAP[project.status];
   const bold = isAgingBold(project.status, project.statusChangedAt);
   const agingText = getAgingText(project.status, project.statusChangedAt);
@@ -57,6 +60,7 @@ export function ProjectCard({ project }: ProjectCardProps) {
           data-testid={`card-dot-${project.id}`}
         />
         <span className={styles.projectNumber}>{project.number}</span>
+        {unread && <UnreadMark />}
       </div>
       <div className={styles.title}>{project.title}</div>
       <div className={styles.customer}>{project.customer?.name ?? '—'}</div>

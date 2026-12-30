@@ -189,6 +189,7 @@ export const MANIFEST_TABLES: ReadonlyArray<{
   { name: 'notification_rule', pkColumns: ['id'] },
   { name: 'project_messages', pkColumns: ['id'] },
   { name: 'project_storage_usage', pkColumns: ['project_id'] },
+  { name: 'project_unread', pkColumns: ['user_id', 'project_id'] },
   { name: 'project_workers', pkColumns: ['project_id', 'user_id'] },
   { name: 'projects', pkColumns: ['id'] },
   { name: 'push_subscriptions', pkColumns: ['id'] },

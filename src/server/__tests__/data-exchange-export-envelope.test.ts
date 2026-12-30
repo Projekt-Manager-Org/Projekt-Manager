@@ -52,6 +52,7 @@ const TABLES_LEFT_OUT = [
   'meta_backup_status',
   'notification_rule',
   'project_storage_usage',
+  'project_unread',
   'push_subscriptions',
   'sessions',
 ];

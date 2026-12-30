@@ -112,7 +112,7 @@ Parametrized routes (`/projects/:id`, `/rechnungen/:id`) are deep-link targets r
 
 **Per-view notes.** What the table cannot carry:
 
-- **"Meine Projekte"** — the worker's active projects, grouped ([AC-855](../verification.md#1515-navigation-and-interaction)); each group heading shows its count, an empty group is hidden, and with no assigned project the view reads `"Keine zugewiesenen Projekte."`. Each row shows number, title, state, planned dates and customer, and opens `/projects/:id`. Load failure: [AC-839](../verification.md#151-workflow-board).
+- **"Meine Projekte"** — the worker's active projects, grouped ([AC-855](../verification.md#1515-navigation-and-interaction)); each group heading shows its count, an empty group is hidden, and with no assigned project the view reads `"Keine zugewiesenen Projekte."`. Each row shows number, title, state, planned dates, customer and, on a project unread for the user, `Neu` ([AC-928](../verification.md#1524-notifications)), and opens `/projects/:id`. Load failure: [AC-839](../verification.md#151-workflow-board), [AC-932](../verification.md#1524-notifications).
 - **"Kanban"**, **"Kalender"** — a worker sees only their assigned projects ([AC-768](../verification.md#1521-role-scoping)).
 - **"Rechnungen"** — the invoice register and the company profile; see [invoices.md §8.16](invoices.md#816-invoices-view).
 - **"Daten"** — includes the deployment-wide storage usage row ([daten.md §8.11.3](daten.md#8113-speichernutzung)).

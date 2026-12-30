@@ -75,6 +75,8 @@ Both read the routes through `scripts/lib/route-introspection.ts`. An access gat
 | POST    | `/api/projects/:id/attachments/bulk-fetch`          | session | `attachment:read`      | none          |
 | GET     | `/api/projects/:id/messages`                        | session | `project:read`         | none          |
 | POST    | `/api/projects/:id/messages`                        | session | `message:write`        | none          |
+| GET     | `/api/projects/unread`                              | session | —                      | none          |
+| DELETE  | `/api/projects/:id/unread`                          | session | —                      | none          |
 | GET     | `/api/storage-usage`                                | session | `data:export`          | none          |
 | GET     | `/api/invoices`                                     | session | `invoice:read`         | none          |
 | GET     | `/api/invoices/years`                               | session | `invoice:read`         | none          |

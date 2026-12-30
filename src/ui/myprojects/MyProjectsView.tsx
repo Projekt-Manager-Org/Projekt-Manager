@@ -14,11 +14,13 @@ import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router';
 import { useAuthStore } from '@/state/authStore';
 import { useActiveProjects, useProjectStore } from '@/state/projectStore';
+import { useUnreadStore } from '@/state/unreadStore';
 import { STATE_CONFIG_MAP } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
 import { formatDateRange } from '@/domain/dateFormat';
 import type { Project } from '@/domain/types';
 import { ProjectsLoadError } from '@/ui/common/ProjectsLoadError';
+import { UnreadMark } from '@/ui/common/UnreadMark';
 import styles from './MyProjectsView.module.css';
 
 /**
@@ -80,6 +82,7 @@ interface ProjectRowProps {
 }
 
 function ProjectRow({ project }: ProjectRowProps) {
+  const unread = useUnreadStore((s) => s.projectIds.has(project.id));
   const config = STATE_CONFIG_MAP[project.status];
   const dateRange = formatDateRange(
     project.plannedStart ?? undefined,
@@ -105,6 +108,7 @@ function ProjectRow({ project }: ProjectRowProps) {
         </div>
         {project.customer && <div className={styles.customer}>{project.customer.name}</div>}
       </div>
+      {unread && <UnreadMark />}
     </Link>
   );
 }
@@ -154,7 +158,7 @@ export function MyProjectsView() {
 
   return (
     <div className={styles.container} data-testid="my-projects-view">
-      <ProjectsLoadError />
+      <ProjectsLoadError marks />
       {myProjects.length === 0 ? (
         !loadFailed && <p className={styles.empty}>{STRINGS.ui.myProjectsEmpty}</p>
       ) : (

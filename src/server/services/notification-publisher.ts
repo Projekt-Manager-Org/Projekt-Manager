@@ -6,8 +6,9 @@
  * `publishSystemEvent` — `backup.failed`, `disk.threshold_reached`).
  * For each event: reads the enabled-rule set AT dispatch time
  * (AC-644), applies stateFilter, resolves a deduplicated recipient
- * union (AC-192), drops muted users from the push attempt (AC-195),
- * and fans out a `DispatchObservation` per trigger.
+ * union (AC-192), marks the project unread for them (AC-927), drops muted
+ * users from the push attempt (AC-195), and fans out a
+ * `DispatchObservation` per trigger.
  *
  * A failed push is logged and does not stop the others (AC-647). Pushes are
  * sent in the background: a slow push service must not hold up the change.
@@ -17,6 +18,7 @@
 
 import type { Database } from '../db/connection.js';
 import { listEnabledRulesForEventClass } from '../repositories/notificationRule.js';
+import { insertUnreadMarks } from '../repositories/projectUnread.js';
 import { findPushTargetsByUserIds } from '../repositories/pushSubscription.js';
 import {
   eventClassForAudit,
@@ -38,6 +40,7 @@ import {
 } from './notificationRecipientResolver.js';
 import { composePushPayload } from './pushPayloadComposer.js';
 import { formatErrorChain } from '../format-error-chain.js';
+import { emitUnreadChanged } from '../sse/emitters.js';
 
 /**
  * Structured logger used for operational events. Mirrors the pino-style
@@ -191,17 +194,18 @@ async function handleEvent(ctx: {
   const projectId = extractProjectId(eventClass, auditRow);
   const recipientIds = await resolveRecipients(boundDb, matching, projectId);
 
-  // Partition recipients by mute state, then drop the acting user. Both
-  // are delivery-time filters that leave the `recipients` set — and thus
-  // activity-feed inclusion — whole, shrinking only `pushAttemptedUserIds`:
-  //   - Mute (AC-195): no push for a user who silenced delivery.
-  //   - Actor exclusion (AC-321): no push to the user who performed the
-  //     action; being notified of your own action is noise. System events
-  //     carry no user actor (actorKind = 'system'), so nothing is dropped.
-  const unmuted = await filterUnmutedUserIds(boundDb, recipientIds);
+  // Drop the acting user, then partition by mute state. Both are
+  // delivery-time filters that leave the `recipients` set — and thus
+  // activity-feed inclusion — whole:
+  //   - Actor exclusion (AC-321, AC-927): being notified of your own action
+  //     is noise. System events carry no user actor (actorKind = 'system'),
+  //     so nothing is dropped.
+  //   - Mute (AC-195): no push for a user who silenced delivery; the unread
+  //     mark is set all the same (AC-927).
   const actorUserId = auditRow?.actorKind === 'user' ? auditRow.actorId : null;
-  const pushCandidates =
-    actorUserId === null ? unmuted : unmuted.filter((id) => id !== actorUserId);
+  const othersIds = recipientIds.filter((id) => id !== actorUserId);
+  if (projectId !== null) await markUnread(boundDb, projectId, othersIds);
+  const pushCandidates = await filterUnmutedUserIds(boundDb, othersIds);
 
   // Compose the user-facing payload once per event (AC-648, AC-649). The
   // service worker reads `title` / `body` / `url`; without these
@@ -238,6 +242,20 @@ async function handleEvent(ctx: {
         'Observation handler threw — swallowed to protect dispatch',
       );
     }
+  }
+}
+
+/** Never rejects: the project or a user may be gone by now, and the pushes still go out. */
+async function markUnread(db: Database, projectId: string, userIds: string[]): Promise<void> {
+  if (userIds.length === 0) return;
+  try {
+    await insertUnreadMarks(db, projectId, userIds);
+    emitUnreadChanged();
+  } catch (err) {
+    logger?.error(
+      { event: 'unread-mark-failed', projectId, error: formatErrorChain(err) },
+      'unread-mark-failed',
+    );
   }
 }
 

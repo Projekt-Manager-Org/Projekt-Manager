@@ -15,6 +15,7 @@ import {
   MESSAGE_CHANGED,
   PROJECT_CHANGED,
   STORAGE_USAGE_CHANGED,
+  UNREAD_CHANGED,
 } from '../../config/sseEvents.js';
 import { broadcast } from './bus.js';
 
@@ -49,6 +50,11 @@ export function emitMessageChanged(): void {
  */
 export function emitProjectChanged(): void {
   broadcast(PROJECT_CHANGED);
+}
+
+/** Broadcast `unread_changed`. Emit AFTER the marks are written. */
+export function emitUnreadChanged(): void {
+  broadcast(UNREAD_CHANGED);
 }
 
 /**

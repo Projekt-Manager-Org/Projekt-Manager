@@ -33,7 +33,7 @@ export function KanbanBoard() {
     });
   }, []);
 
-  if (loadFailed && projects.length === 0) return <ProjectsLoadError />;
+  if (loadFailed && projects.length === 0) return <ProjectsLoadError marks />;
 
   const filteredProjects = filterNoDates ? projects.filter(lacksDates) : projects;
 
@@ -43,7 +43,7 @@ export function KanbanBoard() {
 
   return (
     <>
-      <ProjectsLoadError />
+      <ProjectsLoadError marks />
       {filterNoDates && (
         <div className={styles.filterBanner} data-testid="kanban-filter-banner">
           <span>{STRINGS.ui.projectsNoDates(filteredProjects.length)}</span>

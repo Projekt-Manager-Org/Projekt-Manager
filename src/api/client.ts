@@ -697,6 +697,13 @@ export const messageApi = {
     }),
 };
 
+/** The signed-in user's unread marks (data-model.md §5.20). */
+export const unreadApi = {
+  list: () => apiCall<{ projectIds: string[] }>('/api/projects/unread'),
+  end: (projectId: string) =>
+    apiCall<null>(`/api/projects/${projectId}/unread`, { method: 'DELETE' }),
+};
+
 export const attachmentApi = {
   list: (projectId: string) =>
     apiCall<AttachmentListResponse>(`/api/projects/${projectId}/attachments`),

@@ -139,6 +139,7 @@ export const NEXT_NUMBER = '2026-020';
 const ANSWERS: Record<string, unknown> = {
   '/api/projects': list(PROJECTS),
   '/api/projects/next-number': { number: NEXT_NUMBER },
+  '/api/projects/unread': { projectIds: [] },
   ...Object.fromEntries(PROJECTS.map((p) => [`/api/projects/${p.id}`, p])),
   ...Object.fromEntries(
     PROJECTS.flatMap((p) => [

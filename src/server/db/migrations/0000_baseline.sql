@@ -206,6 +206,12 @@ CREATE TABLE "project_storage_usage" (
 	CONSTRAINT "project_storage_usage_non_negative" CHECK ("project_storage_usage"."space_ready_bytes" >= 0 AND "project_storage_usage"."space_hidden_bytes" >= 0 AND "project_storage_usage"."ciphertext_ready_bytes" >= 0 AND "project_storage_usage"."ciphertext_hidden_bytes" >= 0)
 );
 --> statement-breakpoint
+CREATE TABLE "project_unread" (
+	"user_id" uuid NOT NULL,
+	"project_id" uuid NOT NULL,
+	CONSTRAINT "project_unread_user_id_project_id_pk" PRIMARY KEY("user_id","project_id")
+);
+--> statement-breakpoint
 CREATE TABLE "project_workers" (
 	"project_id" uuid NOT NULL,
 	"user_id" uuid NOT NULL,
@@ -289,6 +295,8 @@ ALTER TABLE "notification_rule" ADD CONSTRAINT "notification_rule_updated_by_use
 ALTER TABLE "project_messages" ADD CONSTRAINT "project_messages_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "project_messages" ADD CONSTRAINT "project_messages_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "project_storage_usage" ADD CONSTRAINT "project_storage_usage_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "project_unread" ADD CONSTRAINT "project_unread_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "project_unread" ADD CONSTRAINT "project_unread_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "project_workers" ADD CONSTRAINT "project_workers_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "project_workers" ADD CONSTRAINT "project_workers_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "projects" ADD CONSTRAINT "projects_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -312,6 +320,7 @@ CREATE INDEX "invoices_cancellation_of_idx" ON "invoices" USING btree ("cancella
 CREATE UNIQUE INDEX "invoices_number_uq" ON "invoices" USING btree ("number") WHERE "invoices"."number" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "idx_project_messages_project" ON "project_messages" USING btree ("project_id","created_at","id");--> statement-breakpoint
 CREATE INDEX "idx_project_messages_created_by" ON "project_messages" USING btree ("created_by");--> statement-breakpoint
+CREATE INDEX "idx_project_unread_project_id" ON "project_unread" USING btree ("project_id");--> statement-breakpoint
 CREATE INDEX "idx_project_workers_user_id" ON "project_workers" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "idx_projects_status" ON "projects" USING btree ("status");--> statement-breakpoint
 CREATE INDEX "idx_projects_status_changed_at" ON "projects" USING btree ("status_changed_at");--> statement-breakpoint

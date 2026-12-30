@@ -1,6 +1,8 @@
 import type { StateConfig, WorkflowState } from '@/config/stateConfig';
 import type { Project } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
+import { useUnreadStore } from '@/state/unreadStore';
+import { UnreadMark } from '@/ui/common/UnreadMark';
 import { ProjectCard } from './ProjectCard';
 import styles from './KanbanColumn.module.css';
 
@@ -27,6 +29,7 @@ export function KanbanColumn({
   agedBuffer,
   onToggleExpand,
 }: KanbanColumnProps) {
+  const holdsUnread = useUnreadStore((s) => projects.some((p) => s.projectIds.has(p.id)));
   if (collapsed) {
     return (
       <div
@@ -44,6 +47,7 @@ export function KanbanColumn({
           <span className={styles.collapsedCount} data-testid={`column-count-${config.key}`}>
             {projects.length}
           </span>
+          {holdsUnread && <UnreadMark />}
           {agedBuffer && (
             <span
               className={styles.collapsedAgedDot}
