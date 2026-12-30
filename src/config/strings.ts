@@ -511,6 +511,7 @@ export const STRINGS = {
       'Dateien öffnen sich nicht? Zuerst das ZIP-Archiv entpacken: Rechtsklick auf das Archiv, „Alle extrahieren…“.',
     search: 'Suchen',
     searchPlaceholder: 'Suchen: Kunde, Projekt, Rechnungsnummer …',
+    clearSearch: 'Suche löschen',
     nothingFound: 'Nichts gefunden.',
 
     openInvoices: 'Offene Rechnungen',
@@ -542,6 +543,7 @@ export const STRINGS = {
     recipient: 'Empfänger',
     documents: 'Dokumente',
     photosCount: (n: number) => `Fotos (${n})`,
+    videosCount: (n: number) => `Videos (${n})`,
     missingFile: (fileName: string) => `Fehlt in diesem Export: ${fileName}`,
 
     notIncluded: 'Nicht enthalten: Papierkorb, Aktivität und Benachrichtigungsregeln.',

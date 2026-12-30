@@ -194,19 +194,32 @@ function Page({ data }: { data: OverviewData }) {
             <p className="meta">{T.unpackHint}</p>
           </div>
         </header>
-        <main>
-          <Missing data={data} />
-          <div className="bar">
-            <input
-              id="suche"
-              type="search"
-              placeholder={T.searchPlaceholder}
-              aria-label={T.search}
-            />
+        <div className="bar">
+          <div className="bar-inner">
+            <span className="search">
+              <input
+                id="suche"
+                type="search"
+                placeholder={T.searchPlaceholder}
+                aria-label={T.search}
+              />
+              <button
+                type="button"
+                id="leeren"
+                aria-label={T.clearSearch}
+                title={T.clearSearch}
+                hidden
+              >
+                ×
+              </button>
+            </span>
             <a href="#rechnungen">{T.openInvoices}</a>
             <a href="#kunden">{T.customers}</a>
             <a href="#projekte">{T.projects}</a>
           </div>
+        </div>
+        <main>
+          <Missing data={data} />
           <p id="nichts" hidden>
             {T.nothingFound}
           </p>
