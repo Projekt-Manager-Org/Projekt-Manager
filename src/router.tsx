@@ -7,6 +7,7 @@ import type { RouteObject } from 'react-router';
 import { App } from './App';
 import { CrashPage } from './ui/common/CrashPage';
 import { LeaveGuard } from './ui/common/LeaveGuard';
+import { OpenedPush } from './ui/common/OpenedPush';
 
 export const APP_ROUTES: RouteObject[] = [
   {
@@ -14,6 +15,7 @@ export const APP_ROUTES: RouteObject[] = [
     element: (
       <>
         <LeaveGuard />
+        <OpenedPush />
         <App />
       </>
     ),

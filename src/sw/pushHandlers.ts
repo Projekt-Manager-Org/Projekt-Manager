@@ -16,6 +16,7 @@
 /// <reference lib="webworker" />
 
 import { BRANDING } from '@/config/brandingConfig';
+import { openPageMessage } from './openPageMessage';
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -66,20 +67,20 @@ export function handleNotificationClick(event: NotificationEvent): void {
   const targetUrl = (data && typeof data.url === 'string' && data.url) || '/';
   event.waitUntil(
     (async () => {
-      const allClients = await self.clients.matchAll({
+      const clients = await self.clients.matchAll({
         type: 'window',
         includeUncontrolled: true,
       });
-      // Find a tab already showing the target path. If one exists, focus
-      // it — do not redirect other open tabs. If none exists, open a new
-      // window pointing at the target URL.
-      const targetPath = new URL(targetUrl, self.location.origin).pathname;
-      const match = allClients.find((c) => new URL(c.url).pathname === targetPath);
-      if (match) {
-        await match.focus();
+      // The one used last comes first. A PDF preview is a nested one.
+      const client = clients.find((c) => c.frameType !== 'nested');
+      if (!client) {
+        await self.clients.openWindow(targetUrl);
         return;
       }
-      await self.clients.openWindow(targetUrl);
+      // Its `url` is where it was loaded, not what it shows now: the page
+      // itself knows whether it has to go anywhere.
+      client.postMessage(openPageMessage(targetUrl));
+      await client.focus();
     })(),
   );
 }
