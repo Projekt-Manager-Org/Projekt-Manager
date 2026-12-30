@@ -23,3 +23,48 @@ ignore:
     expires: 2027-01-26
   - <<: *go-jose-v3
     vulnerability: GO-2026-6813
+
+  # OpenSSL 3.5.10-r0 in Alpine 3.25 (app, backup, db): CVE-2026-120664
+  # (GHSA-cxpf-cvr4-34qm; Low upstream, CVSS 7.5) is quadratic RFC 3779
+  # path validation when a verify callback accepts every error. Postgres
+  # and libpq, which use these libraries, pass OpenSSL's verdict through,
+  # and no TLS is configured to db. Node does install such a callback, but
+  # carries its own OpenSSL, which this entry does not cover. No Alpine
+  # branch, edge included, has a fix (3.25 and edge both ship 3.5.10-r0;
+  # checked 2026-12-30). Drop when 3.25 ships the fix: `apk upgrade`
+  # takes it.
+  - &openssl-3-25
+    vulnerability: CVE-2026-120664
+    package:
+      name: libssl3
+      type: apk
+    owner: '@vlzware'
+    reason: permissive-callback-only DoS; no permissive callback on these libraries at runtime; no Alpine 3.25 fix yet
+    expires: 2027-01-29
+  - <<: *openssl-3-25
+    package:
+      name: libcrypto3
+      type: apk
+
+  # BusyBox 1.38.0-r13 in Alpine 3.25 (app, backup, db): CVE-2026-157324
+  # (GHSA-vvfj-j7rp-mxjx, High) is an HTTP_PROXY injection in busybox
+  # httpd for CGI scripts. httpd applet not in any image (busybox-extras
+  # not installed). No Alpine branch, edge included, has a fix (3.25
+  # and edge both ship 1.38.0-r13; checked 2026-12-30). Drop when 3.25
+  # ships the fix: `apk upgrade` takes it.
+  - &busybox-3-25
+    vulnerability: CVE-2026-157324
+    package:
+      name: busybox
+      type: apk
+    owner: '@vlzware'
+    reason: httpd applet not in any image (busybox-extras not installed); no Alpine 3.25 fix yet
+    expires: 2027-01-29
+  - <<: *busybox-3-25
+    package:
+      name: busybox-binsh
+      type: apk
+  - <<: *busybox-3-25
+    package:
+      name: ssl_client
+      type: apk
