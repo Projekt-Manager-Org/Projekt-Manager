@@ -87,7 +87,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     BOOTSTRAP_ADMIN_PASSWORD: undefined,
     BOOTSTRAP_ADMIN_DISPLAY_NAME: undefined,
     OPENROUTER_API_KEY: undefined,
-    OPENROUTER_MODEL: 'google/gemini-2.5-flash-lite',
+    OPENROUTER_MODEL: 'unused',
     SESSION_CLEANUP_INTERVAL_MINUTES: 60,
     AUDIT_RETENTION_WINDOW_DAYS: undefined,
     AUDIT_RETENTION_INTERVAL_MINUTES: 1440,

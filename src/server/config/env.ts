@@ -94,6 +94,12 @@ function parseRetiredRecipients(raw: string): string[] | null {
     : null;
 }
 
+/**
+ * The model that extracts data from emails (ADR-0016) unless
+ * `OPENROUTER_MODEL` overrides it. The only place that names it.
+ */
+export const DEFAULT_LLM_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
+
 export const envSchema = z.object({
   // Listen address. Loopback by default, so a dev server is never on the
   // LAN (#826); docker-compose.yml sets 0.0.0.0 for the container. Not
@@ -207,7 +213,10 @@ export const envSchema = z.object({
   // OpenRouter LLM extraction (ADR-0016). Optional — feature is disabled
   // when the key is absent.
   OPENROUTER_API_KEY: z.string().optional(),
-  OPENROUTER_MODEL: z.string().default('google/gemini-2.5-flash-lite'),
+  OPENROUTER_MODEL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().default(DEFAULT_LLM_MODEL),
+  ),
   // How often the periodic session reaper sweeps expired sessions.
   // Default 60 min is the same cadence the startup-only cleanup used to
   // provide implicitly via server restarts; lower values are fine for
