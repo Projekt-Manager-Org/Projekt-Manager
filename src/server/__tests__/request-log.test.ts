@@ -37,7 +37,7 @@ beforeEach(() => {
   written.length = 0;
 });
 
-it('logs one line per request, naming the URL and the status', async () => {
+it('#1589: logs one line per request, naming the URL and the status', async () => {
   const res = await getApp().inject({ method: 'GET', url: '/api/projects' });
   expect(res.statusCode).toBe(401);
   expect(requestLines()).toEqual([
@@ -49,7 +49,7 @@ it('logs one line per request, naming the URL and the status', async () => {
   ]);
 });
 
-it('logs a request for the event stream when it opens', async () => {
+it('#1589: logs a request for the event stream when it opens', async () => {
   const res = await getApp().inject({
     method: 'GET',
     url: '/api/events',
@@ -64,7 +64,7 @@ it('logs a request for the event stream when it opens', async () => {
   expect(written.join('')).not.toContain(token);
 });
 
-it('logs a request whose client is gone before the answer', async () => {
+it('#1589: logs a request whose client is gone before the answer', async () => {
   const own: string[] = [];
   const app = buildApp({ logger: createLogger({ stream: { write: (l) => void own.push(l) } }) });
   // Never answers; the client leaves as soon as the request has arrived.
@@ -92,7 +92,7 @@ it('logs a request whose client is gone before the answer', async () => {
   ]);
 });
 
-it('gives the audit entry of a change the id of its log lines', async () => {
+it('#1589: gives the audit entry of a change the id of its log lines', async () => {
   const created = await authPost(token, '/api/customers', { name: 'Kunde 1589' });
   expect(created.statusCode).toBe(201);
 
@@ -104,7 +104,7 @@ it('gives the audit entry of a change the id of its log lines', async () => {
   expect(found.map((l) => l.msg)).toEqual(['customer_created', 'request completed']);
 });
 
-it('repeats no request id after a restart', async () => {
+it('#1589: repeats no request id after a restart', async () => {
   const idsOf = async (): Promise<(string | undefined)[]> => {
     const own: string[] = [];
     const app: FastifyInstance = buildApp({
