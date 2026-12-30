@@ -221,9 +221,11 @@ import type { NotificationRule, NotificationRuleInput } from '@/domain/notificat
 import type {
   CompanyProfile,
   Invoice,
+  InvoiceDeductionInput,
   InvoiceLineInput,
   InvoiceRecipientSnapshot,
   InvoiceStatus,
+  InvoiceType,
   TaxMode,
 } from '@/domain/invoice';
 
@@ -827,7 +829,9 @@ export interface InvoiceListResponse {
 export interface InvoiceCreateDraftInput {
   /** One per form instance, so a retry after a lost response replays (AC-811). */
   id: string;
+  type: InvoiceType;
   lines?: InvoiceLineInput[];
+  deductions?: InvoiceDeductionInput[];
   recipient?: Partial<InvoiceRecipientSnapshot>;
   taxMode?: TaxMode;
   performanceDate?: string | null;
@@ -835,6 +839,7 @@ export interface InvoiceCreateDraftInput {
 
 export interface InvoiceUpdateDraftInput {
   lines?: InvoiceLineInput[];
+  deductions?: InvoiceDeductionInput[];
   recipient?: InvoiceRecipientSnapshot;
   taxMode?: TaxMode;
   performanceDate?: string | null;

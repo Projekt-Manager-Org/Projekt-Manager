@@ -63,6 +63,8 @@ const invoice = (overrides: Partial<Invoice>): Invoice =>
     status: 'draft',
     projectId: 'faellig',
     cancellationOf: null,
+    type: 'final',
+    deductions: [],
     issuer: { companyName: 'Test GmbH', address: ADDRESS, taxId: '12/345/67890' },
     recipient: { name: CUSTOMER.name, address: ADDRESS, ustId: null },
     lines: [],

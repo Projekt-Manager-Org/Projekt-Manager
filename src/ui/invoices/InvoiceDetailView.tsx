@@ -45,6 +45,7 @@ import { decimalInputValue } from '@/ui/utils/decimalInput';
 import { downloadAuthedFile } from '@/ui/utils/downloadFile';
 import { NotPermittedView } from '@/ui/common/NotPermittedView';
 import { InvoiceCancelDialog } from '@/ui/detail/invoice/InvoiceCancelDialog';
+import { InvoiceDeductionRows } from '@/ui/detail/invoice/InvoiceDeductionRows';
 import styles from './InvoiceDetailView.module.css';
 
 interface RowAttrs {
@@ -246,6 +247,10 @@ export function InvoiceDetailView() {
             <span className={styles.metaValue}>{invoice.number ?? '—'}</span>
           </div>
           <div className={styles.metaRow}>
+            <span className={styles.metaLabel}>{STRINGS.invoices.detailLabelType}</span>
+            <span className={styles.metaValue}>{STRINGS.invoices.typeNames[invoice.type]}</span>
+          </div>
+          <div className={styles.metaRow}>
             <span className={styles.metaLabel}>{STRINGS.invoices.detailLabelStatus}</span>
             <span className={styles.metaValue}>{attrs.label}</span>
           </div>
@@ -256,7 +261,11 @@ export function InvoiceDetailView() {
             </span>
           </div>
           <div className={styles.metaRow}>
-            <span className={styles.metaLabel}>{STRINGS.invoices.detailLabelPerformanceDate}</span>
+            <span className={styles.metaLabel}>
+              {invoice.type === 'abschlag'
+                ? STRINGS.invoices.expectedPerformanceDate
+                : STRINGS.invoices.detailLabelPerformanceDate}
+            </span>
             <span className={styles.metaValue}>
               {invoice.performanceDate ? formatCalendarDateDE(invoice.performanceDate) : '—'}
             </span>
@@ -357,6 +366,11 @@ export function InvoiceDetailView() {
       <section className={styles.card} aria-label={STRINGS.invoices.detailHeadingTotals}>
         <h2 className={styles.cardHeading}>{STRINGS.invoices.detailHeadingTotals}</h2>
         <dl className={styles.totalsList} data-testid="invoice-detail-totals">
+          <InvoiceDeductionRows
+            lines={invoice.lines}
+            deductions={invoice.deductions}
+            rowClassName={styles.totalsRow}
+          />
           <div className={styles.totalsRow}>
             <dt>{STRINGS.invoices.totalsNet}</dt>
             <dd>{formatCurrencyDE(invoice.totals.netGrandTotal)}</dd>

@@ -1,7 +1,7 @@
 /**
  * What an `Ausstellen` / `Verwerfen` confirmation acts on (ui/project-detail.md
- * §8.15.11, AC-728): the draft as the dialog opened — recipient, lines,
- * `taxMode`, `performanceDate`, totals. Rendered from the snapshot the
+ * §8.15.11, AC-728, AC-937): the draft as the dialog opened — type,
+ * recipient, lines, `taxMode`, `performanceDate`, deductions, totals. Rendered from the snapshot the
  * dialog sends the version of, never from the live row: a background
  * refresh behind the dialog must not change what the user confirms.
  */
@@ -10,6 +10,7 @@ import { STRINGS } from '@/config/strings';
 import { labelForTaxMode, type Invoice } from '@/domain/invoice';
 import { formatCurrencyDE, formatCalendarDateDE } from '@/domain/dateFormat';
 import { decimalInputValue } from '@/ui/utils/decimalInput';
+import { InvoiceDeductionRows } from './InvoiceDeductionRows';
 import styles from './InvoiceDraftPreview.module.css';
 
 export function InvoiceDraftPreview({ invoice }: { invoice: Invoice }) {
@@ -17,6 +18,8 @@ export function InvoiceDraftPreview({ invoice }: { invoice: Invoice }) {
   return (
     <div className={styles.preview} data-testid="invoice-draft-preview">
       <dl className={styles.meta}>
+        <dt>{STRINGS.invoices.detailLabelType}</dt>
+        <dd>{STRINGS.invoices.typeNames[invoice.type]}</dd>
         <dt>{STRINGS.invoices.detailHeadingRecipient}</dt>
         <dd>
           {recipient.name || '—'}
@@ -33,7 +36,11 @@ export function InvoiceDraftPreview({ invoice }: { invoice: Invoice }) {
             </>
           )}
         </dd>
-        <dt>{STRINGS.invoices.detailLabelPerformanceDate}</dt>
+        <dt>
+          {invoice.type === 'abschlag'
+            ? STRINGS.invoices.expectedPerformanceDate
+            : STRINGS.invoices.detailLabelPerformanceDate}
+        </dt>
         <dd>{invoice.performanceDate ? formatCalendarDateDE(invoice.performanceDate) : '—'}</dd>
         <dt>{STRINGS.invoices.detailLabelTaxMode}</dt>
         <dd>
@@ -54,6 +61,11 @@ export function InvoiceDraftPreview({ invoice }: { invoice: Invoice }) {
         ))}
       </ul>
       <dl className={styles.totals}>
+        <InvoiceDeductionRows
+          lines={invoice.lines}
+          deductions={invoice.deductions}
+          rowClassName={styles.totalsRow}
+        />
         <div className={styles.totalsRow}>
           <dt>{STRINGS.invoices.totalsNet}</dt>
           <dd>{formatCurrencyDE(totals.netGrandTotal)}</dd>

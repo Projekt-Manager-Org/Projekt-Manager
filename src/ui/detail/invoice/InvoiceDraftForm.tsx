@@ -2,16 +2,16 @@
  * Inline invoice-draft form (ui/invoices.md §8.16.2).
  *
  * Argumented C-SIZE exception (review/conventions-code.md §C-SIZE,
- * 200 LOC guideline): this file is ~540 LOC. It owns one cohesive
+ * 200 LOC guideline): this file is ~680 LOC. It owns one cohesive
  * editing surface — recipient block, line-items table, tax mode,
- * performance date, totals preview, client-side validation, and
- * modal-dialog plumbing — all riding through a single PATCH per save.
+ * performance date, received amounts, totals preview, client-side
+ * validation, and modal-dialog plumbing — all riding through a single PATCH per save.
  * Extracting `InvoiceLinesTable` is the obvious refinement and is
  * tracked separately; the rest of the form is one round-trip and one
  * state owner, so further splitting would split responsibility.
  *
- * Mounted from `InvoiceSection` when the user clicks `+ Neue Rechnung` on
- * a project in `rechnung_faellig`. The form opens with the recipient from
+ * Mounted from `InvoiceSection` when the user creates an invoice of the
+ * `type` its project can issue. The form opens with the recipient from
  * `project.customer`, editable. `createDraft` on the first save sends only
  * the fields the user changed, so the server fills the rest from the
  * current customer; `updateDraft` on every later save sends them all.
@@ -37,6 +37,7 @@ import {
   type Invoice,
   type InvoiceLineInput,
   type InvoiceRecipientSnapshot,
+  type InvoiceType,
   type TaxMode,
 } from '@/domain/invoice';
 import { formatCalendarDateDE, formatCurrencyDE } from '@/domain/dateFormat';
@@ -50,12 +51,22 @@ import { useCompanyProfileStore } from '@/state/companyProfileStore';
 import { useInvoiceStore } from '@/state/invoiceStore';
 import { decimalInputValue, parseDecimalInput } from '@/ui/utils/decimalInput';
 import { dateInputValue } from '../dateInputValue';
+import {
+  deductionDrafts,
+  derivedDeductions,
+  toWireDeductions,
+  type DeductionDraft,
+} from './deductionDrafts';
+import { InvoiceDeductionRows } from './InvoiceDeductionRows';
+import { InvoiceDeductions } from './InvoiceDeductions';
 import { InvoiceLineNumberInput } from './InvoiceLineNumberInput';
 import { StoredInvoiceLines } from './StoredInvoiceLines';
 import styles from './InvoiceSection.module.css';
 
 const TITLE_ID = 'invoice-draft-form-title';
 const STORED_LINES_ID = 'invoice-stored-lines';
+const EXPECTED_DATE_HINT_ID = 'invoice-expected-date-hint';
+const NO_INVOICES: Invoice[] = [];
 
 /**
  * Default VAT percentage pre-filled on every new line. 19 % is the
@@ -66,6 +77,8 @@ const DEFAULT_TAX_RATE_PERCENT = '19';
 
 interface Props {
   projectId: string;
+  /** The draft's type, or the one to create. */
+  type: InvoiceType;
   /**
    * Existing draft to edit. `null` means we are creating a fresh draft —
    * on first save the store dispatches `createDraft` to mint it server-
@@ -117,15 +130,20 @@ function linesFromInvoice(inv: Invoice): LineDraft[] {
   }));
 }
 
-/** What the user can change; the lines count as one field (AC-379). */
+/** What the user can change; the lines count as one field, the deductions too (AC-379). */
 interface FormValues extends RecipientDraft {
   lines: LineDraft[];
   /** `undefined` in a new draft until the user picks one. */
   taxMode: TaxMode | undefined;
   performanceDate: string;
+  /** Empty on an Abschlagsrechnung. */
+  deductions: DeductionDraft[];
 }
 
-function valuesFromInvoice(inv: Invoice, defaultPerformanceDate: string | null): FormValues {
+function valuesFromInvoice(
+  inv: Invoice,
+  defaultPerformanceDate: string | null,
+): Omit<FormValues, 'deductions'> {
   return {
     name: inv.recipient.name,
     street: inv.recipient.address?.street ?? '',
@@ -202,6 +220,7 @@ function changedRecipientFields(
 
 export function InvoiceDraftForm({
   projectId,
+  type,
   draft,
   defaultPerformanceDate,
   fallbackRecipient,
@@ -214,19 +233,32 @@ export function InvoiceDraftForm({
   // A background refresh never moves it; only the refetch after a stale
   // write does.
   const [loaded, setLoaded] = useState(draft);
+  // Read when the form opens and after a stale write only, as `useFormValues`
+  // does: the save sends what the user was shown (AC-942).
+  const projectInvoices = useInvoiceStore((s) => s.byProject[projectId]) ?? NO_INVOICES;
+  const deductionsNow =
+    type === 'final' ? deductionDrafts(projectInvoices, loaded?.deductions ?? []) : [];
   const { values, stored, setValue, storedInstead, storedHint } = useFormValues<FormValues>(
     loaded
-      ? // A date removed meanwhile is not filled in again.
-        valuesFromInvoice(loaded, draft?.performanceDate ? null : defaultPerformanceDate)
+      ? {
+          // A date removed meanwhile is not filled in again, nor is an expected
+          // one that was left empty.
+          ...valuesFromInvoice(
+            loaded,
+            draft?.performanceDate || type === 'abschlag' ? null : defaultPerformanceDate,
+          ),
+          deductions: deductionsNow,
+        }
       : {
           ...fallbackRecipient,
           lines: [emptyLine()],
           taxMode: undefined,
           performanceDate: dateInputValue(defaultPerformanceDate),
+          deductions: deductionsNow,
         },
     loaded?.version ?? null,
   );
-  const { lines, performanceDate } = values;
+  const { lines, performanceDate, deductions } = values;
   // A new draft follows the company's default until the user picks a mode
   // (AC-683). While that default is not loaded, the form says so, shows no
   // totals, and the create leaves the mode to the server.
@@ -259,15 +291,17 @@ export function InvoiceDraftForm({
   // Read-only totals preview, recomputed while typing (ui/invoices.md
   // §8.16.2). The server derives them on every write (AC-685) and
   // remains authoritative.
-  // `null` while a typed value is no number (AC-822) or a total overflows a
-  // double (the server rejects the latter), or while the tax mode is unknown.
-  const previewTotals = useMemo(() => {
+  // `null` while a typed value is no number (AC-822), a received amount is
+  // invalid (AC-936) or a total overflows a double (the server rejects the
+  // latter), or while the tax mode is unknown.
+  const preview = useMemo(() => {
     const derived = toWireLines(lines)?.map(deriveInvoiceLine);
-    if (!derived || !taxMode) return null;
+    const deducted = derivedDeductions(deductions);
+    if (!derived || !deducted || !taxMode) return null;
     if (!derived.every((l) => Number.isFinite(l.lineTotal))) return null;
-    const totals = computeInvoiceTotals(derived, taxMode);
-    return invoiceTotalsAreFinite(totals) ? totals : null;
-  }, [lines, taxMode]);
+    const totals = computeInvoiceTotals(derived, taxMode, deducted);
+    return invoiceTotalsAreFinite(totals) ? { lines: derived, deductions: deducted, totals } : null;
+  }, [lines, taxMode, deductions]);
 
   const allowedRates = taxRatesFor(taxMode ?? 'standard');
   const rateInvalid = (line: { taxRate: string }) => !allowedRates.includes(Number(line.taxRate));
@@ -280,11 +314,12 @@ export function InvoiceDraftForm({
   const handleSave = async () => {
     setErrorMessage(null);
 
-    // A rate the mode does not allow (AC-686) and a quantity or price that
-    // is no number (AC-822) carry their inline error. Focus the first one
-    // so the error is in view.
+    // A rate the mode does not allow (AC-686), a quantity or price that is no
+    // number (AC-822) and an invalid received amount (AC-936) carry their
+    // inline error. Focus the first one so the error is in view.
     const wireLines = toWireLines(lines);
-    if (wireLines === null || lines.some(rateInvalid)) {
+    const wireDeductions = toWireDeductions(deductions);
+    if (wireLines === null || wireDeductions === null || lines.some(rateInvalid)) {
       dialogRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
@@ -306,13 +341,16 @@ export function InvoiceDraftForm({
         loaded
           ? updateDraft(loaded.id, projectId, loaded.version, {
               lines: wireLines,
+              deductions: wireDeductions,
               recipient: toWireRecipient(values),
               taxMode,
               performanceDate: wirePerformanceDate,
             })
           : createDraft(projectId, {
               id: createIdRef.current,
+              type,
               lines: wireLines,
+              deductions: wireDeductions,
               recipient: changedRecipientFields(values, stored),
               taxMode,
               performanceDate: wirePerformanceDate,
@@ -368,7 +406,7 @@ export function InvoiceDraftForm({
         >
           <LockFieldset locked={inFlight}>
             <h2 id={TITLE_ID} className={styles.formTitle}>
-              {draft ? STRINGS.invoices.editDraftTitle : STRINGS.invoices.newInvoice}
+              {STRINGS.invoices[draft ? 'editDraftTitle' : 'newDraft'][type]}
             </h2>
 
             <section className={styles.formSection}>
@@ -536,7 +574,9 @@ export function InvoiceDraftForm({
               </div>
               <div className={styles.formField}>
                 <label className={styles.formLabel} htmlFor="invoice-performance-date">
-                  {STRINGS.invoices.formPerformanceDate}
+                  {type === 'abschlag'
+                    ? STRINGS.invoices.expectedPerformanceDate
+                    : STRINGS.invoices.formPerformanceDate}
                 </label>
                 <input
                   id="invoice-performance-date"
@@ -544,9 +584,18 @@ export function InvoiceDraftForm({
                   className={styles.formInput}
                   value={performanceDate}
                   onChange={(e) => setValue('performanceDate', e.target.value)}
-                  aria-describedby={storedDate?.id}
+                  aria-describedby={
+                    [type === 'abschlag' && EXPECTED_DATE_HINT_ID, storedDate?.id]
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
                   data-testid="invoice-performance-date-input"
                 />
+                {type === 'abschlag' && (
+                  <span id={EXPECTED_DATE_HINT_ID} className={styles.formHint}>
+                    {STRINGS.invoices.formExpectedDateHint}
+                  </span>
+                )}
                 <StoredHint
                   hint={
                     storedDate && {
@@ -558,6 +607,12 @@ export function InvoiceDraftForm({
               </div>
             </div>
 
+            <InvoiceDeductions
+              deductions={deductions}
+              storedInstead={storedInstead('deductions')}
+              onChange={(next) => setValue('deductions', next)}
+            />
+
             <section
               className={styles.totalsBlock}
               aria-labelledby="invoice-totals-heading"
@@ -567,13 +622,20 @@ export function InvoiceDraftForm({
                 {STRINGS.invoices.totalsHeading}
               </h3>
               <dl className={styles.totalsList}>
+                {preview && (
+                  <InvoiceDeductionRows
+                    lines={preview.lines}
+                    deductions={preview.deductions}
+                    rowClassName={styles.totalsRow}
+                  />
+                )}
                 <div className={styles.totalsRow}>
                   <dt>{STRINGS.invoices.totalsNet}</dt>
                   <dd data-testid="invoice-totals-net">
-                    {formatCurrencyDE(previewTotals?.netGrandTotal)}
+                    {formatCurrencyDE(preview?.totals.netGrandTotal)}
                   </dd>
                 </div>
-                {(previewTotals?.perRate ?? []).map((band) => (
+                {(preview?.totals.perRate ?? []).map((band) => (
                   <div className={styles.totalsRow} key={band.taxRate}>
                     <dt>{STRINGS.invoices.totalsTaxAt(band.taxRate)}</dt>
                     <dd data-testid={`invoice-totals-tax-${band.taxRate}`}>
@@ -584,7 +646,7 @@ export function InvoiceDraftForm({
                 <div className={`${styles.totalsRow} ${styles.totalsGrossRow}`}>
                   <dt>{STRINGS.invoices.totalsGross}</dt>
                   <dd data-testid="invoice-totals-gross">
-                    {formatCurrencyDE(previewTotals?.grossGrandTotal)}
+                    {formatCurrencyDE(preview?.totals.grossGrandTotal)}
                   </dd>
                 </div>
               </dl>

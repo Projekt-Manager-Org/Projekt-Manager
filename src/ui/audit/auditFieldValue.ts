@@ -7,17 +7,24 @@ import {
 } from '@/config/auditFieldLabels';
 import { STRINGS } from '@/config/strings';
 import { ATTACHMENT_LABELS, type AttachmentMime } from '@/domain/attachments';
-import { formatCurrencyDE, formatDateDE, formatDateTimeDE } from '@/domain/dateFormat';
+import {
+  formatCalendarDateDE,
+  formatCurrencyDE,
+  formatDateDE,
+  formatDateTimeDE,
+} from '@/domain/dateFormat';
 import { formatBytes } from '@/domain/formatBytes';
 import {
   labelForTaxMode,
   UNIT_PRICE_MAX_DECIMALS,
+  type InvoiceDeduction,
   type InvoiceIssuerSnapshot,
   type InvoiceLine,
   type InvoiceProfile,
   type InvoiceRecipientSnapshot,
   type InvoiceStatus,
   type InvoiceTotals,
+  type InvoiceType,
   type TaxMode,
 } from '@/domain/invoice';
 import type { Address } from '@/domain/types';
@@ -71,6 +78,11 @@ function invoiceLine(line: InvoiceLine): string {
   return `${line.description}: ${quantity} × ${unitPrice} = ${total}, ${tax}`;
 }
 
+function invoiceDeduction({ number, issueDate, received }: InvoiceDeduction): string {
+  const abschlag = `${number}, ${formatCalendarDateDE(issueDate)}`;
+  return `${abschlag}: ${STRINGS.invoices.formReceived} ${formatCurrencyDE(received)}`;
+}
+
 function invoiceTotals(totals: InvoiceTotals): string {
   return [
     `${STRINGS.invoices.totalsNet}: ${formatCurrencyDE(totals.netGrandTotal)}`,
@@ -93,6 +105,7 @@ const FORMATTERS: Partial<Record<AuditFieldKey, (value: never) => string>> = {
   active: (value: boolean) => (value ? STRINGS.audit.yes : STRINGS.audit.no),
   address,
   bytesDone: formatBytes,
+  deductions: (value: InvoiceDeduction[]) => value.map(invoiceDeduction).join('\n'),
   defaultTaxMode: taxMode,
   estimatedValue: (value: string) => formatCurrencyDE(Number(value)),
   hiddenAt: formatDateTimeDE,
@@ -114,6 +127,7 @@ const FORMATTERS: Partial<Record<AuditFieldKey, (value: never) => string>> = {
   statusChangedAt: formatDateTimeDE,
   taxMode,
   totals: invoiceTotals,
+  type: (value: InvoiceType) => STRINGS.invoices.typeNames[value],
 };
 
 export function formatAuditValue(key: string, value: unknown): string {

@@ -36,6 +36,9 @@
  *
  * AC-379: a draft saved from a stale form keeps the user's entries beside the
  * current values.
+ *
+ * AC-933, AC-937, AC-947: which type a button creates, and where an
+ * Abschlagsrechnung is named as one.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -46,6 +49,7 @@ import type { ApiResult, InvoiceCancelResult } from '@/api/client';
 import type { Customer, Project } from '@/domain/types';
 import type { CompanyProfile, Invoice, TaxMode } from '@/domain/invoice';
 import { STRINGS } from '@/config/strings';
+import { STATE_KEYS, type WorkflowState } from '@/config/stateConfig';
 import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
 type InvoiceListResult = ApiResult<{ data: Invoice[]; total: number }>;
@@ -136,6 +140,8 @@ function makeDraft(overrides: Partial<Invoice> = {}): Invoice {
     status: 'draft',
     projectId: 'proj-abc',
     cancellationOf: null,
+    type: 'final',
+    deductions: [],
     issuer: {
       companyName: 'Test GmbH',
       address: { street: 'Hauptstr. 1', zip: '10115', city: 'Berlin' },
@@ -241,11 +247,14 @@ beforeEach(() => {
     loadingByProject: {},
     errorByProject: {},
   });
+  // A confirmation left open would show in the next test.
+  useConfirmStore.setState(useConfirmStore.getInitialState());
 });
 
 interface RenderOptions {
   state?: { returnTo?: unknown };
   search?: string;
+  projectStatus?: WorkflowState;
 }
 
 function renderSection(opts: RenderOptions = {}) {
@@ -263,7 +272,7 @@ function renderSection(opts: RenderOptions = {}) {
             <>
               <InvoiceSection
                 projectId="proj-abc"
-                projectStatus="rechnung_faellig"
+                projectStatus={opts.projectStatus ?? 'rechnung_faellig'}
                 archived={false}
               />
               <LocationProbe />
@@ -351,6 +360,129 @@ describe('InvoiceSection — draft editor totals preview', () => {
     fireEvent.change(unitPrice, { target: { value: '9'.repeat(200) } });
 
     expect(screen.getByTestId('invoice-totals-net')).toHaveTextContent('—');
+  });
+});
+
+describe('InvoiceSection — invoice types', () => {
+  const ABSCHLAG_STATES: WorkflowState[] = ['beauftragt', 'geplant', 'in_arbeit', 'abnahme'];
+  const button = (name: string) => screen.queryByRole('button', { name });
+
+  it.each(STATE_KEYS)(
+    'offers in %s the type that can be issued there (ui/project-detail.md §8.15.11)',
+    async (projectStatus) => {
+      renderSection({ search: '', projectStatus });
+      await screen.findByTestId('invoice-row-draft-1');
+      expect(button('Neue Rechnung') !== null).toBe(projectStatus === 'rechnung_faellig');
+      expect(button('Neue Abschlagsrechnung') !== null).toBe(
+        ABSCHLAG_STATES.includes(projectStatus),
+      );
+    },
+  );
+
+  // Opened earlier, the form would never ask for the received amounts.
+  it('AC-934: offers a new invoice only once the invoices of the project are there', async () => {
+    let arrive!: () => void;
+    listByProjectMock.mockReturnValue(
+      new Promise((resolve) => {
+        arrive = () => resolve({ ok: true, data: { data: [], total: 0 } });
+      }),
+    );
+    renderSection({ search: '' });
+    await waitFor(() => expect(listByProjectMock).toHaveBeenCalled());
+    expect(button('Neue Rechnung')).toBeNull();
+    arrive();
+    expect(await screen.findByRole('button', { name: 'Neue Rechnung' })).toBeVisible();
+  });
+
+  it.each([
+    ['Neue Rechnung', 'rechnung_faellig', 'final'],
+    ['Neue Abschlagsrechnung', 'in_arbeit', 'abschlag'],
+  ] as const)('AC-933: %s creates its type', async (name, projectStatus, type) => {
+    vi.mocked(invoicesApi.createDraft).mockReset();
+    vi.mocked(invoicesApi.createDraft).mockResolvedValue({ ok: true, data: makeDraft() });
+    renderSection({ search: '', projectStatus });
+    await userEvent.click(await screen.findByRole('button', { name }));
+    await userEvent.type(screen.getByTestId('invoice-line-description-input'), 'Anstrich');
+    await userEvent.type(screen.getByTestId('invoice-line-unit-price-input'), '100');
+    await userEvent.click(screen.getByTestId('invoice-form-save'));
+    await waitFor(() => expect(invoicesApi.createDraft).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(invoicesApi.createDraft).mock.calls[0]![1].type).toBe(type);
+  });
+
+  it('AC-933: a stored Abschlagsrechnung draft opens as one (ui/invoices.md §8.16.2)', async () => {
+    const draft = makeDraft({ type: 'abschlag' });
+    const issued = makeDraft({
+      id: 'issued',
+      number: 'RE-2026-0001',
+      type: 'abschlag',
+      status: 'issued',
+      issueDate: '2026-04-10',
+    });
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [draft, issued], total: 2 } });
+    renderSection({ search: '', projectStatus: 'in_arbeit' });
+    await userEvent.click(await screen.findByTestId('invoice-draft-edit'));
+    expect(screen.getByRole('dialog', { name: /Abschlagsrechnung/ })).toBeVisible();
+    expect(screen.getByLabelText('Voraussichtliches Leistungsdatum')).toBeVisible();
+    // A final invoice would deduct the issued one.
+    expect(screen.queryByText('Erhaltene Abschläge')).toBeNull();
+  });
+
+  it('AC-947: marks an Abschlagsrechnung and its Storno, and no other invoice', async () => {
+    const issued = { status: 'issued', issueDate: '2026-04-10' } as const;
+    const invoices = [
+      makeDraft({ ...issued, id: 'abschlag', number: 'RE-2026-0001', type: 'abschlag' }),
+      makeDraft({
+        ...issued,
+        id: 'storno',
+        number: 'ST-2026-0001',
+        cancellationOf: 'abschlag',
+        type: 'abschlag',
+      }),
+      makeDraft({ ...issued, id: 'final', number: 'RE-2026-0002' }),
+    ];
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: invoices, total: 3 } });
+    renderSection({ search: '' });
+    expect(await screen.findByTestId('invoice-row-abschlag')).toHaveTextContent('Abschlag');
+    expect(screen.getByTestId('invoice-row-storno')).toHaveTextContent('Abschlag');
+    expect(screen.getByTestId('invoice-row-final')).not.toHaveTextContent('Abschlag');
+  });
+
+  describe.each([
+    ['Ausstellen', 'invoice-issue-button'],
+    ['Verwerfen', 'invoice-draft-delete'],
+  ])('AC-937: the %s confirmation', (_name, testId) => {
+    async function confirmation(draft: Invoice): Promise<HTMLElement> {
+      listByProjectMock.mockResolvedValue({ ok: true, data: { data: [draft], total: 1 } });
+      renderSection({ search: '' });
+      await userEvent.click(await screen.findByTestId(testId));
+      return screen.getByTestId('confirm-dialog');
+    }
+
+    it('names an Abschlagsrechnung as one', async () => {
+      expect(await confirmation(makeDraft({ type: 'abschlag' }))).toHaveTextContent(
+        'Abschlagsrechnung',
+      );
+    });
+
+    it('does not name a final invoice so', async () => {
+      expect(await confirmation(makeDraft())).not.toHaveTextContent('Abschlagsrechnung');
+    });
+
+    it("shows a final invoice's deductions", async () => {
+      const deductions = [
+        {
+          invoiceId: 'a-1',
+          number: 'RE-2026-0007',
+          issueDate: '2026-03-02',
+          cancelled: false,
+          received: 900,
+          perRate: [{ taxRate: 19, net: 756.3 }],
+        },
+      ];
+      const dialog = await confirmation(makeDraft({ deductions }));
+      expect(dialog).toHaveTextContent('RE-2026-0007');
+      expect(dialog).toHaveTextContent('756,30');
+    });
   });
 });
 
@@ -1051,7 +1183,35 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
   type Line = Invoice['lines'][number];
   const line = (description: string, unitPrice: number, overrides: Partial<Line> = {}) =>
     ({ description, quantity: 1, unit: 'm²', unitPrice, taxRate: 19, ...overrides }) as Line;
-  const OPENED = makeDraft({ version: 1, lines: [line('Anstrich', 100)] });
+  /** Billed 1,190 gross; the draft deducts what was received on it. */
+  const ABSCHLAG = makeDraft({
+    id: 'a-1',
+    number: 'RE-2026-0001',
+    type: 'abschlag',
+    status: 'issued',
+    issueDate: '2026-02-01',
+    totals: {
+      perRate: [{ taxRate: 19, netSubtotal: 1000, taxAmount: 190 }],
+      netGrandTotal: 1000,
+      taxGrandTotal: 190,
+      grossGrandTotal: 1190,
+    },
+  });
+  const received = (gross: number, net: number): Invoice['deductions'] => [
+    {
+      invoiceId: 'a-1',
+      number: 'RE-2026-0001',
+      issueDate: '2026-02-01',
+      cancelled: false,
+      received: gross,
+      perRate: [{ taxRate: 19, net }],
+    },
+  ];
+  const OPENED = makeDraft({
+    version: 1,
+    lines: [line('Anstrich', 100)],
+    deductions: received(1190, 1000),
+  });
   const THEIRS = makeDraft({
     version: 2,
     taxMode: 'reverse_charge',
@@ -1062,11 +1222,13 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
       ustId: 'DE222222222',
     },
     lines: [line('Lack', 200.5, { quantity: 7, unit: 'Stück' }), line('Grundierung', 5)],
+    deductions: received(900, 756.3),
   });
   const REFUSED = { ok: false as const, category: 'server_error' as const, sessionExpired: false };
   const name = () => screen.getByTestId('invoice-recipient-name-input');
   const date = () => screen.getByTestId('invoice-performance-date-input');
   const taxMode = () => screen.getByTestId('invoice-tax-mode-select');
+  const amount = () => screen.getByRole('textbox', { name: 'Erhalten (€ brutto)' });
   const enter = (input: HTMLElement, value: string) =>
     fireEvent.change(input, { target: { value } });
   const save = () => userEvent.click(screen.getByTestId('invoice-form-save'));
@@ -1074,7 +1236,7 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
 
   /** Opens the draft; the first save is refused as stale, `theirs` being stored. */
   async function openStale(theirs: Invoice, opened = OPENED) {
-    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [opened], total: 1 } });
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [opened, ABSCHLAG], total: 2 } });
     vi.mocked(invoicesApi.updateDraft)
       .mockReset()
       .mockResolvedValue({ ok: true, data: theirs })
@@ -1084,7 +1246,7 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
       });
     renderSection({ search: '' });
     await userEvent.click(await screen.findByTestId('invoice-draft-edit'));
-    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [theirs], total: 1 } });
+    listByProjectMock.mockResolvedValue({ ok: true, data: { data: [theirs, ABSCHLAG], total: 2 } });
   }
 
   it('AC-379: a stale save shows the message and the current values, and sends nothing more', async () => {
@@ -1109,7 +1271,7 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
       ...['Meine GmbH', 'Neue Str. 2', '50667', 'Köln', 'DE222222222'],
       ...['Lack', '7', 'Stück', '200,5', '19'],
       ...['Grundierung', '1', 'm²', '5', '19'],
-      ...['reverse_charge', '2026-02-03'],
+      ...['reverse_charge', '2026-02-03', '900'],
     ]);
     expect(sent().map(([, version]) => version)).toEqual([1]);
 
@@ -1123,6 +1285,7 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
         lines: THEIRS.lines,
         taxMode: 'reverse_charge',
         performanceDate: '2026-02-03',
+        deductions: [{ invoiceId: 'a-1', cancelled: false, received: 900 }],
       },
     ]);
   });
@@ -1146,11 +1309,12 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
     }
   });
 
-  it('AC-379: keeps the lines, tax mode and date the user changed, the stored ones below', async () => {
+  it('AC-379: keeps the lines, tax mode, date and received amount the user changed, the stored ones below', async () => {
     await openStale({ ...THEIRS, taxMode: 'standard' }, { ...OPENED, taxMode: 'standard' });
     enter(screen.getByTestId('invoice-line-unit-price-input'), '150');
     enter(taxMode(), 'reverse_charge');
     enter(date(), '2026-04-12');
+    enter(amount(), '700');
     await save();
 
     const stored = await screen.findByTestId('invoice-stored-lines');
@@ -1160,13 +1324,17 @@ describe('InvoiceSection — a draft changed elsewhere while its form is open', 
         .map((li) => li.textContent),
     ).toEqual(['7 Stück Lack · 200,50\u00a0€ · 19 %', '1 m² Grundierung · 5,00\u00a0€ · 19 %']);
     expect(within(stored).queryAllByRole('textbox')).toEqual([]);
-    expect(screen.getByRole('table')).toHaveAccessibleDescription(/^Gespeicherte Positionen/);
+    expect(
+      screen.getByTestId('invoice-line-unit-price-input').closest('table'),
+    ).toHaveAccessibleDescription(/^Gespeicherte Positionen/);
     expect(screen.getByTestId('invoice-line-unit-price-input')).toHaveValue('150');
     expect(screen.queryByTestId('invoice-line-unit-price-input-1')).not.toBeInTheDocument();
     expect(taxMode()).toHaveValue('reverse_charge');
     expect(taxMode()).not.toHaveAccessibleDescription();
     expect(date()).toHaveValue('2026-04-12');
     expect(date()).toHaveAccessibleDescription('Gespeichert: 03.02.2026');
+    expect(amount()).toHaveValue('700');
+    expect(amount()).toHaveAccessibleDescription(/^Gespeichert: 900/);
   });
 
   // The form fills an empty date with the planned end; that date is not stored.
