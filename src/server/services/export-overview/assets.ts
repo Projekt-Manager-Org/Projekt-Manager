@@ -19,8 +19,13 @@ p{margin:6px 0}
 .asOf{font-size:17px}
 .meta{color:var(--soft);font-size:14px}
 .text{white-space:pre-wrap}
-.bar{position:sticky;top:0;background:var(--bg);padding:12px 0;z-index:2;display:flex;gap:18px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}
-.bar input{font:inherit;padding:9px 12px;border:1px solid #8b948d;border-radius:4px;flex:1 1 260px;background:#fff}
+.bar{position:sticky;top:0;background:#d9ddd8;padding:12px 0;z-index:2;border-bottom:1px solid #b5beb5;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.bar-inner{max-width:960px;margin:0 auto;padding:0 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.search{position:relative;display:flex;flex:1 1 260px}
+.search input{font:inherit;width:100%;padding:9px 38px 9px 12px;border:1px solid #8b948d;border-radius:4px;background:#fff}
+.search input::-webkit-search-cancel-button{display:none}
+.search button{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:var(--soft);font-size:20px;line-height:1;padding:4px 8px;cursor:pointer;border-radius:3px}
+.search button:hover{color:var(--ink)}
 .gap{color:var(--warn);font-weight:600}
 .gaps{border:2px solid var(--warn);background:#fff;padding:10px 16px;margin:20px 0;border-radius:4px}
 .customer{background:#fff;border:1px solid var(--line);border-radius:4px;padding:16px 20px;margin:12px 0}
@@ -55,6 +60,7 @@ footer{margin:40px 0;border-top:1px solid var(--line);padding-top:12px}
 /** Hides each `[data-find]` whose text lacks one of the words, and each part left empty. */
 export const OVERVIEW_SEARCH = `
 const query = document.getElementById('suche');
+const clear = document.getElementById('leeren');
 const nothing = document.getElementById('nichts');
 const items = [...document.querySelectorAll('[data-find]')].map((e) => [e, e.textContent.toLowerCase()]);
 function filter() {
@@ -69,8 +75,21 @@ function filter() {
   for (const part of document.querySelectorAll('.part')) {
     part.hidden = words.length > 0 && !part.querySelector('[data-find]:not([hidden])');
   }
+  clear.hidden = query.value === '';
 }
 query.addEventListener('input', filter);
+query.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && query.value !== '') {
+    e.preventDefault();
+    query.value = '';
+    filter();
+  }
+});
+clear.addEventListener('click', () => {
+  query.value = '';
+  filter();
+  query.focus();
+});
 // After "Back" the browser may have filled the field in again.
 addEventListener('pageshow', filter);
 `;

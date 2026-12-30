@@ -124,6 +124,15 @@ function open(of: ExportOverviewInput): Document {
   return new DOMParser().parseFromString(html, 'text/html');
 }
 
+/** Puts the page in the DOM and runs its script; a parsed script does not run on its own. */
+function mount(of: ExportOverviewInput): void {
+  const page = open(of);
+  const script = document.createElement('script');
+  script.textContent = page.querySelector('script')!.textContent;
+  document.body.innerHTML = page.body.innerHTML;
+  document.body.append(script);
+}
+
 const text = (node: Element | null) => node!.textContent!.replace(/\u00a0/g, ' ');
 const section = (doc: Document, id: string) => doc.getElementById(id)!.closest('.part')!;
 const openInvoices = (doc: Document) =>
@@ -164,14 +173,13 @@ describe('AC-583: the overview', () => {
   it('shows only what holds every search word, also after "Back"', () => {
     const other = { ...customer, id: 'c-2', name: 'Autohaus Krüger', notes: null };
     const of = input({ customers: [customer, other], invoices: [invoice({})] });
-    const page = open(of);
-    // A parsed script does not run; a new one with its text does.
-    const script = document.createElement('script');
-    script.textContent = page.querySelector('script')!.textContent;
-    document.body.innerHTML = page.body.innerHTML;
-    document.body.append(script);
+    mount(of);
 
     const field = document.querySelector<HTMLInputElement>('#suche')!;
+    const clear = document.querySelector<HTMLButtonElement>('#leeren')!;
+    const allShown = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-find]')].every((e) => !e.hidden) &&
+      [...document.querySelectorAll<HTMLElement>('.part')].every((e) => !e.hidden);
     const shown = () =>
       [...document.querySelectorAll<HTMLElement>('[data-find]')]
         .filter((e) => !e.hidden && !e.closest<HTMLElement>('.part')!.hidden)
@@ -185,14 +193,32 @@ describe('AC-583: the overview', () => {
     const type = (words: string) => search(words, new Event('input'), field);
 
     expect(shown()).toEqual(all);
+    expect(clear.hidden).toBe(true);
     expect(type('sonnenschein 2026-011')).toEqual(['rechnungen', 'k-c-1', 'projekte']);
+    expect(clear.hidden).toBe(false);
     expect(type('KRÜGER')).toEqual(['k-c-2']);
     expect(document.getElementById('nichts')!.hidden).toBe(true);
     expect(type('krüger 2026-011')).toEqual([]);
     expect(document.getElementById('nichts')!.hidden).toBe(false);
     expect(type('')).toEqual(all);
+    expect(clear.hidden).toBe(true);
     // The browser fills the field in again without an input event.
     expect(search('krüger', new Event('pageshow'), window)).toEqual(['k-c-2']);
+    expect(clear.hidden).toBe(false);
+
+    clear.click();
+    expect(field.value).toBe('');
+    expect(clear.hidden).toBe(true);
+    expect(allShown()).toBe(true);
+    expect(document.activeElement).toBe(field);
+
+    expect(type('krüger')).toEqual(['k-c-2']);
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(field.value).toBe('');
+    expect(clear.hidden).toBe(true);
+    expect(allShown()).toBe(true);
   });
 
   it('needs no network: nothing is loaded from elsewhere', () => {

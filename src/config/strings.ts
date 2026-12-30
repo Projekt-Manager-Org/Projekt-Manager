@@ -511,6 +511,7 @@ export const STRINGS = {
       'Dateien öffnen sich nicht? Zuerst das ZIP-Archiv entpacken: Rechtsklick auf das Archiv, „Alle extrahieren…“.',
     search: 'Suchen',
     searchPlaceholder: 'Suchen: Kunde, Projekt, Rechnungsnummer …',
+    clearSearch: 'Suche löschen',
     nothingFound: 'Nichts gefunden.',
 
     openInvoices: 'Offene Rechnungen',
