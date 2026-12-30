@@ -120,6 +120,8 @@ Parametrized routes (`/projects/:id`, `/rechnungen/:id`) are deep-link targets r
 
 A view the caller may not access is absent from navigation ([AC-75](../verification.md#1515-navigation-and-interaction)); opened by URL, it shows the not-permitted surface and keeps the URL. A control the caller may not use is hidden; one they may use is shown ([AC-852](../verification.md#1521-role-scoping)). Who may do what: [api.md §14.3](../api.md#143-authorization-rules).
 
+Opening a push ([AC-652](../verification.md#1524-notifications)) shows its view in the app window used last, or in a new window if none is open.
+
 ### 8.7.2 User Menu
 
 The user menu, opened from the header, offers:

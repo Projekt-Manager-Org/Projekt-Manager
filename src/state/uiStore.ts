@@ -40,7 +40,7 @@ export const useUIStore = create<UIState>((set) => ({
   },
 
   setView: (view: ViewMode) => {
-    set({ activeView: view, filterNoDates: false });
+    set({ activeView: view, filterNoDates: false, selectedProjectId: null });
   },
 
   selectProject: (projectId: string | null) => {
