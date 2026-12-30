@@ -479,6 +479,15 @@
   color: var(--color-text-subtle);
 }
 
+/* Reversed, so that the browser opens it at the newest message and stays there
+   as messages arrive, but leaves a reader who has scrolled up where they are. */
+.messageScroll {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
 .messageList {
   list-style: none;
   margin: 0;
@@ -566,8 +575,15 @@
   color: var(--color-danger-text);
 }
 
-.messageHint:empty {
-  display: none;
+.messageShortcut {
+  color: var(--color-text-secondary);
+}
+
+/* A touch keyboard has no Ctrl. */
+@media (pointer: coarse) {
+  .messageShortcut {
+    display: none;
+  }
 }
 
 /* Chips (worker assignment) */

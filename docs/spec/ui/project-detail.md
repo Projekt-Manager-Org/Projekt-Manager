@@ -101,12 +101,13 @@ Nachrichten
   Ok. Der Kunde ist ab 14 Uhr da.
 
   [ Nachricht schreiben            ] [Senden]
+  Strg+Enter sendet
 ```
 
 Behavior: [verification.md §15.35](../verification.md#1535-project-messages).
 
-- **List** — oldest first ([AC-898](../verification.md#1535-project-messages), [AC-899](../verification.md#1535-project-messages)); the user's own messages carry `(Sie)` ([AC-900](../verification.md#1535-project-messages)). Empty: `Noch keine Nachrichten`.
-- **Input** — with `message:write`, not on an archived project ([AC-901](../verification.md#1535-project-messages)). `Senden` sends the text without blank space around it; Enter starts a new line. A text over the limit is not sent, and a message says so ([data-model.md §5.19](../data-model.md#519-project-message)). After a failed send the text stays, with the error message below it ([AC-902](../verification.md#1535-project-messages)).
+- **List** — oldest first ([AC-898](../verification.md#1535-project-messages), [AC-899](../verification.md#1535-project-messages)); the user's own messages carry `(Sie)` ([AC-900](../verification.md#1535-project-messages)). At most half as high as the window, it scrolls inside: it opens at the newest message and follows new ones; once the user has scrolled up, only their own. Empty: `Noch keine Nachrichten`.
+- **Input** — with `message:write`, not on an archived project ([AC-901](../verification.md#1535-project-messages)). `Senden` and Ctrl+Enter (Cmd+Enter on a Mac) send the text without blank space around it; Enter starts a new line. `Strg+Enter sendet` shows below it while no error does, except on touch devices. A text over the limit is not sent, and a message says so ([data-model.md §5.19](../data-model.md#519-project-message)). After a failed send the text stays, with the error message below it ([AC-902](../verification.md#1535-project-messages)).
 - **Load failure** — [AC-904](../verification.md#1535-project-messages).
 
 ---
