@@ -281,6 +281,7 @@ function ProjectPage({ projectId }: { projectId: string }) {
       data-testid="project-detail-page"
       className={styles.page}
     >
+      <title>{`${project.number} ${project.title}`}</title>
       <header data-testid="project-detail-header" className={styles.header}>
         <div className={styles.headerTopRow}>
           <div className={styles.headerIdentity}>

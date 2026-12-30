@@ -25,7 +25,7 @@ This file holds the constraints imposed from outside the project (§11) and the 
 The `[C]` values. A deployment changes one through the env var or the place its entry names; an entry naming neither is a source constant — a code change and a redeploy.
 
 - Branding — what each value reaches:
-  - App name — the header wordmark, the login heading, the document title, the installed app's name, and the title of a push notification that carries none.
+  - App name — the header wordmark, the login heading, the page title where [ui/index.md §8.1.2](ui/index.md#812-authenticated-state) names nothing else, the installed app's name, and the title of a push notification that carries none.
   - Short name — the installed app's home-screen label.
   - Footer brand line — the application footer. Not the invoice footer text ([data-model.md §5.17](data-model.md#517-company-profile-entity)).
   - Shell theme color — the browser and installed-app chrome.

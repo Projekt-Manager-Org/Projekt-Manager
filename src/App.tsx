@@ -9,7 +9,7 @@ import { subscribeInvoiceStoreToSse } from '@/state/invoiceSseSubscription';
 import { subscribeAttachmentStoreToSse } from '@/state/attachmentSseSubscription';
 import { subscribeMessageStoreToSse } from '@/state/messageSseSubscription';
 import { viewFromPath } from '@/hooks/useRouterNav';
-import { ROUTES, routeByPath, landingPathForUser } from '@/config/routes';
+import { ROUTES, isNavRoute, routeByPath, landingPathForUser } from '@/config/routes';
 import { Header } from '@/ui/layout/Header';
 import { UploadBar } from '@/ui/layout/UploadBar';
 import { Footer } from '@/ui/layout/Footer';
@@ -73,6 +73,9 @@ function UrlStoreSync() {
  * a prop so the guard has a single source of truth for its identity and
  * is future-proof against parametrized routes (the prop-based form was
  * forced to duplicate the path at each mount site).
+ *
+ * Also titles the page (ui/index.md §8.1.2). A record's page sets its own title once the
+ * record is loaded; without one, the title in `index.html` applies.
  */
 function ProtectedRoute({ element }: { element: ReactElement }) {
   const authUser = useAuthStore((s) => s.authUser);
@@ -84,7 +87,12 @@ function ProtectedRoute({ element }: { element: ReactElement }) {
   if (!route || !authUser || !route.canAccess(authUser)) {
     return <NotPermittedView />;
   }
-  return element;
+  return (
+    <>
+      {isNavRoute(route) && <title>{route.label}</title>}
+      {element}
+    </>
+  );
 }
 
 /**

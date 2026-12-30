@@ -90,7 +90,7 @@ interface RouteDefinition {
   readonly view: RouteView;
   /** URL path segment (absolute, single level — no parameters today). */
   readonly path: string;
-  /** German label used in navigation. Reuses `STRINGS.ui.view*`. */
+  /** German label used in navigation and as the page title (ui/index.md §8.1.2). Reuses `STRINGS.ui.view*`. */
   readonly label: string;
   /** Access rule — see `RouteAccess`. */
   readonly access: RouteAccess;
@@ -376,9 +376,14 @@ export const SECONDARY_VIEWS: readonly RouteView[] = [
   'benachrichtigungen',
 ];
 
-/** The nav set this caller sees, in matrix order. Parametrized paths are excluded — they're deep-linked, not nav entries. */
+/** True for a view the navigation offers; false for a record's page (`/projects/:id`), which is deep-linked. */
+export function isNavRoute(route: RouteEntry): boolean {
+  return !route.path.includes('/:');
+}
+
+/** The nav set this caller sees, in matrix order. */
 export function visibleRoutesForUser(caller: RouteCaller): readonly RouteEntry[] {
-  return ROUTES.filter((r) => !r.path.includes('/:') && r.canAccess(caller));
+  return ROUTES.filter((r) => isNavRoute(r) && r.canAccess(caller));
 }
 
 /** The caller's default landing path — used on login and on `/` redirects. */
