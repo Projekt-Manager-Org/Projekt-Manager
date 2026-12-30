@@ -247,7 +247,7 @@ test.describe('Kanban board flows', () => {
       }
     });
 
-    test('AC-465: filters to projects without dates via the calendar counter', async ({ page }) => {
+    test('AC-925: filters to the projects the calendar counter counts', async ({ page }) => {
       // Grab a geplant card ID — geplant projects have dates in seed data, so
       // this specific card must NOT show up once the dateless filter is applied.
       const geplantColumn = page.getByTestId('kanban-column-geplant');
@@ -277,6 +277,13 @@ test.describe('Kanban board flows', () => {
       await expect(cardDates).toHaveCount(cardCount);
       for (const dates of await cardDates.all()) {
         await expect(dates).toHaveText('Kein Termin');
+      }
+      // The seed has projects without dates in both groups of states.
+      for (const state of ['anfrage', 'angebot', 'beauftragt']) {
+        await expect(page.getByTestId(`column-count-${state}`)).not.toHaveText('0');
+      }
+      for (const state of ['abnahme', 'rechnung_faellig', 'abgerechnet', 'erledigt']) {
+        await expect(page.getByTestId(`column-count-${state}`)).toHaveText('0');
       }
     });
   });

@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { eachDayOfInterval, format, parseISO } from 'date-fns';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import type { WorkflowState } from '@/config/stateConfig';
 import type { Project } from '@/domain/types';
 import { useProjectStore } from '@/state/projectStore';
 import { CalendarView } from '@/ui/calendar/CalendarView';
@@ -157,7 +158,27 @@ describe('AC-846: each day sits under its weekday', () => {
   });
 });
 
-describe('AC-464: the calendar shows the count of projects without dates', () => {
+describe('AC-924: the calendar shows the count of projects before Abnahme without dates', () => {
+  const BEFORE_ABNAHME: WorkflowState[] = [
+    'anfrage',
+    'angebot',
+    'beauftragt',
+    'geplant',
+    'in_arbeit',
+  ];
+  const FROM_ABNAHME: WorkflowState[] = ['abnahme', 'rechnung_faellig', 'abgerechnet', 'erledigt'];
+
+  it.each(BEFORE_ABNAHME)('counts one in %s', (status) => {
+    renderCalendar([makeProject('subject', { status })]);
+    expect(screen.getByTestId('no-dates-counter')).toHaveTextContent('1 Projekte ohne Termin');
+  });
+
+  it.each(FROM_ABNAHME)('does not count one in %s', (status) => {
+    // The second project keeps the counter on screen.
+    renderCalendar([makeProject('subject', { status }), makeProject('counted', {})]);
+    expect(screen.getByTestId('no-dates-counter')).toHaveTextContent('1 Projekte ohne Termin');
+  });
+
   it('counts the undated projects that are not archived', () => {
     renderCalendar([
       makeProject('u-1', {}),

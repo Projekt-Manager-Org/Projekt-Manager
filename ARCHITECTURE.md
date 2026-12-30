@@ -329,10 +329,10 @@ Backend changes are usually not needed — the store exposes the full project li
 
 ### Adding a new workflow state
 
-Most of the Kanban, calendar, and aging rendering is genuinely config-driven. Two specific places still hardcode boundary-state literals and will need updating in addition to the config:
+Most of the Kanban, calendar, and aging rendering is genuinely config-driven. Three specific places still hardcode boundary-state literals and will need updating in addition to the config:
 
 1. Update the state array in `src/config/stateConfig.ts` (name, type, color, aging thresholds, collapse tier).
-2. **Boundary states**: `src/domain/transitions.ts` hardcodes `'anfrage'` (first) and `'erledigt'` (terminal). Update them only if the new state takes the first or last position.
+2. **Boundary states**: `src/domain/transitions.ts` hardcodes `'anfrage'` (first) and `'erledigt'` (terminal). Update them only if the new state takes the first or last position. `src/domain/summary.ts` hardcodes `'abnahme'`, the first state that needs no planned dates (AC-924); update it only if the new state takes that place.
 3. **Database constraints**: `src/server/db/schema.ts` has (a) a `status` column default of `'anfrage'` and (b) a `projects_valid_status` CHECK constraint that hard-codes all nine state literals. Adding, renaming or removing a state means regenerating the baseline (see the entity recipe), or the DB rejects the new state.
 4. **Hardcoded test fixtures**: a couple of tests pin the full state list — grep for the state keys and update as needed.
 5. Re-seed the database if existing data must be migrated to a new state (`SEED=force npm run dev`). A removed or renamed state still held by any project, archived included, makes start refuse (`src/server/workflow-state-guard.ts`).
