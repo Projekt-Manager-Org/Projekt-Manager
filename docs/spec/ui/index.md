@@ -22,7 +22,7 @@ The application has two top-level layout states depending on authentication, and
 
 ### 8.1.1 Unauthenticated State
 
-The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `Anmelden` button and an error area. Behavior: [verification.md §15.4](../verification.md#154-authentication).
+The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `Anmelden` button and an error area, and below them a `Lizenzen` link to the licence notices of the third-party code in the browser app. Behavior: [verification.md §15.4](../verification.md#154-authentication).
 
 ### 8.1.2 Authenticated State
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAuthStore } from '@/state/authStore';
 import { useProjectStore } from '@/state/projectStore';
 import { BRANDING } from '@/config/brandingConfig';
+import { LICENSES_PATH } from '@/config/licenses';
 import { STRINGS } from '@/config/strings';
 import styles from './LoginForm.module.css';
 
@@ -80,6 +81,9 @@ export function LoginForm() {
           {STRINGS.auth.loginButton}
         </button>
       </form>
+      <a className={styles.licenses} href={LICENSES_PATH} target="_blank" rel="noopener noreferrer">
+        {STRINGS.auth.licenses}
+      </a>
     </div>
   );
 }

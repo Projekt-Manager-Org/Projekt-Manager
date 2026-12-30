@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'path';
 import { parseEnv } from 'node:util';
 import { brandAppShell } from './src/build/brandAppShell.ts';
+import { licenseNotices } from './src/build/licenseNotices.ts';
 
 /**
  * Resolve the git short-SHA baked into the client bundle for the footer
@@ -146,7 +147,13 @@ const devPort = process.env.VITE_DEV_PORT || dotenv.VITE_DEV_PORT;
 const apiTarget = process.env.VITE_API_PROXY_TARGET || `http://localhost:${dotenv.PORT || 3000}`;
 
 export default defineConfig({
-  plugins: [react(), stripTestAttributes(), buildServiceWorker(), brandAppShell()],
+  plugins: [
+    react(),
+    stripTestAttributes(),
+    buildServiceWorker(),
+    brandAppShell(),
+    licenseNotices(),
+  ],
   // `JSON.stringify` so Vite inlines the value as a string literal at
   // every `__APP_GIT_SHA__` reference (not an identifier). Resolved at
   // config-load time so the SHA is captured once per build, not per

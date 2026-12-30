@@ -196,7 +196,7 @@ What a filename does not tell you. Not a file list.
 
 **`src/server/seed/`** — `business.ts` seeds through `ImportService.import`. Only `src/test/api-helpers.ts` inserts users directly.
 
-**`src/build/`** — Vite plugins. `brandAppShell.ts` brands `index.html` and generates the PWA manifest. Modules here sit in the Vite config's import graph, and Vite's native config loader does no extension resolution — so their imports carry explicit `.ts` extensions.
+**`src/build/`** — Vite plugins. `brandAppShell.ts` brands `index.html` and generates the PWA manifest; `licenseNotices.ts` writes the licence notices of the bundled packages to `/licenses.txt` and fails the build when one has none. Modules here sit in the Vite config's import graph, and Vite's native config loader does no extension resolution — so their imports carry explicit `.ts` extensions.
 
 **`src/ui/`** — `src/ui/detail/ProjectDetailPage.tsx` is the full page; `ProjectDetailPanel.tsx` is the quick-glance overlay on Kanban / Calendar.
 

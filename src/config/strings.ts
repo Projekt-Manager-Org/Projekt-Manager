@@ -13,6 +13,7 @@
 export const STRINGS = {
   auth: {
     loginButton: 'Anmelden',
+    licenses: 'Lizenzen',
     username: 'Benutzername',
     password: 'Passwort',
     logout: 'Abmelden',
