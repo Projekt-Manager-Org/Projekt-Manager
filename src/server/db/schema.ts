@@ -583,8 +583,8 @@ export const attachments = pgTable(
      */
     ciphertextSizeBytes: bigint('ciphertext_size_bytes', { mode: 'number' }),
     /**
-     * Ciphertext size of the thumbnail blob; null for non-photo kinds
-     * and for photos without a thumbnail (per data-model.md §5.13).
+     * Ciphertext size of the thumbnail blob; null without a
+     * thumbnail, as for every binary (per data-model.md §5.13).
      * Set at init-time alongside `wrappedThumbDek`.
      */
     ciphertextThumbSizeBytes: bigint('ciphertext_thumb_size_bytes', { mode: 'number' }),
@@ -598,7 +598,7 @@ export const attachments = pgTable(
     versionId: text('version_id'),
     /**
      * S3 VersionId of the current thumb-key version. Set in tandem with
-     * `versionId` for photos where `hasThumbnail=true`; null for binaries
+     * `versionId` where `hasThumbnail=true`; null for binaries
      * (no thumb) and for pending rows. Restore replays both copies so the
      * gallery preview returns intact.
      */
@@ -625,8 +625,7 @@ export const attachments = pgTable(
     wrappedDek: text('wrapped_dek'),
     /**
      * Base64 of the `age`-wrapped envelope of the per-blob DEK for the
-     * thumbnail; null for non-photo kinds and for photos without a
-     * thumbnail. Same audit-exclusion contract as `wrappedDek`.
+     * thumbnail; null without one, as for every binary. Same audit-exclusion contract as `wrappedDek`.
      */
     wrappedThumbDek: text('wrapped_thumb_dek'),
     /**
@@ -672,14 +671,14 @@ export const attachments = pgTable(
     index('attachments_created_by_idx').on(table.createdBy),
     uniqueIndex('attachments_original_key_uq').on(table.originalKey),
     check('attachments_valid_status', sql`${table.status} IN ('pending', 'ready', 'hidden')`),
-    check('attachments_valid_kind', sql`${table.kind} IN ('photo', 'binary')`),
+    check('attachments_valid_kind', sql`${table.kind} IN ('photo', 'video', 'binary')`),
     check(
       'attachments_valid_label',
       sql`${table.label} IN ('angebot', 'auftragsbestaetigung', 'rechnung', 'aufmass', 'foto', 'sonstiges')`,
     ),
     check(
       'attachments_valid_mime_type',
-      sql`${table.mimeType} IN ('image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')`,
+      sql`${table.mimeType} IN ('image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')`,
     ),
     // ADR-0024: a `ready` row MUST carry a wrapped DEK envelope and a
     // ciphertext byte count — the column pair that lets the SW unwrap

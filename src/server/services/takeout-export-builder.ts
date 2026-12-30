@@ -7,7 +7,8 @@
  * or three attachments in memory at a time, wrapped keys in batches, and the
  * overview, `data.json` and the manifest in parts. Held for the whole build are
  * the envelope and, per attachment, its path, its manifest entry and its entry
- * in the zip's directory: under 2 KB together.
+ * in the zip's directory: under 2 KB together. What the disk has not taken yet
+ * counts too, so the build waits for it (`writeFlushed`).
  * `scripts/export/verify-memory.sh` checks it in the container.
  *
  * Per attachment: unwrap the row's `wrappedDek` with the operator-loaded
@@ -33,8 +34,7 @@
  */
 
 import crypto from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { chmod, mkdir } from 'node:fs/promises';
+import { chmod, mkdir, open } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
@@ -46,7 +46,7 @@ import type { AttachmentStorageClient } from '../storage/client.js';
 import type { ServiceLogger } from './Logger.js';
 import { ExportService } from './ExportService.js';
 import { KeyEnvelopeService } from './KeyEnvelopeService.js';
-import { decryptInvoicePayload } from './invoice/payloadCrypto.js';
+import { decryptInPlace } from './invoice/payloadCrypto.js';
 import { ciphertextOf } from '../../domain/objectBody.js';
 import { assertFreeSpace } from './freeSpace.js';
 import { jsonParts } from './jsonParts.js';
@@ -129,6 +129,9 @@ const KEY_BATCH_SIZE = 500;
 
 /** Rows per attachment in the overview, `data.json`, the manifest and the zip's own directory, rounded up. */
 const LISTING_BYTES_PER_FILE = 2000;
+
+/** Written to the archive before waiting for the disk. */
+const MAX_UNFLUSHED_BYTES = 16 * 1024 * 1024;
 
 /** Text is written to the zip in chunks of about this size. */
 const TEXT_CHUNK_CHARS = 64 * 1024;
@@ -265,11 +268,10 @@ export async function buildExportArchive(
   }
 
   const archiveRef = stagedArtifactPath(deps.stagingDir, deps.jobId);
-  // Rejects on a fault on either side, and closes the file; the runner unlinks
-  // the partial archive.
+  // Rejects on a fault on either side; the runner unlinks the partial archive.
   await pipeline(
     Readable.fromWeb(makeZip(zipEntries()) as ReadableStream<Uint8Array>),
-    createWriteStream(archiveRef, { mode: 0o600 }),
+    (chunks: AsyncIterable<Uint8Array>) => writeFlushed(archiveRef, chunks),
   );
 
   // Final progress frame so the readout settles on the terminal counts.
@@ -330,14 +332,13 @@ async function readAttachment(
   keys: AttachmentKeys | undefined,
   { storage, logger, jobId }: Pick<BuildExportArchiveDeps, 'storage' | 'logger' | 'jobId'>,
   envelopeService: KeyEnvelopeService,
-): Promise<Buffer | null> {
+): Promise<Uint8Array | null> {
   try {
     if (!keys) throw new Error('row deleted since the export started');
     if (!keys.wrappedDek) throw new Error('wrapped_dek missing on ready row');
     const dek = await envelopeService.unwrap(Buffer.from(keys.wrappedDek, 'base64'));
     const { data } = await storage.download(keys.originalKey);
-    const body = data instanceof Buffer ? data : Buffer.from(data);
-    return Buffer.from(decryptInvoicePayload(ciphertextOf(body, keys.wrappedDekVersion), dek));
+    return decryptInPlace(ciphertextOf(data, keys.wrappedDekVersion), dek);
   } catch (err) {
     logger.error(
       {
@@ -349,6 +350,22 @@ async function readAttachment(
       'takeout-export-row-failed',
     );
     return null;
+  }
+}
+
+/**
+ * What is written but not yet on the disk counts as the container's memory:
+ * with a slow disk it filled the limit (#1531). So wait for the disk regularly.
+ */
+async function writeFlushed(path: string, chunks: AsyncIterable<Uint8Array>): Promise<void> {
+  await using file = await open(path, 'w', 0o600);
+  let unflushedBytes = 0;
+  for await (const chunk of chunks) {
+    await file.appendFile(chunk);
+    unflushedBytes += chunk.length;
+    if (unflushedBytes < MAX_UNFLUSHED_BYTES) continue;
+    await file.datasync();
+    unflushedBytes = 0;
   }
 }
 

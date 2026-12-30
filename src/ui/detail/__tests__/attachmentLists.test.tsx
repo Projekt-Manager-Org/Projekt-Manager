@@ -2,7 +2,7 @@
  * What the photo gallery and the document list share: a list that cannot be
  * loaded (AC-808), content that cannot be delivered (AC-436), everyone who may
  * delete a file being offered `Löschen` (AC-852), and closing what was opened (AC-856). Plus the document
- * preview (AC-416), whose frame an e2e test cannot look into.
+ * preview (AC-416), whose frame an e2e test cannot look into, and a video without a picture (AC-922).
  *
  * The Service Worker's request handler runs behind `fetch`, as it does in the
  * browser, so these tests span from the answer of the server or the storage to
@@ -54,6 +54,15 @@ const DOCUMENT: Attachment = {
   mimeType: 'application/pdf',
   thumbKey: null,
   hasThumbnail: false,
+};
+
+const VIDEO: Attachment = {
+  ...PHOTO,
+  id: 'video',
+  kind: 'video',
+  label: 'sonstiges',
+  fileName: 'clip.mp4',
+  mimeType: 'video/mp4',
 };
 
 const LISTS = [
@@ -267,6 +276,16 @@ const WAYS = [
     place: () => screen.getByRole('dialog'),
   },
   {
+    way: 'video',
+    list: GALLERY,
+    open: async () => {
+      listing(VIDEO);
+      await act(() => useAttachmentStore.getState().fetchForProject('p-42'));
+      await userEvent.click(await screen.findByTestId('photo-thumb-video'));
+    },
+    place: () => screen.getByRole('dialog'),
+  },
+  {
     way: 'download of a document',
     list: DOCUMENTS,
     open: async () => {
@@ -297,7 +316,7 @@ describe.each(WAYS)('content that cannot be delivered — $way', ({ list, open, 
       expect(place()).not.toHaveTextContent(other);
     }
     // Neither a broken image nor the error's text in place of the content.
-    expect(place().querySelector('img, iframe')).toBeNull();
+    expect(place().querySelector('img, iframe, video')).toBeNull();
     expect(save).not.toHaveBeenCalled();
     expect(list.items()).toHaveLength(1);
   });
@@ -321,12 +340,14 @@ describe('opened content', () => {
   ])('AC-856: %s closes', (_how, close) => {
     it.each([
       ['the full view of a photo', GALLERY, () => screen.findByTestId('photo-thumb-photo')],
+      ['a video', GALLERY, () => screen.findByTestId('photo-thumb-video')],
       [
         'the preview of a document',
         DOCUMENTS,
         () => screen.findByRole('button', { name: 'Ansehen' }),
       ],
     ])('%s', async (_case, list, opener) => {
+      listing(PHOTO, VIDEO, DOCUMENT);
       await serveContent();
       render(list.element);
       await userEvent.click(await opener());
@@ -362,6 +383,52 @@ describe('document preview', () => {
     expect(await content.text()).toBe('content');
     expect(content.type).toBe('application/pdf');
     expect(String(requests.mock.calls[0]![0])).toBe('/encrypted-storage/p-42/other.original');
+  });
+});
+
+describe('a video whose picture the browser cannot show', () => {
+  it.each([
+    // It plays the sound and reports no error.
+    [
+      'has no decoder for the picture',
+      (el: HTMLElement) => {
+        fireEvent.loadedMetadata(el);
+        fireEvent.loadedData(el);
+      },
+    ],
+    ['has no decoder at all', (el: HTMLElement) => fireEvent.error(el)],
+  ])('AC-922: says so and offers the download when it %s', async (_case, react) => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = () => 'blob:clip';
+        static override revokeObjectURL = () => {};
+      },
+    );
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    // Where it was picked, the browser could not make a thumbnail of it either.
+    listing({ ...VIDEO, thumbKey: null, hasThumbnail: false });
+    await serveContent();
+    render(GALLERY.element);
+    const tile = await screen.findByTestId('photo-thumb-video');
+    expect(tile).toHaveTextContent('20.04.2026');
+    expect(tile.querySelector('img')).toBeNull();
+    await userEvent.click(tile);
+    const dialog = screen.getByRole('dialog');
+    // jsdom: `videoWidth` is 0.
+    react(await waitFor(() => dialog.querySelector('video')!));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Dieser Browser kann das Bild des Videos nicht anzeigen.',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Herunterladen' }));
+
+    expect(saved).toEqual(['clip.mp4']);
   });
 });
 

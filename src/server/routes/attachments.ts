@@ -92,9 +92,9 @@ export function attachmentRoutes(db: Database) {
               label: { type: 'string' },
               hasThumbnail: { type: 'boolean' },
               dekMaterial: { type: 'string', minLength: 1 },
-              // Photo-only thumbnail pair — schema-optional so binaries
+              // Thumbnail pair of a photo or video — schema-optional so binaries
               // do not have to send the fields. Service layer enforces
-              // the photos-with-thumbnail invariant after MIME classification.
+              // the no-thumbnail-for-binaries invariant after MIME classification.
               thumbDekMaterial: { type: 'string', minLength: 1 },
               thumbSizeBytes: { type: 'integer', minimum: 1 },
             },

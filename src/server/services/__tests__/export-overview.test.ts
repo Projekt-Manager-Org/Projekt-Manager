@@ -289,6 +289,25 @@ describe('AC-583: the overview', () => {
     expect(text(photo.closest('a'))).toContain('01.04.2026');
     expect(text(photo.closest('a'))).toContain('Foto');
   });
+
+  it('links a video like a document, not as a picture', () => {
+    const of = input({
+      attachments: [
+        attachment({
+          kind: 'video',
+          label: 'sonstiges',
+          fileName: 'clip.mp4',
+          mimeType: 'video/mp4',
+        }),
+      ],
+    });
+    of.pathById = new Map([['a-1', 'Projekte/2026-011 Gastraum/clip.mp4']]);
+    const shown = open(of).getElementById('p-p-1')!;
+    const link = [...shown.querySelectorAll('a')].find((a) => text(a) === 'clip.mp4')!;
+    expect(link.getAttribute('href')).toBe('Projekte/2026-011%20Gastraum/clip.mp4');
+    expect(text(link.closest('li'))).toContain('Sonstiges · 01.04.2026');
+    expect(shown.querySelector('img')).toBeNull();
+  });
 });
 
 describe('AC-583: invoices in the overview', () => {

@@ -49,9 +49,7 @@ export function UploadBar() {
               <span className={styles.message}>
                 {upload.fileName} — {upload.errorMessage}
               </span>
-              {/* A size-cap failure fails again for the same file: there is
-                  nothing to retry, only a smaller file to pick. */}
-              {upload.errorMessage !== STRINGS.attachments.uploadFileTooLarge && (
+              {upload.canRetry && (
                 <button
                   type="button"
                   className={styles.retry}

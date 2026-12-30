@@ -53,24 +53,31 @@ export function encryptInvoicePayload(plaintext: Uint8Array): EncryptedInvoicePa
   return { ciphertext: out, dek: new Uint8Array(dek) };
 }
 
+/** Decrypted at a time by `decryptInPlace`. */
+const DECRYPT_CHUNK_BYTES = 64 * 1024;
+
 /**
- * Decrypt an invoice payload `nonce || ct || tag` under `dek`. Used
- * by the future PDF download route — Phase C does not call this, but
- * the helper is co-located so the encryption / decryption pair stays
- * symmetric and a test can round-trip without pulling the route.
+ * Decrypt a payload `nonce || ct || tag` under `dek`. The plaintext replaces
+ * the ciphertext in `payload`, and the result is a view of it: an export has
+ * no memory for a second copy of a video (#1531). On an error `payload` holds
+ * unverified bytes, not to be used.
  */
-export function decryptInvoicePayload(ciphertext: Uint8Array, dek: Uint8Array): Uint8Array {
-  if (ciphertext.byteLength <= NONCE_BYTES + TAG_BYTES) {
-    throw new Error('decryptInvoicePayload: ciphertext shorter than nonce + tag');
+export function decryptInPlace(payload: Uint8Array, dek: Uint8Array): Uint8Array {
+  if (payload.byteLength <= NONCE_BYTES + TAG_BYTES) {
+    throw new Error('decryptInPlace: ciphertext shorter than nonce + tag');
   }
   if (dek.byteLength !== DEK_BYTES) {
-    throw new Error(`decryptInvoicePayload: DEK must be ${DEK_BYTES} bytes`);
+    throw new Error(`decryptInPlace: DEK must be ${DEK_BYTES} bytes`);
   }
-  const nonce = ciphertext.subarray(0, NONCE_BYTES);
-  const tag = ciphertext.subarray(ciphertext.byteLength - TAG_BYTES);
-  const body = ciphertext.subarray(NONCE_BYTES, ciphertext.byteLength - TAG_BYTES);
-  const decipher = crypto.createDecipheriv(AES_ALGORITHM, Buffer.from(dek), Buffer.from(nonce));
-  decipher.setAuthTag(Buffer.from(tag));
-  const plain = Buffer.concat([decipher.update(Buffer.from(body)), decipher.final()]);
-  return new Uint8Array(plain);
+  const nonce = payload.subarray(0, NONCE_BYTES);
+  const tag = payload.subarray(payload.byteLength - TAG_BYTES);
+  const body = payload.subarray(NONCE_BYTES, payload.byteLength - TAG_BYTES);
+  const decipher = crypto.createDecipheriv(AES_ALGORITHM, dek, nonce);
+  decipher.setAuthTag(tag);
+  for (let at = 0; at < body.length; at += DECRYPT_CHUNK_BYTES) {
+    body.set(decipher.update(body.subarray(at, at + DECRYPT_CHUNK_BYTES)), at);
+  }
+  // Throws if the tag does not match. GCM leaves no bytes for it to return.
+  decipher.final();
+  return body;
 }

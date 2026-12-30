@@ -1,5 +1,5 @@
 /**
- * Photo gallery — ready photos rendered via the synthetic-origin
+ * Photo gallery — ready photos and videos rendered via the synthetic-origin
  * Service-Worker decrypt path (ADR-0024, ui/project-detail.md §8.15.4).
  *
  * Each `<img src>` points at `/encrypted-storage/<projectId>/<id>.thumbnail`;
@@ -30,6 +30,7 @@ import { useConfirmStore } from '@/state/confirmStore';
 import { formatDateDE } from '@/domain/dateFormat';
 import { loadErrorOf, synthAttachmentUrl, type AttachmentLoadError } from '@/sw/syntheticOrigin';
 import { AttachmentListLoadError } from './AttachmentListLoadError';
+import { VideoPlayer } from './VideoPlayer';
 import styles from './ProjectDetail.module.css';
 
 interface PhotoGalleryProps {
@@ -73,7 +74,7 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
   // triggers React's "getSnapshot should be cached" warning.
   const rows = useAttachmentStore((s) => s.byProject[projectId]);
   const photos = useMemo<Attachment[]>(
-    () => (rows ?? []).filter((a) => a.status === 'ready' && a.kind === 'photo'),
+    () => (rows ?? []).filter((a) => a.status === 'ready' && a.kind !== 'binary'),
     [rows],
   );
   const fetchForProject = useAttachmentStore((s) => s.fetchForProject);
@@ -91,7 +92,11 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
 
   // Per-row error state, set by `<img onError>`; the next mount re-probes.
   const [rowErrors, setRowErrors] = useState<Record<string, RowError>>({});
-  const [lightbox, setLightbox] = useState<{ url: string; error?: RowError } | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    url: string;
+    photo: Attachment;
+    error?: RowError;
+  } | null>(null);
   // Focus-restore target: the thumbnail button that opened the lightbox.
   // Captured at open-time; restored when the lightbox closes so keyboard
   // users don't get dropped at document root.
@@ -152,7 +157,7 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
   const handleOpenLightbox = (photo: Attachment, trigger: HTMLElement | null): void => {
     // Capture the trigger so focus can return on close.
     lightboxOpenerRef.current = trigger;
-    setLightbox({ url: synthAttachmentUrl(projectId, photo.id, 'original') });
+    setLightbox({ url: synthAttachmentUrl(projectId, photo.id, 'original'), photo });
   };
 
   const handleLightboxError = async (src: string): Promise<void> => {
@@ -160,6 +165,10 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
     // The user may have closed the lightbox, or opened another photo, meanwhile.
     setLightbox((current) => (current?.url === src ? { ...current, error } : current));
   };
+
+  const showVideoError = useCallback((error: RowError): void => {
+    setLightbox((current) => current && { ...current, error });
+  }, []);
 
   const closeLightbox = useCallback((): void => {
     setLightbox(null);
@@ -234,11 +243,19 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
                         accessible name; a non-empty alt would double-announce.
                         The SW intercepts this `<img>`'s ciphertext fetch and
                         returns plaintext bytes through the Fetch response. */}
-                    <img
-                      src={thumbSrc}
-                      alt=""
-                      onError={() => void handleImgError(photo.id, thumbSrc)}
-                    />
+                    {/* Where a video was picked, it may have had no decodable picture. */}
+                    {(photo.kind === 'photo' || photo.hasThumbnail) && (
+                      <img
+                        src={thumbSrc}
+                        alt=""
+                        onError={() => void handleImgError(photo.id, thumbSrc)}
+                      />
+                    )}
+                    {photo.kind === 'video' && (
+                      <span className={styles.videoSign} aria-hidden="true">
+                        ▶{!photo.hasThumbnail && ` ${formatDateDE(photo.createdAt)}`}
+                      </span>
+                    )}
                   </button>
                 )}
                 {canDelete && (
@@ -281,9 +298,15 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
             ×
           </button>
           {lightbox.error ? (
-            <p role="alert" className={styles.lightboxError}>
+            <p role="alert" className={styles.lightboxMessage}>
               {PLACEHOLDERS[lightbox.error].label}
             </p>
+          ) : lightbox.photo.kind === 'video' ? (
+            <VideoPlayer
+              src={lightbox.url}
+              fileName={lightbox.photo.fileName}
+              onLoadError={showVideoError}
+            />
           ) : (
             <img src={lightbox.url} alt="" onError={() => void handleLightboxError(lightbox.url)} />
           )}

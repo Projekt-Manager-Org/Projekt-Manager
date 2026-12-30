@@ -23,7 +23,7 @@ import { StorageObjectNotFoundError } from '../storage/client.js';
 import type { Invoice } from '../../domain/invoice.js';
 import { buildInvoiceDownloadFilename } from '../../domain/invoice.js';
 import type { RenderedInvoice } from './InvoiceRenderer.js';
-import { encryptInvoicePayload, decryptInvoicePayload } from './invoice/payloadCrypto.js';
+import { encryptInvoicePayload, decryptInPlace } from './invoice/payloadCrypto.js';
 import { KeyEnvelopeService, KeyEnvelopeUnwrapError } from './KeyEnvelopeService.js';
 import { notFound, invoiceNotIssued, dekUnwrapFailed } from '../errors.js';
 import { STRINGS } from '../../config/strings.js';
@@ -237,7 +237,7 @@ export class InvoiceBinaryService {
       if (err instanceof ObjectBodyError) throw dekUnwrapFailed();
       throw err;
     }
-    const plaintext = decryptInvoicePayload(body, dek);
+    const plaintext = decryptInPlace(body, dek);
     // Derive the download filename from the invoice on the fly rather
     // than reading the row's stored label. `row.filename` is the
     // pipeline's internal storage label (kept stable for the descriptor

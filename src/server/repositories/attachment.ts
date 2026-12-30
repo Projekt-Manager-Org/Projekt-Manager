@@ -80,7 +80,7 @@ export interface CreatePendingAttachmentInput {
    * (ADR-0024, AC-399). Distinct from plaintext `sizeBytes`.
    */
   ciphertextSizeBytes: number;
-  /** Same for the thumbnail blob; null for non-photo / no-thumb rows. */
+  /** Same for the thumbnail blob; null without one. */
   ciphertextThumbSizeBytes: number | null;
   /**
    * Base64 of the operator-`age`-wrapped envelope of the per-blob DEK
@@ -88,7 +88,7 @@ export interface CreatePendingAttachmentInput {
    * persisted — this column is the entire crypto perimeter on B2.
    */
   wrappedDek: string;
-  /** Same for the thumbnail; null for non-photo / no-thumb rows. */
+  /** Same for the thumbnail; null without one. */
   wrappedThumbDek: string | null;
   /**
    * Envelope-format discriminator (ADR-0024). Shared between
@@ -188,8 +188,8 @@ export async function createPending(
  * The WHERE predicate on `status = 'pending'` is the atomic guard that
  * turns the two-call flow (read → write) into a single CAS.
  *
- * `thumbVersionId` is set in tandem with `versionId` for photos
- * (`hasThumbnail=true`); for binaries it is null, mirroring `thumbKey`.
+ * `thumbVersionId` is set in tandem with `versionId` for rows
+ * with a thumbnail; without one it is null, mirroring `thumbKey`.
  * Both are captured from the bucket's HEAD response — the version that
  * is current immediately post-upload is what restore must recreate.
  */

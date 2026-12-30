@@ -715,10 +715,18 @@ export function createStorageClient(config: StorageConfig): AttachmentStorageCli
         throw new Error(`Empty response body for key: ${key}`);
       }
 
-      // The SDK returns a readable stream (or Blob in browser).
-      // In Node.js, Body has a transformToByteArray() helper.
-      const bytes = await stream.transformToByteArray();
-      const data = Buffer.from(bytes);
+      // Into one buffer of the final size. `transformToByteArray()` holds the
+      // content twice, which an export has no memory for (#1531).
+      const data = Buffer.allocUnsafeSlow(response.ContentLength ?? 0);
+      let received = 0;
+      for await (const chunk of stream as Readable) {
+        // Throws on more bytes than announced.
+        data.set(chunk as Buffer, received);
+        received += (chunk as Buffer).length;
+      }
+      if (received !== data.length) {
+        throw new Error(`Got ${received} of ${data.length} bytes for key: ${key}`);
+      }
 
       return {
         data,
