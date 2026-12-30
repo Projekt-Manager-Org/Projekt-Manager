@@ -1,7 +1,7 @@
 # ADR-0026: Invoices — immutable snapshot, gapless sequence, ZUGFeRD EN 16931
 
 - **Status:** Accepted
-- **Date:** 2026-05-12 (storage and retention amended 2026-09-21, #417; restore gap amended 2026-09-28, #429; compliance boundary amended 2026-10-21, #551; worker refusal amended 2026-11-13, #868; issue date in Germany amended 2026-11-18, #1003; PDF/A-3 conformance amended 2026-12-23, #1407)
+- **Date:** 2026-05-12 (storage and retention amended 2026-09-21, #417; restore gap amended 2026-09-28, #429; compliance boundary amended 2026-10-21, #551; worker refusal amended 2026-11-13, #868; issue date in Germany amended 2026-11-18, #1003; PDF/A-3 conformance amended 2026-12-23, #1407; Abschlagsrechnungen added 2026-12-30, #1591)
 - **Confidence:** High
 
 ## Context
@@ -26,31 +26,40 @@ We will model invoices as **immutable issued snapshots with a gapless year-scope
 
 ### Compliance boundary
 
-| The system guarantees                                                                          | The company owns                                                                                                    |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Its own outputs agree: an issued invoice is read-only, its PDF is Object-Locked                | Legal correctness of content: tax mode, wording, notices — the shipped boilerplate is a default the company reviews |
-| The XML conforms to EN 16931 for the supported cases ([§ E-invoice format](#e-invoice-format)) | Correct use: no second invoice for the same supply (§14c UStG), corrections, customer communication                 |
-| Invoice numbers are unique within the system                                                   | Retention, archiving, GoBD, Verfahrensdokumentation. The Object Lock is defense in depth, not a promise             |
+| The system guarantees                                                                          | The company owns                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Its own outputs agree: an issued invoice is read-only, its PDF is Object-Locked                | Legal correctness of content: tax mode, wording, notices — the shipped boilerplate is a default the company reviews                              |
+| The XML conforms to EN 16931 for the supported cases ([§ E-invoice format](#e-invoice-format)) | Correct use: no second invoice for the same supply (§14c UStG), the amounts received on Abschlagsrechnungen, corrections, customer communication |
+| Invoice numbers are unique within the system                                                   | Retention, archiving, GoBD, Verfahrensdokumentation. The Object Lock is defense in depth, not a promise                                          |
 
-- **Supported cases** are the [tax modes](#tax-modes) × invoice / Storno. Rule violations the test matrix finds are fixed in the renderer (e.g. BR-27, a negative item price) or refused at issuance by input validation (e.g. an empty company USt-IdNr., BR-CO-26; a 0 % `standard` line, BR-S-05). The system does not judge whether the chosen tax mode applies.
+- **Supported cases** are the [tax modes](#tax-modes) × final invoice, with and without deductions / Abschlagsrechnung / Storno of each. Rule violations the test matrix finds are fixed in the renderer (e.g. BR-27, a negative item price) or refused at issuance by input validation (e.g. an empty company USt-IdNr., BR-CO-26; a 0 % `standard` line, BR-S-05). The system does not judge whether the chosen tax mode applies.
 - Responsibilities and limits for the operating company: [Betriebsverantwortung](../compliance/betriebsverantwortung.md).
 
 ### Data model
 
-- **New `invoices` table — snapshot at issuance.** Issuer block (company name, address, tax id, USt-IdNr., IBAN, footer text), recipient block (customer name + address), line items as a JSONB array, tax aggregation, totals, dates (issue, performance/Leistungsdatum), identifiers (number, status), `taxMode` (snapshotted), `profile` (ZUGFeRD profile snapshotted), binary descriptor reference to the rendered PDF/A-3, `cancellationOf` (nullable self-FK to the original invoice for Stornorechnung rows). Issued rows are write-once after the issuance transaction commits.
+- **New `invoices` table — snapshot at issuance.** Issuer block (company name, address, tax id, USt-IdNr., IBAN, footer text), recipient block (customer name + address), line items as a JSONB array, tax aggregation, totals, dates (issue, performance/Leistungsdatum), identifiers (number, status), `type` (final invoice or Abschlagsrechnung), `deductions` as a JSONB array ([§ Abschlagsrechnungen](#abschlagsrechnungen)), `taxMode` (snapshotted), `profile` (ZUGFeRD profile snapshotted), binary descriptor reference to the rendered PDF/A-3, `cancellationOf` (nullable self-FK to the original invoice for Stornorechnung rows). Issued rows are write-once after the issuance transaction commits.
 - **New `invoice_sequence` table — gapless allocation.** One row per `(year, kind)` where `kind ∈ {'invoice', 'storno'}` with `nextValue bigint NOT NULL`. Allocation is a single atomic `INSERT … ON CONFLICT (year, kind) DO UPDATE SET next_value = next_value + 1 RETURNING next_value` inside the same transaction that inserts the invoice — Postgres takes a row-exclusive lock equivalent to `SELECT FOR UPDATE` for the duration of the transaction, so a rollback returns the value to the sequence. The single statement collapses the first-of-year case (INSERT) and the steady-state case (DO UPDATE) into one race-free path. Canonical Postgres pattern for gapless counters; incompatible with `SERIAL`/`IDENTITY`, which advance on rollback by design. The issue date and the number's year segment are the calendar date in Germany (Europe/Berlin) at issuance: a German invoice issued after midnight there must not carry the previous day.
 - **New `company_profile` table — single row.** Columns: company name, address, tax id, USt-IdNr., IBAN, accent color, footer text, `defaultTaxMode`. (The logo was originally listed here as a binary-descriptor reference; issue #189 moved it to the deploy-time branding config — it is installation identity, not business data.) Singleton enforced by a CHECK on a constant primary key (same shape as `meta_backup_status.singleton`). Owner-only CRUD; the row is pre-seeded by the baseline migration so write paths upsert rather than first-write.
 - **New `AuditEntityType: 'invoice'`.** Added to the `AUDIT_ENTITY_TYPES` array and `AUDIT_ENTITY_TO_TABLE` map in `schema.ts`; the architecture check ([scripts/check-audit-mutations.sh](../../scripts/check-audit-mutations.sh)) derives the audited-tables list from this constant. The `audit_log_entity_type_valid` and `audit_log_ancestor_type_valid` CHECKs are extended in lock-step.
 
 ### State machine
 
-- **`draft`** — fully editable, no number assigned, deletable. Lines, recipient, tax mode all mutable.
-- **`issued`** — at the issuance transaction: number allocated atomically from `invoice_sequence` (single `INSERT … ON CONFLICT … DO UPDATE … RETURNING next_value` taking a row-exclusive lock), content frozen (no UPDATE path on issued rows beyond the cancellation flag), PDF/A-3 + ZUGFeRD XML rendered, blob written through the [ADR-0022](0022-binary-storage-b2-compliance-object-lock.md)/[ADR-0024](0024-client-side-encryption-of-binary-attachments.md) pipeline, project status transitioned to `abgerechnet`, audit row written, SSE `invoice_changed` AND `project_changed` events emitted post-commit (the project status changed, so both consumer surfaces invalidate). All one transaction.
+- **`draft`** — editable except its `type`, no number assigned, deletable. Lines, recipient, tax mode, received amounts all mutable.
+- **`issued`** — at the issuance transaction: number allocated atomically from `invoice_sequence` (single `INSERT … ON CONFLICT … DO UPDATE … RETURNING next_value` taking a row-exclusive lock), content frozen (no UPDATE path on issued rows beyond the cancellation flag), PDF/A-3 + ZUGFeRD XML rendered, blob written through the [ADR-0022](0022-binary-storage-b2-compliance-object-lock.md)/[ADR-0024](0024-client-side-encryption-of-binary-attachments.md) pipeline, project status transitioned to `abgerechnet` (final invoice only), audit row written, SSE `invoice_changed` and, for a final invoice, `project_changed` emitted post-commit. All one transaction.
 - **`cancelled`** — a flag on the original issued row. Cancellation does not edit the original; it **inserts a sibling Stornorechnung row** with its own `ST-YYYY-NNNN` number from the `storno` sub-sequence, line amounts negated, mandatory `cancellationOf` pointing at the original. Both rows persist forever. A _corrected_ invoice is a fresh `draft → issued` cycle, not a Storno variant. Project status is **not** auto-reverted on cancellation — surfaced as a UI banner so the operator decides what to do with the project state.
+
+### Abschlagsrechnungen
+
+Handwerker bill part of the price before the work is accepted: a deposit, or progress payments (§632a BGB). For VAT both are the same — an invoice for a payment before the supply (§14 Abs. 5 UStG) —, so one type covers both.
+
+- **`type`: `final` or `abschlag`.** An Abschlagsrechnung is an invoice in every other respect: snapshot, `RE-` sequence, PDF lock, Storno. Issuing it leaves the project's state alone.
+- **The final invoice is a Restrechnung** ([UStAE 14.8 Abs. 11](https://usth.bundesfinanzministerium.de/usth/2023/A-Umsatzsteuergesetz/IV-Steuer-und-Vorsteuer/Paragraf-14/ae-14-8.html)): the net price of the whole work, less the net amounts received, and VAT on the rest only. Leaving out a received amount makes the company owe its VAT twice (Abs. 10), so issuing needs an answer for every Abschlagsrechnung of the project.
+- **The user enters what was received**, including VAT and any Bauabzugsteuer (§48 EStG) the customer withheld. A cancelled Abschlagsrechnung is listed too: cancelling does not end the duty to deduct money received (Abs. 9). An unpaid or partly paid one needs no correction (Abs. 2, 5).
+- **E-invoice.** Type code `386` for an Abschlagsrechnung ([KoSIT/FeRD mapping](https://xeinkauf.de/app/uploads/2025/07/Empfehlungen_Pflichtangaben_E-Rechnung_gem_UStG_20250725.pdf)), `380` for a final invoice. Each deduction is a line with a negative quantity, so totals and VAT breakdown add up by the EN 16931 rules. The expected date goes into the note: BT-72 is the actual delivery date.
 
 ### Numbering
 
-- **Invoice:** `RE-YYYY-NNNN` (e.g. `RE-2026-0001`). Year-scoped, gapless within `(year, 'invoice')`.
+- **Invoice:** `RE-YYYY-NNNN` (e.g. `RE-2026-0001`), Abschlagsrechnungen included. Year-scoped, gapless within `(year, 'invoice')`.
 - **Storno:** `ST-YYYY-NNNN`. Separate sub-sequence within `(year, 'storno')`. The distinct prefix discriminates at a glance and matches the German DATEV convention (RE = Rechnung, ST = Storno).
 - **Format pinned at the DB.** A CHECK constraint on `invoices.number` enforces the regex `^(RE|ST)-\d{4}-\d{4,}$` so a misshapen number cannot land even via raw SQL. The four-digit-minimum suffix allows growth past 9999 without a schema migration; the regex anchors the prefix and the year width.
 
@@ -118,6 +127,14 @@ Trivially gapless-looking, well-supported. Ruled out: both leak gaps on rollback
 
 A `deleted` flag on `invoices` analogous to `projects.deleted`. Ruled out: a hidden row would contradict its Object-Locked PDF, and hiding is no correction toward the customer. Stornorechnung is the corrective primitive — a fresh sibling document, not a flip on the original.
 
+### Endrechnung with the received amounts in BT-113
+
+The final invoice states the full price and its full VAT, then deducts the received amounts with theirs (UStAE 14.8 Abs. 7). Ruled out: EN 16931 has no field for the VAT of a prepayment, so the details go into free text or an attachment, tolerated only until 2030-06-30 ([BMF 2026-10-15, Rn. 3–4](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2026-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile&v=2)).
+
+### Teilrechnung
+
+The definitive invoice for a part of the work. Ruled out: it needs a separately agreed price and acceptance of that part; an agreement on Abschläge is none, and a fixed price for the whole work excludes it ([Merkblatt Bauwirtschaft, II.2](https://www.lfst.bayern.de/fileadmin/RESSOURCEN/Formulare/Weitere_Themen_A_bis_Z/Bauleistungen/Merkblatt_Umsatzsteuer_Bauwirtschaft.pdf)).
+
 ### Per-customer or per-project template variants in v1
 
 Per-customer branding/footer/accent overrides. Out of scope: one code template + one `company_profile` row is sufficient under [ADR-0001](0001-generalized-system-with-configurable-customer-specifics.md)'s single-tenant deployment, and the per-customer seam is non-breaking when it lands. Building it now spends design surface on a need that has not surfaced.
@@ -153,6 +170,7 @@ Keep `company_profile.defaultTaxMode` plus a `taxModeOverride boolean` on the in
 
 - **Business rules are checked in tests, not per render.** A real input combination outside the fixtures can fail at the receiver; the correction is a Storno and a new invoice.
 - **Two tax modes only.** A similar company adopting the system adds its own modes.
+- **Received amounts are typed, not tracked.** The system records no payments; a wrong amount on a final invoice is corrected by a Storno and a new invoice.
 - **Manual line-item entry only in v1.** No import path; bookkeeper-facing pain on long line lists. The JSONB shape accommodates an importer without migration when the need is concrete.
 - **Single `company_profile` row constrains multi-entity tenants.** Acceptable under [ADR-0001](0001-generalized-system-with-configurable-customer-specifics.md); if a customer ever operates two issuing entities under one deployment, the singleton lifts to a row-per-entity with a `companyProfileId` FK on `invoices`.
 - **ZUGFeRD adds a toolchain surface.** PDF/A-3 generation, the `factur-x.xml` builder against the EN 16931 schema, and per-render XSD validation against the canonical EN 16931 schemas before embed. A non-conformant XML aborts the issuance transaction at the validator step before any binary lands on B2. The Node-native rendering pipeline is located in [`ARCHITECTURE.md` § Invoices Module](../../ARCHITECTURE.md#invoices-module); its libraries in [§ Dep lifecycle health](#dep-lifecycle-health-as-of-2026-05-15).

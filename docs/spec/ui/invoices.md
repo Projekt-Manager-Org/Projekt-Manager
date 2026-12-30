@@ -13,7 +13,7 @@ Section 8.16 of the [product spec](../index.md).
 - **`Firmendaten`** — the company profile (§8.16.4), collapsed.
 - **Filters** — `Jahr` — also the current year ([AC-835](../verification.md#1530-invoices)), `Status` (`Entwurf`, `Ausgestellt`, `Storniert`, `Alle`) ([AC-715](../verification.md#1530-invoices)), search, ignoring letter case ([AC-834](../verification.md#1530-invoices)); `Alle Filter zurücksetzen`. Opened from a project's invoice block, also a removable project filter.
 - **Export** — `Alle herunterladen (N)`, or `N ausgewählte herunterladen` for a selection ([AC-717](../verification.md#1530-invoices), [AC-718](../verification.md#1530-invoices), [AC-730](../verification.md#1530-invoices)). A draft cannot be selected.
-- **Columns** — selection, number, status, issue date (`—` on a draft), recipient name, gross total.
+- **Columns** — selection, number, on an Abschlagsrechnung and its Storno the marker `Abschlag` ([AC-947](../verification.md#1530-invoices)), status, issue date (`—` on a draft), recipient name, gross total.
 - **Status** — `Entwurf`, `Ausgestellt`, `Storniert`; a Storno shows `Storno`, and `Storno zu <number>` while its original is loaded in the list.
 - **Order** — by issue date, newest first; drafts last, newest first; each Storno under its original. `Weitere laden` loads more ([AC-836](../verification.md#1530-invoices)).
 - **Empty** — `Keine Rechnungen`.
@@ -21,22 +21,23 @@ Section 8.16 of the [product spec](../index.md).
 
 ### 8.16.2 Draft Form
 
-A modal, opened from a project's invoice block ([project-detail.md §8.15.11](project-detail.md#81511-invoice)):
+A modal, opened from a project's invoice block ([project-detail.md §8.15.11](project-detail.md#81511-invoice)), titled for the draft's type ([AC-933](../verification.md#1530-invoices)):
 
 - **Recipient** — name, street, zip, city, USt-IdNr. ([AC-523](../verification.md#1530-invoices)); the note `Daten werden bei Ausstellung der Rechnung eingefroren.`
 - **Lines** — `Beschreibung`, `Menge`, `Einheit`, `Einzelpreis (€ netto)`, `MwSt %` (the rates of the chosen tax mode); `+ Position hinzufügen`, a remove action per line. Number entry: [AC-821](../verification.md#1515-navigation-and-interaction), [AC-822](../verification.md#1530-invoices).
 - **Tax mode** — `Regulär`, `Reverse-Charge §13b` ([AC-683](../verification.md#1530-invoices)). A 0 % line under `Regulär` is marked and not saved ([AC-686](../verification.md#1530-invoices)).
-- **Performance date** — pre-filled with the project's planned end.
-- **Totals** — net, VAT per rate under `Regulär`, gross; recomputed while typing.
+- **Performance date** — pre-filled with the project's planned end. On an Abschlagsrechnung `Voraussichtliches Leistungsdatum`, with the note that it may stay empty.
+- **`Erhaltene Abschläge`** — on a final invoice whose project has Abschlagsrechnungen: per Abschlagsrechnung its number, issue date, gross total, `Storniert` if cancelled, and `Erhalten (€ brutto)` ([AC-934](../verification.md#1530-invoices), [AC-936](../verification.md#1530-invoices)). One cancelled since the draft was saved starts at its default again ([AC-942](../verification.md#1530-invoices)).
+- **Totals** — with deductions other than 0 first the sum of the lines and each deduction's net; net, VAT per rate under `Regulär`, gross; recomputed while typing.
 - **Actions** — `Speichern`, once a line has a description and a price other than 0 ([AC-684](../verification.md#1530-invoices), [AC-686](../verification.md#1530-invoices), [AC-379](../verification.md#1517-data-integrity), [AC-762](../verification.md#1517-data-integrity)), `Abbrechen`. A live refresh keeps the form ([AC-720](../verification.md#1530-invoices)).
 
 ### 8.16.3 Invoice Viewer
 
 `/rechnungen/:id`, for an issued or cancelled invoice or a Storno; read-only ([AC-708](../verification.md#1530-invoices)).
 
-- **Shows** — number, status, issue and performance date, tax mode, a Storno's reason; issuer; recipient; lines; totals.
+- **Shows** — number, whether an Abschlagsrechnung ([AC-947](../verification.md#1530-invoices)), status, issue and performance date, tax mode, a Storno's reason; issuer; recipient; lines; deductions other than 0; totals.
 - **`ZUGFeRD herunterladen`** ([AC-711](../verification.md#1530-invoices)).
-- **`Stornieren`** — on an issued invoice, not on a Storno and not on an archived project ([AC-826](../verification.md#1512-projects)). A confirmation with a required `Grund` ([AC-707](../verification.md#1530-invoices)) and the warning `Diese Aktion erstellt eine Storno-Rechnung. Beide Rechnungen bleiben dauerhaft erhalten. Der Projektstatus wird NICHT automatisch zurückgesetzt — bitte separat anpassen.` Behavior: [AC-702](../verification.md#1530-invoices), [AC-704](../verification.md#1530-invoices), [AC-720](../verification.md#1530-invoices).
+- **`Stornieren`** — on an issued invoice, not on a Storno and not on an archived project ([AC-826](../verification.md#1512-projects)). A confirmation with a required `Grund` ([AC-707](../verification.md#1530-invoices)) and the warning `Diese Aktion erstellt eine Storno-Rechnung. Beide Rechnungen bleiben dauerhaft erhalten.`, on a final invoice followed by `Der Projektstatus wird NICHT automatisch zurückgesetzt — bitte separat anpassen.` Behavior: [AC-702](../verification.md#1530-invoices), [AC-704](../verification.md#1530-invoices), [AC-946](../verification.md#1530-invoices), [AC-720](../verification.md#1530-invoices).
 - **Links** — a Storno to its original (`Original anzeigen`); an original to its Storno.
 
 ### 8.16.4 Company Profile

@@ -84,7 +84,8 @@ The project's invoices, for `invoice:read` holders. Behavior: [verification.md �
 
 - **List** — the columns, status labels, order and Storno grouping of [invoices.md §8.16.1](invoices.md#8161-list). Empty: `Noch keine Rechnungen`.
 - **`Neue Rechnung`** — while the project is in `Rechnung fällig`; opens the draft form ([invoices.md §8.16.2](invoices.md#8162-draft-form)).
-- **Draft row** — `Bearbeiten` opens the draft form. `Ausstellen` and `Verwerfen`, each after a confirmation previewing the draft ([AC-728](../verification.md#1530-invoices), [AC-729](../verification.md#1530-invoices)). Behavior: [AC-689](../verification.md#1530-invoices), [AC-692](../verification.md#1530-invoices), [AC-687](../verification.md#1530-invoices).
+- **`Neue Abschlagsrechnung`** — while the project is in one of the states of [AC-941](../verification.md#1530-invoices); opens the draft form.
+- **Draft row** — `Bearbeiten` opens the draft form. `Ausstellen` and `Verwerfen`, each after a confirmation previewing the draft ([AC-728](../verification.md#1530-invoices), [AC-937](../verification.md#1530-invoices), [AC-729](../verification.md#1530-invoices)). Behavior: [AC-689](../verification.md#1530-invoices), [AC-938](../verification.md#1530-invoices), [AC-939](../verification.md#1530-invoices), [AC-687](../verification.md#1530-invoices).
 - **Issued invoice** — `PDF herunterladen` ([AC-711](../verification.md#1530-invoices)); `Stornieren`, with the confirmation of [invoices.md §8.16.3](invoices.md#8163-invoice-viewer).
 - **Cancelled invoice, Storno** — `PDF herunterladen`.
 - **Refused `Ausstellen`** — the missing fields ([AC-837](../verification.md#1530-invoices)); for the company profile with a link to its form.
