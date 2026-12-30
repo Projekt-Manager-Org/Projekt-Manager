@@ -29,7 +29,10 @@ import {
   validationError,
 } from './errors.js';
 import { STRINGS } from '../config/strings.js';
-import { SYNTHETIC_ORIGIN_PREFIX } from '../config/syntheticOrigin.js';
+import { STREAM_DOWNLOAD_PREFIX, SYNTHETIC_ORIGIN_PREFIX } from '../config/syntheticOrigin.js';
+
+/** The app shell never answers these. */
+const NOT_SPA_PREFIXES = ['/api', SYNTHETIC_ORIGIN_PREFIX, STREAM_DOWNLOAD_PREFIX];
 
 /** 22001 string_data_right_truncation, 22003 numeric_value_out_of_range. */
 const VALUE_OUT_OF_RANGE_SQLSTATES = new Set(['22001', '22003']);
@@ -106,17 +109,17 @@ export function installNotFoundHandler(app: FastifyInstance): void {
 }
 
 /**
- * Production variant: non-/api URLs fall through to the SPA's
- * `index.html` so client-side routing handles deep links; /api/* and
- * synthetic-origin URLs return the structured ROUTE_NOT_FOUND error.
- * A synthetic-origin request reaches the server only when the page is
- * not SW-controlled — the app shell would pass `response.ok` and be
- * saved as the attachment. The caller must register `@fastify/static`
- * before calling — the SPA branch uses `reply.sendFile`.
+ * Production variant: other URLs fall through to the SPA's `index.html` so
+ * client-side routing handles deep links; /api/* and the URLs the Service
+ * Worker answers return the structured ROUTE_NOT_FOUND error. The latter reach
+ * the server when the page is not SW-controlled, or the browser hands the
+ * download to another app: the app shell, a 200, would be saved as the file.
+ * The caller must register `@fastify/static` before calling — the SPA branch
+ * uses `reply.sendFile`.
  */
 export function installSpaAwareNotFoundHandler(app: FastifyInstance): void {
   app.setNotFoundHandler((request, reply) => {
-    if (!request.url.startsWith('/api') && !request.url.startsWith(SYNTHETIC_ORIGIN_PREFIX)) {
+    if (!NOT_SPA_PREFIXES.some((prefix) => request.url.startsWith(prefix))) {
       return reply.sendFile('index.html');
     }
     const err = routeNotFound();

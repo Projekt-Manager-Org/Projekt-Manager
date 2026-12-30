@@ -413,6 +413,15 @@ describe('production composition — SPA-aware not-found handler', () => {
     expect(res.statusCode).toBe(404);
     expect(res.json().code).toBe('ROUTE_NOT_FOUND');
   });
+
+  // A browser that hands downloads to Android's download manager asks the
+  // server for the ZIP the Service Worker holds (AC-806); the app shell would
+  // be saved under the ZIP's name (#1557).
+  it('/stream-download/<id> → 404 ROUTE_NOT_FOUND, never the SPA index.html', async () => {
+    const res = await app.inject({ method: 'GET', url: '/stream-download/z-1' });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().code).toBe('ROUTE_NOT_FOUND');
+  });
 });
 
 // Call-site pin (technique per env.test.ts / baseline-guard.test.ts) for the
