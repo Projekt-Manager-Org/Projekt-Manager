@@ -189,6 +189,7 @@ export function InvoiceDetailView() {
 
   return (
     <article className={styles.container} data-testid="invoice-detail-view">
+      {invoice.number && <title>{invoice.number}</title>}
       <header className={styles.header}>
         <div className={styles.headerLeft}>
           <Link to="/rechnungen" className={styles.backLink} data-testid="invoice-detail-back">
