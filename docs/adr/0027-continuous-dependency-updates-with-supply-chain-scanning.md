@@ -84,7 +84,7 @@ Exceptions to blocking go in a documented allowlist with a review trigger (the p
 
 ### 3. Lifecycle-health entry on dep-introducing ADRs + quarterly review
 
-- The `vv-adr` skill now requires a `## Dep lifecycle health (as of YYYY-MM-DD)` section on any ADR that commits to a specific named external dep (npm package, container image, SaaS service, source-built binary). Pattern/policy ADRs omit it — for this codebase the excluded set is **0001, 0007 (superseded), 0010, 0013, 0014, 0015, 0017, 0018, 0019, 0021, 0023, 0025**. New ADRs apply the same test: if no named external dep is committed, omit the section. If the ADR delegates lib choice to a design doc (e.g., `ARCHITECTURE.md`), the table lives in the design doc — one source of truth per dep.
+- Any ADR that commits to a specific named external dep (npm package, container image, SaaS service, source-built binary) must include a `## Dep lifecycle health (as of YYYY-MM-DD)` section. Pattern/policy ADRs omit it — for this codebase the excluded set is **0001, 0007 (superseded), 0010, 0013, 0014, 0015, 0017, 0018, 0019, 0021, 0023, 0025**. New ADRs apply the same test: if no named external dep is committed, omit the section. If the ADR delegates lib choice to a design doc (e.g., `ARCHITECTURE.md`), the table lives in the design doc — one source of truth per dep.
 - ADRs 0002–0026 are retrofitted in the same change as this ADR (excluding the superseded 0007 and the pattern-only ones listed above). The retrofit landed across two batches — **2026-05-15** for the bulk and **2026-05-18** for ADRs touched during PR review (notably 0005, 0006, and a re-stamp of 0020 when [#199](https://github.com/Projekt-Manager-Org/Projekt-Manager/issues/199) introduced `croner`). The `(as of YYYY-MM-DD)` timestamp on each ADR reflects the day that ADR's table was last verified; per the as-of policy, individual table dates need not match. ADR-0008's prose maintenance notes are reshaped into a structured table during the retrofit. ADR-0009 carries both a "Pinned versions" table (version surface) and a separate lifecycle-health section added during retrofit — the two are distinct.
 - A **quarterly strategic-dep review** walks the headline deps (framework, ORM, storage SaaS, base images, build tooling) and asks: alive? funded? still our best option? exit ramp documented? Outcomes feed superseding ADRs when warranted. Tracked in [docs/ops/dep-management.md](../ops/dep-management.md).
 
@@ -162,7 +162,7 @@ Acknowledged tradeoff: every PR now pays the image build (~6–7 min) instead of
 
 `ignore-unfixed` is NOT set on any image scan: a no-fix-yet CVE is still a finding, and an operationally-tolerable case goes in `.trivyignore.yaml` with owner/reason/expiry ≤90d. This makes the failure mode visible — when an unfixable upstream CVE lands, the nightly inventory scan stays red, and any change that introduces it is blocked, until either the upstream fixes it or an operator writes a deliberate, time-bounded allowlist entry; the `ignore-unfixed: true` shortcut would have suppressed it silently forever. The runbook's [§CVE handling](../ops/dep-management.md#cve-handling) covers the operator procedure.
 
-- The `vv-adr` skill template is updated; retrofits to the existing ADRs in the included set land in the same change as this ADR.
+- Retrofits to the existing ADRs in the included set land in the same change as this ADR.
 - No env-var or schema impact.
 
 ## Amendments
