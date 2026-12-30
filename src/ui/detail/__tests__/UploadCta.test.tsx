@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import type { ApiResult, AttachmentInitResponse, AuthUser } from '@/api/client';
 import type { AttachmentLabel } from '@/domain/types';
-import type { ShrinkVideo } from '@/domain/videoPipeline';
+import type { EncodeVideoThumbnail, ShrinkVideo } from '@/domain/videoPipeline';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
 import { deferred } from '@/test/dialogInFlight';
 import { stubStorage, type StoragePut } from '@/test/stubbedStorage';
@@ -36,6 +36,7 @@ const signMock = vi.fn();
 const completeMock = vi.fn();
 const encodeMock = vi.fn<(file: Blob) => Promise<Blob>>();
 const shrinkVideoMock = vi.fn<ShrinkVideo>();
+const encodeVideoThumbnailMock = vi.fn<EncodeVideoThumbnail>();
 const putMock = vi.fn<StoragePut>();
 
 vi.mock('@/api/client', async (importActual) => ({
@@ -49,8 +50,10 @@ vi.mock('@/api/client', async (importActual) => ({
 }));
 vi.mock('@uploadcare/image-shrink', () => ({ shrinkFile: (file: Blob) => encodeMock(file) }));
 
-vi.mock('@/domain/videoShrink', () => ({
+vi.mock('@/domain/videoProcessing', () => ({
   shrinkVideo: (...args: Parameters<ShrinkVideo>) => shrinkVideoMock(...args),
+  encodeVideoThumbnail: (...args: Parameters<EncodeVideoThumbnail>) =>
+    encodeVideoThumbnailMock(...args),
 }));
 
 const { UploadCta } = await import('@/ui/detail/UploadCta');
@@ -111,25 +114,6 @@ function stubImages(): void {
   );
 }
 
-/** jsdom plays nothing: every video loads and seeks at once; one without a picture is 0 wide. */
-function stubVideos({ load = 'loadeddata' as string | null, width = 1080 } = {}): void {
-  const soon = (el: HTMLMediaElement, type: string) =>
-    queueMicrotask(() => el.dispatchEvent(new Event(type)));
-  vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (
-    this: HTMLMediaElement,
-  ) {
-    if (load) soon(this, load);
-  });
-  vi.spyOn(HTMLMediaElement.prototype, 'currentTime', 'set').mockImplementation(function (
-    this: HTMLMediaElement,
-  ) {
-    soon(this, 'seeked');
-  });
-  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
-  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(width);
-  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1920);
-}
-
 function signIn(id: string): void {
   useAuthStore.setState({ authUser: { id } as AuthUser });
 }
@@ -139,13 +123,13 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   stubStorage(putMock);
   stubImages();
-  stubVideos();
   useAttachmentStore.setState({ byProject: {}, pendingUploads: {} });
   window.localStorage.clear();
   signIn('u-1');
 
   encodeMock.mockImplementation(encodedTo('image/jpeg', 512));
   shrinkVideoMock.mockImplementation(encodedTo('video/mp4', CAP + 1));
+  encodeVideoThumbnailMock.mockImplementation(encodedTo('image/webp', 256));
   listMock.mockResolvedValue({ ok: true, data: { data: [] } });
   initMock.mockImplementation(async (_projectId, input) => ({
     ok: true,
@@ -302,13 +286,27 @@ describe('UploadCta — videos', () => {
 
   // What cannot be decoded has no picture for a thumbnail either.
   it.each([
-    ['cannot be loaded', { load: 'error' }],
-    ['has no picture the browser can show', { width: 0 }],
-    ['never loads', { load: null }],
+    ['cannot be loaded', () => encodeVideoThumbnailMock.mockRejectedValue(new Error('no decoder'))],
+    ['thumbnail encoder returns nothing', () => encodeVideoThumbnailMock.mockResolvedValue(null)],
   ])('AC-920: uploads a video as picked, without a thumbnail, when it %s', async (_case, stub) => {
+    shrinkVideoMock.mockRejectedValue(new Error('no decoder'));
+    stub();
+    renderUploads();
+
+    pick('photo', video(1_000));
+
+    expect(await uploaded(1)).toMatchObject({ 'clip.mp4': { sizeBytes: 1_000 } });
+    expect(initMock.mock.calls[0]![1].hasThumbnail).toBe(false);
+  });
+
+  it('AC-920: aborts a thumbnail that never loads, and uploads the video without it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     shrinkVideoMock.mockRejectedValue(new Error('no decoder'));
-    stubVideos(stub);
+    let thumbnailSignal: AbortSignal | undefined;
+    encodeVideoThumbnailMock.mockImplementation((_file, signal) => {
+      thumbnailSignal = signal;
+      return new Promise<Blob | null>(() => {});
+    });
     renderUploads();
 
     pick('photo', video(1_000));
@@ -316,6 +314,7 @@ describe('UploadCta — videos', () => {
 
     expect(await uploaded(1)).toMatchObject({ 'clip.mp4': { sizeBytes: 1_000 } });
     expect(initMock.mock.calls[0]![1].hasThumbnail).toBe(false);
+    expect(thumbnailSignal?.aborted).toBe(true);
   });
 
   it('AC-397: the document picker does not offer videos, which would get its label', async () => {

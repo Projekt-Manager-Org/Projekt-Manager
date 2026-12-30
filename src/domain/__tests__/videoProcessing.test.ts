@@ -7,7 +7,7 @@ import {
 } from 'mediabunny';
 import { expect, test } from 'vitest';
 import { ATTACHMENT_CONFIG } from '@/config/attachmentConfig';
-import { shrinkVideo } from '../videoShrink';
+import { shrinkVideo } from '../videoProcessing';
 
 /** A 1080p video with one packet a second; only its sizes and times are real. */
 async function videoOf(seconds: number, bitrate: number): Promise<Blob> {

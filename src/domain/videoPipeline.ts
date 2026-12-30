@@ -3,15 +3,23 @@
  * `imagePipeline.ts` is for a photo.
  */
 
-import { ATTACHMENT_PIPELINE } from '@/config/attachmentPipeline';
-import { encodeWebp, type ProcessedUpload } from './imagePipeline';
+import type { ProcessedUpload } from './imagePipeline';
 
-/** `videoShrink.ts`, which the caller loads on demand. */
+/** `videoProcessing.ts`, which the caller loads on demand. */
 export type ShrinkVideo = (
   file: Blob,
   signal: AbortSignal,
   onProgress: (share: number) => void,
 ) => Promise<Blob>;
+
+/** `videoProcessing.ts`, which the caller loads on demand. */
+export type EncodeVideoThumbnail = (file: Blob, signal: AbortSignal) => Promise<Blob | null>;
+
+/** The two operations of the video code, loaded as one on-demand chunk. */
+export interface VideoProcessing {
+  shrink: ShrinkVideo;
+  thumbnail: EncodeVideoThumbnail;
+}
 
 /** A video that never loads must not hold up its upload. */
 const THUMBNAIL_TIMEOUT_MS = 10_000;
@@ -22,22 +30,22 @@ const THUMBNAIL_TIMEOUT_MS = 10_000;
  */
 export async function runVideoPipeline(
   file: File,
-  shrink: ShrinkVideo,
+  processing: VideoProcessing,
   signal: AbortSignal,
   onProgress: (share: number) => void,
 ): Promise<ProcessedUpload> {
   let original: Blob = file;
   try {
-    original = await shrink(file, signal, onProgress);
+    original = await processing.shrink(file, signal, onProgress);
   } catch (err) {
     if (!signal.aborted) warn('not shrunk, continuing with the file as picked', file, err);
   }
   let thumbnail: Blob | null = null;
   if (!signal.aborted) {
     try {
-      thumbnail = await encodeVideoThumbnail(original);
+      thumbnail = await thumbnailWithDeadline(processing.thumbnail, original, signal);
     } catch (err) {
-      warn('no thumbnail, continuing without', file, err);
+      if (!signal.aborted) warn('no thumbnail, continuing without', file, err);
     }
   }
   return { original, thumbnail, mimeType: file.type, sizeBytes: original.size };
@@ -51,39 +59,38 @@ function warn(what: string, file: File, err: unknown): void {
   });
 }
 
-/** A frame from the start of the video. */
-async function encodeVideoThumbnail(blob: Blob): Promise<Blob | null> {
-  const url = URL.createObjectURL(blob);
-  const video = document.createElement('video');
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = 'auto';
-    await new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('video did not load')), THUMBNAIL_TIMEOUT_MS);
-      video.onerror = () => reject(new Error('video decode failed'));
-      // The very first frame can be black.
-      video.onloadeddata = () => {
-        video.currentTime = Math.min(0.1, video.duration / 2 || 0);
-      };
-      video.onseeked = () => resolve();
-      video.src = url;
-    });
-    // It has sound only, or no decoder for its picture.
-    if (video.videoWidth === 0) throw new Error('video has no picture');
-    return await encodeWebp(
-      video,
-      video.videoWidth,
-      video.videoHeight,
-      ATTACHMENT_PIPELINE.thumbnailMaxDimension,
-      ATTACHMENT_PIPELINE.thumbnailQuality,
+/**
+ * Bounds the thumbnail step and aborts it on timeout or upload cancellation, so
+ * its decoder is released even if the decode never settles on its own.
+ */
+function thumbnailWithDeadline(
+  thumbnail: EncodeVideoThumbnail,
+  file: Blob,
+  uploadSignal: AbortSignal,
+): Promise<Blob | null> {
+  const controller = new AbortController();
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      uploadSignal.removeEventListener('abort', onUploadAbort);
+    };
+    const abort = (reason: Error) => {
+      cleanup();
+      controller.abort(reason);
+      reject(reason);
+    };
+    const onUploadAbort = () => abort(new Error('aborted'));
+    const timer = setTimeout(() => abort(new Error('video did not load')), THUMBNAIL_TIMEOUT_MS);
+    uploadSignal.addEventListener('abort', onUploadAbort, { once: true });
+    thumbnail(file, controller.signal).then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (err) => {
+        cleanup();
+        reject(err);
+      },
     );
-  } finally {
-    clearTimeout(timer);
-    // Frees the decoder, of which a phone has few.
-    video.removeAttribute('src');
-    video.load();
-    URL.revokeObjectURL(url);
-  }
+  });
 }

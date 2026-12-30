@@ -440,7 +440,7 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 | Concern                                                                | Where                                                                                                       |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Client re-encode, thumbnail, EXIF                                      | `src/domain/imagePipeline.ts`, parameters in `src/config/attachmentPipeline.ts`                             |
-| Videos: shrinking with Mediabunny (WebCodecs), loaded on demand        | `src/domain/videoPipeline.ts`, `src/domain/videoShrink.ts`                                                  |
+| Videos: shrinking and thumbnail with Mediabunny (WebCodecs), on demand | `src/domain/videoPipeline.ts`, `src/domain/videoProcessing.ts`                                              |
 | Files that never arrived, remembered in the browser (AC-875, AC-876)   | `src/state/unfinishedUploadStore.ts`                                                                        |
 | At most two uploads at a time (#1552)                                  | `src/state/uploadTurns.ts`                                                                                  |
 | Transfer to storage with progress; a hanging connection fails (AC-917) | `src/state/storagePut.ts`, `src/state/uploadStall.ts`                                                       |

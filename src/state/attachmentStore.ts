@@ -27,7 +27,7 @@ import { encodeDekMaterial, encryptBlob, generateDek } from '@/domain/clientEncr
 import { decodeObjectHeader } from '@/domain/objectBody';
 import { isVideo, sizeCapOf } from '@/domain/attachments';
 import { runImagePipeline, type ProcessedUpload } from '@/domain/imagePipeline';
-import { runVideoPipeline, type ShrinkVideo } from '@/domain/videoPipeline';
+import { runVideoPipeline, type VideoProcessing } from '@/domain/videoPipeline';
 import { createAnswerOrder } from './answerOrder';
 import { downloadAttachmentsZip } from './attachmentZipDownload';
 import { handleSessionExpired } from './sessionExpired';
@@ -291,17 +291,21 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
   }
 
   /**
-   * Loads the code that shrinks videos: a large library that most visits never
-   * need. Without it the upload has failed. It must not go on with the file as
-   * picked, which is for videos that cannot be shrunk (AC-920).
+   * Loads the code that processes videos — shrinking and the thumbnail: a large
+   * library that most visits never need. Without it the upload has failed. It
+   * must not go on with the file as picked, which is for videos that cannot be
+   * shrunk (AC-920).
    */
-  async function loadShrinkVideo(
+  async function loadVideoProcessing(
     clientId: string,
     signal: AbortSignal,
-  ): Promise<ShrinkVideo | null> {
+  ): Promise<VideoProcessing | null> {
     try {
-      const { shrinkVideo } = await failWhenStalled(signal, () => import('@/domain/videoShrink'));
-      return signal.aborted ? null : shrinkVideo;
+      const { shrinkVideo, encodeVideoThumbnail } = await failWhenStalled(
+        signal,
+        () => import('@/domain/videoProcessing'),
+      );
+      return signal.aborted ? null : { shrink: shrinkVideo, thumbnail: encodeVideoThumbnail };
     } catch (err) {
       if (signal.aborted) return null;
       markFailed(clientId, STRINGS.attachments.uploadVideoCodeNotLoaded, {
@@ -417,9 +421,9 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       let processed = slot.processed;
       if (!processed) {
         if (isVideo(file.type)) {
-          const shrink = await loadShrinkVideo(clientId, signal);
-          if (!shrink) return;
-          processed = await runVideoPipeline(file, shrink, signal, (share) =>
+          const processing = await loadVideoProcessing(clientId, signal);
+          if (!processing) return;
+          processed = await runVideoPipeline(file, processing, signal, (share) =>
             updatePending(clientId, { progress: share * SHRINKING_SHARE }),
           );
         } else {
