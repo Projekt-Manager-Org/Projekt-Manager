@@ -87,3 +87,15 @@
 .submitButton:hover {
   background: var(--color-accent-hover);
 }
+
+.licenses {
+  margin-top: 16px;
+  font-size: 0.75rem;
+  color: var(--color-text-subtle);
+  text-decoration: none;
+}
+
+.licenses:hover,
+.licenses:focus-visible {
+  text-decoration: underline;
+}

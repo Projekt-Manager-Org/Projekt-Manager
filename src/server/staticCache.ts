@@ -9,7 +9,7 @@
  * Tiers (applied by `staticCacheControl`):
  *   - /assets/*           → 1 year immutable (Vite content-hashes filenames)
  *   - index.html, sw.js   → no-cache (must revalidate so updates propagate)
- *   - everything else     → 1 day (icons, favicon, manifest, theme-init.js)
+ *   - everything else     → 1 day (icons, favicon, manifest, theme-init.js, licenses.txt)
  *
  * index.html pins the hashed asset names, so caching it would defeat the
  * 1-year immutable bundle policy. sw.js controls push and notification
