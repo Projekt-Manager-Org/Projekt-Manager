@@ -78,8 +78,12 @@ function invoiceLine(line: InvoiceLine): string {
   return `${line.description}: ${quantity} × ${unitPrice} = ${total}, ${tax}`;
 }
 
-function invoiceDeduction({ number, issueDate, received }: InvoiceDeduction): string {
-  const abschlag = `${number}, ${formatCalendarDateDE(issueDate)}`;
+function invoiceDeduction({ number, issueDate, cancelled, received }: InvoiceDeduction): string {
+  const abschlag = [
+    number,
+    formatCalendarDateDE(issueDate),
+    ...(cancelled ? [STRINGS.invoices.statusCancelled] : []),
+  ].join(', ');
   return `${abschlag}: ${STRINGS.invoices.formReceived} ${formatCurrencyDE(received)}`;
 }
 
