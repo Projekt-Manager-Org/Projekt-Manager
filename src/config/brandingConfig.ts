@@ -15,7 +15,7 @@
  *     `src/styles/applyBranding.ts`. No other module consumes these raw
  *     hex strings; stylesheets reference the semantic `--color-accent`
  *     token chain instead.
- *   - Each value MUST meet WCAG AA (AC-851) as text on the surfaces it
+ *   - Each value MUST meet WCAG AA as text on the surfaces it
  *     sits on (surface-base, -raised, -hover of its theme) and against
  *     `--color-text-on-accent` (labels on filled accent surfaces). Accent
  *     text stays off surface-muted and -sunken: the default fails there. The

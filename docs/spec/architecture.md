@@ -30,7 +30,7 @@ The `[C]` values. A deployment changes one through the env var or the place its 
   - Footer brand line — the application footer. Not the invoice footer text ([data-model.md §5.17](data-model.md#517-company-profile-entity)).
   - Shell theme color — the browser and installed-app chrome.
   - Shell background color — the installed app's splash.
-  - Brand accent — one value per theme, on primary actions, links, focus rings, selection highlights and form input indicators, each meeting [AC-851](verification.md#1519-theming) contrast against the surfaces it sits on and the text it carries.
+  - Brand accent — one value per theme, on primary actions, links, focus rings, selection highlights and form input indicators.
   - Generic mark colors — the header mark while no logo is configured.
   - Logo — optional; the header mark at every width and the invoice issuer block ([AC-850](verification.md#1520-branding)). Used on the invoice only when it names, by an absolute same-origin path, a PNG or JPEG file of at most 2 MB under the served `brand/` directory. A deployment ships its own; this generalized system ships none ([ADR-0001](../adr/0001-generalized-system-with-configurable-customer-specifics.md)).
 - Favicon and installed-app icons — files, not values: a deployment replaces them.
