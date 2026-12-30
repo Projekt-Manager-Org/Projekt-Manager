@@ -4,6 +4,7 @@ import type { WorkflowState } from '@/config/stateConfig';
 import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { STRINGS } from '@/config/strings';
+import { lacksDates } from '@/domain/summary';
 import { ProjectsLoadError } from '@/ui/common/ProjectsLoadError';
 import { useCollapseTier } from './useCollapseTier';
 import { KanbanColumn } from './KanbanColumn';
@@ -34,9 +35,7 @@ export function KanbanBoard() {
 
   if (loadFailed && projects.length === 0) return <ProjectsLoadError />;
 
-  const filteredProjects = filterNoDates
-    ? projects.filter((p) => !p.plannedStart && !p.plannedEnd)
-    : projects;
+  const filteredProjects = filterNoDates ? projects.filter(lacksDates) : projects;
 
   // Aged-buffer counts keyed by state so the matching column header can
   // surface the warning inline (AC-844).

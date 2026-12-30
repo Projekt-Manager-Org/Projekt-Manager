@@ -58,8 +58,8 @@ States, their order and per-state values: [index.md §3](index.md#3-workflow-sta
 - **AC-455** `[crit]`: The calendar shows a project with a planned start and end as a bar spanning those dates.
 - **AC-456** `[crit]`: The calendar shows a project with a planned start and no end as a one-day block on its start date.
 - **AC-846** `[crit]`: The calendar shows each day under its weekday.
-- **AC-464** `[crit]`: While projects without planned dates exist, the calendar shows their count.
-- **AC-465** `[crit]`: When a user clicks the calendar's no-dates counter, the system shows the board with only the projects that have no planned dates.
+- **AC-924** `[crit]`: While projects in a state before Abnahme have no planned dates, the calendar shows their count.
+- **AC-925** `[crit]`: When a user clicks the calendar's no-dates counter, the system shows the board with only the projects it counts ([AC-924](#151-workflow-board)).
 - **AC-466** `[crit]`: When a user clicks "Filter aufheben", the system removes the no-dates filter.
 - **AC-7** `[crit]`: When a user changes a planned date in the detail panel, the system stores it.
 - **AC-845** `[crit]`: The system shows dates in the configured display format ([`[C]`](architecture.md#122-company-configurable-settings), default DD.MM.YYYY).
