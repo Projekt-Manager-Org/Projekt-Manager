@@ -16,7 +16,7 @@
 
 /// <reference lib="webworker" />
 
-import { SYNTHETIC_ORIGIN_PREFIX } from '@/config/syntheticOrigin';
+import { STREAM_DOWNLOAD_PREFIX, SYNTHETIC_ORIGIN_PREFIX } from '@/config/syntheticOrigin';
 import { handleEncryptedStorageRequest } from './decryptHandler';
 import { handlePush, handleNotificationClick } from './pushHandlers';
 import {
@@ -24,7 +24,7 @@ import {
   handleStreamDownloadRequest,
   streamDownloadOf,
 } from './streamDownloadHandler';
-import { STREAM_DOWNLOAD_MESSAGE, STREAM_DOWNLOAD_PREFIX } from './streamDownloadUrl';
+import { STREAM_DOWNLOAD_MESSAGE } from './streamDownloadUrl';
 
 declare const self: ServiceWorkerGlobalScope;
 

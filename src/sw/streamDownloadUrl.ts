@@ -4,7 +4,7 @@
  * by the page (`streamDownload.ts`) and the SW (`streamDownloadHandler.ts`).
  */
 
-export const STREAM_DOWNLOAD_PREFIX = '/stream-download/';
+import { STREAM_DOWNLOAD_PREFIX } from '@/config/syntheticOrigin';
 
 /** Page → SW message types. */
 export const STREAM_DOWNLOAD_MESSAGE = 'stream-download';
