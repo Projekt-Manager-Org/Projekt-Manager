@@ -92,8 +92,9 @@ function Invoice({ data, invoice }: { data: OverviewData; invoice: EnvelopeInvoi
 }
 
 function Files({ data, files }: { data: OverviewData; files: EnvelopeAttachment[] }) {
-  const documents = files.filter((f) => f.kind !== 'photo');
+  const documents = files.filter((f) => f.kind === 'binary');
   const photos = files.filter((f) => f.kind === 'photo');
+  const videos = files.filter((f) => f.kind === 'video');
   const href = (file: EnvelopeAttachment) => hrefOf(data.pathById.get(file.id)!);
   const facts = (file: EnvelopeAttachment) => `${labelOf(file)} · ${formatDateDE(file.createdAt)}`;
   return (
@@ -117,6 +118,22 @@ function Files({ data, files }: { data: OverviewData; files: EnvelopeAttachment[
             {photos.map((file) => (
               <a key={file.id} href={href(file)}>
                 <img loading="lazy" src={href(file)} alt={file.fileName} />
+                <span>{facts(file)}</span>
+              </a>
+            ))}
+          </div>
+        </>
+      )}
+      {videos.length > 0 && (
+        <>
+          <h5>{T.videosCount(videos.length)}</h5>
+          <div className="videos">
+            {videos.map((file) => (
+              <a key={file.id} href={href(file)}>
+                <span className="play" aria-hidden="true">
+                  ▶
+                </span>
+                <span className="name">{file.fileName}</span>
                 <span>{facts(file)}</span>
               </a>
             ))}

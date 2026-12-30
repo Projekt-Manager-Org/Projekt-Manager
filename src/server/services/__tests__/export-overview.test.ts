@@ -290,7 +290,38 @@ describe('AC-583: the overview', () => {
     expect(text(photo.closest('a'))).toContain('Foto');
   });
 
-  it('links a video like a document, not as a picture', () => {
+  it('shows a video as a tile in its own group, not among the documents', () => {
+    const of = input({
+      attachments: [
+        attachment({}),
+        attachment({
+          id: 'a-2',
+          kind: 'video',
+          label: 'sonstiges',
+          fileName: 'clip.mp4',
+          mimeType: 'video/mp4',
+        }),
+      ],
+    });
+    of.pathById = new Map([
+      ['a-1', 'Projekte/2026-011 Gastraum/Aufmaß.pdf'],
+      ['a-2', 'Projekte/2026-011 Gastraum/clip.mp4'],
+    ]);
+    const shown = open(of).getElementById('p-p-1')!;
+    expect([...shown.querySelectorAll('h5')].map(text)).toEqual(['Dokumente', 'Videos (1)']);
+    const documents = shown.querySelector('h5')!.nextElementSibling!;
+    expect(text(documents)).toContain('Aufmaß.pdf');
+    expect(text(documents)).not.toContain('clip.mp4');
+    const videoHeading = [...shown.querySelectorAll('h5')].find((h) => text(h) === 'Videos (1)')!;
+    const tile = videoHeading.nextElementSibling!.querySelector('a')!;
+    expect(tile.getAttribute('href')).toBe('Projekte/2026-011%20Gastraum/clip.mp4');
+    expect(text(tile)).toContain('▶');
+    expect(text(tile)).toContain('clip.mp4');
+    expect(text(tile)).toContain('Sonstiges · 01.04.2026');
+    expect(shown.querySelector('img')).toBeNull();
+  });
+
+  it('shows no document group for a project with only a video', () => {
     const of = input({
       attachments: [
         attachment({
@@ -303,10 +334,7 @@ describe('AC-583: the overview', () => {
     });
     of.pathById = new Map([['a-1', 'Projekte/2026-011 Gastraum/clip.mp4']]);
     const shown = open(of).getElementById('p-p-1')!;
-    const link = [...shown.querySelectorAll('a')].find((a) => text(a) === 'clip.mp4')!;
-    expect(link.getAttribute('href')).toBe('Projekte/2026-011%20Gastraum/clip.mp4');
-    expect(text(link.closest('li'))).toContain('Sonstiges · 01.04.2026');
-    expect(shown.querySelector('img')).toBeNull();
+    expect([...shown.querySelectorAll('h5')].map(text)).toEqual(['Videos (1)']);
   });
 });
 

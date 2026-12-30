@@ -35,6 +35,10 @@ dd{margin:0}
 .photos{display:flex;flex-wrap:wrap;gap:8px}
 .photos a{width:150px;font-size:13px;text-align:center;color:var(--soft);text-decoration:none}
 .photos img{display:block;width:150px;height:112px;object-fit:cover;background:#e4e7e2;font-size:11px}
+.videos{display:flex;flex-wrap:wrap;gap:8px}
+.videos a{display:flex;flex-direction:column;align-items:center;justify-content:center;width:150px;min-height:112px;padding:8px;border:1px solid var(--line);border-radius:3px;background:#e4e7e2;font-size:13px;text-align:center;color:var(--soft);text-decoration:none}
+.videos .play{font-size:26px;line-height:1;color:var(--ink)}
+.videos .name{color:var(--link)}
 .scroll{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:4px}
 table{border-collapse:collapse;width:100%;overflow-wrap:normal}
 th,td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}

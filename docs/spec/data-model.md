@@ -89,7 +89,7 @@ The zip file an export produces: the deployment's business data and attachments,
 - the open invoices: `issued`, not a Storno, and the project not in Erledigt. Each with its number, issue date, customer, project, the project's state and gross total; and that incoming payments are not recorded there;
 - every customer with name, phone, email, address, USt-IdNr. and notes;
 - under each customer, every project with number, title, state, whether it is archived, site address, planned dates, estimated value, assigned workers and notes;
-- under each project, its messages with author and time; its invoices with number, issue date, status as in the invoice list ([ui/invoices.md §8.16.1](ui/invoices.md#8161-list)), gross total and a link to the PDF — or, with no PDF in the archive, recipient and lines; its attachments, each a link with label and upload date, photos as pictures;
+- under each project, its messages with author and time; its invoices with number, issue date, status as in the invoice list ([ui/invoices.md §8.16.1](ui/invoices.md#8161-list)), gross total and a link to the PDF — or, with no PDF in the archive, recipient and lines; its attachments in three groups: documents as links, photos as pictures, videos as tiles marked with ▶ — documents and videos are links showing the file name, each attachment with label and upload date;
 - every project once more in a table, with number, title, customer and state;
 - a search that leaves only the open invoices, customers and table rows holding every word typed;
 - that the Papierkorb, the activity and the notification rules are not in the archive, that the archive is not encrypted, and that `Technik` is not needed for reading.

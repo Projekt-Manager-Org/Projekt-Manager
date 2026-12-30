@@ -542,6 +542,7 @@ export const STRINGS = {
     recipient: 'Empfänger',
     documents: 'Dokumente',
     photosCount: (n: number) => `Fotos (${n})`,
+    videosCount: (n: number) => `Videos (${n})`,
     missingFile: (fileName: string) => `Fehlt in diesem Export: ${fileName}`,
 
     notIncluded: 'Nicht enthalten: Papierkorb, Aktivität und Benachrichtigungsregeln.',
