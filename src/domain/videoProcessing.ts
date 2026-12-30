@@ -41,41 +41,27 @@ export async function shrinkVideo(
 
 /**
  * A WebP frame from the start of the video, at most `thumbnailMaxDimension` on
- * its longest edge. Decoded with WebCodecs through Mediabunny rather than an
- * `<video>` element: Android Chrome does not paint a detached `<video>` to a
- * canvas, which left a transparent thumbnail.
+ * its longest edge. Not drawn from a `<video>` element: a phone left that
+ * thumbnail transparent.
  */
 export async function encodeVideoThumbnail(file: Blob, signal: AbortSignal): Promise<Blob | null> {
-  if (signal.aborted) throw new Error('thumbnail aborted');
   const input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF] });
-  let onAbort: (() => void) | undefined;
+  // Closes the decoder, of which a phone has few.
+  const release = () => input.dispose();
+  signal.addEventListener('abort', release);
   try {
-    const aborted = new Promise<never>((_, reject) => {
-      onAbort = () => reject(new Error('thumbnail aborted'));
-      signal.addEventListener('abort', onAbort, { once: true });
-    });
-    return await Promise.race([extractThumbnail(input), aborted]);
+    return await extractThumbnail(input);
   } finally {
-    if (onAbort) signal.removeEventListener('abort', onAbort);
-    // Disposes the demuxer and closes the decoder still running on abort.
-    input.dispose();
+    signal.removeEventListener('abort', release);
+    release();
   }
 }
 
 async function extractThumbnail(input: Input): Promise<Blob | null> {
   const track = await input.getPrimaryVideoTrack();
   if (!track || !(await track.canDecode())) throw new Error('video has no decodable picture');
-  const [width, height] = [await track.getDisplayWidth(), await track.getDisplayHeight()];
-  if (width === 0 || height === 0) throw new Error('video has no picture');
-
-  const maxDimension = ATTACHMENT_PIPELINE.thumbnailMaxDimension;
-  const targetWidth = Math.max(1, Math.round(Math.min(width, maxDimension)));
-  const targetHeight = Math.max(1, Math.round(Math.min(height, maxDimension)));
-  const sink = new CanvasSink(track, {
-    ...(width >= height ? { width: targetWidth } : { height: targetHeight }),
-  });
-  const duration = await track.computeDuration();
-  const timestamp = Math.min(THUMBNAIL_SEEK_SECONDS, duration / 2 || 0);
+  const sink = new CanvasSink(track);
+  const timestamp = Math.min(THUMBNAIL_SEEK_SECONDS, (await track.computeDuration()) / 2);
   const frame = (await sink.getCanvas(timestamp)) ?? (await firstFrame(sink));
   if (!frame) throw new Error('video has no frame');
   const { canvas } = frame;

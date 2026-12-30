@@ -59,38 +59,23 @@ function warn(what: string, file: File, err: unknown): void {
   });
 }
 
-/**
- * Bounds the thumbnail step and aborts it on timeout or upload cancellation, so
- * its decoder is released even if the decode never settles on its own.
- */
-function thumbnailWithDeadline(
-  thumbnail: EncodeVideoThumbnail,
+/** The upload goes on without a thumbnail even if its decoder never answers. */
+async function thumbnailWithDeadline(
+  encode: EncodeVideoThumbnail,
   file: Blob,
   uploadSignal: AbortSignal,
 ): Promise<Blob | null> {
   const controller = new AbortController();
-  return new Promise((resolve, reject) => {
-    const cleanup = () => {
-      clearTimeout(timer);
-      uploadSignal.removeEventListener('abort', onUploadAbort);
-    };
-    const abort = (reason: Error) => {
-      cleanup();
-      controller.abort(reason);
-      reject(reason);
-    };
-    const onUploadAbort = () => abort(new Error('aborted'));
-    const timer = setTimeout(() => abort(new Error('video did not load')), THUMBNAIL_TIMEOUT_MS);
-    uploadSignal.addEventListener('abort', onUploadAbort, { once: true });
-    thumbnail(file, controller.signal).then(
-      (value) => {
-        cleanup();
-        resolve(value);
-      },
-      (err) => {
-        cleanup();
-        reject(err);
-      },
-    );
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, THUMBNAIL_TIMEOUT_MS);
+  uploadSignal.addEventListener('abort', abort);
+  const aborted = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(new Error('video did not load')));
   });
+  try {
+    return await Promise.race([encode(file, controller.signal), aborted]);
+  } finally {
+    clearTimeout(timer);
+    uploadSignal.removeEventListener('abort', abort);
+  }
 }
