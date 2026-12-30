@@ -10,22 +10,22 @@ import {
   insertProjectMessage,
   listProjectMessages,
 } from '../repositories/projectMessage.js';
-import { isProjectInScope } from '../repositories/scope.js';
 import { projectAuditLabel } from '../../domain/audit.js';
 import type { ProjectMessage } from '../../domain/types.js';
 import { STRINGS } from '../../config/strings.js';
-import { extractPgConstraint, notFound, notPermitted } from '../errors.js';
+import { extractPgConstraint, notFound } from '../errors.js';
 import { emitMessageChanged } from '../sse/emitters.js';
 import { createIdempotent } from './idempotency.js';
 import type { ServiceLogger } from './Logger.js';
 import { mutate } from './mutate.js';
+import { requireProjectInScope } from './projectScope.js';
 
 export class ProjectMessageService {
   constructor(private db: Database) {}
 
   /** AC-898: an archived project lists its messages like any other. */
   async list(caller: AuthUser, projectId: string): Promise<ProjectMessage[]> {
-    await this.requireReachable(caller, projectId);
+    await requireProjectInScope(this.db, caller, projectId);
     return listProjectMessages(this.db, projectId);
   }
 
@@ -40,7 +40,7 @@ export class ProjectMessageService {
     log: ServiceLogger,
     correlationId: string,
   ): Promise<ProjectMessage> {
-    const project = await this.requireReachable(caller, projectId);
+    const project = await requireProjectInScope(this.db, caller, projectId);
     const message = {
       id: input.id ?? randomUUID(),
       projectId: project.id,
@@ -105,12 +105,5 @@ export class ProjectMessageService {
       }
       throw err;
     }
-  }
-
-  private async requireReachable(caller: AuthUser, projectId: string) {
-    const project = await getProjectRowById(this.db, projectId);
-    if (!project) throw notFound(STRINGS.entities.project);
-    if (!(await isProjectInScope(this.db, caller, project.id))) throw notPermitted();
-    return project;
   }
 }

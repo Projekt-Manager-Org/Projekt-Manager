@@ -279,6 +279,26 @@ export const projectMessages = pgTable(
 );
 
 // ---------------------------------------------------------------
+// Unread marks (data-model.md §5.20): the projects a user has not viewed
+// since an event. Written outside `mutate()`, unaudited (AC-862).
+// ---------------------------------------------------------------
+export const projectUnread = pgTable(
+  'project_unread',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.projectId] }),
+    index('idx_project_unread_project_id').on(table.projectId),
+  ],
+);
+
+// ---------------------------------------------------------------
 // Backup status (data-model.md §5.9, ADR-0020)
 //
 // Single-row table. The `singleton` primary key is a fixed sentinel

@@ -31,7 +31,7 @@ import {
   withoutAutoHeadRoutes,
 } from '../../../scripts/lib/route-introspection.js';
 import type { Database } from '../db/connection.js';
-import { projects } from '../db/schema.js';
+import { projects, projectUnread } from '../db/schema.js';
 import { requirePermission, requireSession } from '../middleware/auth.js';
 import { isProjectInScope } from '../repositories/scope.js';
 import { KeyEnvelopeService } from '../services/KeyEnvelopeService.js';
@@ -170,6 +170,11 @@ describe('Worker-scope route gate (AC-767, AC-768)', () => {
         invoice: foreignInvoice.id,
       },
     };
+
+    // A mark outlives the assignment it came from, so the list has something to leak.
+    await getDb()
+      .insert(projectUnread)
+      .values([own.id, foreign.id].map((projectId) => ({ userId: workerId, projectId })));
   });
 
   afterAll(async () => {
