@@ -82,7 +82,6 @@ const VIEWS: View[] = [
     path: '/projects/geplant',
     shown: [
       'project-detail-archive',
-      'project-detail-customer-edit',
       { link: 'Kundendaten öffnen' },
       'project-detail-site-address-edit',
       'project-detail-dates-edit',

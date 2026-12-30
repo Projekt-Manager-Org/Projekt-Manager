@@ -23,7 +23,6 @@ import type { ServiceLogger } from './Logger.js';
 import { mutate } from './mutate.js';
 import { projectAuditLabel } from '../../domain/audit.js';
 import { getProjectRowById } from '../repositories/project.js';
-import { lockProjectCustomer } from '../repositories/project-read.js';
 import {
   computeInvoiceTotals,
   deriveInvoiceLine,
@@ -323,9 +322,6 @@ export class InvoiceService {
         entityType: 'invoice',
         action: 'create',
         run: async (tx) => {
-          // Before the project is read: see the function (AC-545).
-          await lockProjectCustomer(tx, input.projectId, 'read');
-
           // Project lookup INSIDE the tx (AC-826). An archive committed
           // before this read is visible here and triggers the 404; one
           // committed after it goes unseen and the INSERT proceeds

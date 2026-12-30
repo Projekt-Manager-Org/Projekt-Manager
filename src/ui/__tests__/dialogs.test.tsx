@@ -26,7 +26,6 @@ import {
   CUSTOMER,
   NEXT_NUMBER,
   openAs,
-  OTHER_CUSTOMER,
   PROJECTS,
   reloadAsks,
   stubServer,
@@ -172,15 +171,6 @@ const DIALOGS: Dialog[] = [
     inside: 'notification-rule-event-select',
     fill: () => click('notification-rule-enabled-toggle'),
     submit: () => click('notification-rule-submit'),
-  },
-  {
-    dialog: 'customer change form',
-    role: 'office',
-    path: '/projects/geplant',
-    open: () => click('project-detail-customer-edit'),
-    inside: 'project-customer-save',
-    fill: () => pickCustomer(OTHER_CUSTOMER.name),
-    submit: () => click('project-customer-save'),
   },
   {
     dialog: 'site address form',
@@ -416,9 +406,8 @@ describe('AC-877: every field counts, until it is put back to its original value
   const SEARCH = 'notification-rule-user-search';
   const isSearch = (field: HTMLElement) =>
     field.dataset.testid === SEARCH || field.role === 'combobox';
-  const ONLY_SEARCH = ['customer change form'];
 
-  it.each(ASKING.filter((row) => !ONLY_SEARCH.includes(row.dialog)))('$dialog', async (row) => {
+  it.each(ASKING)('$dialog', async (row) => {
     stubServer();
     const inside = await show(row);
     const fields = [
@@ -460,19 +449,6 @@ describe('AC-877: every field counts, until it is put back to its original value
     await userEvent.tab();
     await pickCustomer(CUSTOMER.name);
     expect(reloadAsks()).toBe(true);
-  });
-
-  it('customer change form, customer', async () => {
-    stubServer();
-    await show(DIALOGS.find((row) => row.dialog === 'customer change form')!);
-
-    await userEvent.type(customerField(), 'getippt');
-    expect(reloadAsks()).toBe(false);
-    await userEvent.tab();
-    await pickCustomer(OTHER_CUSTOMER.name);
-    expect(reloadAsks()).toBe(true);
-    await pickCustomer(CUSTOMER.name);
-    expect(reloadAsks()).toBe(false);
   });
 
   it('project create form, site address', async () => {

@@ -380,7 +380,6 @@ export const projectApi = {
     id: string,
     data: {
       title?: string;
-      customerId?: string;
       assignedWorkerIds?: string[];
       estimatedValue?: number | null;
       notes?: string | null;

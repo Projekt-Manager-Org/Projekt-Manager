@@ -336,10 +336,6 @@
                     "pattern": "\\S",
                     "maxLength": 500
                   },
-                  "customerId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
                   "siteAddress": {
                     "type": ["object", "null"],
                     "additionalProperties": false,

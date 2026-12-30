@@ -143,18 +143,6 @@
   overflow-y: auto;
 }
 
-/* For a short dialog with a dropdown: the panel does not clip the list, the
-   whole overlay scrolls instead. */
-.formOverlayScrolling {
-  overflow-y: auto;
-}
-
-.formOverlayScrolling > .formPanel {
-  margin: auto;
-  max-height: none;
-  overflow: visible;
-}
-
 /* For a form taller than the screen: its fields scroll in `.formFields`, its
    error and buttons stay in view. */
 .formPanelTall {

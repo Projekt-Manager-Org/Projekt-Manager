@@ -1,20 +1,18 @@
 /**
- * The customer on the Project Detail Page (#1510): another one for the project,
- * and the way to the customer's own data.
+ * The customer on the Project Detail Page: fixed (#1577), with the way to the
+ * customer's own data (#1510).
  *
- * <App /> with the real stores and API client; only `fetch` is stubbed. Closing
- * and saving the dialog in general: dialogs.test.tsx.
+ * <App /> with the real stores and API client; only `fetch` is stubbed.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { STRINGS } from '@/config/strings';
 import { useProjectStore } from '@/state/projectStore';
-import { CUSTOMER, openAs, OTHER_CUSTOMER, PROJECTS, stubServer } from '@/test/stubbedApp';
+import { CUSTOMER, openAs, stubServer } from '@/test/stubbedApp';
 
 const PATH = '/projects/geplant';
-const field = () => within(screen.getByTestId('project-customer-select')).getByRole('combobox');
 const customerCard = () => within(screen.getByTestId('project-detail-customer'));
 
 afterEach(() => {
@@ -22,38 +20,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('#1510: `Kunde ändern` offers to save once another customer is picked, and sends only that', async () => {
-  const sent: unknown[] = [];
-  stubServer({
-    write: (body) => {
-      sent.push(body);
-      return new Response(
-        JSON.stringify({
-          ...PROJECTS[0],
-          customerId: OTHER_CUSTOMER.id,
-          customer: OTHER_CUSTOMER,
-        }),
-      );
-    },
-  });
+it('#1577: the customer is plain text to a user who may edit the project', async () => {
+  stubServer();
   openAs('office', PATH);
-  await userEvent.click(await screen.findByTestId('project-detail-customer-edit'));
-  const save = screen.getByTestId('project-customer-save');
-  const pick = async (name: string) => {
-    await userEvent.click(field());
-    await userEvent.click(await screen.findByRole('option', { name: new RegExp(name) }));
-  };
 
-  expect(field()).toHaveValue(CUSTOMER.name);
-  expect(save).toBeDisabled();
-  await pick(CUSTOMER.name);
-  expect(save).toBeDisabled();
-  await pick(OTHER_CUSTOMER.name);
-  await userEvent.click(save);
-
-  await waitFor(() => expect(customerCard().getByText(OTHER_CUSTOMER.name)).toBeInTheDocument());
-  expect(screen.queryByTestId('project-customer-modal')).not.toBeInTheDocument();
-  expect(sent).toEqual([{ customerId: OTHER_CUSTOMER.id }]);
+  expect(await screen.findByTestId('project-detail-site-address-edit')).toBeInTheDocument();
+  expect(customerCard().getByText(CUSTOMER.name)).toBeInTheDocument();
+  expect(customerCard().queryByRole('button')).not.toBeInTheDocument();
 });
 
 it.each([
