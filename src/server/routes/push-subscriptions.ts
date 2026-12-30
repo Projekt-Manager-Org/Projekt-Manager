@@ -4,11 +4,13 @@
  * Authenticated self-scope. `userId` is derived from the session (AC-654).
  *
  * Operations:
- *   GET    /api/push-subscriptions/status     — is ?endpoint= mine (AC-679)
- *   POST   /api/push-subscriptions            — subscribe (upsert)
- *   DELETE /api/push-subscriptions            — unsubscribe by endpoint
- *                                               (?endpoint= query param)
- *   DELETE /api/push-subscriptions/:id        — unsubscribe by id
+ *   POST   /api/push-subscriptions/status      — is the endpoint mine (AC-679)
+ *   POST   /api/push-subscriptions             — subscribe (upsert)
+ *   POST   /api/push-subscriptions/unsubscribe — unsubscribe by endpoint
+ *   DELETE /api/push-subscriptions/:id         — unsubscribe by id
+ *
+ * The endpoint travels in the body, never in the URL: the app and the
+ * reverse proxy log URLs (#1589).
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -20,28 +22,29 @@ import {
   PUSH_ENDPOINT_MAX_LENGTH,
 } from '../services/PushSubscriptionService.js';
 
+/** The body that names a device by its endpoint. */
+const DEVICE_BODY = {
+  type: 'object',
+  required: ['endpoint'],
+  additionalProperties: false,
+  properties: {
+    endpoint: { type: 'string', minLength: 1, maxLength: PUSH_ENDPOINT_MAX_LENGTH },
+  },
+};
+
 export function pushSubscriptionRoutes(db: Database) {
   return async function (app: FastifyInstance): Promise<void> {
     const service = new PushSubscriptionService(db);
 
     requireSession(app, db);
 
-    app.get(
+    app.post(
       '/api/push-subscriptions/status',
-      {
-        schema: {
-          querystring: {
-            type: 'object',
-            required: ['endpoint'],
-            properties: {
-              endpoint: { type: 'string', minLength: 1, maxLength: PUSH_ENDPOINT_MAX_LENGTH },
-            },
-          },
-        },
-      },
-      async (request) => {
-        const { endpoint } = request.query as { endpoint: string };
-        return { registered: await service.isRegistered(request.user!.id, endpoint) };
+      { schema: { body: DEVICE_BODY } },
+      async (request, reply) => {
+        const { endpoint } = request.body as { endpoint: string };
+        const registered = await service.isRegistered(request.user!.id, endpoint);
+        return reply.code(200).send({ registered });
       },
     );
 
@@ -92,31 +95,19 @@ export function pushSubscriptionRoutes(db: Database) {
       },
     );
 
-    // DELETE by endpoint (query string). The endpoint is the natural
-    // key the client holds; keeping it a query param avoids stuffing
-    // the full URL into a path segment.
-    app.delete(
-      '/api/push-subscriptions',
+    // By endpoint, the key the client holds. Not a DELETE: its body has no
+    // defined semantics (RFC 9110 §9.3.5).
+    app.post(
+      '/api/push-subscriptions/unsubscribe',
       {
-        schema: {
-          querystring: {
-            type: 'object',
-            properties: {
-              endpoint: { type: 'string' },
-            },
-          },
-        },
+        schema: { body: DEVICE_BODY },
         config: {
           rateLimit: getRateLimit().subscriptionMutate,
         },
       },
       async (request, reply) => {
-        const { endpoint } = request.query as { endpoint?: string };
-        if (endpoint) {
-          await service.unsubscribeByEndpoint(request.user!.id, endpoint);
-        }
-        // Empty query → idempotent no-op. The request is well-formed;
-        // nothing to remove.
+        const { endpoint } = request.body as { endpoint: string };
+        await service.unsubscribeByEndpoint(request.user!.id, endpoint);
         return reply.code(204).send();
       },
     );

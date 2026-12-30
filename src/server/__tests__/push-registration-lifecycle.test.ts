@@ -119,15 +119,23 @@ describe("AC-654: no caller changes another user's registrations", () => {
   });
 
   it.each([
-    ['address', async (endpoint: string) => `?endpoint=${encodeURIComponent(endpoint)}`],
-    ['id', async (endpoint: string) => `/${await registrationId(endpoint)}`],
-  ])("removing another user's device by its %s leaves it registered", async (_, target) => {
+    [
+      'address',
+      async (token: string, endpoint: string) =>
+        authPost(token, '/api/push-subscriptions/unsubscribe', { endpoint }),
+    ],
+    [
+      'id',
+      async (token: string, endpoint: string) =>
+        authDelete(token, `/api/push-subscriptions/${await registrationId(endpoint)}`),
+    ],
+  ])("removing another user's device by its %s leaves it registered", async (_, remove) => {
     const holder = await createUser();
     const caller = await createUser();
     const endpoint = newEndpoint('held');
     await register(holder.token, endpoint);
 
-    const res = await authDelete(caller.token, `/api/push-subscriptions${await target(endpoint)}`);
+    const res = await remove(caller.token, endpoint);
     expect(res.statusCode).toBe(204);
 
     expect(await holdersOf(endpoint)).toEqual([holder.id]);
@@ -310,10 +318,7 @@ describe('AC-677: an expired session leaves the devices registered', () => {
 
 describe('AC-679: a device can tell whether it is registered for the signed-in user', () => {
   async function registered(token: string, endpoint: string): Promise<boolean> {
-    const res = await authGet(
-      token,
-      `/api/push-subscriptions/status?endpoint=${encodeURIComponent(endpoint)}`,
-    );
+    const res = await authPost(token, '/api/push-subscriptions/status', { endpoint });
     expect(res.statusCode).toBe(200);
     return (res.json() as { registered: boolean }).registered;
   }

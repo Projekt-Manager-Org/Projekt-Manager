@@ -8,15 +8,7 @@
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 
-import {
-  startApp,
-  stopApp,
-  login,
-  authPost,
-  authDelete,
-  getApp,
-  getDb,
-} from '../../test/api-helpers.js';
+import { startApp, stopApp, login, authPost, getApp, getDb } from '../../test/api-helpers.js';
 import {
   clearRules,
   createProject,
@@ -121,8 +113,9 @@ it('AC-675: an unregistered device is no longer pushed, the others are', async (
     await registerDevice(ownerToken, 'tablet'),
     await registerDevice(ownerToken, 'laptop'),
   ];
-  const url = `/api/push-subscriptions?endpoint=${encodeURIComponent(removed)}`;
-  succeeded(await authDelete(ownerToken, url));
+  succeeded(
+    await authPost(ownerToken, '/api/push-subscriptions/unsubscribe', { endpoint: removed }),
+  );
 
   await pushBackupWarning();
 

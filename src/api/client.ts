@@ -621,15 +621,17 @@ export const pushApi = {
       body,
     }),
 
-  unsubscribeByEndpoint: (endpoint: string) => {
-    const qs = toQuery({ endpoint });
-    return apiCall<null>('/api/push-subscriptions' + qs, { method: 'DELETE' });
-  },
+  unsubscribeByEndpoint: (endpoint: string) =>
+    apiCall<null>('/api/push-subscriptions/unsubscribe', {
+      method: 'POST',
+      body: { endpoint },
+    }),
 
-  registrationStatus: (endpoint: string) => {
-    const qs = toQuery({ endpoint });
-    return apiCall<{ registered: boolean }>('/api/push-subscriptions/status' + qs);
-  },
+  registrationStatus: (endpoint: string) =>
+    apiCall<{ registered: boolean }>('/api/push-subscriptions/status', {
+      method: 'POST',
+      body: { endpoint },
+    }),
 };
 
 /**
