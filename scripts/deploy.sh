@@ -182,7 +182,7 @@ unset SECRETS_PLAINTEXT
 # running stack: no pull, no restart, no traffic shift until the
 # operator has synced.
 #
-# Two files, two sources of truth, one assertion each:
+# Two files, two sources of truth; what aborts the deploy:
 #   - `.env.production.example` keys ⊆ `/opt/projekt-manager/.env`
 #   - `secrets.manifest.txt` keys  ⊆ (env vars exported above)
 #
@@ -210,6 +210,16 @@ if [ -n "$env_example_keys" ]; then
     echo "Sync the keys (preserving existing values) before deploying. See" >&2
     echo "docs/ops/manual-deploy.md for the edit-in-place workflow." >&2
     exit 1
+  fi
+
+  # The other direction only warns: a stray key does no harm to the running
+  # app, but may be a leftover or a secret in plaintext. Optional keys are
+  # commented out in the example and count as known.
+  known_env=$(sed -nE 's/^(# )?([A-Z_][A-Z0-9_]*)=.*/\2/p' "$REPO_DIR/.env.production.example" | sort -u)
+  stray_env=$(comm -13 <(echo "$known_env") <(echo "$env_actual_keys"))
+  if [ -n "$stray_env" ]; then
+    echo "WARNING: $REPO_DIR/.env sets keys .env.production.example does not name — remove them:" >&2
+    echo "  - ${stray_env//$'\n'/$'\n'  - }" >&2
   fi
 fi
 

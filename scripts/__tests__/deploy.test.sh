@@ -50,7 +50,7 @@ STUB
 done
 chmod +x "$ORIGIN"/scripts/*.sh "$ORIGIN"/scripts/ops/*.sh
 echo 'SELECT 1;' >"$ORIGIN/$BASELINE"
-printf 'DOMAIN=\nSTORAGE_REGION=\n' >"$ORIGIN/.env.production.example"
+printf 'DOMAIN=\nSTORAGE_REGION=\n# OPTIONAL=1\n' >"$ORIGIN/.env.production.example"
 printf 'POSTGRES_PASSWORD\nSTORAGE_SECRET_KEY\n' >"$ORIGIN/secrets.manifest.txt"
 printf '.env\nsecrets.env.age\n' >"$ORIGIN/.gitignore"
 git -C "$ORIGIN" init -q -b main
@@ -125,6 +125,7 @@ check() {
 }
 called() { grep -qE -- "$1" "$CALLS"; }
 said() { grep -qE -- "$1" <<<"$OUT"; }
+not() { ! "$@"; }
 # The line of the first call matching $1 is above that of the first matching $2.
 before() {
   local a b
@@ -181,6 +182,15 @@ DOTENV='OTHER=x'
 deploy
 refused '- DOMAIN'
 check "names the second key" said '- STORAGE_REGION'
+
+echo "Case: .env sets keys the example does not name (manual-deploy.md § Deploy)"
+DOTENV="$ENV_ALL"$'\nOPTIONAL=2\nSTRAY=hidden\nPOSTGRES_PASSWORD=hidden'
+deploy
+check "deploys anyway" test "$RC" -eq 0
+check "names a stray key" said '- STRAY$'
+check "names a secret kept in .env" said '- POSTGRES_PASSWORD$'
+check "accepts an optional key" not said 'OPTIONAL'
+check "prints no value" not said 'hidden'
 
 echo "Case: AC-231 the secrets lack two declared keys"
 SECRETS='OTHER=x\n'
