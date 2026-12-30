@@ -79,14 +79,6 @@ function touchesPlannedDates(payload: unknown): boolean {
   return keys.has('plannedStart') || keys.has('plannedEnd');
 }
 
-/** The names a project `update` records when its customer changes (data-model.md §5.10). */
-function extractCustomerChange(payload: unknown): { from: string; to: string } | null {
-  if (!isPayloadDiff(payload)) return null;
-  const from = payload.before?.customerName;
-  const to = payload.after?.customerName;
-  return typeof from === 'string' && typeof to === 'string' ? { from, to } : null;
-}
-
 /**
  * Produce the one-line description. Recognizes a small set of
  * enriched shapes; otherwise delegates to `labelForAuditAction` so
@@ -97,7 +89,6 @@ function extractCustomerChange(payload: unknown): { from: string; to: string } |
  * §8.4.1:
  *   - "Status geändert: Geplant → In Arbeit" — project transition
  *   - "Termine aktualisiert"                 — project update w/ dates
- *   - "Kunde geändert: Alt GmbH → Neu GmbH"  — project update w/ customer
  *   - "Mitarbeiter zugewiesen: Jan Nowak"    — project_worker create
  *   - "Zuweisung aufgehoben: Jan Nowak"      — project_worker delete
  *   - "Archiviert"                           — project archive
@@ -125,11 +116,6 @@ export function describeAuditRow(args: {
   // aktualisiert".
   if (entityType === 'project' && action === 'update' && touchesPlannedDates(payload)) {
     return 'Termine aktualisiert';
-  }
-
-  if (entityType === 'project' && action === 'update') {
-    const customers = extractCustomerChange(payload);
-    if (customers) return `Kunde geändert: ${customers.from} → ${customers.to}`;
   }
 
   // Project-worker assignment and unassignment. The payload carries the

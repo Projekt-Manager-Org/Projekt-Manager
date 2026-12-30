@@ -433,6 +433,40 @@ describe('Project CRUD Operations', () => {
       fixtureId = res.json().id;
     });
 
+    it.each([
+      { sent: 'without an id', number: 'NO-CUSTOMER', body: {} },
+      // The browser sends the id, which takes a path of its own.
+      { sent: 'with an id', number: 'NO-CUSTOMER-ID', body: { id: randomUUID() } },
+    ])('AC-890: refuses a create $sent naming an unknown customer', async ({ number, body }) => {
+      const res = await authPost(ownerToken, '/api/projects', {
+        ...body,
+        number,
+        title: 'Ohne Kunde',
+        customerId: '00000000-0000-4000-8000-000000000000',
+      });
+
+      expectValidationError(res);
+      expect(await projectExists(number)).toBe(false);
+    });
+
+    it('AC-926: refuses an update naming a customer', async () => {
+      const customers = (await authGet(ownerToken, '/api/customers')).json().customers as {
+        id: string;
+      }[];
+      const otherCustomerId = customers.find((c) => c.id !== seededCustomerId)!.id;
+      const before = (await authGet(ownerToken, `/api/projects/${fixtureId}`)).json();
+
+      const res = await authPatch(ownerToken, `/api/projects/${fixtureId}`, {
+        customerId: otherCustomerId,
+        title: 'Kundenwechsel',
+      });
+
+      expectValidationError(res);
+      const after = (await authGet(ownerToken, `/api/projects/${fixtureId}`)).json();
+      expect(after.customerId).toBe(before.customerId);
+      expect(after.title).toBe(before.title);
+    });
+
     it('refuses an assigned worker listed twice on create and update', async () => {
       const workerId = (await authGet(workerToken, '/api/auth/me')).json().user.id as string;
       const number = 'DUP-WORKER';

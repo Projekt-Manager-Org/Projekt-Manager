@@ -31,8 +31,6 @@ export const CUSTOMER: Customer = {
   version: 1,
 };
 
-export const OTHER_CUSTOMER: Customer = { ...CUSTOMER, id: 'c-2', name: 'Andere AG' };
-
 const project = (id: string, overrides: Partial<Project>): Project => ({
   ...STAMPS,
   id,
@@ -149,7 +147,7 @@ const ANSWERS: Record<string, unknown> = {
       [`/api/projects/${p.id}/messages`, { data: [] }],
     ]),
   ),
-  '/api/customers': { customers: [CUSTOMER, OTHER_CUSTOMER], total: 2 },
+  '/api/customers': { customers: [CUSTOMER], total: 1 },
   '/api/customers/c-1': { ...CUSTOMER, archivedProjectCount: 0 },
   '/api/users': { users: USERS, total: USERS.length },
   '/api/users/aktiv': { ...USERS[0], assignedProjectCount: 0 },

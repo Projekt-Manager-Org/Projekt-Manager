@@ -1,7 +1,7 @@
 /**
- * The customer field of the Create Project form and of `Kunde ändern`: typing
- * filters the existing customers, picking one hands it to the form. Text that
- * was typed but not picked never counts: leaving the field drops it (AC-892).
+ * The customer field of the Create Project form: typing filters the existing
+ * customers, picking one hands it to the form. Text that was typed but not
+ * picked never counts: leaving the field drops it (AC-892).
  */
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';

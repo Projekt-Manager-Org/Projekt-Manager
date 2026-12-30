@@ -343,7 +343,6 @@ export function projectRoutes(db: Database) {
             minProperties: 1,
             properties: {
               title: { type: 'string', pattern: '\\S', maxLength: 500 },
-              customerId: { type: 'string', format: 'uuid' },
               // PATCH semantics: omitted leaves the stored value unchanged;
               // null clears (= "site is at the customer's billing address");
               // a populated triple overwrites. Mirrors the customer-address
@@ -380,7 +379,6 @@ export function projectRoutes(db: Database) {
         const { id } = request.params as { id: string };
         const body = request.body as {
           title?: string;
-          customerId?: string;
           siteAddress?: { street: string; zip: string; city: string } | null;
           assignedWorkerIds?: string[];
           estimatedValue?: number | null;

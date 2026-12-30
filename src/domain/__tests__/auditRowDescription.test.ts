@@ -75,18 +75,6 @@ describe('describeAuditRow', () => {
     expect(out).toBe('Termine aktualisiert');
   });
 
-  it("names both customers when a project's customer changed (#1510)", () => {
-    const out = describeAuditRow({
-      action: 'update',
-      entityType: 'project',
-      payload: {
-        before: { customerId: 'c-1', customerName: 'Huber GmbH' },
-        after: { customerId: 'c-2', customerName: 'Hubert AG' },
-      },
-    });
-    expect(out).toBe('Kunde geändert: Huber GmbH → Hubert AG');
-  });
-
   it('does NOT render "Termine aktualisiert" when the update touches non-date fields only', () => {
     // Rationale: a notes-only change must not pretend to be a date
     // change. The generic label is the correct fallback.

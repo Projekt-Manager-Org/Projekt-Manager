@@ -1,5 +1,5 @@
 /**
- * The customer field of the Create Project form and of `Kunde ändern` (#1510).
+ * The customer field of the Create Project form (#1510).
  * The form around it: ProjectManagement.test.tsx, dialogs.test.tsx.
  */
 

@@ -517,7 +517,7 @@ export async function insertProject(
 }
 
 /**
- * Apply the project-level field update (title, customer, siteAddress, estimatedValue, notes).
+ * Apply the project-level field update (title, siteAddress, estimatedValue, notes).
  * Does NOT handle worker reassignment — that is split out into a separate
  * `replaceProjectWorkers` call so each add/remove can produce its own
  * audit row (AC-623, applied at the project_worker grain).
@@ -532,7 +532,6 @@ export async function updateProjectFields(
   userId: string,
   data: {
     title?: string;
-    customerId?: string;
     siteAddress?: { street: string; zip: string; city: string } | null;
     estimatedValue?: number | null;
     notes?: string | null;
@@ -544,7 +543,6 @@ export async function updateProjectFields(
     updatedBy: userId,
   };
   if (data.title !== undefined) setClause.title = data.title;
-  if (data.customerId !== undefined) setClause.customerId = data.customerId;
   // Mirrors the customer-address PATCH-clears semantics: presence (`'siteAddress' in data`)
   // distinguishes "set to null" (clear) from "omitted" (no-op).
   if ('siteAddress' in data) setClause.siteAddress = data.siteAddress ?? null;
@@ -691,26 +689,6 @@ export async function getProjectForMutation(
     .where(and(eq(projects.id, id), eq(projects.deleted, false)))
     .limit(1);
   return rows[0] ?? null;
-}
-
-/**
- * Held until commit, before the project is read: a draft being created and a
- * change of the project's customer wait for each other, so no draft keeps the
- * prior customer's values (AC-545, AC-889). Not the project row: issuing takes
- * that after the invoice, a customer change needs it before.
- */
-export async function lockProjectCustomer(
-  tx: TxHandle,
-  id: string,
-  mode: 'read' | 'change',
-): Promise<void> {
-  // Through uuid, which has one spelling per id; a request may use upper case.
-  const key = sql`hashtextextended('project-customer:' || ${id}::uuid::text, 0)`;
-  await tx.execute(
-    mode === 'change'
-      ? sql`SELECT pg_advisory_xact_lock(${key})`
-      : sql`SELECT pg_advisory_xact_lock_shared(${key})`,
-  );
 }
 
 /** One active (non-archived) project of `customerId`, if any. */

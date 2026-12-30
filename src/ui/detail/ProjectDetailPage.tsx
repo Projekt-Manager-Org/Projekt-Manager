@@ -4,7 +4,7 @@
  * editable in place, attachments, activity feed.
  *
  * Title, value and notes commit on blur / enter, each with a local draft.
- * Customer, Baustelle and dates open a dialog with its own save.
+ * Baustelle and dates open a dialog with its own save.
  *
  * Out-of-scope workers land here via the server returning
  * NOT_PERMITTED — the page renders the not-permitted surface.
@@ -38,8 +38,6 @@ import { AssignedWorkerEditor } from './AssignedWorkerEditor';
 import { ProjectMessages } from './ProjectMessages';
 import { UploadCta } from './UploadCta';
 import { SiteAddressLine } from './SiteAddressLine';
-import { DetailFieldButton } from './DetailFieldButton';
-import { ProjectCustomerEditModal } from './ProjectCustomerEditModal';
 import { SiteAddressEditModal } from './SiteAddressEditModal';
 import { ProjectDatesButton } from './ProjectDatesButton';
 import { ProjectDatesEditModal } from './ProjectDatesEditModal';
@@ -126,9 +124,8 @@ function ProjectPage({ projectId }: { projectId: string }) {
   // — same level of persistence as the gallery / list scroll position.
   const [attachmentTab, setAttachmentTab] = useState<'attachments' | 'papierkorb'>('attachments');
 
-  // The dialogs of Kunde, Baustelle and Termine own their form state and
+  // The dialogs of Baustelle and Termine own their form state and
   // submit lifecycle; the page just holds the open/closed bit.
-  const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [siteAddressModalOpen, setSiteAddressModalOpen] = useState(false);
   const [datesModalOpen, setDatesModalOpen] = useState(false);
 
@@ -447,16 +444,7 @@ function ProjectPage({ projectId }: { projectId: string }) {
         <div className={styles.coreGrid}>
           <div className={styles.coreField} data-testid="project-detail-customer">
             <span className={styles.coreLabel}>{STRINGS.ui.customer}</span>
-            {canUpdate && !isArchived ? (
-              <DetailFieldButton
-                onClick={() => setCustomerModalOpen(true)}
-                testId="project-detail-customer-edit"
-              >
-                {customer?.name ?? '—'}
-              </DetailFieldButton>
-            ) : (
-              <span className={styles.coreValue}>{customer?.name ?? '—'}</span>
-            )}
+            <span className={styles.coreValue}>{customer?.name ?? '—'}</span>
             {customer?.phone && (
               <a
                 className={styles.coreContactLink}
@@ -535,10 +523,6 @@ function ProjectPage({ projectId }: { projectId: string }) {
           </div>
         </div>
       </section>
-
-      {customerModalOpen && (
-        <ProjectCustomerEditModal project={project} onClose={() => setCustomerModalOpen(false)} />
-      )}
 
       {siteAddressModalOpen && (
         <SiteAddressEditModal

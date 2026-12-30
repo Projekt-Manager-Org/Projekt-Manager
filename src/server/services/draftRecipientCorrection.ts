@@ -1,7 +1,6 @@
 /**
- * A customer correction reaches open drafts (data-model.md §5.15, AC-546):
- * an edit of the customer, or another customer for the project (AC-889).
- * Runs inside that change's transaction.
+ * A customer correction reaches open drafts (data-model.md §5.15, AC-546).
+ * Runs inside the customer edit's transaction.
  */
 
 import type { MutatingDatabase } from '../db/connection.js';
@@ -12,7 +11,7 @@ import type {
   InvoiceTotals,
   TaxMode,
 } from '../../domain/invoice.js';
-import { updateInvoiceDraft, type LockedDraft } from '../repositories/invoice-read.js';
+import { getCustomerDraftsForMutation, updateInvoiceDraft } from '../repositories/invoice-read.js';
 import type { AuditLogRow } from './audit-publisher.js';
 import { mutateInTx, type MutateContext } from './mutate.js';
 
@@ -51,20 +50,17 @@ function correctedRecipient(
   return { name, address, ustId };
 }
 
-/**
- * `drafts` as locked by the caller. Returns one audit row per changed draft,
- * for dispatch after commit.
- */
+/** Returns one audit row per changed draft, for dispatch after commit. */
 export async function applyCustomerCorrectionToDrafts(
   tx: MutatingDatabase,
   ctx: MutateContext,
   userId: string,
-  drafts: LockedDraft[],
+  customerId: string,
   previous: InvoiceRecipientSnapshot,
   next: InvoiceRecipientSnapshot,
 ): Promise<AuditLogRow[]> {
   const auditRows: AuditLogRow[] = [];
-  for (const { invoice, project } of drafts) {
+  for (const { invoice, project } of await getCustomerDraftsForMutation(tx, customerId)) {
     const held = invoice.recipient as InvoiceRecipientSnapshot;
     const recipient = correctedRecipient(held, previous, next);
     if (!recipient) continue;

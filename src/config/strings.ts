@@ -141,10 +141,7 @@ export const STRINGS = {
     // names, column names, SQLSTATE codes, or English text. See C-5.
     duplicateNumber: (n: string) => `Projektnummer "${n}" ist bereits vergeben.`,
     foreignKeyViolation: 'Verknüpfter Datensatz existiert nicht (z. B. Kunde).',
-    changeCustomer: 'Kunde ändern',
     openCustomer: 'Kundendaten öffnen',
-    customerChangeInvoiced:
-      'Der Kunde kann nicht geändert werden: Zu diesem Projekt ist eine Rechnung ausgestellt. Bitte zuerst die Rechnung stornieren.',
     dateConstraintViolation: 'Datumsangaben verletzen eine Integritätsregel.',
     concurrentModification:
       'Der Projektstatus wurde zwischenzeitlich geändert. Bitte Seite neu laden.',
