@@ -238,8 +238,7 @@ test('AC-918, AC-919, AC-921: a video is shrunk with its time and position, and 
       timeout: 30_000,
     })
     .toEqual([180, 320]);
-  // Guards against a blank or wrongly rotated thumbnail; the Android detached-<video>
-  // path is verified on a real device.
+  // Neither blank nor wrongly rotated.
   const thumbnailFrame = await thumbnail.evaluate((el: HTMLImageElement) => {
     const canvas = document.createElement('canvas');
     [canvas.width, canvas.height] = [el.naturalWidth, el.naturalHeight];
@@ -247,7 +246,7 @@ test('AC-918, AC-919, AC-921: a video is shrunk with its time and position, and 
     context.drawImage(el, 0, 0);
     const pixels = context.getImageData(0, 0, el.naturalWidth, el.naturalHeight).data;
     let opaque = 0;
-    for (let i = 3; i < pixels.length; i += 4) if (pixels[i]! > 0) opaque++;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] === 255) opaque++;
     const redder = (y: number) => {
       const [red, , blue] = context.getImageData(el.naturalWidth / 4, y, 1, 1).data;
       return red! > blue!;

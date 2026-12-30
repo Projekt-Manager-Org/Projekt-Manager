@@ -286,8 +286,11 @@ describe('UploadCta — videos', () => {
 
   // What cannot be decoded has no picture for a thumbnail either.
   it.each([
-    ['cannot be loaded', () => encodeVideoThumbnailMock.mockRejectedValue(new Error('no decoder'))],
-    ['thumbnail encoder returns nothing', () => encodeVideoThumbnailMock.mockResolvedValue(null)],
+    [
+      'cannot be decoded',
+      () => encodeVideoThumbnailMock.mockRejectedValue(new Error('no decoder')),
+    ],
+    ['gives no thumbnail', () => encodeVideoThumbnailMock.mockResolvedValue(null)],
   ])('AC-920: uploads a video as picked, without a thumbnail, when it %s', async (_case, stub) => {
     shrinkVideoMock.mockRejectedValue(new Error('no decoder'));
     stub();

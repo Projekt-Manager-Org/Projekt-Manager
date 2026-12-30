@@ -286,7 +286,7 @@ async function encodeWebpThumbnail(
   }
 }
 
-/** `source`, a loaded image or a video's current frame, at most `dimension` on its longest edge. */
+/** `source`, a loaded image or a canvas, at most `dimension` on its longest edge. */
 export async function encodeWebp(
   source: CanvasImageSource,
   width: number,
