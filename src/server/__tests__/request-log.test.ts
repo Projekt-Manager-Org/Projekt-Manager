@@ -49,6 +49,12 @@ it('#1589: logs one line per request, naming the URL and the status', async () =
   ]);
 });
 
+it('#1589: names the log line of a request in its response', async () => {
+  const res = await getApp().inject({ method: 'GET', url: '/api/projects' });
+  expect(res.statusCode).toBe(401);
+  expect(requestLines()).toEqual([expect.objectContaining({ reqId: res.headers['x-request-id'] })]);
+});
+
 it('#1589: logs a request for the event stream when it opens', async () => {
   const res = await getApp().inject({
     method: 'GET',
