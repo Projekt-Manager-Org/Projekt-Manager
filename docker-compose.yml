@@ -1,10 +1,11 @@
-# Standard logging policy reused across services so /var/lib/docker doesn't
-# fill from unbounded JSON-file driver defaults.
+# Every service logs to the host's systemd journal: `docker logs` still works,
+# and the lines outlive the container that wrote them (#1589). Host side:
+# docs/ops/server-setup.md § Phase 4.
 x-logging: &default-logging
-  driver: json-file
+  driver: journald
   options:
-    max-size: '10m'
-    max-file: '3'
+    # journald's syslog identifier; the default is the container ID.
+    tag: '{{.Name}}'
 
 services:
   app:

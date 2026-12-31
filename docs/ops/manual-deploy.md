@@ -194,6 +194,8 @@ Rollback, then redeploy:
 mv /opt/projekt-manager/secrets.env.age.prev /opt/projekt-manager/secrets.env.age
 ```
 
+If Caddy refuses to start with a new `CLOUDFLARE_API_TOKEN` (`API token … appears invalid`), it has logged the value. If that contains the real token, even with a typo around it, create a new one instead of correcting the entry.
+
 `POSTGRES_PASSWORD` needs one more step, also on rollback: Postgres reads it only when it creates its volume. Set the same password in the database, then redeploy right away; until then the running app cannot open new connections:
 
 ```bash

@@ -57,6 +57,7 @@ ICMP is allowed by default in both ufw (`/etc/ufw/before.rules`) and Hetzner Clo
 | Deploy GitHub key   | `/home/deploy/.ssh/github_deploy`                                                         |
 | Deploy SSH config   | `/home/deploy/.ssh/config`                                                                |
 | fail2ban config     | `/etc/fail2ban/jail.local`                                                                |
+| rsyslog filter      | `/etc/rsyslog.d/10-projekt-manager.conf`                                                  |
 
 ## Software
 
@@ -153,13 +154,13 @@ The five Docker packages are pinned in [`docker/host-versions.txt`](../../docker
    sudo apt-get update
    ```
 
-2. Install and hold the pinned packages; give `deploy` the daemon:
+2. Install and hold the pinned packages; give `deploy` the daemon and the system journal, where the containers log:
 
    ```bash
    git clone --depth 1 https://github.com/Projekt-Manager-Org/Projekt-Manager.git /tmp/pm
    sudo /tmp/pm/scripts/ops/docker-converge.sh
    rm -rf /tmp/pm
-   sudo usermod -aG docker deploy
+   sudo usermod -aG docker,systemd-journal deploy
    ```
 
 3. Raise UDP socket buffers for HTTP/3:
@@ -176,12 +177,27 @@ The five Docker packages are pinned in [`docker/host-versions.txt`](../../docker
    sudo sysctl --system
    ```
 
+4. Keep container lines out of `/var/log/syslog`, where Ubuntu copies every journal line:
+
+   ```bash
+   sudo tee /etc/rsyslog.d/10-projekt-manager.conf >/dev/null <<'EOF'
+   # The containers of docker-compose.yml log to the systemd journal only.
+   :programname, ereregex, "^projekt-manager-(app|db|backup|caddy)-" stop
+   EOF
+   sudo rsyslogd -N1 && sudo systemctl restart rsyslog
+   ```
+
+   The journal limits its own size: 10 % of the filesystem, at most 4 GB (`SystemMaxUse=` in `man journald.conf`). To clean up by hand: `sudo journalctl --vacuum-time=<age>`, e.g. `14d`. It applies to the whole host journal, [CI check overrides](manual-deploy.md#ci-check) included, and deletes archived files whose oldest line is older than that, newer lines in them too; add `--rotate` to include the active files, today's lines with them.
+
 **Verify:**
 
 ```bash
 apt-mark showhold             # all five listed
 sudo -u deploy docker ps      # empty table, not "permission denied"
 sysctl net.core.rmem_max      # 7500000
+sudo -u deploy journalctl -n 1   # a system line, no permission hint
+for tag in projekt-manager-app-1 other; do logger -t "$tag" syslog-check; done
+sleep 1; sudo grep syslog-check /var/log/syslog   # only the line from "other"
 ```
 
 `deploy.sh` re-checks the pins on every deploy.
