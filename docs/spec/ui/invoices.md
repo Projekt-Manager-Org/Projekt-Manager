@@ -12,7 +12,7 @@ Section 8.16 of the [product spec](../index.md).
 
 - **`Firmendaten`** — the company profile (§8.16.4), collapsed.
 - **Filters** — `Jahr` — also the current year ([AC-835](../verification.md#1530-invoices)), `Status` (`Entwurf`, `Ausgestellt`, `Storniert`, `Alle`) ([AC-715](../verification.md#1530-invoices)), search, ignoring letter case ([AC-834](../verification.md#1530-invoices)); `Alle Filter zurücksetzen`. Opened from a project's invoice block, also a removable project filter.
-- **Export** — `Alle herunterladen (N)`, or `N ausgewählte herunterladen` for a selection ([AC-717](../verification.md#1530-invoices), [AC-718](../verification.md#1530-invoices), [AC-730](../verification.md#1530-invoices)). A draft cannot be selected.
+- **Export** — `Alle herunterladen`, or `N ausgewählte herunterladen` for a selection ([AC-717](../verification.md#1530-invoices), [AC-718](../verification.md#1530-invoices), [AC-730](../verification.md#1530-invoices)). A draft cannot be selected.
 - **Columns** — selection, number, on an Abschlagsrechnung and its Storno the marker `Abschlag` ([AC-947](../verification.md#1530-invoices)), status, issue date (`—` on a draft), recipient name, gross total.
 - **Status** — `Entwurf`, `Ausgestellt`, `Storniert`; a Storno shows `Storno`, and `Storno zu <number>` while its original is loaded in the list.
 - **Order** — by issue date, newest first; drafts last, newest first; each Storno under its original. `Weitere laden` loads more ([AC-836](../verification.md#1530-invoices)).

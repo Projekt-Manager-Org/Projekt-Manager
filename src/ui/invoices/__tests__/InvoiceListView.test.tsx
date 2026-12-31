@@ -1,4 +1,7 @@
-/** AC-836: `Weitere laden` reaches the invoices beyond the first page. */
+/**
+ * AC-836: `Weitere laden` reaches the invoices beyond the first page.
+ * #1622: the export button's number (ui/invoices.md §8.16.1).
+ */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -89,5 +92,25 @@ describe('AC-836: InvoiceListView', () => {
       await waitFor(() => expect(shown()).toEqual(all.slice(0, count)));
     }
     expect(screen.queryByRole('button', { name: 'Weitere laden' })).toBeNull();
+  });
+});
+
+describe('#1622: InvoiceListView does not mislead about the export', () => {
+  function renderList(data: Invoice[], total: number) {
+    vi.spyOn(invoicesApi, 'list').mockResolvedValue({ ok: true, data: { data, total } });
+    render(
+      <MemoryRouter>
+        <InvoiceListView />
+      </MemoryRouter>,
+    );
+  }
+
+  it('the export of every match names no number, that of a selection its own', async () => {
+    renderList([makeInvoice(1), makeInvoice(2), makeInvoice(3, 'draft')], 120);
+    const checkbox = await screen.findByRole('checkbox', { name: 'Rechnung RE-2026-1 auswählen' });
+    const button = screen.getByTestId('invoice-export-button');
+    expect(button).toHaveTextContent(/^Alle herunterladen$/);
+    await userEvent.click(checkbox);
+    expect(button).toHaveTextContent(/^1 ausgewählte herunterladen$/);
   });
 });

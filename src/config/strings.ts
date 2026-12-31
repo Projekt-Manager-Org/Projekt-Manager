@@ -702,7 +702,7 @@ export const STRINGS = {
     // bookkeeper workflow). Per-row checkboxes plus one toolbar button
     // that switches label between "alle Treffer herunterladen" and "n
     // ausgewählte herunterladen" depending on selection.
-    exportAllAction: (n: number) => `Alle herunterladen (${n})`,
+    exportAllAction: 'Alle herunterladen',
     exportSelectedAction: (n: number) =>
       n === 1 ? '1 ausgewählte herunterladen' : `${n} ausgewählte herunterladen`,
     exportInProgress: 'Wird heruntergeladen…',

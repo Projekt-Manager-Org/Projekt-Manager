@@ -174,22 +174,15 @@ export function InvoiceListView() {
 
   const ordered = useMemo(() => orderInvoicesWithStornoGrouping(invoices), [invoices]);
 
-  // Count of issued/cancelled invoices visible in the current filter —
-  // the "Alle herunterladen (N)" label reflects what the server will
-  // actually ship (drafts excluded server-side). When there are more
-  // matching rows than visible (paginated), the server still exports
-  // every match — N is just the most accurate count we can show
-  // without an extra round trip.
-  const exportableCount = useMemo(
-    () => invoices.filter((i) => i.status !== 'draft').length,
-    [invoices],
-  );
+  // Drafts are not exported. They come last, so the loaded rows hold an
+  // exportable one if any row the filters match is one.
+  const hasExportable = invoices.some((i) => i.status !== 'draft');
   const selectedCount = selectedIds.size;
   const hasSelection = selectedCount > 0;
   const exportLabel = hasSelection
     ? STRINGS.invoices.exportSelectedAction(selectedCount)
-    : STRINGS.invoices.exportAllAction(exportableCount);
-  const exportDisabled = exporting || (!hasSelection && exportableCount === 0);
+    : STRINGS.invoices.exportAllAction;
+  const exportDisabled = exporting || (!hasSelection && !hasExportable);
 
   const handleExport = async () => {
     if (exportDisabled) return;
