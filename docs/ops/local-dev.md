@@ -9,6 +9,7 @@ No Caddy, no TLS, plain HTTP on loopback. `http://localhost` is a W3C secure con
 - **`age`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `scripts/setup-checkout.sh`, which writes the dev key (ADR-0024).
 - **`shellcheck`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Checked by `.husky/pre-push` (local, warns if missing) and CI's `lint` job (hard fail).
 - **`python3-boto3`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by `npm test` and [sync-vps-to-dev.md](sync-vps-to-dev.md).
+- **`jq`** -- Required by `npm test` and the operator scripts.
 - **`flock`** -- see [CONTRIBUTING.md § Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements). Required by the [test queue](#test-queue) and by `npm run dev` in a worktree.
 - Free ports: `3000` (Fastify), `5173` (Vite), `5432` (Postgres), `9000`/`9001` (storage emulator); in worktrees also `3010` and `5183` -- see [§ Parallel checkouts](#parallel-checkouts)
 - **Claude Code tooling** (only if developing with Claude Code) -- machine-level, not project dependencies:

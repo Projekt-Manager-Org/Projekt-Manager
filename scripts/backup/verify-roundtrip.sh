@@ -519,7 +519,7 @@ docker run --rm \
 
 step "Running the operator subcommands 'list', 'fetch' and 'verify'"
 # The path the workstation drill and a restore take (scripts/ops/
-# drill-backup.sh). Run here because only this image ships the bundle,
+# lib/backup.sh). Run here because only this image ships the bundle,
 # the storage client and the Postgres binaries; the unit tests stub all three.
 # Only the storage values are set — no DATABASE_URL, no BACKUP_AGE_RECIPIENT — since
 # these subcommands must start without the app's configuration.

@@ -80,15 +80,15 @@ Mint the off-system copies the operating company keeps, then `rm -rf "$W"`.
 
 ### Operator scripts
 
-Drills, rotations and `secrets.env.age` edits run from `scripts/ops/` in a repo checkout on the workstation. They need:
+Restores, drills, rotations and `secrets.env.age` edits run from `scripts/ops/` in a repo checkout on the workstation. They need:
 
 | What                                                                                                                                                                                | For                                                                             |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `age`, `age-keygen` per [Runtime Requirements](../../CONTRIBUTING.md#runtime-requirements)                                                                                          | every script                                                                    |
 | `$XDG_RUNTIME_DIR` on tmpfs                                                                                                                                                         | the [working file](#working-file) directory; refused otherwise, removed on exit |
 | `ssh "$SSH_TARGET"` (default `hetzner`) reaches the VPS as `deploy` over WireGuard ([Accounts](server-setup.md#accounts)) — check: `ssh -o BatchMode=yes hetzner whoami` → `deploy` | deployed values, the backup container, `secrets.env.age`                        |
-| Docker                                                                                                                                                                              | backup drill: the restore check runs in the backup image                        |
-| Node per `.nvmrc`, `npm ci` done, `jq`, `file`                                                                                                                                      | binary-key drill                                                                |
+| Docker                                                                                                                                                                              | backup drill and restore: the check runs in the backup image                    |
+| Node per `.nvmrc`, `npm ci` done, `jq`, `file`                                                                                                                                      | binary-key drill, restore                                                       |
 | `vim`                                                                                                                                                                               | editing a secret                                                                |
 
 Each asks for what it needs pasted; none prints a private key or a secret value.

@@ -39,8 +39,17 @@ op_workdir() {
     op_die "$XDG_RUNTIME_DIR is not tmpfs"
   OP_WORK="$(mktemp -d "$XDG_RUNTIME_DIR/pm-ops.XXXXXX")"
   umask 077
-  trap op_cleanup EXIT
-  trap 'exit 130' INT TERM
+  op_on_exit op_cleanup
+}
+
+# op_on_exit <function>: runs it with the exit code however the script ends.
+# A signal can come while it already runs: Ctrl-C pressed twice, a window
+# closed at a prompt. An `exit` would then cut it short, so it starts over.
+op_on_exit() {
+  # shellcheck disable=SC2064  # the name now, the code at the end
+  trap "$1 \$?" EXIT
+  # shellcheck disable=SC2064
+  trap "trap '' INT TERM HUP; $1 130; trap - EXIT; exit 130" INT TERM HUP
 }
 
 op_cleanup() {
@@ -52,8 +61,9 @@ op_cleanup() {
 # op_paste <file> <what>: reads pasted text until Ctrl-D into <file>,
 # mode 0600, echo off while a terminal is attached.
 op_paste() {
-  printf 'Paste %s, then Enter and Ctrl-D:\n' "$2" >&2
+  # Echo off first: a quick paste would show.
   [ -t 0 ] && stty -echo
+  printf 'Paste %s, then Enter and Ctrl-D:\n' "$2" >&2
   (umask 077 && cat >"$1")
   [ -t 0 ] && stty echo
   [ -s "$1" ] || op_die "nothing pasted for $2"
@@ -84,13 +94,15 @@ op_ssh_upload() {
 
 APP_CONTAINER="projekt-manager-app-1"
 
-# op_app_env <NAME>: a value from the running app container's env; empty
-# when unset (printenv exits 1). A failed SSH call (255) is an error, not
-# an empty value: a missed retired recipient would pass a keyring check.
+# op_app_env <NAME>: a value the app container was started with; empty when
+# unset. From its configuration, so also from a stopped container. A failed
+# call is an error, not an empty value: a missed retired recipient would pass a
+# keyring check.
 op_app_env() {
-  local rc=0
-  op_ssh docker exec "$APP_CONTAINER" printenv "$1" || rc=$?
-  [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ] || op_die "cannot read $1 from $APP_CONTAINER on $SSH_TARGET"
+  local line
+  line="$(op_ssh "docker inspect --format '{{range .Config.Env}}{{if eq (index (split . \"=\") 0) \"$1\"}}{{.}}{{end}}{{end}}' $APP_CONTAINER")" ||
+    op_die "cannot read $1 from $APP_CONTAINER on $SSH_TARGET"
+  printf '%s\n' "${line#*=}"
 }
 
 # op_check_keyring <file>: the binary keyring's recipients are exactly the
@@ -106,16 +118,41 @@ op_check_keyring() {
   want="$(printf '%s\n%s\n' "$active" "$retired" | tr ',' '\n' | tr -d ' \t\r' | sed '/^$/d' | sort)"
   [ -n "$want" ] || op_die "cannot read the deployed recipients from $APP_CONTAINER on $SSH_TARGET"
   if [ "$have" != "$want" ]; then
-    diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") |
+    # diff exits 1 on a difference; that must not end the script here.
+    { diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") || true; } |
       sed -n 's/^< /missing:  /p; s/^> /unlisted: /p' | op_shorten >&2
     # The two identities sit side by side in the password manager.
-    backup="$(op_ssh docker exec "$APP_CONTAINER" printenv BACKUP_AGE_RECIPIENT 2>/dev/null)" || backup=""
+    backup="$(op_app_env BACKUP_AGE_RECIPIENT 2>/dev/null)" || backup=""
     if [ -n "$backup" ] && printf '%s\n' "$have" | grep -qxF -- "$backup"; then
       echo "That paste holds the backup identity (BACKUP_AGE_RECIPIENT), not the binary keyring." >&2
     fi
     op_die "the keyring does not match the deployed recipients"
   fi
   echo "Keyring matches the deployed recipients ($(printf '%s\n' "$have" | wc -l) keys)" >&2
+}
+
+# Sets RECOVERY_KEY_ID and RECOVERY_KEY, the B2 key that can only read files.
+op_ask_recovery_key() {
+  read -rp "B2 read-only recovery key (object-storage-provisioning.md) — keyID: " RECOVERY_KEY_ID
+  read -rsp "B2 read-only recovery key — applicationKey (hidden): " RECOVERY_KEY
+  echo >&2
+}
+
+# op_recover_objects <arguments>: recover-objects.ts with that key, on the
+# app's file storage. Its exit code: 1 = some versions failed, see the index;
+# any other than 0 = no index.
+op_recover_objects() {
+  local endpoint bucket region prefix
+  # Explicit returns: callers may run this where errexit is off.
+  endpoint="$(op_app_env STORAGE_ENDPOINT)" || return 3
+  bucket="$(op_app_env STORAGE_BUCKET)" || return 3
+  region="$(op_app_env STORAGE_REGION)" || return 3
+  prefix="$(op_app_env STORAGE_KEY_PREFIX)" || return 3
+  (cd "$(dirname "${BASH_SOURCE[0]}")/../../.." &&
+    STORAGE_ENDPOINT="$endpoint" STORAGE_BUCKET="$bucket" STORAGE_REGION="$region" \
+      STORAGE_KEY_PREFIX="$prefix" \
+      STORAGE_ACCESS_KEY="$RECOVERY_KEY_ID" STORAGE_SECRET_KEY="$RECOVERY_KEY" \
+      npx --no-install tsx scripts/binary-key/recover-objects.ts "$@")
 }
 
 # op_shorten: cuts lines past 80 characters; a post-quantum recipient is

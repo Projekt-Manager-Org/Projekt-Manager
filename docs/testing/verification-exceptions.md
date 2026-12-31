@@ -329,7 +329,6 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-363 | retired | —                                                                                  |
 | AC-365 | retired | —                                                                                  |
 | AC-367 | retired | —                                                                                  |
-| AC-368 | infra   | the commands of `docs/ops/backup/recovery.md`, run against a throwaway stack       |
 | AC-369 | retired | —                                                                                  |
 | AC-371 | retired | —                                                                                  |
 | AC-372 | retired | —                                                                                  |

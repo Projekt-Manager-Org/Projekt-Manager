@@ -20,7 +20,8 @@
  *     `{ entries, failedCount }`, also written to `<outDir>/index.json`.
  *   - Index entry: `{ key, versionId, lastModified, outcome, file?,
  *     invoiceNumber?, error? }` — `file` relative to `outDir`, present
- *     only on `recovered`.
+ *     only on `recovered`. It opens on any computer: an invoice is named by
+ *     its number, every file has its type's ending (#1611).
  *   - CLI `scripts/binary-key/recover-objects.ts --identity <path>
  *     --since <ISO> --out <dir> [--key <key>]`, storage from `STORAGE_*`
  *     env; exit 0 when every version recovered, non-zero otherwise.
@@ -74,6 +75,20 @@ async function wrap(dek: Buffer, recipient: string, identity: string): Promise<s
   }
 }
 
+/** The start of a file of each type the app stores, by the ending it must get. */
+const FILE_STARTS: Record<string, Buffer> = {
+  jpg: Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+  png: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  webp: Buffer.from('RIFF\x10\x20\x00\x00WEBP', 'latin1'),
+  mp4: Buffer.from('\x00\x00\x00\x20ftypisom', 'latin1'),
+  pdf: Buffer.from('%PDF-1.7\n'),
+  docx: Buffer.from('PK\x03\x04', 'latin1'),
+};
+
+function fileOf(ending: string): Buffer {
+  return Buffer.concat([FILE_STARTS[ending]!, crypto.randomBytes(32)]);
+}
+
 describe('binary recovery tool', () => {
   const env = getEnv();
   const storage = storageConfigFromEnv(env);
@@ -119,8 +134,11 @@ describe('binary recovery tool', () => {
   }
 
   /** Valid version-2 object: fresh DEK, real envelope; remembers its plaintext. */
-  async function putValid(key: string, extra: Record<string, string> = {}) {
-    const plaintext = crypto.randomBytes(64);
+  async function putValid(
+    key: string,
+    extra: Record<string, string> = {},
+    plaintext: Buffer = crypto.randomBytes(64),
+  ) {
     const dek = crypto.randomBytes(32);
     await put(key, v2Body(await wrap(dek, recipient, identity), encrypt(plaintext, dek)), {
       [META_WRAPPED_DEK_VERSION]: '2',
@@ -316,6 +334,59 @@ describe('binary recovery tool', () => {
     // The index on disk is the same list.
     const onDisk = JSON.parse(readFileSync(path.join(dir, 'index.json'), 'utf8'));
     expect(onDisk).toEqual(result.entries);
+  });
+
+  it('names an invoice by its number and gives every file the ending of its type', async () => {
+    const start = new Date();
+    const project = crypto.randomUUID();
+    const files = Object.keys(FILE_STARTS).map((ending) => ({
+      ending,
+      id: crypto.randomUUID() as string,
+    }));
+    for (const { ending, id } of files) {
+      await putValid(`attachments/${project}/${id}.orig`, {}, fileOf(ending));
+    }
+    const photo = files[0]!.id;
+    await putValid(`attachments/${project}/${photo}.thumb`, {}, fileOf('jpg'));
+    await putValid(`attachments/${project}/${photo}.orig`, {}, fileOf('jpg')); // second version
+    // An attempt to issue that was cut off, and the invoice that got the number.
+    for (const id of [crypto.randomUUID(), crypto.randomUUID()]) {
+      const number = { [META_INVOICE_NUMBER]: 'RE-2026-0248' };
+      await putValid(`invoices/${project}/${id}.orig`, number, fileOf('pdf'));
+    }
+    const unnamed = crypto.randomUUID();
+    await putValid(`invoices/${project}/${unnamed}.orig`, {}, fileOf('pdf'));
+
+    const dir = outDir();
+    const progress: Array<[number, number]> = [];
+    const { entries } = await recoverObjects({
+      storage,
+      identityPath,
+      since: new Date(start.getTime() - 1000),
+      outDir: dir,
+      onProgress: (done, total) => progress.push([done, total]),
+    });
+
+    const mine = entries.filter((e) => e.key.includes(project));
+    expect(mine.map((e) => e.file).sort()).toEqual(
+      [
+        ...files.map(({ id, ending }) => `files/attachments/${project}/${id}.${ending}`),
+        `files/attachments/${project}/${photo}.thumb.jpg`,
+        `files/attachments/${project}/${photo} (2).jpg`,
+        `files/invoices/${project}/RE-2026-0248.pdf`,
+        `files/invoices/${project}/RE-2026-0248 (2).pdf`,
+        `files/invoices/${project}/${unnamed}.pdf`,
+      ].sort(),
+    );
+    // The older version keeps the plain name.
+    const versions = mine.filter((e) => e.key === `attachments/${project}/${photo}.orig`);
+    expect(versions.map((e) => path.basename(e.file!))).toEqual([
+      `${photo}.jpg`,
+      `${photo} (2).jpg`,
+    ]);
+
+    expect(progress.at(0)).toEqual([1, entries.length]);
+    expect(progress.at(-1)).toEqual([entries.length, entries.length]);
   });
 
   it('AC-442: with a key, reads only that key and still applies the cutoff', async () => {

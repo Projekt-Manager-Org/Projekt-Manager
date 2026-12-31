@@ -1,6 +1,6 @@
 /**
  * `backup-runner list | fetch | verify` — operator-side subcommands, run
- * inside the deployed backup image by `scripts/ops/drill-backup.sh` for
+ * inside the deployed backup image by `scripts/ops/lib/backup.sh` for
  * the workstation drill and a disaster-recovery restore (#1241).
  *
  * The workstation keeps only what must happen there: decrypting with the

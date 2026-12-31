@@ -13,7 +13,8 @@
  * offset-less time would be read as workstation-local and shift the
  * cutoff.
  *
- * Writes `<out>/index.json` plus one plaintext per recovered version.
+ * Writes `<out>/index.json` plus one plaintext per recovered version: an
+ * invoice under its number, each file with its type's ending.
  * Exit 0: every version recovered. Exit 1: at least one failed (see the
  * index). Exit 2: usage error. Exit 3: the run aborted (listing denied,
  * network, identity unreadable) — no index written.
@@ -27,6 +28,7 @@ import { recoverObjects } from '../../src/server/services/recoverObjects.js';
 const EXIT_FAILED_VERSIONS = 1;
 const EXIT_USAGE = 2;
 const EXIT_ABORTED = 3;
+const PROGRESS_EVERY = 25;
 const EXPLICIT_OFFSET = /(Z|[+-]\d{2}:\d{2})$/i;
 
 function usage(message: string): never {
@@ -74,6 +76,9 @@ async function main(): Promise<number> {
     since,
     ...(values.key ? { key: values.key } : {}),
     outDir: values.out,
+    onProgress: (done, total) => {
+      if (done % PROGRESS_EVERY === 0) console.error(`recover-objects: ${done} of ${total}`);
+    },
   });
 
   for (const entry of result.entries.filter((e) => e.outcome === 'failed')) {
