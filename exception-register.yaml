@@ -36,6 +36,17 @@ exceptions:
     review_by: 2027-03-02
 
   - covers:
+      - npm-override:@fastify/static>glob
+    owner: '@vlzware'
+    reason: >-
+      @fastify/static 10.1.12 requires glob ^14 (14.0.9: GHSA-ph72-6qx5-m2gq,
+      GHSA-w4g8-mp59-hhc3; no fixed 14.x). Its only glob call uses no API that
+      15 removed, and upstream moved to ^15 without a code change
+      (fastify/fastify-static#635).
+    drop_when: A stable @fastify/static allows glob ^15, or glob 14.x gets both fixes (neither on 2026-12-31; 12.0.0-rc.0 has ^15).
+    review_by: 2027-03-31
+
+  - covers:
       - renovate-allowed-versions:@cantoo/pdf-lib
     owner: '@vlzware'
     reason: >-
