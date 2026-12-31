@@ -217,6 +217,20 @@ has err "counted as read" 'host 2 of 3'
 logs 0 "--source host" --source host
 has out "--source host lists them" 'ERROR host   dockerd: msg="failed to start container"'
 
+echo "Case: Docker restarts a container that stopped by itself"
+fresh
+CRASHED=b0b1828aa1794eae91f79af2e28b33f41db4916dc6d81a0b97d51a28bba413c9
+SILENT=2f8001b7f504c9fb4e7c06019bf1e4086ba82aa88af4e8a70db9b1ba7d11d91c
+app '{"level":"info","msg":"routine"}' "{CONTAINER_ID_FULL: \"$CRASHED\"}"
+for id in "$CRASHED" "$SILENT"; do dockerd info "msg=\"restarting container\" container=$id exitCode=137 restartCount=1"; done
+dockerd info "msg=\"received task-delete event from containerd\" container=$CRASHED"
+logs 0 "default"
+prints "an error, with the container's name if it logged before" "\
+2026-12-31 10:23:43 ERROR host   dockerd: msg=\"restarting container\" container=projekt-manager-app-1 exitCode=137 restartCount=1
+2026-12-31 10:23:44 ERROR host   dockerd: msg=\"restarting container\" container=$SILENT exitCode=137 restartCount=1"
+logs 0 "--source host" --source host
+has out "--source host names it too" 'container=projekt-manager-app-1 exitCode=137'
+
 echo "Case: what a line shows besides the message"
 fresh
 app "{\"level\":\"error\",\"reqId\":\"$ID\",\"req\":{\"method\":\"GET\",\"url\":\"/api/projects\"},\"res\":{\"statusCode\":500},\"err\":{\"message\":\"Failed query: select 1\\nfrom x: lock timeout\",\"stack\":\"Error\\n    at a (b.ts:1:1)\"},\"msg\":\"request errored\"}"

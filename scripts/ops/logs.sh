@@ -26,6 +26,7 @@ Lists warnings and errors of the last 24 hours, oldest first.
   --follow           keep listing new lines, without the closing count
 
 Times are this machine's. Level "?": the line names none, but may be an error.
+A container that crashed and was restarted is under host: Docker reports it.
 Hidden, unless --all: closed live-update streams (Caddy, /api/events) and Caddy
 without HTTP/2 and HTTP/3 on port 80. Also sshd and "only one connection
 allowed" (Docker, after an image build), which --source host lists too.
@@ -83,7 +84,7 @@ else
 fi
 
 # --all here: without it, journalctl writes a field over 4096 bytes as null.
-fields='MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,CONTAINER_NAME,CONTAINER_PARTIAL_ID,CONTAINER_PARTIAL_MESSAGE'
+fields='MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,CONTAINER_NAME,CONTAINER_ID_FULL,CONTAINER_PARTIAL_ID,CONTAINER_PARTIAL_MESSAGE'
 read=(journalctl -q -o json --all "--output-fields=$fields" "${range[@]}" "${matches[@]}")
 # --merge: without it, --follow lists nothing from before the last boot.
 [[ "$follow" == false ]] || read+=(--follow --merge --no-tail)
@@ -105,11 +106,13 @@ program='
   def docker: "^time=\"[^\"]*\" level=(?<l>\\w+) ";
   def levels: {trace: "trace", debug: "debug", info: "info", warn: "warn", warning: "warn", error: "error", fatal: "fatal",
     dpanic: "fatal", panic: "fatal", LOG: "info", WARNING: "warn", ERROR: "error", FATAL: "fatal", PANIC: "fatal"};
+  # Docker logs a crash as info: it restarts only what stopped by itself.
   # Without a level of its own, stderr and cut-off JSON may be an error. Stdout
   # text is not, nor are the further lines of a Postgres message.
   def level($from; $line; $json):
     if $from == "host" then
-      levels[$line | capture(docker).l]
+      ($line | select(test(docker + "msg=\"restarting container\" ")) | "error")
+      // levels[$line | capture(docker).l]
       // ["fatal", "fatal", "fatal", "error", "warn"][.PRIORITY | text[0:1] | tonumber? // 6] // "info"
     else
       levels[$json.level // ($line | capture("^\\{\"level\":\"(?<l>\\w+)\"", postgres + "(?<l>[A-Z]+):").l) // "" | tostring]
@@ -148,19 +151,20 @@ program='
     | if $shown == 0 then "Nothing found. " else "" end
       + "\($shown) of \($s.read | add // 0) lines shown: " + join(", ");
 
-  def lines($from; $line; $json; $level):
+  def lines($from; $line; $json; $level; $names):
     (.__REALTIME_TIMESTAMP | tonumber / 1000000 | floor | strflocaltime("%Y-%m-%d %H:%M:%S"))
       + " " + ($level | ascii_upcase + "     ")[0:6] + $from + "      "[($from | length):] + " "
-      + (if $from == "host" then "\(.SYSLOG_IDENTIFIER | text): \($line | sub(docker; ""))"
+      + (if $from == "host" then "\(.SYSLOG_IDENTIFIER | text): \($line | sub(docker; "") | sub("container=(?<id>[0-9a-f]{64})"; "container=" + ($names[.id] // .id)))"
         elif $json then $json | details
         else $line | sub(postgres + "((LOG|WARNING|ERROR|FATAL|PANIC):\\s+)?"; "") end | flat),
     if $stack then $json | pick(.err.stack?, .err_trace?) // empty | split("\n")[] | "    " + flat else empty end;
 
-  foreach inputs as $e ({read: {}, shown: {}};
+  foreach inputs as $e ({read: {}, shown: {}, names: {}};
     .out = []
     | if $e == "end" then .out = [closing + "\n" | stderr | empty]
       else ($e.CONTAINER_NAME | text | if . == "" then "host" else capture("^projekt-manager-(?<s>\\w+)-").s // . end) as $from
       | ($e.CONTAINER_PARTIAL_ID | text) as $id
+      | if $from == "host" then . else .names[$e.CONTAINER_ID_FULL | text] = ($e.CONTAINER_NAME | text) end
       | if $source != "" and $from != $source then .
         # Docker splits a line over 16 KB; its last part lacks this mark.
         elif $e.CONTAINER_PARTIAL_MESSAGE then .parts[$id] += ($e.MESSAGE | text)
@@ -172,7 +176,7 @@ program='
           | ($e | level($from; $line; $json)) as $level
           | if $all or ($level | IN("warn", "error", "fatal", "?")) | not then .
             elif ($all | not) and ($e | hidden($from; $line; $json)) then .hidden[$from] += 1
-            else .shown[$from] += 1 | .out = [$e | lines($from; $line; $json; $level)] end
+            else .shown[$from] += 1 | .names as $names | .out = [$e | lines($from; $line; $json; $level; $names)] end
           end
         end
       end;
