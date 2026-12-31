@@ -7,9 +7,9 @@
  * written through the single-write-path helper (`mutate()`, AC-623) so
  * the DELETE and the audit row commit atomically.
  *
- * Operational-log contract: exactly one info line per run with fields
- * `event = 'attachment-hidden-reaper'`, `ttl_minutes`, `removed_count`
- * (non-negative; 0 on no-op), `ran_at` (ISO 8601).
+ * Operational-log contract (#1589): one info line for a run that removed
+ * rows, with fields `event = 'attachment-hidden-reaper'`, `ttl_minutes`,
+ * `removed_count`, `ran_at` (ISO 8601); none for a run that removed nothing.
  *
  * Failure semantics: a per-row `mutate()` failure logs `error_hint`
  * and the failing row id under the same event on the error channel,
@@ -141,9 +141,9 @@ export async function runAttachmentHiddenReaper(
     } catch (err) {
       if (err instanceof HiddenReaperRowRaced) continue;
       // Real DB / dispatcher fault on this row — log on the error
-      // channel with the row id and continue. The info line at the
-      // end still fires; `removed_count` reflects observed deletions
-      // only, parallel to the orphan reaper (`attachment-orphan-reaper.ts`).
+      // channel with the row id and continue. `removed_count` reflects
+      // observed deletions only, parallel to the orphan reaper
+      // (`attachment-orphan-reaper.ts`).
       deps.logger.error(
         {
           event: EVENT_ATTACHMENT_HIDDEN_REAPER,
@@ -155,6 +155,7 @@ export async function runAttachmentHiddenReaper(
     }
   }
 
+  if (removedCount === 0) return;
   deps.logger.info(
     {
       event: EVENT_ATTACHMENT_HIDDEN_REAPER,

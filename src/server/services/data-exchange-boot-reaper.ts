@@ -13,12 +13,12 @@
  * One-shot: run after `migrate` and before `app.listen`, parity with the boot
  * session cleanup (`deleteExpiredSessions`).
  *
- * Operational-log contract mirrors the staging reaper (AC-589): exactly one
- * info line with `event`, `reaped_count` (non-negative; 0 on no-op), `ran_at`
- * (ISO 8601). Each reaped job gets an error line naming it and the restart
- * (AC-810); its `error_detail` holds the user's German reason. A per-file
- * unlink fault is logged on the error channel and the row stays `failed` — the
- * slot-freeing UPDATE is the load-bearing effect.
+ * Operational-log contract: exactly one info line with `event`,
+ * `reaped_count` (non-negative; 0 on no-op), `ran_at` (ISO 8601). Each
+ * reaped job gets an error line naming it and the restart (AC-810); its
+ * `error_detail` holds the user's German reason. A per-file unlink fault is
+ * logged on the error channel and the row stays `failed` — the slot-freeing
+ * UPDATE is the load-bearing effect.
  */
 
 import { rm } from 'node:fs/promises';

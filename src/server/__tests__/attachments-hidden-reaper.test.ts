@@ -381,12 +381,35 @@ describe('Attachment hidden reaper (AC-426)', () => {
     expect(eCtx.error_hint).toContain('simulated-mutate-flake');
     expect(JSON.stringify(eCtx)).toContain(surviving[0]!.id);
 
-    // Info line still emitted once. removed_count is the success count
+    // Info line emitted once. removed_count is the success count
     // (mirrors the orphan reaper's convention — the field
     // pins observed deletions, not attempted ones).
     expect(info).toHaveBeenCalledTimes(1);
     const [infoCtx] = info.mock.calls[0]!;
     expect((infoCtx as { removed_count: number }).removed_count).toBe(2);
+  });
+
+  it('#1589: logs no summary when it removed nothing, even if a row was due and failed', async () => {
+    const now = new Date('2026-05-03T12:00:00.000Z');
+    const ttlMinutes = 2880;
+    const info = vi.fn();
+    const error = vi.fn();
+    const sweep = (sweepDb: Database) =>
+      runAttachmentHiddenReaper({ db: sweepDb, logger: { info, error }, ttlMinutes, now });
+
+    await sweep(db);
+    expect(info).not.toHaveBeenCalled();
+
+    await seedHiddenAt(db, seededProjectId, new Date(now.getTime() - 3 * 24 * 60 * MINUTE_MS));
+    const failingDb = new Proxy(db, {
+      get: (target, prop, receiver) =>
+        prop === 'transaction'
+          ? () => Promise.reject(new Error('simulated-mutate-failure'))
+          : Reflect.get(target, prop, receiver),
+    });
+    await sweep(failingDb);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(info).not.toHaveBeenCalled();
   });
 });
 

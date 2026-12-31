@@ -91,8 +91,8 @@ export function startBucketOrphanPruneScheduler(
         requireReferencedRows: true,
       });
 
-      // One structured line per run — same contract as the other
-      // sweepers, so `orphan_count` is trendable straight from the logs.
+      // One structured line per run, so `orphan_count` is trendable
+      // straight from the logs.
       opts.logger.info(
         {
           event: EVENT_BUCKET_ORPHAN_PRUNE,

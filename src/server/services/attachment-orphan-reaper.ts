@@ -6,9 +6,9 @@
  * objects. Pending rows never entered the domain, so the delete is the
  * `orphan-reap` audit exemption: no `audit_log` row is produced.
  *
- * Operational-log contract: exactly one info
- * line per run with fields `event`, `ttl_minutes`, `removed_count`
- * (non-negative; 0 on no-op), `ran_at` (ISO 8601).
+ * Operational-log contract (#1589): one info line for a run that removed
+ * rows, with fields `event`, `ttl_minutes`, `removed_count`, `ran_at`
+ * (ISO 8601); none for a run that removed nothing.
  *
  * Failure semantics: a storage delete that fails (missing key,
  * transient provider error) is logged with `error_hint` and the row
@@ -66,13 +66,13 @@ export async function runAttachmentOrphanReaper(
     }
   }
 
-  const ranAt = runAt.toISOString();
+  if (removedRows.length === 0) return;
   deps.logger.info(
     {
       event: EVENT_ATTACHMENT_ORPHAN_REAPER,
       ttl_minutes: deps.ttlMinutes,
       removed_count: removedRows.length,
-      ran_at: ranAt,
+      ran_at: runAt.toISOString(),
     },
     EVENT_ATTACHMENT_ORPHAN_REAPER,
   );
@@ -87,8 +87,7 @@ async function bestEffortDelete(
     await storage.hide(key);
   } catch (err) {
     // The metadata-table cleanliness goal trumps a missing
-    // backing object. Log with `error_hint` (error channel so the single
-    // info line-per-run contract stays intact) and continue. S3's
+    // backing object. Log with `error_hint` and continue. S3's
     // DeleteObject is idempotent, so reaching this branch means a
     // genuine provider fault — an error-channel log is the right signal.
     logger.error(
