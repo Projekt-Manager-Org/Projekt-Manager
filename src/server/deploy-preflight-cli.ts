@@ -99,16 +99,15 @@ async function main(): Promise<void> {
   // up` recreates containers, so it must run them itself per AC-231.
   const env = validateEnvAggregated({ ...process.env });
 
-  // All output to stderr so a wrapping `docker run … 2>/dev/null` does
-  // not suppress operator-visible acknowledgement. Exit 0 below
-  // propagates to deploy.sh's `set -euo pipefail` as success.
-  console.error('validateEnv: env validation OK.');
-  console.error('');
-  console.error(formatFeatureManifest(env));
-  console.error('');
+  // Results go to stdout, only a failure to stderr: the journal marks every
+  // stderr line of a container as an error (#1589).
+  console.log('validateEnv: env validation OK.');
+  console.log('');
+  console.log(formatFeatureManifest(env));
+  console.log('');
 
   probeStagingDurability(env.TAKEOUT_STAGING_DIR, env.NODE_ENV);
-  console.error(`probe-staging: OK dir=${env.TAKEOUT_STAGING_DIR}`);
+  console.log(`probe-staging: OK dir=${env.TAKEOUT_STAGING_DIR}`);
 
   // Storage reachability probe. The aggregated guard already proved
   // STORAGE_* are present and shape-valid (`checkAppServerEnv` is in
@@ -121,9 +120,7 @@ async function main(): Promise<void> {
   const storage = createStorageClientFromEnv(env);
   try {
     await storage.ping();
-    console.error(
-      `probe-storage: OK bucket=${env.STORAGE_BUCKET} endpoint=${env.STORAGE_ENDPOINT}`,
-    );
+    console.log(`probe-storage: OK bucket=${env.STORAGE_BUCKET} endpoint=${env.STORAGE_ENDPOINT}`);
   } catch (err) {
     const name = err instanceof Error ? err.name : 'Error';
     const msg = formatErrorChain(err);
@@ -163,7 +160,7 @@ async function probeBucketSafety(storage: AttachmentStorageClient): Promise<void
     const msg = formatErrorChain(err);
     throw new Error(`probe-bucketsafe: FAILED\n${msg}`, { cause: err });
   }
-  console.error('probe-bucketsafe: OK');
+  console.log('probe-bucketsafe: OK');
 }
 
 /**
@@ -260,7 +257,7 @@ async function probeUploadVerb(storage: AttachmentStorageClient, bucket: string)
         `completion could not check body headers. See ADR-0024 § Complete() flow rework.`,
     );
   }
-  console.error(`probe-upload: OK bucket=${bucket} key=${PROBE_KEY}`);
+  console.log(`probe-upload: OK bucket=${bucket} key=${PROBE_KEY}`);
 }
 
 /**
@@ -346,7 +343,7 @@ async function probeCopyObjectVerb(env: {
       { cause: err },
     );
   }
-  console.error(
+  console.log(
     `probe-copyobj: OK bucket=${bucket} src=${SOURCE_KEY} dst=${DEST_KEY} elapsed=${Date.now() - t0}ms`,
   );
 }
