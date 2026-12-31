@@ -51,6 +51,13 @@
   font-size: 0.9rem;
 }
 
+/* The last line of the row it concerns. The scroll margin keeps it above the
+   camera button of ProjectDetail.module.css. */
+.refusal {
+  grid-column: 1 / -1;
+  scroll-margin-bottom: 120px;
+}
+
 .empty {
   padding: 16px;
   text-align: center;
@@ -94,6 +101,10 @@
 @media (max-width: 900px) {
   .row {
     grid-template-columns: 1fr 1fr;
+  }
+  /* In one line they would push the row off a phone's screen. */
+  .actions {
+    flex-wrap: wrap;
   }
   .rowStorno {
     margin-left: 12px;

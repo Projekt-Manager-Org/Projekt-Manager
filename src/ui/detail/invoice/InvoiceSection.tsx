@@ -2,11 +2,11 @@
  * Per-project invoice block (ui/project-detail.md §8.15.11, ADR-0026).
  *
  * Argumented C-SIZE exception (review/conventions-code.md §C-SIZE,
- * 200 LOC guideline): this file is ~530 LOC. It assembles a single
+ * 200 LOC guideline): this file is ~460 LOC. It assembles a single
  * per-project invoice surface — invoices list, row-level actions
  * (Bearbeiten / Verwerfen / Ausstellen / Stornieren / PDF download),
- * CTA for a new invoice, COMPANY_PROFILE_REQUIRED banner, and the
- * `Alle Rechnungen anzeigen` cross-link — all bound to one project's
+ * CTA for a new invoice, and the `Alle Rechnungen anzeigen`
+ * cross-link — all bound to one project's
  * store slice. Splitting per affordance would scatter the surface
  * across files without separating responsibility (no piece has its
  * own state or fetch).
@@ -35,6 +35,7 @@ import { STRINGS } from '@/config/strings';
 import type { WorkflowState } from '@/config/stateConfig';
 import {
   buildInvoiceDownloadFilename,
+  invoiceMissingFields,
   issuableInvoiceType,
   type Invoice,
   type InvoiceType,
@@ -50,49 +51,9 @@ import { downloadAuthedFile } from '@/ui/utils/downloadFile';
 import { InvoiceDraftForm } from './InvoiceDraftForm';
 import { InvoiceDraftPreview } from './InvoiceDraftPreview';
 import { InvoiceCancelDialog } from './InvoiceCancelDialog';
+import { InvoiceRefusalNotice } from './InvoiceRefusalNotice';
+import { missingDraftFields, type InvoiceRefusal } from './invoiceRefusal';
 import styles from './InvoiceSection.module.css';
-
-/**
- * Translate the server's missing-field path ("address.zip", "ustId", …)
- * to its German display label. The path strings are pinned at the API
- * layer (CompanyProfileService), so this map is the
- * client-side decoder. Unknown paths fall back to the raw key — operator
- * triage still reads it, and a missing translation surfaces as text
- * rather than a silent drop.
- */
-function labelForCompanyProfileField(path: string): string {
-  switch (path) {
-    case 'companyName':
-      return STRINGS.companyProfile.companyName;
-    case 'address.street':
-      return STRINGS.companyProfile.street;
-    case 'address.zip':
-      return STRINGS.companyProfile.zip;
-    case 'address.city':
-      return STRINGS.companyProfile.city;
-    case 'taxId':
-      return STRINGS.companyProfile.taxId;
-    case 'ustId':
-      return STRINGS.companyProfile.ustId;
-    case 'defaultTaxMode':
-      return STRINGS.companyProfile.defaultTaxMode;
-    default:
-      return path;
-  }
-}
-
-const recipientField = (label: string) => `${label} (${STRINGS.invoices.formRecipientHeading})`;
-
-/** A draft's own fields, by the path the server names when issuing (AC-837). */
-const DRAFT_FIELD_LABELS: Partial<Record<string, string>> = {
-  lines: STRINGS.invoices.formLinesHeading,
-  performanceDate: STRINGS.invoices.formPerformanceDate,
-  'recipient.name': recipientField(STRINGS.invoices.formRecipientName),
-  'recipient.address.street': recipientField(STRINGS.invoices.formRecipientStreet),
-  'recipient.address.zip': recipientField(STRINGS.invoices.formRecipientZip),
-  'recipient.address.city': recipientField(STRINGS.invoices.formRecipientCity),
-  'recipient.ustId': recipientField(STRINGS.invoices.formRecipientUstId),
-};
 
 interface Props {
   projectId: string;
@@ -119,12 +80,7 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   const [newDraftType, setNewDraftType] = useState<InvoiceType | null>(null);
   const [editingDraft, setEditingDraft] = useState<Invoice | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  // F3 — dedicated banner state for COMPANY_PROFILE_REQUIRED. Separated
-  // from the generic `actionError` so the user reads it as "do this and
-  // try again" rather than a transient mutation failure. Cleared on the
-  // next successful action or when the user dismisses it by issuing.
-  const [missingProfileFields, setMissingProfileFields] = useState<string[] | null>(null);
+  const [refusal, setRefusal] = useState<InvoiceRefusal | null>(null);
 
   useEffect(() => {
     if (!canRead) return;
@@ -180,9 +136,22 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   const formDraft = editingDraft ?? urlEditDraft;
   const formType = newDraftType ?? formDraft?.type;
 
+  const refusedRow = refusal && invoicesById.get(refusal.invoiceId);
+  // What a draft lacks holds for the version checked only: it may be completed,
+  // issued or discarded meanwhile. Any other refusal is of the action itself.
+  const isRefusalOutdated =
+    refusal !== null &&
+    missingDraftFields(refusal).length > 0 &&
+    refusedRow?.version !== refusal.version;
+  const shownRefusal = isRefusalOutdated ? null : refusal;
+
   const handleIssue = async (invoice: Invoice) => {
-    setActionError(null);
-    setMissingProfileFields(null);
+    setRefusal(null);
+    const missingFields = invoiceMissingFields(invoice);
+    if (missingFields.length > 0) {
+      setRefusal({ invoiceId: invoice.id, version: invoice.version, missingFields });
+      return;
+    }
     // `invoice` is the row as the dialog opens: the preview shows it and
     // its version is what the issue sends (AC-729) — a refresh behind the
     // dialog changes neither.
@@ -193,20 +162,13 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
     });
     if (!ok) return;
     const outcome = await issueInvoice(invoice.id, projectId, invoice.version);
-    const missing = outcome.status === 'validation' ? (outcome.missingFields ?? []) : [];
-    const missingInDraft = missing.flatMap((path) => DRAFT_FIELD_LABELS[path] ?? []);
-    if (missingInDraft.length > 0) {
-      setActionError(STRINGS.invoices.issueMissingDraftFields(missingInDraft.join(', ')));
-      return;
-    }
-    if (missing.length > 0) {
-      // Anything else is a company-profile field: the banner names it and
-      // links to /rechnungen (AC-837).
-      setMissingProfileFields(missing);
-      return;
-    }
     if (outcome.status !== 'ok') {
-      setActionError(outcome.errorMessage);
+      setRefusal({
+        invoiceId: invoice.id,
+        version: invoice.version,
+        message: outcome.errorMessage,
+        missingFields: outcome.status === 'validation' ? outcome.missingFields : undefined,
+      });
       return;
     }
     // Issuing a final invoice flips the project status server-side (AC-938).
@@ -216,7 +178,7 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   };
 
   const handleDeleteDraft = async (invoice: Invoice) => {
-    setActionError(null);
+    setRefusal(null);
     // Same snapshot rule as `handleIssue`.
     const ok = await requestConfirm(STRINGS.invoices.deleteDraftConfirm, {
       details: <InvoiceDraftPreview invoice={invoice} />,
@@ -224,7 +186,11 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
     if (!ok) return;
     const outcome = await deleteDraft(invoice.id, projectId, invoice.version);
     if (outcome.status !== 'ok') {
-      setActionError(outcome.errorMessage);
+      setRefusal({
+        invoiceId: invoice.id,
+        version: invoice.version,
+        message: outcome.errorMessage,
+      });
     }
   };
 
@@ -265,34 +231,8 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
           {error}
         </div>
       )}
-      {missingProfileFields && (
-        <div
-          className={styles.companyProfileBanner}
-          role="status"
-          data-testid="invoice-company-profile-required-banner"
-        >
-          <h4 className={styles.companyProfileBannerHeading}>
-            {STRINGS.invoices.companyProfileBannerHeading}
-          </h4>
-          <p>
-            {STRINGS.invoices.companyProfileBannerBody(
-              missingProfileFields.map(labelForCompanyProfileField).join(', '),
-            )}
-          </p>
-          <Link
-            to="/rechnungen"
-            className={styles.companyProfileBannerLink}
-            data-testid="invoice-company-profile-link"
-          >
-            {STRINGS.invoices.companyProfileBannerLink}
-          </Link>
-        </div>
-      )}
-      {actionError && (
-        <div className={styles.errorBanner} role="alert">
-          {actionError}
-        </div>
-      )}
+      {/* Its draft was discarded elsewhere meanwhile. */}
+      {shownRefusal && !refusedRow && <InvoiceRefusalNotice refusal={shownRefusal} />}
 
       {renderEmpty ? (
         <div className={styles.empty} data-testid="invoice-list-empty">
@@ -310,8 +250,12 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
                   : null
               }
               canWrite={canWrite}
+              refusal={invoice === refusedRow ? shownRefusal : null}
               onIssue={() => void handleIssue(invoice)}
-              onEditDraft={() => setEditingDraft(invoice)}
+              onEditDraft={() => {
+                setRefusal(null);
+                setEditingDraft(invoice);
+              }}
               onDeleteDraft={() => void handleDeleteDraft(invoice)}
               onCancel={() => {
                 setCancelTarget(invoice);
@@ -389,6 +333,7 @@ interface InvoiceRowProps {
   /** Cancellation original's `number`, when this row is a Storno sibling. */
   originalNumber: string | null;
   canWrite: boolean;
+  refusal: InvoiceRefusal | null;
   onIssue: () => void;
   onEditDraft: () => void;
   onDeleteDraft: () => void;
@@ -434,6 +379,7 @@ function InvoiceRow({
   invoice,
   originalNumber,
   canWrite,
+  refusal,
   onIssue,
   onEditDraft,
   onDeleteDraft,
@@ -523,6 +469,7 @@ function InvoiceRow({
           </button>
         )}
       </div>
+      {refusal && <InvoiceRefusalNotice refusal={refusal} />}
     </div>
   );
 }

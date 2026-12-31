@@ -88,7 +88,7 @@ The project's invoices, for `invoice:read` holders. Behavior: [verification.md �
 - **Draft row** — `Bearbeiten` opens the draft form. `Ausstellen` and `Verwerfen`, each after a confirmation previewing the draft ([AC-728](../verification.md#1530-invoices), [AC-937](../verification.md#1530-invoices), [AC-729](../verification.md#1530-invoices)). Behavior: [AC-689](../verification.md#1530-invoices), [AC-938](../verification.md#1530-invoices), [AC-939](../verification.md#1530-invoices), [AC-687](../verification.md#1530-invoices).
 - **Issued invoice** — `PDF herunterladen` ([AC-711](../verification.md#1530-invoices)); `Stornieren`, with the confirmation of [invoices.md §8.16.3](invoices.md#8163-invoice-viewer).
 - **Cancelled invoice, Storno** — `PDF herunterladen`.
-- **Refused `Ausstellen`** — the missing fields ([AC-837](../verification.md#1530-invoices)); for the company profile with a link to its form.
+- **Refused `Ausstellen`** — the missing fields, at the draft ([AC-948](../verification.md#1530-invoices), [AC-837](../verification.md#1530-invoices)); for the company profile with a link to its form.
 - **`Alle Rechnungen anzeigen`** — the invoice list, filtered to this project.
 
 ### 8.15.12 Messages

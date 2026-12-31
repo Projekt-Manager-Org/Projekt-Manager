@@ -514,6 +514,41 @@ test.describe('Abschlagsrechnung', () => {
 });
 
 // ---------------------------------------------------------------------
+// Where the refusal of AC-948 shows, on a phone. That it asks nothing and what it
+// names: InvoiceSection.test.tsx.
+// ---------------------------------------------------------------------
+test.describe('`Ausstellen` on an incomplete draft', () => {
+  test.use({ viewport: { width: 360, height: 640 } });
+
+  test('#1622: names the missing field in sight, also below a button at the screen edge', async ({
+    page,
+  }) => {
+    const { data: projects } = await (await page.request.get('/api/projects')).json();
+    const { id: projectId } = projects.find(
+      (p: { status: string }) => p.status === 'rechnung_faellig',
+    );
+    const created = await page.request.post('/api/invoices', {
+      data: { projectId, lines: [], taxMode: 'standard', performanceDate: null },
+    });
+    expect(created.ok(), await created.text()).toBe(true);
+    const { id, version } = await created.json();
+    try {
+      await page.goto(`/projects/${projectId}`);
+      const row = page.getByTestId(`invoice-row-${id}`);
+      const issue = row.getByTestId('invoice-issue-button');
+      await issue.evaluate((button) => button.scrollIntoView({ block: 'end' }));
+      await issue.click();
+      const refusal = row.getByRole('alert');
+      await expect(refusal).toContainText('Leistungsdatum');
+      await expect(refusal).toBeInViewport({ ratio: 1 });
+    } finally {
+      const res = await page.request.delete(`/api/invoices/${id}?expectedVersion=${version}`);
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------
 // The invoice list and draft form, walked as one flow. The test creates its
 // own invoices through the API and reads every invoice back from
 // `GET /api/invoices` as the oracle, so the flow holds whatever earlier

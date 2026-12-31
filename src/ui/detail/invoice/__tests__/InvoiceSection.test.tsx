@@ -19,7 +19,8 @@
  * user. AC-720: an open form or Storno dialog survives such a refresh.
  *
  * AC-728: both confirmations preview the whole draft. AC-837: a refused issue
- * names the missing fields.
+ * names the missing fields. AC-948: a draft that lacks one is refused before
+ * the question.
  *
  * AC-821, AC-822: quantity and unit price in German notation; a value that is
  * no number is marked and not saved. The notation itself is pinned in
@@ -965,6 +966,88 @@ describe('AC-837: InvoiceSection — a refused issue names the missing fields', 
     const banner = await screen.findByTestId('invoice-company-profile-required-banner');
     expect(banner).toHaveTextContent('Firmenname, Straße, PLZ, Ort, Steuernummer, USt-IdNr.');
     expect(within(banner).getByRole('link')).toHaveAttribute('href', '/rechnungen');
+  });
+});
+
+describe('AC-948: InvoiceSection — `Ausstellen` checks the draft before the question', () => {
+  async function clickIssue(...drafts: Invoice[]) {
+    vi.mocked(invoicesApi.issue).mockReset();
+    listByProjectMock.mockResolvedValue({
+      ok: true,
+      data: { data: drafts, total: drafts.length },
+    });
+    renderSection({ search: '' });
+    const row = await screen.findByTestId('invoice-row-draft-1');
+    await userEvent.click(within(row).getByTestId('invoice-issue-button'));
+    return row;
+  }
+
+  it('names what the draft lacks at that draft, and asks nothing', async () => {
+    const row = await clickIssue(
+      makeDraft({ id: 'draft-0' }),
+      makeDraft({
+        performanceDate: null,
+        recipient: {
+          name: 'Kunde GmbH',
+          address: { street: 'Gartenweg 2', zip: '', city: 'Berlin' },
+          ustId: null,
+        },
+      }),
+    );
+    expect(within(row).getByRole('alert')).toHaveTextContent(
+      'Im Entwurf fehlt: Leistungsdatum, PLZ (Empfänger).',
+    );
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByTestId('confirm-dialog')).toBeNull();
+    expect(invoicesApi.issue).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Invoice[]]>([
+    ['completed', [makeDraft({ version: 2 })]],
+    ['issued', [makeDraft({ version: 3, status: 'issued', number: 'RE-2026-0001' })]],
+    ['discarded', []],
+  ])('names nothing any more once the draft was %s elsewhere', async (_, data) => {
+    await clickIssue(makeDraft({ performanceDate: null }));
+    expect(screen.getByRole('alert')).toBeVisible();
+    act(() => useInvoiceStore.setState({ byProject: { 'proj-abc': data } }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('asks for an Abschlagsrechnung without a date, which it does not need', async () => {
+    await clickIssue(makeDraft({ type: 'abschlag', performanceDate: null }));
+    expect(screen.getByTestId('confirm-dialog')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('AC-755: InvoiceSection — a refusal after the question', () => {
+  it('shows although the draft was discarded elsewhere meanwhile', async () => {
+    vi.mocked(invoicesApi.issue).mockResolvedValue({
+      ok: false,
+      error: { code: 'NOT_FOUND', message: 'Rechnung nicht gefunden.' },
+      category: 'not_found',
+      sessionExpired: false,
+    });
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-issue-button'));
+    act(() => useInvoiceStore.setState({ byProject: { 'proj-abc': [] } }));
+    await userEvent.click(screen.getByTestId('confirm-ok'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Rechnung nicht gefunden.');
+  });
+
+  it('goes away when the user opens the draft to correct it', async () => {
+    vi.mocked(invoicesApi.issue).mockResolvedValue({
+      ok: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Der Rechnungsbetrag liegt unter 0 €.' },
+      category: 'validation',
+      sessionExpired: false,
+    });
+    renderSection({ search: '' });
+    await userEvent.click(await screen.findByTestId('invoice-issue-button'));
+    await userEvent.click(screen.getByTestId('confirm-ok'));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    await userEvent.click(screen.getByTestId('invoice-draft-edit'));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
