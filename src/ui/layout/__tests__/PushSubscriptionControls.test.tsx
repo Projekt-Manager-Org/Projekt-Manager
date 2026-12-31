@@ -39,8 +39,8 @@ function answer(method: string, url: URL, body: Record<string, unknown>): Respon
     case 'POST /api/push-subscriptions':
       server.devices.push(String(body.endpoint));
       return json({}, 201);
-    case 'DELETE /api/push-subscriptions':
-      server.devices = server.devices.filter((d) => d !== url.searchParams.get('endpoint'));
+    case 'POST /api/push-subscriptions/unsubscribe':
+      server.devices = server.devices.filter((d) => d !== body.endpoint);
       return new Response(null, { status: 204 });
     case 'PATCH /api/auth/me':
       return json({ user: { ...useAuthStore.getState().authUser, ...body } });
