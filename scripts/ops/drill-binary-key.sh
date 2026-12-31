@@ -19,7 +19,6 @@ set -euo pipefail
 # shellcheck source=scripts/ops/lib/operator.sh
 . "$(dirname "$0")/lib/operator.sh"
 
-REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 KEY_RE='^attachments/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.orig$'
 
 DB_CONTAINER="projekt-manager-db-1"
@@ -59,9 +58,7 @@ read -rp "Delete it in the app, then press Enter. " _ || op_die "no input"
 read -rp "Keyring copy under test, for the record — drills rotate through them (drills.md) [password manager]: " copy
 copy="${copy:-password manager}"
 
-read -rp "B2 read-only recovery key (object-storage-provisioning.md) — keyID: " access_key
-read -rsp "B2 read-only recovery key — applicationKey (hidden): " secret_key
-echo >&2
+op_ask_recovery_key
 # Last: the paste reads to end of input.
 op_paste_identity "$OP_WORK/keyring.txt" "the binary keyring from that copy"
 
@@ -69,15 +66,8 @@ verdict=FAILED
 # In a subshell: a mismatch is a drill result to record, not an abort.
 if ! (op_check_keyring "$OP_WORK/keyring.txt"); then
   verdict="FAILED (keyring)"
-elif (cd "$REPO_DIR" &&
-  STORAGE_ENDPOINT="$(op_app_env STORAGE_ENDPOINT)" \
-  STORAGE_BUCKET="$(op_app_env STORAGE_BUCKET)" \
-  STORAGE_REGION="$(op_app_env STORAGE_REGION)" \
-  STORAGE_KEY_PREFIX="$(op_app_env STORAGE_KEY_PREFIX)" \
-  STORAGE_ACCESS_KEY="$access_key" \
-  STORAGE_SECRET_KEY="$secret_key" \
-  npx --no-install tsx scripts/binary-key/recover-objects.ts \
-    --identity "$OP_WORK/keyring.txt" --since "$since" --key "$key" --out "$OP_WORK/out"); then
+elif op_recover_objects --identity "$OP_WORK/keyring.txt" --since "$since" \
+  --key "$key" --out "$OP_WORK/out"; then
   file="$(jq -r --arg k "$key" \
     'map(select(.key == $k and .outcome == "recovered")) | last | .file // empty' \
     "$OP_WORK/out/index.json")"

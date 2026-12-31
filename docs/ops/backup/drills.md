@@ -70,9 +70,9 @@ If a manual `run` or `drill` was killed, restart the container and load the key 
 
 ## Monthly operator-workstation drill
 
-Tier 2 in-container drills exercise encrypt → upload → download → decrypt against the VPS-side `age` binary and the real bucket. They never exercise the workstation side of a DR: the workstation's `age`, a pasted custody copy of the backup identity, and the restore path [recovery.md §2](recovery.md#2-download-decrypt-and-verify) takes. This drill runs exactly that path.
+Tier 2 in-container drills exercise encrypt → upload → download → decrypt against the VPS-side `age` binary and the real bucket. They never exercise the workstation side of a DR: the workstation's `age`, a pasted custody copy of the backup identity, and the way [a restore](recovery.md) fetches and checks the backup. This drill runs exactly that way.
 
-**Procedure:** prerequisites per [recovery.md §1](recovery.md#1-pick-the-dump); then, from the repo checkout:
+**Procedure:** [operator scripts' prerequisites](../index.md#operator-scripts); then, from the repo checkout:
 
 ```bash
 scripts/ops/drill-backup.sh   # newest backup; --ts <timestamp> for another; paste the backup identity

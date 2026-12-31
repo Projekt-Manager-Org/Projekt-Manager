@@ -11,7 +11,7 @@ import path from 'node:path';
 import { formatErrorChain } from '../format-error-chain.js';
 import { logger } from '../logger.js';
 
-/** Shared with the fetch directory of `scripts/ops/drill-backup.sh`. */
+/** Shared with the fetch directory of `scripts/ops/lib/backup.sh`. */
 const WORK_DIR_PREFIX = 'backup-work-';
 
 /** A stopping Postgres can still write while its directory is deleted. */

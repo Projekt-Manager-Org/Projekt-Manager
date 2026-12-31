@@ -9,7 +9,7 @@ End-to-end provisioning for a fresh VPS. Credential rotation reuses §1.2, §2, 
 - Shell with `age`, `age-keygen` ([CONTRIBUTING.md § Runtime Requirements](../../../CONTRIBUTING.md#runtime-requirements)), `ssh`, `wg-quick` (or `wg` + a platform-native WireGuard client), `docker` + `docker compose` plugin, the `b2` CLI ([object-storage-provisioning.md § App key](../object-storage-provisioning.md#app-key--via-b2-cli)), `jq`. §3 runs an [operator script](../index.md#operator-scripts).
 - Repo checked out locally: `git clone git@github.com:Projekt-Manager-Org/Projekt-Manager.git`.
 - WireGuard peer config imported and active ([wireguard-setup.md](../wireguard-setup.md)).
-- Password manager entries for: the B2 master key, the backup storage key (§1.2), the backup recovery key (§1.3), the age private identity (backed up outside the system — see §2), the `secrets.env.age` passphrase.
+- Password manager entries for: the B2 master key, the backup storage key (§1.2), the age private identity (backed up outside the system — see §2), the `secrets.env.age` passphrase.
 
 **VPS:**
 
@@ -59,19 +59,6 @@ Password manager: `keyId`, `applicationKey`. §3 pushes the key to the VPS.
 
 No `deleteFiles`: the backup refuses to start with a key that can destroy versions ([AC-799](../../spec/verification.md#1522-backup-and-recovery)). `readBucketRetentions` lets it check the lock ([AC-800](../../spec/verification.md#1522-backup-and-recovery)).
 
-### 1.3 Create the backup recovery key (read-only)
-
-For a restore [without the VPS](recovery.md#without-the-vps) — never the backup storage key, which can hide dumps:
-
-```bash
-b2 account authorize   # master key; prompts
-B=prmng-backups        # §1.1's name
-b2 key create --bucket "$B" prmng-backup-recovery listFiles,readFiles
-b2 account clear
-```
-
-Password manager only, not on the VPS: `keyId`, `applicationKey`, the bucket, and `STORAGE_ENDPOINT` / `STORAGE_REGION` from the VPS `.env` — a restore without the VPS has no `.env`. Same pattern as the binaries' [recovery key](../object-storage-provisioning.md#recovery-key-read-only).
-
 ## 2. Generate the age key pair
 
 The private identity is the root of the recovery chain — long-lived private key material, reversible only by discarding the ciphertext it protects. Generate it on the operator workstation per [Key custody § New identity](../index.md#new-identity). The post-quantum `age1pq1...` recipient it prints is what `BACKUP_AGE_RECIPIENT` takes in §3; the deploy pre-flight rejects any other shape.
@@ -119,7 +106,7 @@ First-run expectations, in order (next scheduled tick — see [overview.md § Ca
 Sanity-check the status mirror from the workstation:
 
 ```bash
-b2 account authorize   # backup recovery key (§1.3); prompts
+b2 account authorize   # backup storage key (§1.2); prompts
 B=prmng-backups        # §1.1's name
 b2 file download "b2://$B/status/latest.json" /tmp/latest.json && jq . /tmp/latest.json
 b2 account clear
