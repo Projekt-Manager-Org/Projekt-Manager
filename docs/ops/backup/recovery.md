@@ -1,6 +1,6 @@
 # Layer 2 Backup — Disaster Recovery
 
-Replaces the production database with a backup. Run it when the database is lost, corrupt or diverged. A few lost records or files need no restore: [Ways back](../../../DATA.md#ways-back).
+Replaces the production database with a backup. Run it when the database is lost, corrupt or diverged. A few lost records or files need no restore: [Ways back](../../../DATA.md#ways-back). Only the data, without the system: [below](#only-the-data).
 
 Concept map: [overview.md](overview.md). Design rationale: [ADR-0020](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md).
 
@@ -72,6 +72,21 @@ The report in the folder the script names lists them, with time and project. The
 - [ ] Attachments deleted since the backup are back in the Papierkorb ([AC-802](../../spec/verification.md#1526-attachments)): `docker logs projekt-manager-app-1 | grep attachment-hidden-content-reconcile` on the VPS. Record `moved_count`; `unlisted_count − moved_count` show „Datei fehlt“.
 - [ ] Invoices handed over, files uploaded again: delete the folder.
 - [ ] Rotate any credentials that may have been exposed during the incident ([rotation.md](rotation.md)).
+
+## Only the data
+
+The backup as a plain Postgres dump. Needs the B2 master key, the backup identity, `b2` and `age`; no server, no script:
+
+```bash
+b2 account authorize                                        # master key; prompts
+B=<bucket>                                                  # password-manager entry, or: b2 bucket list
+b2 ls "b2://$B/daily/" | grep dump | tail -5                # the newest is last
+b2 file download "b2://$B/daily/<time>.dump.age" dump.age
+b2 account clear
+stty -echo; age -d -i - -o backup.dump dump.age; stty echo  # paste the identity, Enter, Ctrl-D
+```
+
+Load it into an empty Postgres 17 database: `pg_restore --no-owner --no-privileges -d <database> backup.dump`. It holds everything except the files themselves: photos and invoice PDFs stay in their own bucket ([binary-key/recovery.md](../binary-key/recovery.md)). The dump is not encrypted any more.
 
 ## Backup from before a schema change
 

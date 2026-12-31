@@ -1,9 +1,10 @@
 # Layer 2 Backup — Drills
 
-Tier 2 drills prove the encrypted round-trip against the real bucket. There are two kinds:
+Drills prove the encrypted round-trip against the real bucket. There are three kinds:
 
 - **Tier 2 in-container drill** — runs after every scheduled backup, unattended, but only when the operator's private identity is loaded into the VPS tmpfs. See [§ Loading the backup key](#loading-the-backup-key-on-the-vps).
 - **Monthly operator-workstation drill** — a manual end-to-end restore the operator performs on their own machine. Closes the gap Tier 2 cannot see. See [§ Monthly drill](#monthly-operator-workstation-drill).
+- **Restore on staging, twice a year** — a deleted database, brought back with the runbook. See [§ Restore on staging](#restore-on-staging-twice-a-year).
 
 Concept map: [overview.md](overview.md). Design rationale: [ADR-0020 §Decision](../../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#decision).
 
@@ -81,3 +82,20 @@ scripts/ops/drill-backup.sh   # newest backup; --ts <timestamp> for another; pas
 It keeps nothing; no production changes. It ends with a `Record:` line — dump timestamp, pass or the failed stage (`fetch`, `decrypt`, `verify`), workstation `age --version`, image tag. Record it per [Operations record](../index.md#operations-record), with any failure's reason.
 
 Cadence: first working day of each month. A missed month is not a failure — run it as soon as noticed.
+
+## Restore on staging, twice a year
+
+The other drills check the backup. This one checks the runbook, and keeps the operator in practice.
+
+1. On staging, upload a photo and issue an invoice, so that something is newer than the last backup.
+2. Delete the database, on the staging VPS only:
+
+   ```bash
+   docker exec projekt-manager-db-1 dropdb -U pm --force projekt_manager
+   ```
+
+3. Restore with nothing but [recovery.md](recovery.md).
+4. Check: photo and invoice are in the folder the script names, and the next invoice gets a new number.
+5. Record the duration and what was unclear per [Operations record](../index.md#operations-record). Fix what was unclear in the runbook.
+
+Cadence: January and July.
