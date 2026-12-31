@@ -101,6 +101,14 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** No answer, or a file cut off halfway. Browsers report it differently, so the error is not looked at. */
+const CONNECTION_LOST: ApiFailure = {
+  ok: false,
+  error: { code: 'NETWORK_ERROR', message: STRINGS.errors.networkError },
+  category: 'network',
+  sessionExpired: false,
+};
+
 /**
  * Make an authenticated API call.
  * - Attaches correct headers and credentials
@@ -124,17 +132,8 @@ export async function apiCall<T>(url: string, opts: RequestOptions = {}): Promis
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: opts.signal,
     });
-  } catch (err) {
-    const isNetwork = err instanceof TypeError && /fetch|network/i.test(err.message);
-    return {
-      ok: false,
-      error: {
-        code: 'NETWORK_ERROR',
-        message: isNetwork ? STRINGS.errors.networkError : STRINGS.errors.mutationFailed,
-      },
-      category: 'network',
-      sessionExpired: false,
-    };
+  } catch {
+    return CONNECTION_LOST;
   }
 
   if (!res.ok) {
@@ -929,17 +928,8 @@ export const invoicesApi = {
         credentials: 'same-origin',
         body: JSON.stringify(body),
       });
-    } catch (err) {
-      const isNetwork = err instanceof TypeError && /fetch|network/i.test(err.message);
-      return {
-        ok: false,
-        error: {
-          code: 'NETWORK_ERROR',
-          message: isNetwork ? STRINGS.errors.networkError : STRINGS.errors.mutationFailed,
-        },
-        category: 'network',
-        sessionExpired: false,
-      };
+    } catch {
+      return CONNECTION_LOST;
     }
     if (!res.ok) {
       const data = await res.json().catch(() => ({ code: 'UNKNOWN', message: '' }));
@@ -956,7 +946,12 @@ export const invoicesApi = {
         details: data.details,
       };
     }
-    const blob = await res.blob();
+    let blob: Blob;
+    try {
+      blob = await res.blob();
+    } catch {
+      return CONNECTION_LOST;
+    }
     const filename =
       filenameFromContentDisposition(res.headers.get('Content-Disposition')) ?? 'Rechnungen.zip';
     return { ok: true, data: { blob, filename } };
