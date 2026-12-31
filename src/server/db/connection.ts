@@ -105,19 +105,32 @@ export function createDatabase(opts: ConnectionOptions = {}): {
 }
 
 /**
- * Attach the canonical 'error' handler to a pg.Pool.
+ * Keeps the process alive when a connection of the pool breaks (postgres
+ * restart, `pg_terminate_backend`, network drop), and the pool complete. For
+ * every `new Pool`.
  *
- * Idle pool clients emit `error` when their backend is terminated
- * externally (`pg_terminate_backend`, postgres restart, network drop).
- * node-postgres documents the requirement: without a listener the
- * process crashes with the uncaught Error. The handler logs and
- * returns — node-postgres discards the dead client and subsequent
- * queries acquire fresh connections transparently. Exported so every
- * `new Pool` site uses the same listener; the alternative (inline at
- * each call) is how this footgun re-grows.
+ * node-postgres emits `error` on the client, and an `error` without a listener
+ * ends the process. The pool listens on a client only while it is idle, so
+ * each client gets a listener of its own: one that a transaction holds would
+ * have none (#1610).
+ *
+ * A held client leaves the pool here, not when its holder releases it: drizzle
+ * never releases a client that breaks at `BEGIN`, and each one lost that way
+ * is a connection less until the restart.
  */
 export function attachPoolErrorHandler(pool: pg.Pool): void {
-  pool.on('error', (err) => {
-    logger.error({ error_message: formatErrorChain(err) }, 'pg-pool-client-error');
+  const held = new WeakSet<pg.PoolClient>();
+  pool.on('acquire', (client) => held.add(client));
+  pool.on('release', (_err, client) => held.delete(client));
+  pool.on('connect', (client) => {
+    client.on('error', (err) => {
+      logger.error({ error_message: formatErrorChain(err) }, 'pg-pool-client-error');
+      if (!held.has(client)) return;
+      client.release(err);
+      // The holder's own release would throw: a client is released once.
+      client.release = () => {};
+    });
   });
+  // The pool passes on the error of an idle client, logged above.
+  pool.on('error', () => {});
 }
