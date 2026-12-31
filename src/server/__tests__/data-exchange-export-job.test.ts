@@ -248,6 +248,28 @@ describe('Export job', { timeout: 30_000 }, () => {
     expect(latest.json()).toMatchObject({ job: { id, status: 'ready', archiveAvailable: false } });
   });
 
+  it('#1589: the staging sweep logs its summary only when it removed an archive', async () => {
+    await readyExport();
+    const info = vi.fn();
+    const sweepIn = (minutes: number) =>
+      runTakeoutStagingReaper({
+        db,
+        storage: storageClient(),
+        logger: { info, error: vi.fn() },
+        ttlMinutes: TTL_MINUTES,
+        now: new Date(Date.now() + minutes * 60_000),
+      });
+
+    await sweepIn(0);
+    expect(info).not.toHaveBeenCalled();
+
+    await sweepIn(TTL_MINUTES + 60);
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ removed_count: 1 }),
+      'takeout-staging-reaper',
+    );
+  });
+
   it('AC-590: a new export deletes the archive of the earlier one', async () => {
     const first = await readyExport();
     expect(existsSync(stagedPathOf(first))).toBe(true);

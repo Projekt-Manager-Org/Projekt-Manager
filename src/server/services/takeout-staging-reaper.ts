@@ -14,10 +14,11 @@
  * terminal state (the test backdates `finished_at` to exercise this).
  *
  * Operational-log contract (mirrors attachment-orphan-reaper.ts):
- * exactly one info line per run with fields `event`, `ttl_minutes`,
- * `removed_count` (non-negative; 0 on no-op), `ran_at` (ISO 8601). A file
- * delete that fails is logged on the error channel and the `archive_ref` is
- * still nulled — the metadata-cleanliness goal trumps a missing backing file, parity with
+ * one info line for a run that swept jobs, with fields `event`,
+ * `ttl_minutes`, `removed_count`, `ran_at` (ISO 8601); none for a run that
+ * swept nothing. A file delete that fails is logged on the error channel and
+ * the `archive_ref` is still nulled, so the job counts in `removed_count` —
+ * the metadata-cleanliness goal trumps a missing backing file, parity with
  * the orphan reaper's storage-delete posture.
  */
 
@@ -69,6 +70,7 @@ export async function runTakeoutStagingReaper(deps: RunTakeoutStagingReaperDeps)
     await sweepStagedArtifact(deps.db, job, deps.logger);
   }
 
+  if (aged.length === 0) return;
   deps.logger.info(
     {
       event: EVENT_TAKEOUT_STAGING_REAPER,

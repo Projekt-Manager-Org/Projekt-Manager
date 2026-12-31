@@ -283,4 +283,31 @@ describe('Attachment orphan reaper (AC-408)', () => {
 
     expect(await fetchStatus(db, expired.id)).toBeNull();
   });
+
+  it('#1589: logs its summary only when it removed something', async () => {
+    const now = new Date();
+    const ttlMinutes = 15;
+    const info = vi.fn();
+    const sweep = () =>
+      runAttachmentOrphanReaper({
+        db,
+        storage,
+        logger: { info, error: vi.fn() },
+        ttlMinutes,
+        now,
+      });
+
+    await seedPendingAt(db, seededProjectId, now, false);
+    await sweep();
+    expect(info).not.toHaveBeenCalled();
+
+    const expiredAt = new Date(now.getTime() - (ttlMinutes + 5) * MINUTE_MS);
+    await seedPendingAt(db, seededProjectId, expiredAt, false);
+    await seedPendingAt(db, seededProjectId, expiredAt, false);
+    await sweep();
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ removed_count: 2 }),
+      'attachment-orphan-reaper',
+    );
+  });
 });
