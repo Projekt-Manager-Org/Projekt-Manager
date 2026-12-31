@@ -552,6 +552,7 @@ Drafts:
 - **AC-935** `[crit]`: While a final invoice has deductions, the system lowers the totals of [AC-685](#1530-invoices) by them, as [data-model.md §5.15](data-model.md#515-invoice-entity) defines.
 - **AC-686** `[crit]`: If a draft save violates an invoice field constraint ([data-model.md §5.15](data-model.md#515-invoice-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-822** `[crit]`: While a draft form's line holds a quantity or price that is not a number ([AC-821](#1515-navigation-and-interaction)), the form marks that field with a German message, shows no totals and does not save the draft. An empty price counts as 0.
+- **AC-949** `[crit]`: When a user enters the quantity or price field of a draft form's line and types, the text replaces the field's content. A further click places the cursor, and marking a part replaces only that part.
 - **AC-936** `[crit]`: While a received amount in a draft form is empty, not a number or outside its range, the form marks that field with a German message, shows no totals and does not save the draft.
 - **AC-687** `[crit]`: When a user discards an invoice draft, the system deletes it.
 

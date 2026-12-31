@@ -26,6 +26,8 @@
  * no number is marked and not saved. The notation itself is pinned in
  * `src/ui/utils/__tests__/decimalInput.test.ts`.
  *
+ * AC-949: what is typed on entering either replaces its content.
+ *
  * AC-683: a new draft starts with the company profile's default tax mode.
  *
  * AC-757: the draft form and the cancel dialog are locked while their
@@ -567,6 +569,51 @@ describe('InvoiceSection — quantity and unit price entry', () => {
     await waitFor(() => expect(invoicesApi.updateDraft).toHaveBeenCalledTimes(1));
     const sent = vi.mocked(invoicesApi.updateDraft).mock.calls[0]![2].lines!;
     expect(sent[1]).toMatchObject({ description: 'Kulanz', unitPrice: 0 });
+  });
+});
+
+describe('AC-949: InvoiceSection — typing into a quantity or price replaces it', () => {
+  it.each([
+    ['quantity', 'invoice-line-quantity-input', '1'],
+    ['price', 'invoice-line-unit-price-input', '1500'],
+  ])('the %s', async (_, testId, stored) => {
+    renderSection();
+    const input = await screen.findByTestId(testId);
+    expect(input).toHaveValue(stored);
+    await userEvent.click(input);
+    await userEvent.keyboard('2');
+    expect(input).toHaveValue('2');
+    // A click into the field the user is in places the cursor.
+    await userEvent.click(input);
+    await userEvent.keyboard('5');
+    expect(input).toHaveValue('25');
+    // Leaving the window and coming back blurs and focuses the field, which
+    // stays the active element.
+    fireEvent.blur(input);
+    fireEvent.focus(input);
+    await userEvent.keyboard('0');
+    expect(input).toHaveValue('250');
+  });
+
+  it('only the part marked by dragging into the field', async () => {
+    renderSection();
+    const target = await screen.findByTestId('invoice-line-unit-price-input');
+    await userEvent.pointer([
+      { keys: '[MouseLeft>]', target, offset: 1 },
+      { target, offset: 3 },
+      { keys: '[/MouseLeft]' },
+    ]);
+    await userEvent.keyboard('9');
+    expect(target).toHaveValue('190');
+  });
+
+  // The next key of a phone's keyboard moves the focus without click or Tab.
+  it('also when only the focus moves there', async () => {
+    renderSection();
+    const input = await screen.findByTestId('invoice-line-quantity-input');
+    act(() => input.focus());
+    await userEvent.keyboard('2');
+    expect(input).toHaveValue('2');
   });
 });
 
