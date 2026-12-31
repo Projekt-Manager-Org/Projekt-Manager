@@ -62,7 +62,7 @@ export function ConfirmDialog() {
           <button
             ref={cancelBtnRef}
             type="button"
-            className={`${styles.button} ${styles.cancel}`}
+            className={`${styles.button} ${focusCancel ? styles.bright : styles.plain}`}
             onClick={() => resolve(false)}
             data-testid="confirm-cancel"
           >
@@ -71,7 +71,7 @@ export function ConfirmDialog() {
           <button
             ref={confirmBtnRef}
             type="button"
-            className={`${styles.button} ${styles.confirm}`}
+            className={`${styles.button} ${focusCancel ? styles.plain : styles.bright}`}
             onClick={() => resolve(true)}
             data-testid="confirm-ok"
           >

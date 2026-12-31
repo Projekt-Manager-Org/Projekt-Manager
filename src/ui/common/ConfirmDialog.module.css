@@ -60,22 +60,22 @@
   transition: background-color 0.15s ease;
 }
 
-.cancel {
+.plain {
   background: var(--color-surface-raised);
   color: var(--color-text-secondary);
   border-color: var(--color-border);
 }
 
-.cancel:hover {
+.plain:hover {
   background: var(--color-surface-base);
 }
 
-.confirm {
+.bright {
   background: var(--color-accent);
   color: var(--color-text-on-accent);
 }
 
-.confirm:hover {
+.bright:hover {
   background: var(--color-accent-hover);
 }
 
