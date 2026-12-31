@@ -454,7 +454,7 @@ export const STRINGS = {
     accentColorInvalid: 'Bitte als #RGB oder #RRGGBB angeben, z. B. #f60.',
     footerText: 'Fußzeile',
     footerTextHelper:
-      'Erscheint am Ende jeder Rechnung. Geeignet z. B. für Bankverbindung oder Zahlungsziel.',
+      'Erscheint am Ende jeder Rechnung. Geeignet z. B. für Bankverbindung oder Zahlungsziel. Pflicht bei Arbeiten an Gebäuden oder Grundstücken für Privatkunden: der Hinweis, dass sie die Rechnung zwei Jahre aufbewahren müssen.',
     defaultTaxMode: 'Standard-Steuermodus',
     taxModeStandard: 'Regulär',
     taxModeReverseCharge: 'Reverse-Charge §13b',
