@@ -8,8 +8,9 @@
  * targets, the initial-focus ref, and the Escape callback (resolve(false)).
  */
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, type MouseEvent } from 'react';
 import { useConfirmStore } from '@/state/confirmStore';
+import { shieldFromDoubleClick } from './clickShield';
 import { useDialogA11y } from './useDialogA11y';
 import styles from './ConfirmDialog.module.css';
 
@@ -40,6 +41,12 @@ export function ConfirmDialog() {
 
   if (!isOpen) return null;
 
+  const answer = (event: MouseEvent, confirmed: boolean) => {
+    // 0: the button was pressed with the keyboard.
+    if (event.detail > 0) shieldFromDoubleClick();
+    resolve(confirmed);
+  };
+
   return (
     <div className={styles.overlay} data-testid="confirm-overlay">
       <div
@@ -63,7 +70,7 @@ export function ConfirmDialog() {
             ref={cancelBtnRef}
             type="button"
             className={`${styles.button} ${focusCancel ? styles.bright : styles.plain}`}
-            onClick={() => resolve(false)}
+            onClick={(event) => answer(event, false)}
             data-testid="confirm-cancel"
           >
             {cancelLabel}
@@ -72,7 +79,7 @@ export function ConfirmDialog() {
             ref={confirmBtnRef}
             type="button"
             className={`${styles.button} ${focusCancel ? styles.plain : styles.bright}`}
-            onClick={() => resolve(true)}
+            onClick={(event) => answer(event, true)}
             data-testid="confirm-ok"
           >
             {confirmLabel}
