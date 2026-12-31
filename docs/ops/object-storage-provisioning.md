@@ -94,6 +94,7 @@ The master key has `deleteFiles` and can destroy versions outside their retentio
 - Stored offline (password manager). Not on the VPS, not in any deploy artifact, not in CI.
 - Used **only** for provisioning, key rotation, audited maintenance. `b2 account authorize` caches the credentials on the workstation — run `b2 account clear` when done.
 - Never set as `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` on any running service.
+- `b2 key list` shows all keys; the web console may show only the master key.
 
 App-key rotation: create the new key first, deploy the new credentials, verify, then revoke the old key with `b2 key delete <oldKeyId>`.
 
