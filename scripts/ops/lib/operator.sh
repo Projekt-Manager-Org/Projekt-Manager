@@ -53,8 +53,14 @@ op_on_exit() {
 }
 
 op_cleanup() {
-  [ -t 0 ] && stty echo 2>/dev/null
   [ -n "${OP_WORK:-}" ] && rm -rf "$OP_WORK"
+  # Throws away what the script did not read. After a paste at the wrong prompt,
+  # that is the rest of a key, and the operator's shell would run it.
+  if [ -t 0 ]; then
+    stty -echo -icanon min 0 time 2 2>/dev/null || true # input ends after 0.2 s of silence
+    cat >/dev/null 2>&1 || true
+    stty echo icanon min 1 time 0 2>/dev/null || true
+  fi
   return 0
 }
 
