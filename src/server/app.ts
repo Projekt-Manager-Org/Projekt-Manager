@@ -193,6 +193,12 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
     trustProxy: env.TRUSTED_PROXY_CIDRS ?? false,
   });
 
+  // The id in the request's log lines, so that a request seen in the browser's
+  // network tab can be found there (#1589).
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('X-Request-Id', request.id);
+  });
+
   // Global error handler — preserves 4xx HTTP statusCode and only
   // collapses 5xx-or-statusless errors to SERVER_ERROR. See
   // src/server/error-handler.ts.
