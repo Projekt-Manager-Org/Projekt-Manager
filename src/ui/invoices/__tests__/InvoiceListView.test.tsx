@@ -1,6 +1,7 @@
 /**
  * AC-836: `Weitere laden` reaches the invoices beyond the first page.
- * #1622: the export button's number (ui/invoices.md §8.16.1).
+ * #1622: the export button's number and the indentation of a Storno
+ * (ui/invoices.md §8.16.1).
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -95,7 +96,7 @@ describe('AC-836: InvoiceListView', () => {
   });
 });
 
-describe('#1622: InvoiceListView does not mislead about the export', () => {
+describe('#1622: InvoiceListView misleads neither about the export nor about a Storno', () => {
   function renderList(data: Invoice[], total: number) {
     vi.spyOn(invoicesApi, 'list').mockResolvedValue({ ok: true, data: { data, total } });
     render(
@@ -112,5 +113,28 @@ describe('#1622: InvoiceListView does not mislead about the export', () => {
     expect(button).toHaveTextContent(/^Alle herunterladen$/);
     await userEvent.click(checkbox);
     expect(button).toHaveTextContent(/^1 ausgewählte herunterladen$/);
+  });
+
+  it('a Storno is indented only below its original', async () => {
+    const storno = (n: number, of: number): Invoice => ({
+      ...makeInvoice(n),
+      number: `ST-2026-${n}`,
+      cancellationOf: `inv-${of}`,
+    });
+    renderList(
+      [makeInvoice(1), storno(11, 91), storno(12, 92), storno(13, 2), makeInvoice(2, 'cancelled')],
+      5,
+    );
+    await screen.findByTestId('invoice-row-inv-1');
+    const rows = screen
+      .getAllByTestId(/^invoice-row-/)
+      .map((row) => [row.dataset.testid, row.className.includes('rowStorno')]);
+    expect(rows).toEqual([
+      ['invoice-row-inv-1', false],
+      ['invoice-row-inv-11', false],
+      ['invoice-row-inv-12', false],
+      ['invoice-row-inv-2', false],
+      ['invoice-row-inv-13', true],
+    ]);
   });
 });

@@ -15,7 +15,7 @@ Section 8.16 of the [product spec](../index.md).
 - **Export** — `Alle herunterladen`, or `N ausgewählte herunterladen` for a selection ([AC-717](../verification.md#1530-invoices), [AC-718](../verification.md#1530-invoices), [AC-730](../verification.md#1530-invoices)). A draft cannot be selected.
 - **Columns** — selection, number, on an Abschlagsrechnung and its Storno the marker `Abschlag` ([AC-947](../verification.md#1530-invoices)), status, issue date (`—` on a draft), recipient name, gross total.
 - **Status** — `Entwurf`, `Ausgestellt`, `Storniert`; a Storno shows `Storno`, and `Storno zu <number>` while its original is loaded in the list.
-- **Order** — by issue date, newest first; drafts last, newest first; each Storno under its original. `Weitere laden` loads more ([AC-836](../verification.md#1530-invoices)).
+- **Order** — by issue date, newest first; drafts last, newest first; each Storno indented under its original or, while that is not loaded in the list, at its own place without indentation. `Weitere laden` loads more ([AC-836](../verification.md#1530-invoices)).
 - **Empty** — `Keine Rechnungen`.
 - **Row** — a draft opens its project with the draft form (§8.16.2); any other row opens the viewer (§8.16.3). Actions: on a draft, `Bearbeiten` and `Verwerfen` with a confirmation ([AC-687](../verification.md#1530-invoices)); otherwise `PDF herunterladen` ([AC-711](../verification.md#1530-invoices)). Issuing happens on the project only ([project-detail.md §8.15.11](project-detail.md#81511-invoice)). On an archived project no change is offered ([AC-826](../verification.md#1512-projects)).
 
