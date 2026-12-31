@@ -216,7 +216,12 @@ beforeEach(() => {
   signOutFailure = null;
   vi.stubGlobal('fetch', vi.fn(fakeFetch));
   useAuthStore.setState({ authUser: null, authError: null, sessionChecked: true });
-  useProjectStore.setState({ projects: [PROJECT], mutationInFlight: {}, mutationError: null });
+  useProjectStore.setState({
+    projects: [PROJECT],
+    loading: false,
+    mutationInFlight: {},
+    mutationError: null,
+  });
   useUIStore.getState().selectProject(null);
 });
 

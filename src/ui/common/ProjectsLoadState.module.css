@@ -25,3 +25,9 @@
 .retry:hover {
   background: var(--color-surface-sunken);
 }
+
+.loading {
+  margin: 48px 0;
+  text-align: center;
+  color: var(--color-text-muted);
+}

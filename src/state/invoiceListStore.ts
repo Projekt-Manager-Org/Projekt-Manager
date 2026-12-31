@@ -18,13 +18,15 @@ import { create } from 'zustand';
 import { invoicesApi, type ExportInvoicesBody, type ListInvoicesParams } from '@/api/client';
 import { STRINGS } from '@/config/strings';
 import type { Invoice, InvoiceStatus } from '@/domain/invoice';
+import { createAnswerOrder } from './answerOrder';
 import { handleSessionExpired } from './sessionExpired';
 
 export const INVOICE_LIST_PAGE_SIZE = 50;
 
-// Shared by fetch and fetchMore: a newer request of either kind supersedes
-// the one in flight. See customerStore's `customerFetchSeq`.
-let invoiceFetchSeq = 0;
+const listAnswers = createAnswerOrder();
+
+/** The filters of the last `fetch`. */
+let lastAsked = '';
 
 export interface InvoiceListFilters {
   /** Calendar year of `issueDate` (drafts excluded by the year filter server-side). */
@@ -45,15 +47,12 @@ interface InvoiceListState {
   filters: InvoiceListFilters;
   invoices: Invoice[];
   total: number;
+  /** No list for the current filters has arrived yet, or a further page is loading. */
   loading: boolean;
+  /** Failure of the last request, until one succeeds or asks for another list. */
   error: string | null;
-  /**
-   * `false` until the first `fetch()` settles (success or error), then
-   * permanently `true`. Distinguishes "never asked" from "asked but still
-   * loading"; the empty-state banner must wait for `true` to avoid a
-   * flicker while the very first response is in flight.
-   */
-  hasInitialized: boolean;
+  /** The user has opened the list: from then on live updates reload it. */
+  requested: boolean;
   /**
    * Immediate (un-debounced) search-input value. The visible field on
    * the filter bar reads/writes this; a debounce in the view promotes
@@ -113,13 +112,17 @@ function buildParams(filters: InvoiceListFilters, offset: number): ListInvoicesP
   return params;
 }
 
+/** What the list shows now: the filters, without the page. */
+const question = (): string =>
+  JSON.stringify(buildParams(useInvoiceListStore.getState().filters, 0));
+
 export const useInvoiceListStore = create<InvoiceListState>((set, get) => ({
   filters: { year: null, status: null, search: '', projectId: null },
   invoices: [],
   total: 0,
-  loading: false,
+  loading: true,
   error: null,
-  hasInitialized: false,
+  requested: false,
   searchDraft: '',
   selectedIds: new Set<string>(),
   exporting: false,
@@ -177,39 +180,13 @@ export const useInvoiceListStore = create<InvoiceListState>((set, get) => ({
   },
 
   fetch: async () => {
-    const seq = ++invoiceFetchSeq;
-    set({ loading: true, error: null });
-    const params = buildParams(get().filters, 0);
-    const result = await invoicesApi.list(params);
-    if (seq !== invoiceFetchSeq) {
-      set({ hasInitialized: true });
-      return;
-    }
-    if (!result.ok) {
-      if (result.sessionExpired) {
-        handleSessionExpired();
-        return;
-      }
-      set({ loading: false, hasInitialized: true, error: result.error.message });
-      return;
-    }
-    set({
-      invoices: result.data.data,
-      total: result.data.total,
-      loading: false,
-      hasInitialized: true,
-    });
-  },
-
-  fetchMore: async () => {
-    const { invoices, total, loading } = get();
-    if (loading) return;
-    if (invoices.length >= total) return;
-    const seq = ++invoiceFetchSeq;
-    set({ loading: true, error: null });
-    const params = buildParams(get().filters, invoices.length);
-    const result = await invoicesApi.list(params);
-    if (seq !== invoiceFetchSeq) return;
+    // A reload of the same list must not hide what is known about it.
+    if (question() !== lastAsked) set({ loading: true, error: null });
+    lastAsked = question();
+    set({ requested: true });
+    const isUsable = listAnswers('invoices', question);
+    const result = await invoicesApi.list(buildParams(get().filters, 0));
+    if (!isUsable()) return;
     if (!result.ok) {
       if (result.sessionExpired) {
         handleSessionExpired();
@@ -218,11 +195,37 @@ export const useInvoiceListStore = create<InvoiceListState>((set, get) => ({
       set({ loading: false, error: result.error.message });
       return;
     }
-    set((s) => ({
-      invoices: [...s.invoices, ...result.data.data],
+    set({
+      invoices: result.data.data,
       total: result.data.total,
       loading: false,
-    }));
+      error: null,
+    });
+  },
+
+  fetchMore: async () => {
+    const { filters, invoices, total, loading } = get();
+    if (loading) return;
+    if (invoices.length >= total) return;
+    set({ loading: true, error: null });
+    const isUsable = listAnswers('pages', question);
+    const result = await invoicesApi.list(buildParams(filters, invoices.length));
+    // The page continues this list only. Its answer does not count as a newer
+    // list: a reload still running brings changes the page does not have.
+    if (!isUsable() || get().invoices !== invoices) return;
+    if (!result.ok) {
+      if (result.sessionExpired) {
+        handleSessionExpired();
+        return;
+      }
+      set({ loading: false, error: result.error.message });
+      return;
+    }
+    set({
+      invoices: [...invoices, ...result.data.data],
+      total: result.data.total,
+      loading: false,
+    });
   },
 
   exportZip: async () => {

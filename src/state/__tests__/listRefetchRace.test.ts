@@ -1,8 +1,5 @@
 /**
- * Concurrent list-fetch correctness for `customerStore.fetchCustomers`,
- * `projectManagementStore.fetchProjects` and (item 2 only)
- * `invoiceListStore.fetch` / `fetchMore` (#1357), the per-project and
- * per-invoice fetches (#1401) and the storage totals:
+ * Concurrent list fetches of every store that refetches (#1357, #1401, #1620):
  *
  *   1. The store's current `search` / `sortBy` / `sortDir` (and the
  *      project-store's `showArchived` / `assignedWorkerIds` /
@@ -11,10 +8,8 @@
  *      — SSE-driven and post-mutation refreshes read state, not
  *      defaults, so the user's current view survives.
  *
- *   2. When a second fetch is issued before the first resolves, the
- *      older response is dropped. Without the monotonic guard, a slow
- *      stale response would overwrite a fresher list — the exact bug
- *      that drove the store-lifting refactor.
+ *   2. An older answer never replaces a newer one; until the newer one is
+ *      there, the older one is shown (AC-952).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -32,6 +27,16 @@ const trashListMock = vi.fn();
 const messageListMock = vi.fn();
 const storageUsageMock = vi.fn();
 const unreadListMock = vi.fn();
+const auditListMock = vi.fn();
+const userListMock = vi.fn();
+
+const sseHandlers = new Map<string, () => void>();
+vi.mock('@/sse/client', () => ({
+  onSseEvent: (name: string, handler: () => void) => {
+    sseHandlers.set(name, handler);
+    return () => sseHandlers.delete(name);
+  },
+}));
 
 vi.mock('@/api/client', () => ({
   authApi: { me: vi.fn(), login: vi.fn(), logout: vi.fn() },
@@ -55,6 +60,7 @@ vi.mock('@/api/client', () => ({
     get: vi.fn(),
   },
   invoicesApi: {
+    listYears: vi.fn(async () => ({ ok: true, data: { years: [] } })),
     list: (...args: unknown[]) => invoiceListMock(...args),
     listByProject: (...args: unknown[]) => invoicesByProjectMock(...args),
     getById: (...args: unknown[]) => invoiceByIdMock(...args),
@@ -67,7 +73,8 @@ vi.mock('@/api/client', () => ({
   storageUsageApi: { getGlobal: () => storageUsageMock() },
   unreadApi: { list: () => unreadListMock() },
   workerApi: { list: vi.fn() },
-  userApi: { list: vi.fn() },
+  userApi: { list: () => userListMock() },
+  auditApi: { list: (...args: unknown[]) => auditListMock(...args) },
 }));
 
 const { useCustomerStore } = await import('@/state/customerStore');
@@ -79,31 +86,26 @@ const { useAttachmentStore } = await import('@/state/attachmentStore');
 const { useMessageStore } = await import('@/state/messageStore');
 const { useStorageUsageStore } = await import('@/state/storageUsageStore');
 const { useUnreadStore } = await import('@/state/unreadStore');
+const { useProjectStore } = await import('@/state/projectStore');
+const { useUserStore } = await import('@/state/userStore');
+const { useAuthStore } = await import('@/state/authStore');
+const { createAuditStore } = await import('@/state/auditStore');
+const { subscribeInvoiceStoreToSse } = await import('@/state/invoiceSseSubscription');
+
+let auditStore: ReturnType<typeof createAuditStore>;
 
 beforeEach(() => {
   customerListMock.mockReset();
   projectListMock.mockReset();
   invoiceListMock.mockReset();
-  useCustomerStore.setState({
-    customers: [],
-    total: 0,
-    error: null,
-    loading: false,
-    search: '',
-    sortBy: 'name',
-    sortDir: 'asc',
-  });
-  useProjectManagementStore.setState({
-    projects: [],
-    error: null,
-    loading: false,
-    showArchived: false,
-    assignedWorkerIds: [],
-    includeUnassigned: false,
-    search: '',
-    sortBy: null,
-    sortDir: 'asc',
-  });
+  auditListMock.mockReset();
+  userListMock.mockReset();
+  useCustomerStore.setState(useCustomerStore.getInitialState(), true);
+  useProjectManagementStore.setState(useProjectManagementStore.getInitialState(), true);
+  useProjectStore.setState(useProjectStore.getInitialState(), true);
+  useInvoiceListStore.setState(useInvoiceListStore.getInitialState(), true);
+  useUserStore.setState(useUserStore.getInitialState(), true);
+  auditStore = createAuditStore();
 });
 
 describe('customerStore.fetchCustomers — preserves view state across refetch', () => {
@@ -139,70 +141,6 @@ describe('customerStore.fetchCustomers — preserves view state across refetch',
     await useCustomerStore.getState().fetchCustomers();
 
     expect(customerListMock).toHaveBeenCalledWith({ sortBy: 'name', sortDir: 'asc' });
-  });
-});
-
-describe('customerStore.fetchCustomers — drops superseded responses', () => {
-  it('discards an older response that arrives after a newer fetch has resolved', async () => {
-    // Two fetches: the FIRST is held until after the second resolves, so
-    // its (stale) data must not clobber the fresh list.
-    let resolveFirst: (
-      v: ApiResult<{ customers: { id: string; name: string }[]; total: number }>,
-    ) => void;
-    const firstPromise = new Promise<
-      ApiResult<{ customers: { id: string; name: string }[]; total: number }>
-    >((resolve) => {
-      resolveFirst = resolve;
-    });
-    customerListMock.mockReturnValueOnce(firstPromise).mockResolvedValueOnce({
-      ok: true,
-      data: { customers: [{ id: 'fresh-1', name: 'Fresh' }], total: 1 },
-    });
-
-    const first = useCustomerStore.getState().fetchCustomers();
-    const second = useCustomerStore.getState().fetchCustomers();
-
-    // Second resolves first — fresh data lands.
-    await second;
-    expect(useCustomerStore.getState().customers).toEqual([{ id: 'fresh-1', name: 'Fresh' }]);
-    expect(useCustomerStore.getState().total).toBe(1);
-
-    // Now resolve the older fetch with stale data. The store must reject it.
-    resolveFirst!({
-      ok: true,
-      data: { customers: [{ id: 'stale-1', name: 'Stale' }], total: 1 },
-    });
-    await first;
-
-    expect(useCustomerStore.getState().customers).toEqual([{ id: 'fresh-1', name: 'Fresh' }]);
-    expect(useCustomerStore.getState().total).toBe(1);
-  });
-
-  it('does not flash an error from a superseded failing fetch', async () => {
-    let resolveFirst: (v: ApiResult<{ customers: never[]; total: number }>) => void;
-    const firstPromise = new Promise<ApiResult<{ customers: never[]; total: number }>>(
-      (resolve) => {
-        resolveFirst = resolve;
-      },
-    );
-    customerListMock
-      .mockReturnValueOnce(firstPromise)
-      .mockResolvedValueOnce({ ok: true, data: { customers: [], total: 0 } });
-
-    const first = useCustomerStore.getState().fetchCustomers();
-    const second = useCustomerStore.getState().fetchCustomers();
-    await second;
-
-    // Older fetch fails after the newer one succeeded — error must not surface.
-    resolveFirst!({
-      ok: false,
-      error: { code: 'SERVER_ERROR', message: 'stale-failure' },
-      category: 'server_error',
-      sessionExpired: false,
-    });
-    await first;
-
-    expect(useCustomerStore.getState().error).toBeNull();
   });
 });
 
@@ -249,77 +187,221 @@ describe('projectManagementStore.fetchProjects — preserves view state across r
   });
 });
 
-describe('projectManagementStore.fetchProjects — drops superseded responses', () => {
-  it('discards an older response that arrives after a newer fetch has resolved', async () => {
-    let resolveFirst: (v: ApiResult<{ data: { id: string }[]; total: number }>) => void;
-    const firstPromise = new Promise<ApiResult<{ data: { id: string }[]; total: number }>>(
-      (resolve) => {
-        resolveFirst = resolve;
-      },
-    );
-    projectListMock
-      .mockReturnValueOnce(firstPromise)
-      .mockResolvedValueOnce({ ok: true, data: { data: [{ id: 'fresh-1' }], total: 1 } });
+/** The lists a view shows as a whole; `narrow` changes the search or a filter. */
+const lists = [
+  {
+    name: 'projects of the board',
+    mock: projectListMock,
+    answer: (...ids: string[]) => ({ ok: true, data: { data: ids.map((id) => ({ id })) } }),
+    fetch: () => useProjectStore.getState().fetchProjects(),
+    shown: () => useProjectStore.getState().projects.map((p) => p.id),
+    error: () => useProjectStore.getState().loadError,
+    loading: () => useProjectStore.getState().loading,
+  },
+  {
+    name: 'project list',
+    mock: projectListMock,
+    answer: (...ids: string[]) => ({ ok: true, data: { data: ids.map((id) => ({ id })) } }),
+    fetch: () => useProjectManagementStore.getState().fetchProjects(),
+    shown: () => useProjectManagementStore.getState().projects.map((p) => p.id),
+    error: () => useProjectManagementStore.getState().loadError,
+    loading: () => useProjectManagementStore.getState().loading,
+    narrow: () => useProjectManagementStore.getState().setSearch('neu'),
+  },
+  {
+    name: 'customer list',
+    mock: customerListMock,
+    answer: (...ids: string[]) => ({
+      ok: true,
+      data: { customers: ids.map((id) => ({ id })), total: ids.length },
+    }),
+    fetch: () => useCustomerStore.getState().fetchCustomers(),
+    shown: () => useCustomerStore.getState().customers.map((c) => c.id),
+    error: () => useCustomerStore.getState().loadError,
+    loading: () => useCustomerStore.getState().loading,
+    narrow: () => useCustomerStore.getState().setSearch('neu'),
+  },
+  {
+    name: 'invoice list',
+    mock: invoiceListMock,
+    answer: (...ids: string[]) => ({
+      ok: true,
+      data: { data: ids.map((id) => ({ id })), total: ids.length },
+    }),
+    fetch: () => useInvoiceListStore.getState().fetch(),
+    shown: () => useInvoiceListStore.getState().invoices.map((i) => i.id),
+    error: () => useInvoiceListStore.getState().error,
+    loading: () => useInvoiceListStore.getState().loading,
+    narrow: () => useInvoiceListStore.getState().setFilter('status', 'draft'),
+  },
+  {
+    name: 'activity',
+    mock: auditListMock,
+    answer: (...ids: string[]) => ({
+      ok: true,
+      data: { data: ids.map((id) => ({ id })), total: ids.length },
+    }),
+    fetch: () => auditStore.getState().fetchList(),
+    shown: () => auditStore.getState().entries.map((e) => e.id),
+    error: () => auditStore.getState().error,
+    loading: () => auditStore.getState().loading,
+    narrow: () => {
+      auditListMock.mockReturnValueOnce(new Promise(() => {}));
+      void auditStore.getState().fetchList({ action: 'create' });
+    },
+  },
+];
 
-    const first = useProjectManagementStore.getState().fetchProjects();
-    const second = useProjectManagementStore.getState().fetchProjects();
+const users = {
+  name: 'user list',
+  mock: userListMock,
+  answer: (...ids: string[]) => ({
+    ok: true,
+    data: { users: ids.map((id) => ({ id })), total: ids.length },
+  }),
+  fetch: () => useUserStore.getState().fetchUsers(),
+  shown: () => useUserStore.getState().users.map((u) => u.id),
+  loading: () => useUserStore.getState().loading,
+};
 
-    await second;
-    expect(useProjectManagementStore.getState().projects).toEqual([{ id: 'fresh-1' }]);
+const FAILED = {
+  ok: false,
+  error: { code: 'SERVER_ERROR', message: 'stale-failure' },
+  category: 'server_error',
+  sessionExpired: false,
+};
 
-    resolveFirst!({ ok: true, data: { data: [{ id: 'stale-1' }], total: 1 } });
-    await first;
+describe('AC-952: a list shows the newest answer that has arrived', () => {
+  it.each(lists)('$name: also while a newer request runs', async (c) => {
+    const [first, second] = [deferred<unknown>(), deferred<unknown>()];
+    c.mock.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const requests = [c.fetch(), c.fetch()];
 
-    expect(useProjectManagementStore.getState().projects).toEqual([{ id: 'fresh-1' }]);
+    first.resolve(c.answer('first'));
+    await requests[0];
+    expect(c.shown()).toEqual(['first']);
+
+    second.resolve(c.answer('second'));
+    await requests[1];
+    expect(c.shown()).toEqual(['second']);
+  });
+
+  it.each(lists)('$name: a reload neither hides a failure nor an empty list', async (c) => {
+    for (const [answer, message] of [
+      [FAILED, FAILED.error.message],
+      [c.answer(), null],
+    ]) {
+      c.mock.mockResolvedValueOnce(answer).mockReturnValueOnce(new Promise(() => {}));
+      await c.fetch();
+      const before = { loading: c.loading(), error: c.error() };
+      expect(before).toEqual({ loading: false, error: message });
+
+      void c.fetch();
+
+      // The customer list has no live updates: only its user reloads it.
+      if (c.name !== 'customer list') {
+        expect({ loading: c.loading(), error: c.error() }).toEqual(before);
+      }
+    }
+  });
+
+  it.each(lists.filter((c) => c.narrow))(
+    '$name: no answer to an earlier search or filter',
+    async (c) => {
+      const earlier = deferred<unknown>();
+      c.mock.mockReturnValueOnce(earlier.promise);
+      const request = c.fetch();
+
+      c.narrow!();
+      earlier.resolve(c.answer('earlier'));
+      await request;
+
+      expect(c.shown()).toEqual([]);
+      expect(c.loading()).toBe(true);
+    },
+  );
+});
+
+describe('#1620: the next user sees the loading state, not an answer of the previous one', () => {
+  it.each([...lists.filter((c) => c.name !== 'activity'), users])('$name', async (c) => {
+    const NEXT = { id: 'u-next' } as NonNullable<
+      ReturnType<typeof useAuthStore.getState>['authUser']
+    >;
+    for (const late of [c.answer('previous'), { ...FAILED, sessionExpired: true }]) {
+      const answer = deferred<unknown>();
+      c.mock.mockReturnValueOnce(answer.promise);
+      const request = c.fetch();
+
+      useAuthStore.getState().handleSessionExpired();
+      useAuthStore.setState({ authUser: NEXT });
+      answer.resolve(late);
+      await request;
+
+      expect(c.shown()).toEqual([]);
+      expect(c.loading()).toBe(true);
+      expect(useAuthStore.getState().authUser).toBe(NEXT);
+    }
   });
 });
 
-describe('#1357: invoiceListStore — drops superseded responses', () => {
-  type InvoicePage = ApiResult<{ data: Invoice[]; total: number }>;
-  const page = (id: string, total: number): InvoicePage => ({
+describe('invoiceListStore: paging and reloads', () => {
+  const page = (...ids: string[]) => ({
     ok: true,
-    data: { data: [{ id } as Invoice], total },
+    data: { data: ids.map((id) => ({ id })), total: 2 },
   });
   const listedIds = () => useInvoiceListStore.getState().invoices.map((i) => i.id);
 
   beforeEach(() => {
-    useInvoiceListStore.setState({ invoices: [], total: 0, loading: false, error: null });
+    useInvoiceListStore.setState({
+      invoices: [{ id: 'first-page' } as Invoice],
+      total: 2,
+      loading: false,
+    });
   });
 
-  it('fetch: an older response that arrives last does not replace the newer list', async () => {
-    const older = deferred<InvoicePage>();
-    invoiceListMock.mockReturnValueOnce(older.promise).mockResolvedValueOnce(page('fresh', 1));
-
-    const first = useInvoiceListStore.getState().fetch();
-    await useInvoiceListStore.getState().fetch();
-    older.resolve(page('stale', 1));
-    await first;
-
-    expect(listedIds()).toEqual(['fresh']);
-  });
-
-  it('fetchMore: a page requested before a newer fetch is not appended to its list', async () => {
-    const olderPage = deferred<InvoicePage>();
-    invoiceListMock.mockReturnValueOnce(olderPage.promise).mockResolvedValueOnce(page('fresh', 1));
-    useInvoiceListStore.setState({ invoices: [{ id: 'first-page' } as Invoice], total: 2 });
+  it('#1357: a page requested before a newer list is not appended to it', async () => {
+    const olderPage = deferred<unknown>();
+    invoiceListMock.mockReturnValueOnce(olderPage.promise).mockResolvedValueOnce(page('fresh'));
 
     const more = useInvoiceListStore.getState().fetchMore();
     await useInvoiceListStore.getState().fetch();
-    olderPage.resolve(page('stale', 2));
+    olderPage.resolve(page('stale'));
     await more;
 
     expect(listedIds()).toEqual(['fresh']);
+    expect(useInvoiceListStore.getState().loading).toBe(false);
+  });
+
+  it('#1620: a running reload does not block the next page, and still arrives after it', async () => {
+    const reload = deferred<unknown>();
+    invoiceListMock.mockResolvedValueOnce(page('first-page')).mockReturnValueOnce(reload.promise);
+    await useInvoiceListStore.getState().fetch();
+    const reloading = useInvoiceListStore.getState().fetch();
+    invoiceListMock.mockResolvedValueOnce(page('second-page'));
+
+    await useInvoiceListStore.getState().fetchMore();
+    expect(listedIds()).toEqual(['first-page', 'second-page']);
+
+    reload.resolve(page('changed'));
+    await reloading;
+    expect(listedIds()).toEqual(['changed']);
+  });
+
+  it('#1620: a change during the first load reloads the list', () => {
+    useInvoiceListStore.setState(useInvoiceListStore.getInitialState(), true);
+    invoiceListMock.mockReturnValue(new Promise(() => {}));
+    const unsubscribe = subscribeInvoiceStoreToSse();
+    void useInvoiceListStore.getState().fetch();
+
+    sseHandlers.get('invoice_changed')!();
+    unsubscribe();
+
+    expect(invoiceListMock).toHaveBeenCalledTimes(2);
   });
 });
 
-describe('#1401: live refetches — the newer answer stays', () => {
+describe('AC-952: overlapping reloads — the newer answer stays (#1401)', () => {
   const rows = (id: string) => ({ ok: true, data: { data: [{ id }], total: 1 } });
-  const FAILED = {
-    ok: false,
-    error: { code: 'SERVER_ERROR', message: 'stale-failure' },
-    category: 'server_error',
-    sessionExpired: false,
-  };
 
   beforeEach(() => {
     useAttachmentStore.setState(useAttachmentStore.getInitialState(), true);
@@ -329,6 +411,7 @@ describe('#1401: live refetches — the newer answer stays', () => {
   });
 
   const cases = [
+    ...lists,
     {
       name: 'attachments of a project',
       mock: attachmentListMock,

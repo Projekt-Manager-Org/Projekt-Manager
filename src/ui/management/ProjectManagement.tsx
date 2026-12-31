@@ -315,8 +315,10 @@ export function ProjectManagement() {
         </tbody>
       </table>
 
-      {!loading && projects.length === 0 && (
-        <div className={styles.noResults}>{STRINGS.ui.noResults}</div>
+      {projects.length === 0 && !loadError && (
+        <div className={styles.noResults}>
+          {loading ? STRINGS.ui.loading : STRINGS.ui.noResults}
+        </div>
       )}
 
       {formOpen && <ProjectCreateForm onClose={() => setFormOpen(false)} />}

@@ -15,6 +15,8 @@ import {
   type ProjectSortKey,
   type SortDir,
 } from '@/api/client';
+import { createAnswerOrder } from './answerOrder';
+import { useAuthStore } from './authStore';
 import { handleSessionExpired } from './sessionExpired';
 import { useProjectStore } from './projectStore';
 import { useStorageUsageStore } from './storageUsageStore';
@@ -26,9 +28,19 @@ export type Worker = { userId: string; displayName: string };
 // ESLint `no-restricted-imports`).
 export type { ProjectSortKey, SortDir };
 
-// Monotonic sequence for fetchProjects. Mirrors customerStore — see that
-// store's `customerFetchSeq` comment for the rationale.
-let projectFetchSeq = 0;
+const listAnswers = createAnswerOrder();
+
+/** Call once the store shows a confirmed change of this user (see `createAnswerOrder`). */
+function reloadAfterOwnChange(): void {
+  // Confirmed after the sign-out: a request would only report an expired session.
+  if (!useAuthStore.getState().authUser) return;
+  listAnswers('projects')();
+  void useProjectManagementStore.getState().fetchProjects();
+  void useProjectStore.getState().fetchProjects();
+}
+
+/** The search and filters of the last request. */
+let lastAsked = '';
 
 /**
  * Result of `createProject`. Mirrors `CreateCustomerOutcome` — see that
@@ -56,8 +68,9 @@ interface ProjectManagementState {
    * `Project.assignedWorkers` so the UI can reuse the same chip type.
    */
   workers: Worker[];
+  /** No list for the current search and filters has arrived yet. */
   loading: boolean;
-  /** Failure of the last list fetch; the next fetch clears it. */
+  /** Failure of the last list fetch, until one succeeds or asks for another list. */
   loadError: string | null;
   /**
    * Failure of the last action (create, archive, purge, restore).
@@ -130,13 +143,33 @@ interface ProjectManagementState {
   clearError: () => void;
 }
 
+type ListView = Pick<
+  ProjectManagementState,
+  'showArchived' | 'assignedWorkerIds' | 'includeUnassigned' | 'search' | 'sortBy' | 'sortDir'
+>;
+
+/** The request for that view; `undefined` for the default one. */
+function listParams(view: ListView): Parameters<typeof projectApi.list>[0] {
+  const { showArchived, assignedWorkerIds, includeUnassigned, search, sortBy, sortDir } = view;
+  // Trimmed: a whitespace-only query is none.
+  const trimmedSearch = search.trim();
+  const params = {
+    ...(trimmedSearch && { search: trimmedSearch }),
+    ...(showArchived && { includeArchived: true }),
+    ...(assignedWorkerIds.length > 0 && { assignedWorkerIds }),
+    ...(includeUnassigned && { includeUnassigned: true }),
+    ...(sortBy && { sortBy, sortDir }),
+  };
+  return Object.keys(params).length ? params : undefined;
+}
+
 export const useProjectManagementStore = create<ProjectManagementState>((set, get) => ({
   projects: [],
   customers: [],
   customersLoading: false,
   customersError: null,
   workers: [],
-  loading: false,
+  loading: true,
   loadError: null,
   error: null,
   showArchived: false,
@@ -147,34 +180,13 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
   sortDir: 'asc',
 
   fetchProjects: async () => {
-    const seq = ++projectFetchSeq;
-    set({ loading: true, loadError: null });
-    const { showArchived, assignedWorkerIds, includeUnassigned, search, sortBy, sortDir } = get();
-    // Build the param bag from current state — omit undefined fields so
-    // the server sees only what we actually meant to send.
-    const params: {
-      search?: string;
-      includeArchived?: boolean;
-      assignedWorkerIds?: string[];
-      includeUnassigned?: boolean;
-      sortBy?: ProjectSortKey;
-      sortDir?: SortDir;
-    } = {};
-    // Trim before forwarding — preserves the typed text but keeps
-    // whitespace-only queries off the wire.
-    const trimmedSearch = search.trim();
-    if (trimmedSearch) params.search = trimmedSearch;
-    if (showArchived) params.includeArchived = true;
-    if (assignedWorkerIds.length > 0) params.assignedWorkerIds = assignedWorkerIds;
-    if (includeUnassigned) params.includeUnassigned = true;
-    if (sortBy) {
-      params.sortBy = sortBy;
-      params.sortDir = sortDir;
-    }
-    const result = await projectApi.list(Object.keys(params).length ? params : undefined);
-
-    // Drop superseded responses — see customerStore.fetchCustomers.
-    if (seq !== projectFetchSeq) return;
+    const question = () => JSON.stringify(listParams(get())) ?? '';
+    // A reload of the same list must not hide what is known about it.
+    if (question() !== lastAsked) set({ loading: true, loadError: null });
+    lastAsked = question();
+    const isUsable = listAnswers('projects', question);
+    const result = await projectApi.list(listParams(get()));
+    if (!isUsable()) return;
 
     if (!result.ok) {
       if (result.sessionExpired) {
@@ -185,7 +197,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
       return;
     }
 
-    set({ projects: result.data.data, loading: false });
+    set({ projects: result.data.data, loading: false, loadError: null });
   },
 
   setShowArchived: (v: boolean) => {
@@ -300,7 +312,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
         ? s.projects.map((p) => (p.id === id ? { ...p, deleted: true } : p))
         : s.projects.filter((p) => p.id !== id),
     }));
-    useProjectStore.getState().fetchProjects();
+    reloadAfterOwnChange();
     return true;
   },
 
@@ -320,7 +332,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
         set((s) => ({
           projects: s.projects.filter((p) => p.id !== id),
         }));
-        useProjectStore.getState().fetchProjects();
+        reloadAfterOwnChange();
         return true;
       }
       // 409 CONFLICT (not archived) and 403 NOT_PERMITTED surface the
@@ -332,7 +344,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
     set((s) => ({
       projects: s.projects.filter((p) => p.id !== id),
     }));
-    useProjectStore.getState().fetchProjects();
+    reloadAfterOwnChange();
     // Defence in depth alongside the SSE roundtrip — the server emits
     // `storage_usage_changed` post-commit when the purge cascade moved
     // bytes (AC-833), but if the channel is unhealthy (proxy issue,
@@ -361,7 +373,7 @@ export const useProjectManagementStore = create<ProjectManagementState>((set, ge
     set((s) => ({
       projects: s.projects.map((p) => (p.id === id ? result.data : p)),
     }));
-    useProjectStore.getState().fetchProjects();
+    reloadAfterOwnChange();
     return true;
   },
 

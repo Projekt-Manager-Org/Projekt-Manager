@@ -96,10 +96,7 @@ export function ActivityFeed({
   const appendNextPage = useStore((s) => s.appendNextPage);
 
   useEffect(() => {
-    // Refetch whenever the filter context changes. Each instance has
-    // its own monotonic counter, so a rapid sequence on this surface
-    // (open A, open B) commits B's data; the other surface is
-    // unaffected.
+    // Refetch whenever the filter context changes.
     void fetchList(filters);
     // filters is intentionally NOT in the deps array — callers pass a
     // stable `filterKey` that captures the relevant identity; otherwise
@@ -117,9 +114,7 @@ export function ActivityFeed({
   });
 
   useEffect(() => {
-    // Subscribe to `audit_changed` (ADR-0025): one frame per commit. The
-    // store's `fetchSeq` guard lets only the last of concurrent refetches
-    // render.
+    // Subscribe to `audit_changed` (ADR-0025): one frame per commit.
     const unsubscribe = onSseEvent(AUDIT_CHANGED, () => {
       void fetchList(filtersRef.current);
     });

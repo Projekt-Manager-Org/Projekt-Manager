@@ -12,6 +12,7 @@ import { THEME_PREFERENCE_KEY, type ThemePreference } from '@/config/themeStorag
 import { applyThemePreference } from '@/styles/themeRuntime';
 import { dropSubscriptionNotRegisteredForUser, getCurrentSubscription } from '@/pwa/pushClient';
 import type { BackupStatus } from '@/domain/backupBadge';
+import { dropPendingAnswers } from './answerOrder';
 import { useAttachmentStore } from './attachmentStore';
 import { useCompanyProfileStore } from './companyProfileStore';
 import { useConfirmStore } from './confirmStore';
@@ -125,6 +126,7 @@ function resetStore<T>(store: StoreApi<T>): void {
  * component, which goes with it.
  */
 function clearDownstreamState(): void {
+  dropPendingAnswers();
   // Before the reset, which drops the rows the uploads are cancelled by.
   const uploads = useAttachmentStore.getState();
   for (const clientId of Object.keys(uploads.pendingUploads)) uploads.cancelUpload(clientId);

@@ -7,7 +7,7 @@
  *   1. Subscribing registers one handler under `invoice_changed`.
  *   2. A frame refetches every loaded per-project invoice cache, every
  *      loaded invoice detail, and the list with its years — the list
- *      only once it was loaded.
+ *      only once it was requested.
  *   3. After unsubscribe, a frame refetches nothing.
  *
  * The per-project and list stores are mocked (fan-out shape); the
@@ -44,12 +44,12 @@ vi.mock('@/state/invoiceStore', () => ({
 
 const listFetchMock = vi.fn(async () => {});
 const listFetchYearsMock = vi.fn(async () => {});
-let listInitialized = false;
+let listRequested = false;
 
 vi.mock('@/state/invoiceListStore', () => ({
   useInvoiceListStore: {
     getState: () => ({
-      hasInitialized: listInitialized,
+      requested: listRequested,
       fetch: listFetchMock,
       fetchYears: listFetchYearsMock,
     }),
@@ -72,7 +72,7 @@ beforeEach(() => {
   listFetchYearsMock.mockClear();
   detailFetchMock.mockClear();
   byProject = {};
-  listInitialized = false;
+  listRequested = false;
   useInvoiceDetailStore.setState({ statusById: {}, fetch: detailFetchMock });
 });
 
@@ -85,7 +85,7 @@ describe('AC-682: invoiceSseSubscription refetches every loaded invoice view', (
 
   it('AC-833: a frame refetches every loaded project cache, invoice detail, and the loaded list with its years', () => {
     byProject = { 'project-a': {}, 'project-b': {} };
-    listInitialized = true;
+    listRequested = true;
     useInvoiceDetailStore.setState({ statusById: { 'invoice-1': 'ok', 'invoice-2': 'error' } });
     subscribeInvoiceStoreToSse();
 
@@ -115,7 +115,7 @@ describe('AC-682: invoiceSseSubscription refetches every loaded invoice view', (
 
   it('after unsubscribe, a frame refetches nothing', () => {
     byProject = { 'project-a': {} };
-    listInitialized = true;
+    listRequested = true;
     useInvoiceDetailStore.setState({ statusById: { 'invoice-1': 'ok' } });
     const unsubscribe = subscribeInvoiceStoreToSse();
 

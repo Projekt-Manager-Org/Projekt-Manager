@@ -5,13 +5,14 @@ import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { STRINGS } from '@/config/strings';
 import { lacksDates } from '@/domain/summary';
-import { ProjectsLoadError } from '@/ui/common/ProjectsLoadError';
+import { ProjectsLoadState } from '@/ui/common/ProjectsLoadState';
 import { useCollapseTier } from './useCollapseTier';
 import { KanbanColumn } from './KanbanColumn';
 import styles from './KanbanBoard.module.css';
 
 export function KanbanBoard() {
   const projects = useActiveProjects();
+  const loading = useProjectStore((s) => s.loading);
   const loadFailed = useProjectStore((s) => s.loadError !== null);
   const filterNoDates = useUIStore((s) => s.filterNoDates);
   const clearFilters = useUIStore((s) => s.clearFilters);
@@ -33,7 +34,7 @@ export function KanbanBoard() {
     });
   }, []);
 
-  if (loadFailed && projects.length === 0) return <ProjectsLoadError marks />;
+  if (loading || (loadFailed && projects.length === 0)) return <ProjectsLoadState marks />;
 
   const filteredProjects = filterNoDates ? projects.filter(lacksDates) : projects;
 
@@ -43,7 +44,7 @@ export function KanbanBoard() {
 
   return (
     <>
-      <ProjectsLoadError marks />
+      <ProjectsLoadState marks />
       {filterNoDates && (
         <div className={styles.filterBanner} data-testid="kanban-filter-banner">
           <span>{STRINGS.ui.projectsNoDates(filteredProjects.length)}</span>

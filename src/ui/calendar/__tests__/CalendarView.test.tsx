@@ -54,7 +54,7 @@ function renderCalendar(projects: Project[]): void {
       <CalendarView />
     </MemoryRouter>,
   );
-  act(() => useProjectStore.setState({ projects }));
+  act(() => useProjectStore.setState({ projects, loading: false }));
 }
 
 const DAY = 'calendar-day-';

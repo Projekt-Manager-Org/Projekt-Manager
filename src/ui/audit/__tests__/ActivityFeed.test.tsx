@@ -226,6 +226,26 @@ describe('ActivityFeed — a reload keeps the older entries the user has loaded'
       await waitFor(() => expect(rowCount()).toBe(Math.min(rows + 50, total)));
     },
   );
+
+  it('AC-628: "Ältere anzeigen" during a live update shows the new and the older entries', async () => {
+    const entries = auditEntries(120);
+    const answer = async (params?: AuditListParams) => auditPage(entries, params);
+    listMock.mockImplementation(answer);
+    render(feed('p-1'));
+    await waitFor(() => expect(rowCount()).toBe(50));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    listMock.mockImplementationOnce((params) => held.then(() => answer(params)));
+    entries.unshift(auditEntry({ id: 'new' }));
+    await auditChanged();
+
+    loadOlder();
+    await waitFor(() => expect(rowCount()).toBeGreaterThan(50));
+    await act(async () => release());
+
+    expect(rowCount()).toBe(100);
+    expect(screen.getByTestId('activity-feed-row-new')).toBeInTheDocument();
+  });
 });
 
 /** Of the user's own notifications, and one more. */
@@ -272,6 +292,13 @@ describe.each(['list', 'table', 'compact'] as const)('ActivityFeed — as a %s',
     category: 'network',
     error: { code: 'NETWORK_ERROR', message },
   };
+
+  it('AC-951: until the first answer it says that it is loading, not that there is nothing', () => {
+    listMock.mockReturnValue(new Promise(() => {}));
+    open();
+    expect(screen.getByText(STRINGS.ui.loading)).toBeInTheDocument();
+    expect(screen.queryByText(STRINGS.audit.emptyState)).not.toBeInTheDocument();
+  });
 
   it('AC-864: a failed load shows its message, not an empty list', async () => {
     listMock.mockResolvedValue(failed);

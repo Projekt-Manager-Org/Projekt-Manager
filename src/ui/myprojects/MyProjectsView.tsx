@@ -19,7 +19,7 @@ import { STATE_CONFIG_MAP } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
 import { formatDateRange } from '@/domain/dateFormat';
 import type { Project } from '@/domain/types';
-import { ProjectsLoadError } from '@/ui/common/ProjectsLoadError';
+import { ProjectsLoadState } from '@/ui/common/ProjectsLoadState';
 import { UnreadMark } from '@/ui/common/UnreadMark';
 import styles from './MyProjectsView.module.css';
 
@@ -139,6 +139,7 @@ function Section({ title, projects }: SectionProps) {
 export function MyProjectsView() {
   const authUser = useAuthStore((s) => s.authUser);
   const projects = useActiveProjects();
+  const loading = useProjectStore((s) => s.loading);
   const loadFailed = useProjectStore((s) => s.loadError !== null);
   const fetchProjects = useProjectStore((s) => s.fetchProjects);
 
@@ -158,8 +159,8 @@ export function MyProjectsView() {
 
   return (
     <div className={styles.container} data-testid="my-projects-view">
-      <ProjectsLoadError marks />
-      {myProjects.length === 0 ? (
+      <ProjectsLoadState marks />
+      {loading ? null : myProjects.length === 0 ? (
         !loadFailed && <p className={styles.empty}>{STRINGS.ui.myProjectsEmpty}</p>
       ) : (
         <>

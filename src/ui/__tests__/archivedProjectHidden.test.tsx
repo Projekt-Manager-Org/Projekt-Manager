@@ -76,6 +76,7 @@ describe('AC-497: an archived project held by the store', () => {
   ])('is not shown by %s', (_view, element) => {
     useProjectStore.setState({
       projects: [project('aktiv'), project('archiviert', { deleted: true })],
+      loading: false,
     });
     render(<MemoryRouter>{element}</MemoryRouter>);
 

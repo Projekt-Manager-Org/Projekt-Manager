@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import type { User } from '@/domain/types';
 import { userApi } from '@/api/client';
+import { createAnswerOrder } from './answerOrder';
 import { useAuthStore } from './authStore';
 import { handleSessionExpired } from './sessionExpired';
 
@@ -16,6 +17,8 @@ import { handleSessionExpired } from './sessionExpired';
  * included, from `GET /api/users/:id`.
  */
 export type UserDetail = User & { assignedProjectCount: number };
+
+const listAnswers = createAnswerOrder();
 
 interface UserState {
   users: User[];
@@ -51,12 +54,14 @@ interface UserState {
 export const useUserStore = create<UserState>((set, get) => ({
   users: [],
   total: 0,
-  loading: false,
+  loading: true,
   error: null,
 
   fetchUsers: async () => {
     set({ loading: true, error: null });
+    const isUsable = listAnswers('users');
     const result = await userApi.list();
+    if (!isUsable()) return;
 
     if (!result.ok) {
       if (result.sessionExpired) {

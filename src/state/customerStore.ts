@@ -9,6 +9,8 @@ import { create } from 'zustand';
 import type { Customer } from '@/domain/types';
 import { customerApi, type CustomerSortKey, type SortDir } from '@/api/client';
 import { STRINGS } from '@/config/strings';
+import { createAnswerOrder } from './answerOrder';
+import { useAuthStore } from './authStore';
 import { handleSessionExpired } from './sessionExpired';
 import { useStorageUsageStore } from './storageUsageStore';
 
@@ -17,12 +19,15 @@ import { useStorageUsageStore } from './storageUsageStore';
 // ESLint `no-restricted-imports`).
 export type { CustomerSortKey, SortDir };
 
-// Monotonic sequence for fetchCustomers. Each call captures a fresh
-// number; if a newer call has since been issued the older response is
-// dropped instead of overwriting the user's current list. Guards against
-// (a) two debounced searches racing on the wire, and (b) an SSE-driven
-// refetch overlapping with a user-triggered one.
-let customerFetchSeq = 0;
+const listAnswers = createAnswerOrder();
+
+/** Call once the store shows a confirmed change of this user (see `createAnswerOrder`). */
+function reloadAfterOwnChange(): void {
+  // Confirmed after the sign-out: a request would only report an expired session.
+  if (!useAuthStore.getState().authUser) return;
+  listAnswers('customers')();
+  void useCustomerStore.getState().fetchCustomers();
+}
 
 /**
  * Result of `createCustomer`. `'ok'` — row committed (fresh or idempotent
@@ -51,6 +56,9 @@ interface CustomerState {
   customers: Customer[];
   total: number;
   loading: boolean;
+  /** Failure of the last list fetch; the next fetch clears it (AC-872). */
+  loadError: string | null;
+  /** Failure of the last action. */
   error: string | null;
   /**
    * Toolbar search and column sort. Lifted into the store so background
@@ -97,41 +105,36 @@ interface CustomerState {
   clearError: () => void;
 }
 
+/** The request for the current search and sort. */
+function listParams({ search, sortBy, sortDir }: CustomerState) {
+  // Trimmed: a whitespace-only query is none (mirrors `searchCustomers`).
+  const trimmedSearch = search.trim();
+  return { sortBy, sortDir, ...(trimmedSearch && { search: trimmedSearch }) };
+}
+
 export const useCustomerStore = create<CustomerState>((set, get) => ({
   customers: [],
   total: 0,
-  loading: false,
+  loading: true,
+  loadError: null,
   error: null,
   search: '',
   sortBy: 'name',
   sortDir: 'asc',
 
   fetchCustomers: async () => {
-    const seq = ++customerFetchSeq;
-    set({ loading: true, error: null });
-    const { search, sortBy, sortDir } = get();
-    const params: { search?: string; sortBy?: CustomerSortKey; sortDir?: SortDir } = {
-      sortBy,
-      sortDir,
-    };
-    // Trim before forwarding — preserves the user's typed text in the
-    // input while keeping whitespace-only queries off the wire (mirrors
-    // `searchCustomers`).
-    const trimmedSearch = search.trim();
-    if (trimmedSearch) params.search = trimmedSearch;
+    set({ loading: true, loadError: null });
+    const params = listParams(get());
+    const isUsable = listAnswers('customers', () => JSON.stringify(listParams(get())));
     const result = await customerApi.list(params);
-
-    // Drop superseded responses — including the error path, so a slow-
-    // failing old request can't flash an error after the user has moved
-    // on to a fresh search/sort.
-    if (seq !== customerFetchSeq) return;
+    if (!isUsable()) return;
 
     if (!result.ok) {
       if (result.sessionExpired) {
         handleSessionExpired();
         return;
       }
-      set({ loading: false, error: result.error.message });
+      set({ loading: false, loadError: result.error.message });
       return;
     }
 
@@ -139,6 +142,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
       customers: result.data.customers,
       total: result.data.total,
       loading: false,
+      loadError: null,
     });
   },
 
@@ -166,12 +170,8 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
         // The underlying row already exists with a different body. Refresh
         // the list so the user sees what's there, then signal the caller
         // to close its form (the form instance cannot be safely retried).
-        //
-        // We refresh the list *before* setting the error — `fetchCustomers`
-        // resets `error` to null during a list fetch (loading indicator
-        // pattern), so the order matters: fetch first, then commit the
-        // conflict message to state.
         await get().fetchCustomers();
+        // Set after the refetch, or the still-open form shows it too.
         set({ error: result.error.message });
         return { status: 'conflict' };
       }
@@ -214,6 +214,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
     set((s) => ({
       customers: s.customers.map((c) => (c.id === id ? result.data : c)),
     }));
+    reloadAfterOwnChange();
     return { status: 'ok' };
   },
 
@@ -234,6 +235,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
       customers: s.customers.filter((c) => c.id !== id),
       total: s.total - 1,
     }));
+    reloadAfterOwnChange();
     // Defence in depth alongside the SSE roundtrip — the server emits
     // `storage_usage_changed` post-commit when the atomic archived-
     // project purge cascade moved bytes (AC-833). The customer may

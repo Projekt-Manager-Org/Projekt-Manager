@@ -20,6 +20,7 @@ import styles from './Management.module.css';
 export function CustomerManagement() {
   const customers = useCustomerStore((s) => s.customers);
   const loading = useCustomerStore((s) => s.loading);
+  const loadError = useCustomerStore((s) => s.loadError);
   const error = useCustomerStore((s) => s.error);
   const search = useCustomerStore((s) => s.search);
   const sortBy = useCustomerStore((s) => s.sortBy);
@@ -56,8 +57,10 @@ export function CustomerManagement() {
   // Mount fetch — uses whatever search/sort the store already holds
   // (defaults to name asc + empty search on fresh load).
   useEffect(() => {
+    // An action error left from an earlier visit has no context on the list.
+    clearError();
     fetchCustomers();
-  }, [fetchCustomers]);
+  }, [clearError, fetchCustomers]);
 
   // Debounced search — skip the initial render (the mount effect above
   // already issued a fetch with the same baseline).
@@ -151,6 +154,7 @@ export function CustomerManagement() {
         />
       </div>
 
+      {loadError && <div className={styles.error}>{loadError}</div>}
       {error && !formOpen && !editCustomer && <div className={styles.error}>{error}</div>}
 
       <table className={styles.table} data-testid="customer-table">
@@ -214,8 +218,10 @@ export function CustomerManagement() {
         </tbody>
       </table>
 
-      {!loading && !error && customers.length === 0 && (
-        <div className={styles.noResults}>{STRINGS.ui.noResults}</div>
+      {customers.length === 0 && !loadError && (
+        <div className={styles.noResults}>
+          {loading ? STRINGS.ui.loading : STRINGS.ui.noResults}
+        </div>
       )}
 
       {formOpen && (
