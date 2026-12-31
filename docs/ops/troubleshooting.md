@@ -2,17 +2,19 @@
 
 Knowledge learned the hard way. Each entry names the trap, the root cause, and the workaround — in that order. Add new entries as they are discovered; keep them terse.
 
-## `docker logs` does not reach back past the last deploy
+## Finding an error in the logs
 
-**Root cause:** `docker logs` shows one container, and a deploy that changes a service replaces its container.
+**Trap:** `docker logs` shows one container, and only since the last deploy that replaced it.
 
-**Workaround:** the systemd journal keeps the lines of replaced containers too ([server-setup.md § Phase 4](server-setup.md#phase-4----docker)). As `deploy`:
+**Instead:** the systemd journal keeps the lines of all containers ([server-setup.md § Phase 4](server-setup.md#phase-4----docker)). One command lists the warnings and errors of the containers and the host:
 
 ```bash
-journalctl CONTAINER_NAME=projekt-manager-app-1 --since -7d -o cat
+ssh hetzner /opt/projekt-manager/scripts/ops/logs.sh --since -7d
 ```
 
-The journal's own priority only tells stdout (`info`) from stderr (`err`). The level is in the line: JSON from the app, the backup and Caddy, plain text from Postgres.
+`--help` lists the options, among them one source and stack traces.
+
+For a request that failed in the browser, copy the `X-Request-Id` of its response from the network tab (on a phone: Eruda, `?debug=1`) and pass it to `--request`: that lists what the app logged for it.
 
 ## Caddy `{$VAR:default}` does not default empty strings
 

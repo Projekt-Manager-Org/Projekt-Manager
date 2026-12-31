@@ -34,7 +34,7 @@ const OPERATOR = {
 
 async function deployCheck(
   change: Partial<Record<keyof typeof OPERATOR | 'TAKEOUT_STAGING_DIR', string>>,
-): Promise<{ exitCode: number; output: string }> {
+): Promise<{ exitCode: number; out: string; err: string; output: string }> {
   const PATH = process.env.PATH ?? '';
   const { stdout } = await promisify(execFile)(
     'docker',
@@ -49,7 +49,8 @@ async function deployCheck(
       process.execPath,
       ['--import', 'tsx', 'src/server/deploy-preflight-cli.ts'],
       { cwd: repoRoot, env: { PATH, ...services.app.environment } },
-      (_err, out, err) => resolve({ exitCode: child.exitCode ?? -1, output: `${out}\n${err}` }),
+      (_err, out, err) =>
+        resolve({ exitCode: child.exitCode ?? -1, out, err, output: `${out}\n${err}` }),
     );
   });
 }
@@ -90,5 +91,14 @@ describe.concurrent('deploy check', { timeout: 30_000 }, () => {
     const { exitCode, output } = await deployCheck({ TAKEOUT_STAGING_DIR: dir });
     expect(exitCode).toBe(1);
     expect(output).toContain(`TAKEOUT_STAGING_DIR (${dir})`);
+  });
+
+  // The journal marks every stderr line of a container as an error.
+  it('#1589: prints results to stdout, only the failure to stderr', async ({ onTestFinished }) => {
+    const dir = mkdtempSync(path.join(repoRoot, 'node_modules/.pm-deploy-check-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const { out, err } = await deployCheck({ TAKEOUT_STAGING_DIR: dir });
+    expect(out).toMatch(/env validation OK[^]*probe-staging: OK/);
+    expect(err).toMatch(/^deploy-preflight: FAILED:\nprobe-storage: FAILED/);
   });
 });
