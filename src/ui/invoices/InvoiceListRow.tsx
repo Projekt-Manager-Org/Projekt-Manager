@@ -171,8 +171,11 @@ export function InvoiceListRow({ invoice, originalNumber }: Props) {
         <div className={styles.cellNumber} data-testid="invoice-number">
           {invoice.number ?? '—'}
         </div>
+        {invoice.type === 'abschlag' && (
+          <div className={styles.numberHint}>{STRINGS.invoices.abschlagMarker}</div>
+        )}
         {invoice.cancellationOf && originalNumber && (
-          <div className={styles.stornoOfHint} data-testid="invoice-storno-of">
+          <div className={styles.numberHint} data-testid="invoice-storno-of">
             {STRINGS.invoices.stornoOfLabel(originalNumber)}
           </div>
         )}

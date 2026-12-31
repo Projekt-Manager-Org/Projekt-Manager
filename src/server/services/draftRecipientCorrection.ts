@@ -6,6 +6,7 @@
 import type { MutatingDatabase } from '../db/connection.js';
 import { projectAuditLabel } from '../../domain/audit.js';
 import type {
+  InvoiceDeduction,
   InvoiceLine,
   InvoiceRecipientSnapshot,
   InvoiceTotals,
@@ -73,6 +74,7 @@ export async function applyCustomerCorrectionToDrafts(
         value: await updateInvoiceDraft(innerTx, invoice.id, {
           taxMode: invoice.taxMode as TaxMode,
           lines: invoice.lines as InvoiceLine[],
+          deductions: invoice.deductions as InvoiceDeduction[],
           totals: invoice.totals as InvoiceTotals,
           recipient,
           performanceDate: invoice.performanceDate,

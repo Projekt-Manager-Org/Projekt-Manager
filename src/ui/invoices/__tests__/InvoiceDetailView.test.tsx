@@ -13,6 +13,8 @@
  *   - A live refresh keeps an open Storno confirmation with its reason (AC-720).
  *   - The Storno confirmation is locked while its cancel is in flight (AC-757).
  *   - A failed first load shows its error and the back-to-list link (#1158).
+ *   - An Abschlagsrechnung is named as one (AC-947); a final invoice shows
+ *     its deductions.
  *
  * Network surface is mocked at the API-client boundary; the
  * detail-store + per-project-cancel store run against the mocked
@@ -80,6 +82,8 @@ function makeInvoice(overrides: Partial<Invoice> = {}): Invoice {
     status: 'issued',
     projectId: 'proj-1',
     cancellationOf: null,
+    type: 'final',
+    deductions: [],
     issuer: {
       companyName: 'Test GmbH',
       address: { street: 'Hauptstr. 1', zip: '10115', city: 'Berlin' },
@@ -259,6 +263,50 @@ describe('InvoiceDetailView — Storno row', () => {
 
     await screen.findByTestId('invoice-detail-view');
     expect(screen.queryByTestId('invoice-detail-cancel-button')).toBeNull();
+  });
+});
+
+describe('InvoiceDetailView — Abschlagsrechnungen', () => {
+  async function viewOf(overrides: Partial<Invoice>): Promise<HTMLElement> {
+    setAuthUser(['owner']);
+    getByIdMock.mockResolvedValue({ ok: true, data: makeInvoice(overrides) });
+    renderAt('/rechnungen/inv-1');
+    return screen.findByTestId('invoice-detail-view');
+  }
+
+  it.each([
+    ['an Abschlagsrechnung', { type: 'abschlag' }, true],
+    ['its Storno', { type: 'abschlag', number: 'ST-2026-0001', cancellationOf: 'inv-orig' }, true],
+    ['a final invoice', { type: 'final' }, false],
+  ] as const)('AC-947: %s', async (_name, fields, named) => {
+    const view = await viewOf(fields);
+    expect(view.textContent!.includes('Abschlagsrechnung')).toBe(named);
+  });
+
+  it('shows the deductions other than 0 (ui/invoices.md §8.16.3)', async () => {
+    const deduction = (number: string, received: number, net: number) => ({
+      invoiceId: number,
+      number,
+      issueDate: '2026-03-02',
+      cancelled: false,
+      received,
+      perRate: [{ taxRate: 19, net }],
+    });
+    const view = await viewOf({
+      deductions: [deduction('RE-2026-0007', 900, 756.3), deduction('RE-2026-0008', 0, 0)],
+    });
+    expect(view).toHaveTextContent('RE-2026-0007');
+    expect(view).toHaveTextContent('756,30');
+    expect(view).not.toHaveTextContent('RE-2026-0008');
+  });
+
+  // It never moved the project. A final invoice's warning: `e2e/invoices.spec.ts`.
+  it('its Storno confirmation does not speak of the project state (ui/invoices.md §8.16.3)', async () => {
+    await viewOf({ type: 'abschlag' });
+    await userEvent.click(screen.getByTestId('invoice-detail-cancel-button'));
+    const dialog = screen.getByTestId('invoice-cancel-dialog');
+    expect(dialog).toHaveTextContent('Beide Rechnungen bleiben dauerhaft erhalten.');
+    expect(dialog).not.toHaveTextContent('Projektstatus');
   });
 });
 

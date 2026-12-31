@@ -2,13 +2,14 @@
  * Invoice issuance atom — split off `InvoiceService` per C-SIZE.
  *
  * The issuance transaction is the load-bearing primitive. One DB
- * transaction, two audit rows (`mutateInTx()`); numbers match the step
+ * transaction, up to two audit rows (`mutateInTx()`); numbers match the step
  * comments in `runIssueInsideTx`:
  *
  *   0.   Lock the draft row; state and version checks (data-model.md §6.4).
  *   1–3. Preconditions: lines, performance date and recipient complete,
- *        project in `rechnung_faellig`, company profile complete for
- *        the tax mode — all before any sequence lock is taken.
+ *        the total not below 0, the project in a state that can issue the
+ *        type, a final invoice's deductions current, company profile
+ *        complete for the tax mode — all before any sequence lock is taken.
  *   4.   Allocate the gapless `(year, 'invoice')` number (row lock held
  *        until commit; a rollback returns the value).
  *   5.   Build the issuer snapshot (the recipient is already on the
@@ -18,11 +19,12 @@
  *        row except the cancel flip.
  *   7.   Persist the encrypted PDF (`InvoiceBinaryService.persistRendered`).
  *   8.   ONE UPDATE: draft → issued, snapshot and descriptor together.
- *   9.   Move the parent project to `abgerechnet` through the standard
- *        transition path — its own `transition:forward` audit row.
- *   Then the `invoice:issue` audit row, and commit. Post-commit: both
- *   rows dispatched, `emitInvoiceChanged()` and `emitProjectChanged()`
- *   (AC-833).
+ *   9.   Final invoice: move the parent project to `abgerechnet` through
+ *        the standard transition path — its own `transition:forward` audit
+ *        row. Abschlagsrechnung: check the project's state again, locked.
+ *   Then the `invoice:issue` audit row, and commit. Post-commit: the rows
+ *   dispatched, `emitInvoiceChanged()` and, for a final invoice,
+ *   `emitProjectChanged()` (AC-833).
  */
 
 import type { Database, MutatingDatabase } from '../db/connection.js';
@@ -33,19 +35,24 @@ import { transitionForwardInTx } from './ProjectTransitionService.js';
 import { projectAuditLabel } from '../../domain/audit.js';
 import {
   ConcurrentModificationError,
+  getActiveProjectForShare,
   getProjectForMutation,
   ProjectNotFoundError,
+  type ProjectRow,
 } from '../repositories/project.js';
 import type { TransitionResult } from '../repositories/project-transitions.js';
 import {
   computeInvoiceTotals,
   invalidStoredLineFields,
+  issuableInvoiceType,
   taxRatesFor,
   invoiceTotalsAreFinite,
   type Invoice,
+  type InvoiceDeduction,
   type InvoiceLine,
   type InvoiceIssuerSnapshot,
   type InvoiceRecipientSnapshot,
+  type InvoiceType,
   type TaxMode,
 } from '../../domain/invoice.js';
 import {
@@ -64,6 +71,7 @@ import {
   invoiceProjectState,
   versionConflict,
 } from '../errors.js';
+import type { WorkflowState } from '../../config/stateConfig.js';
 import { STRINGS } from '../../config/strings.js';
 import type { AuditFields } from '../../config/auditFieldLabels.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
@@ -73,6 +81,7 @@ import {
   emitStorageUsageChanged,
 } from '../sse/emitters.js';
 import { InvoiceBinaryService } from './InvoiceBinaryService.js';
+import { assertDeductionsCurrent } from './invoiceDeductions.js';
 
 export class InvoiceIssueService {
   private readonly renderer: InvoiceRenderer;
@@ -92,11 +101,11 @@ export class InvoiceIssueService {
    * so the route maps to the documented status / code combinations
    * (AC-697).
    *
-   * Post-commit emits ONE `invoice_changed`, ONE `project_changed` and
-   * ONE `storage_usage_changed` SSE event (AC-833): a new issued row
-   * is visible, the parent project's `status` flipped to `abgerechnet`
-   * inside the same transaction, and the PDF counts in the visible storage
-   * total.
+   * Post-commit emits ONE `invoice_changed`, for a final invoice ONE
+   * `project_changed`, and ONE `storage_usage_changed` SSE event (AC-833):
+   * a new issued row is visible, the parent project's `status` flipped to
+   * `abgerechnet` inside the same transaction, and the PDF counts in the
+   * visible storage total.
    */
   async issueDraft(
     id: string,
@@ -116,8 +125,8 @@ export class InvoiceIssueService {
       actorId: userId,
       correlationId: correlationId ?? null,
     };
-    // Both audit rows — the project transition and `invoice:issue` —
-    // are collected here and dispatched once, after commit.
+    // The audit rows — `invoice:issue` and a final invoice's project
+    // transition — are collected here and dispatched once, after commit.
     const collected: AuditLogRow[] = [];
     const issued = await this.db.transaction(async (tx) => {
       const { value, auditRow } = await mutateInTx(tx, ctx, {
@@ -132,12 +141,11 @@ export class InvoiceIssueService {
     await dispatchAuditRows(collected);
     log.info({ invoiceId: id }, 'invoice_issued');
     emitInvoiceChanged();
-    // AC-692: the issuance flipped `projects.status` to
+    // AC-938: a final invoice flipped `projects.status` to
     // `abgerechnet` as part of the same transaction, so the project
-    // surfaces must invalidate too. Cancellation deliberately does NOT
-    // emit this (AC-704 — the cancel atom does not modify project
-    // status).
-    emitProjectChanged();
+    // surfaces must invalidate too. An Abschlagsrechnung (AC-939) and a
+    // cancellation (AC-704) leave the project as it is.
+    if (issued.type === 'final') emitProjectChanged();
     // AC-833: the rendered PDF counts in the visible total.
     emitStorageUsageChanged();
     return toInvoiceResponse(issued, false);
@@ -182,12 +190,14 @@ export class InvoiceIssueService {
     // round-trip) run first so they don't waste a sequence lock.
 
     // Every missing field at once, so the user can fill them in one go.
+    const type = before.type as InvoiceType;
     const lines = before.lines as InvoiceLine[];
+    const deductions = before.deductions as InvoiceDeduction[];
     const taxMode = before.taxMode as TaxMode;
     const recipient = before.recipient as InvoiceRecipientSnapshot;
     const missingFields = [
       ...(lines.length === 0 ? ['lines'] : []),
-      ...(!before.performanceDate ? ['performanceDate'] : []),
+      ...(type === 'final' && !before.performanceDate ? ['performanceDate'] : []),
       ...(!recipient.name ? ['recipient.name'] : []),
       ...(!recipient.address?.street ? ['recipient.address.street'] : []),
       ...(!recipient.address?.zip ? ['recipient.address.zip'] : []),
@@ -210,18 +220,23 @@ export class InvoiceIssueService {
         });
       }
     }
-    const totals = computeInvoiceTotals(lines, taxMode);
+    const totals = computeInvoiceTotals(lines, taxMode, deductions);
     if (!invoiceTotalsAreFinite(totals)) {
       throw validationError(STRINGS.errors.invalidInput, { invalidFields: ['totals'] });
     }
 
-    // 2. Project state precondition — the project must be in
-    //    `rechnung_faellig` for the issue to be legal.
+    // 2. Project state precondition (AC-940, AC-941), then the deductions,
+    //    whose locks hold until commit.
     const project = await getProjectForMutation(tx, before.projectId);
     if (!project) throw notFound(STRINGS.entities.project);
-    if (project.status !== 'rechnung_faellig') {
-      throw invoiceProjectState();
+    if (issuableInvoiceType(project.status as WorkflowState) !== type) {
+      throw invoiceProjectState(type);
     }
+    if (type === 'final') {
+      await assertDeductionsCurrent(tx, before.projectId, taxMode, deductions);
+    }
+    // AC-944. After the deductions, whose message names what to correct.
+    if (totals.grossGrandTotal < 0) throw validationError(STRINGS.errors.invoiceTotalNegative);
 
     // 3. Company profile completeness — assertion reads inside the
     //    issuance tx so a concurrent profile mutation cannot
@@ -264,8 +279,8 @@ export class InvoiceIssueService {
     //    is no persisted issued row to read at this point. The
     //    snapshot is therefore constructed from the locally-resolved
     //    fields, and it MUST be byte-equal to what step 8's UPDATE
-    //    writes — same `issuer`, `recipient`, `lines`, `totals`,
-    //    `taxMode`, `profile`, `number`, `issueDate` — so the rendered
+    //    writes — same `issuer`, `recipient`, `lines`, `deductions`,
+    //    `totals`, `taxMode`, `profile`, `number`, `issueDate` — so the rendered
     //    bytes match the eventually-persisted row exactly. A throw
     //    inside `render()` rolls back the entire transaction; the
     //    sequence value returns to the pool (AC-695). Tested in
@@ -274,11 +289,13 @@ export class InvoiceIssueService {
       id: invoiceId,
       number,
       status: 'issued',
+      type,
       projectId: before.projectId,
       cancellationOf: null,
       issuer,
       recipient,
       lines,
+      deductions,
       taxMode,
       profile: 'zugferd-en16931',
       totals,
@@ -325,6 +342,7 @@ export class InvoiceIssueService {
       issuer,
       recipient,
       lines,
+      deductions,
       totals,
       taxMode,
       profile: 'zugferd-en16931',
@@ -332,29 +350,14 @@ export class InvoiceIssueService {
       updatedBy: userId,
     });
 
-    // 9. Move the parent project to `abgerechnet` through the standard
-    //    transition path: row lock,
-    //    status check, `transition:forward` audit row. Step 2 read the
-    //    status without a lock; a project moved out of
-    //    `rechnung_faellig` since then rejects the issue rather than
-    //    being overwritten (AC-696).
-    let transitioned: TransitionResult['project'];
-    try {
-      const transition = await transitionForwardInTx(
-        tx,
-        ctx,
-        before.projectId,
-        userId,
-        'rechnung_faellig',
-        now,
-      );
-      collected.push(transition.auditRow);
-      transitioned = transition.value.project;
-    } catch (err) {
-      if (err instanceof ConcurrentModificationError) throw invoiceProjectState();
-      if (err instanceof ProjectNotFoundError) throw notFound(STRINGS.entities.project);
-      throw err;
-    }
+    // 9. Step 2 read the project's status without a lock, as the render
+    //    must not block its transitions. One moved to a state that cannot
+    //    issue this type since then rejects the issue.
+    const projectLabel = projectAuditLabel(
+      type === 'final'
+        ? await this.moveToAbgerechnet(tx, ctx, collected, before.projectId, userId, now)
+        : await this.assertStillIssuable(tx, before.projectId),
+    );
 
     return {
       entityId: invoiceId,
@@ -371,7 +374,9 @@ export class InvoiceIssueService {
         issueDate: issuedRow.issueDate,
         issuer: issuedRow.issuer,
         recipient: issuedRow.recipient,
+        type: issuedRow.type,
         lines: issuedRow.lines,
+        deductions: issuedRow.deductions,
         totals: issuedRow.totals,
         taxMode: issuedRow.taxMode,
         profile: issuedRow.profile,
@@ -379,7 +384,50 @@ export class InvoiceIssueService {
       },
       ancestorEntityType: 'project',
       ancestorEntityId: before.projectId,
-      ancestorEntityLabel: projectAuditLabel(transitioned),
+      ancestorEntityLabel: projectLabel,
     };
+  }
+
+  /**
+   * Final invoice: the standard transition path (AC-938) — row lock, status
+   * check, `transition:forward` audit row.
+   */
+  private async moveToAbgerechnet(
+    tx: MutatingDatabase,
+    ctx: MutateContext,
+    collected: AuditLogRow[],
+    projectId: string,
+    userId: string,
+    now: Date,
+  ): Promise<TransitionResult['project']> {
+    try {
+      const transition = await transitionForwardInTx(
+        tx,
+        ctx,
+        projectId,
+        userId,
+        'rechnung_faellig',
+        now,
+      );
+      collected.push(transition.auditRow);
+      return transition.value.project;
+    } catch (err) {
+      if (err instanceof ConcurrentModificationError) throw invoiceProjectState('final');
+      if (err instanceof ProjectNotFoundError) throw notFound(STRINGS.entities.project);
+      throw err;
+    }
+  }
+
+  /**
+   * Abschlagsrechnung: its project, held in its state until commit. Without
+   * the lock, a final invoice issued meanwhile would miss it (AC-942).
+   */
+  private async assertStillIssuable(tx: MutatingDatabase, projectId: string): Promise<ProjectRow> {
+    const project = await getActiveProjectForShare(tx, projectId);
+    if (!project) throw notFound(STRINGS.entities.project);
+    if (issuableInvoiceType(project.status as WorkflowState) !== 'abschlag') {
+      throw invoiceProjectState('abschlag');
+    }
+    return project;
   }
 }

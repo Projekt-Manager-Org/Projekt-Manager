@@ -10,11 +10,12 @@
  * caller does.
  *
  * Project-state choreography: `InvoiceIssueService.runIssueInsideTx`
- * rejects any project not in `rechnung_faellig`, and on success flips
- * it to `abgerechnet`. To populate the later-state projects with
- * their historical invoices, this loader temporarily sets each
+ * rejects a final invoice whose project is not in `rechnung_faellig`, and
+ * on success flips it to `abgerechnet`. To populate the later-state projects with
+ * their historical final invoices, this loader temporarily sets each
  * project's status to `rechnung_faellig` before issuing, and restores
- * the original target afterward. Cancellation does NOT touch project
+ * the original target afterward. An Abschlagsrechnung is issued in the
+ * project's own state. Cancellation does NOT touch project
  * status (AC-704), so a cancel-then-reissue pair needs another flip
  * back to `rechnung_faellig` between the two issuances.
  *
@@ -36,7 +37,7 @@ import { logger } from '../logger.js';
 import { createInvoiceService } from '../services/InvoiceService.js';
 import type { ServiceLogger } from '../services/Logger.js';
 import { getSeededUserIds } from './users.js';
-import type { InvoiceLine, TaxMode } from '../../domain/invoice.js';
+import type { InvoiceLine, InvoiceType, TaxMode } from '../../domain/invoice.js';
 
 // `info` is silenced — routine seed invoice creation should not flood
 // the dev startup log. `error` is logged so a broken seed is visible.
@@ -49,6 +50,8 @@ type RestorableProjectStatus = 'abgerechnet' | 'erledigt' | 'abnahme';
 
 interface IssueSpec {
   projectNumberSuffix: string;
+  /** Default: `final`. */
+  type?: InvoiceType;
   /** Absolute ISO date (`YYYY-MM-DD`) used as the issuance clock seam.
    *  Drives both `issueDate` AND the gapless `RE-YYYY-NNNN` allocation,
    *  so the spread of issuances across 2024/2025/2026 is what the
@@ -86,9 +89,8 @@ interface IssueSpec {
    *  explicit restoration; the loader leaves the project there. The
    *  other values trigger a manual flip back to mirror the project's
    *  narrative state in the seed (an `erledigt` project means
-   *  "invoiced and paid", `abnahme` means "work complete, not yet
-   *  invoiced" — used here as the natural pre-issue state for the
-   *  reproduced Wagner example). */
+   *  "invoiced and paid", `abnahme` means "work complete, no final
+   *  invoice yet"). */
   finalProjectStatus: RestorableProjectStatus;
   /** Board age (`statusChangedAt`) for the project's final resting state,
    *  expressed as days from the seed `now` (negative = in the past).
@@ -114,8 +116,8 @@ interface DraftSpec {
 //
 // Targets only `abgerechnet`, `erledigt`, and `abnahme` projects so
 // the three `rechnung_faellig` slots (013, 014, 015) remain available
-// to `invoices-routes.test.ts`. Each spec temporarily flips its
-// project through `rechnung_faellig` and back.
+// to `invoices-routes.test.ts`. Each final invoice temporarily flips
+// its project through `rechnung_faellig` and back.
 // -------------------------------------------------------------------
 const ISSUE_SPECS: readonly IssueSpec[] = [
   // RE-0001 — Rheinisch-Bergischer Kreis, Schule am Park. 4 lines,
@@ -292,17 +294,16 @@ const ISSUE_SPECS: readonly IssueSpec[] = [
     finalStatusChangedAtDaysFromNow: -10,
   },
 
-  // — Herr Wagner, Außenanstrich Reihenhaus. Project is in `abnahme`
-  // — flipped to `rechnung_faellig` for issuance, restored to
-  // `abnahme` after. Mirrors the example invoice the user pinned the
-  // rule-overlap fix against.
+  // — Herr Wagner, Außenanstrich Reihenhaus: an Abschlagsrechnung, which
+  // the final invoice of the project then deducts.
   {
     projectNumberSuffix: '012',
+    type: 'abschlag',
     issueDate: '2026-02-08',
-    performanceDateDaysFromIssue: -4,
+    performanceDateDaysFromIssue: 14,
     lines: [
       {
-        description: 'Außenanstrich Reihenhaus inkl. Material',
+        description: 'Außenanstrich Reihenhaus — Vorarbeiten und Material',
         quantity: 1,
         unit: 'Pauschal',
         unitPrice: 3450,
@@ -522,13 +523,19 @@ async function applyIssueSpec(
 ): Promise<void> {
   const projectId = resolveProjectId(projectIdByNumber, spec.projectNumberSuffix);
 
-  await setProjectStatus(db, projectId, 'rechnung_faellig', now);
+  await setProjectStatus(
+    db,
+    projectId,
+    spec.type === 'abschlag' ? spec.finalProjectStatus : 'rechnung_faellig',
+    now,
+  );
 
   const issueDate = parseIsoDate(spec.issueDate);
 
   const draft = await service.createDraft(
     {
       projectId,
+      type: spec.type,
       lines: spec.lines,
       taxMode: spec.taxMode,
       recipient: spec.recipient,

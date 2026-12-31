@@ -543,12 +543,16 @@ Fields, the rendered document and the export archive: [data-model.md §5.15](dat
 Drafts:
 
 - **AC-683** `[crit]`: When a user creates an invoice draft for a project, the system stores it without a number or issue date, with the tax mode the user chose or, failing that, the company profile's default tax mode.
+- **AC-933** `[crit]`: When a user creates an invoice draft, the system stores it as the type the user chose, final invoice or Abschlagsrechnung.
 - **AC-523** `[crit]`: When a user creates an invoice draft, each recipient field the user did not set — name, address, USt-IdNr. — holds the project customer's current value.
 - **AC-545** `[crit]`: If a user creates an invoice draft while a customer edit is uncommitted, each recipient field the user did not set holds the customer's committed value: the edited one if the edit commits, the prior one if it rolls back.
 - **AC-684** `[crit]`: When a user saves an invoice draft, the system stores its recipient, lines, tax mode and performance date as entered.
+- **AC-934** `[crit]`: When a user creates or saves a final invoice draft, it holds a deduction for each Abschlagsrechnung of its project ([data-model.md §5.15](data-model.md#515-invoice-entity)), with the received amount the user entered or, failing that, the default.
 - **AC-685** `[crit]`: The system derives each line total and the totals of an invoice from its lines and tax mode, as [data-model.md §5.15](data-model.md#515-invoice-entity) defines.
+- **AC-935** `[crit]`: While a final invoice has deductions, the system lowers the totals of [AC-685](#1530-invoices) by them, as [data-model.md §5.15](data-model.md#515-invoice-entity) defines.
 - **AC-686** `[crit]`: If a draft save violates an invoice field constraint ([data-model.md §5.15](data-model.md#515-invoice-entity)), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
 - **AC-822** `[crit]`: While a draft form's line holds a quantity or price that is not a number ([AC-821](#1515-navigation-and-interaction)), the form marks that field with a German message, shows no totals and does not save the draft. An empty price counts as 0.
+- **AC-936** `[crit]`: While a received amount in a draft form is empty, not a number or outside its range, the form marks that field with a German message, shows no totals and does not save the draft.
 - **AC-687** `[crit]`: When a user discards an invoice draft, the system deletes it.
 
 Customer corrections:
@@ -562,15 +566,21 @@ Issuance:
 - **AC-689** `[crit]`: When a user issues a draft, the system gives it the next number of its issue year's invoice sequence ([data-model.md §5.16](data-model.md#516-invoice-sequence-entity)) and its issue date.
 - **AC-690** `[crit]`: The system dates an invoice or Storno with the calendar date in Germany (Europe/Berlin) at its issuance; its number carries that date's year.
 - **AC-691** `[crit]`: When a user issues a draft, the system freezes it as it holds it, with the company profile's values at that moment as issuer ([data-model.md §5.15](data-model.md#515-invoice-entity)).
-- **AC-692** `[crit]`: When a user issues a draft, the system moves its project from `Rechnung fällig` to `Abgerechnet` as a forward transition.
+- **AC-938** `[crit]`: When a user issues a final invoice draft, the system moves its project from `Rechnung fällig` to `Abgerechnet` as a forward transition.
+- **AC-939** `[crit]`: When a user issues an Abschlagsrechnung draft, the system leaves its project's state unchanged.
 - **AC-693** `[crit]`: When the system issues an invoice or a Storno, it stores its document, rendered as [data-model.md §5.15](data-model.md#515-invoice-entity) describes.
 - **AC-694** `[crit]`: Within each year, the system numbers invoices, and separately Stornos, consecutively from 1, without a duplicate — concurrent issuances included — and without a gap except after a restore ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)).
 - **AC-695** `[crit]`: If an issuance or a cancellation fails at any step, the system changes nothing: no number is used, and the invoice and its project keep their states.
-- **AC-696** `[crit]`: If a user issues a draft whose project is not in `Rechnung fällig`, the system refuses it as a conflict and changes nothing.
+- **AC-940** `[crit]`: If a user issues a final invoice draft whose project is not in `Rechnung fällig`, the system refuses it as a conflict and changes nothing.
+- **AC-941** `[crit]`: If a user issues an Abschlagsrechnung draft whose project is not in `Beauftragt`, `Geplant`, `In Arbeit` or `Abnahme`, the system refuses it as a conflict and changes nothing.
+- **AC-942** `[crit]`: If a user issues a final invoice draft whose deductions do not match its project's Abschlagsrechnungen — one is missing, or one was cancelled since the user was shown it —, the system refuses it as a conflict with a message saying so and changes nothing; an Abschlagsrechnung issued or cancelled at the same moment counts.
+- **AC-943** `[crit]`: If a user issues a final invoice draft with a deduction other than 0 for an Abschlagsrechnung of another tax mode, the system refuses it as a validation error naming that Abschlagsrechnung and changes nothing.
+- **AC-944** `[crit]`: If a user issues a final invoice draft whose gross total is below 0, the system refuses it as a validation error with a message saying so and changes nothing. A total of 0 is issued.
 - **AC-697** `[crit]`: If a user issues a draft that lacks a field [data-model.md §5.15](data-model.md#515-invoice-entity) requires for issuance, or whose lines break a §5.15 line constraint, the system refuses it as a validation error and changes nothing.
 - **AC-698** `[crit]`: If a user issues a draft while the company profile lacks a required field ([data-model.md §5.17](data-model.md#517-company-profile-entity)), the system refuses it as a validation error naming the missing fields and changes nothing.
 - **AC-837** `[crit]`: If issuing is refused because the draft or the company profile lacks a required field, the system names the missing fields in German.
 - **AC-728** `[crit]`: The `Ausstellen` and `Verwerfen` confirmations of a draft preview its recipient, lines, tax mode, performance date and totals.
+- **AC-937** `[crit]`: The `Ausstellen` and `Verwerfen` confirmations of a draft name an Abschlagsrechnung as one and show a final invoice's deductions.
 - **AC-729** `[crit]`: While a confirmation to issue or discard a draft is open, a live refresh changes neither the draft it previews nor the version it acts on ([AC-375](#1517-data-integrity)).
 - **AC-700** `[crit]`: If a document's XML fails the EN 16931 schema, the system fails its issuance or cancellation.
 - **AC-701** `[crit]`: For the supported cases ([ADR-0026 § Compliance boundary](../adr/0026-invoices-immutability-and-zugferd.md#compliance-boundary)), a document's XML passes the EN 16931 business rules.
@@ -579,8 +589,10 @@ Cancellation:
 
 - **AC-702** `[crit]`: When a user cancels an issued invoice, the system marks it cancelled and issues a Storno for it, numbered from its issue year's Storno sequence ([data-model.md §5.16](data-model.md#516-invoice-sequence-entity)).
 - **AC-703** `[crit]`: The system issues a Storno with its original's issuer, recipient, tax mode and performance date, its lines with negated unit prices and line totals, the exact negation of its totals, and the reason the user gave.
+- **AC-945** `[crit]`: The system issues the Storno of a final invoice with its original's deductions, their net amounts negated.
 - **AC-704** `[crit]`: When a user cancels an invoice, the system leaves its project's state unchanged.
 - **AC-705** `[crit]`: If a user cancels a draft, a cancelled invoice or a Storno, the system refuses it as a conflict and changes nothing.
+- **AC-946** `[crit]`: If a user cancels an Abschlagsrechnung that an issued final invoice deducts with an amount other than 0, the system refuses it as a conflict naming that final invoice and changes nothing; once that final invoice is cancelled, it is not refused.
 - **AC-707** `[crit]`: If a user confirms a Storno without a reason, the system asks for one and cancels nothing.
 
 Issued invoices:
@@ -594,6 +606,7 @@ Issued invoices:
 Lists and export:
 
 - **AC-836** `[crit]`: The invoice list lets the user reach every invoice its filters match.
+- **AC-947** `[crit]`: The invoice list, a project's invoice block and the invoice viewer mark an Abschlagsrechnung, and its Storno, as an Abschlagsrechnung.
 - **AC-834** `[crit]`: When a user types in the invoice list search, the system shows only invoices whose number or recipient name contains the text.
 - **AC-715** `[crit]`: When a user picks a year or a status in the invoice list, the system shows only the invoices issued in that year, or in that status.
 - **AC-835** `[crit]`: The invoice list's year filter offers every year an invoice was issued in.

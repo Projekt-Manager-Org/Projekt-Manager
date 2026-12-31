@@ -6,7 +6,8 @@
  *
  * Route-free: `buildFacturXml` is the XML the renderer embeds. Fixture
  * matrix: `standard` (7 % + 19 % lines) / `reverse_charge` × with /
- * without a negative line × invoice / Storno.
+ * without a negative line, with deductions, an Abschlagsrechnung with /
+ * without a date × invoice / Storno.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -14,6 +15,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { buildFacturXml } from '../services/invoice/facturXmlBuilder.js';
 import {
   computeInvoiceTotals,
+  deriveInvoiceDeduction,
+  negateInvoiceDeductions,
   negateInvoiceLines,
   negateInvoiceTotals,
   type Invoice,
@@ -67,6 +70,8 @@ function invoice(mode: TaxMode, withNegative: boolean): Invoice {
     status: 'issued',
     projectId: '00000000-0000-0000-0000-000000000099',
     cancellationOf: null,
+    type: 'final',
+    deductions: [],
     issuer: {
       companyName: 'Test Maler GmbH',
       address: { street: 'Werkstr. 1', zip: '10115', city: 'Berlin' },
@@ -97,6 +102,41 @@ function invoice(mode: TaxMode, withNegative: boolean): Invoice {
   };
 }
 
+/**
+ * A final invoice less what was received on three Abschlagsrechnungen, the
+ * second unpaid.
+ */
+function invoiceWithDeductions(mode: TaxMode): Invoice {
+  const base = invoice(mode, false);
+  const abschlag = (n: number, of: InvoiceLine[], received: number) =>
+    deriveInvoiceDeduction(
+      {
+        id: `00000000-0000-0000-0000-00000000001${n}`,
+        number: `RE-2026-001${n}`,
+        issueDate: '2026-08-01',
+        taxMode: mode,
+        totals: computeInvoiceTotals(of, mode),
+      },
+      { cancelled: false, received },
+    );
+  const [nineteen, seven] = base.lines as [InvoiceLine, InvoiceLine];
+  const onlyNineteen = { ...base, lines: [nineteen] };
+  const deductions = [
+    abschlag(1, base.lines, 500),
+    abschlag(2, [seven], 0),
+    abschlag(3, [nineteen], 900),
+  ];
+  return {
+    ...onlyNineteen,
+    deductions,
+    totals: computeInvoiceTotals(onlyNineteen.lines, mode, deductions),
+  };
+}
+
+function abschlagInvoice(mode: TaxMode, performanceDate: string | null): Invoice {
+  return { ...invoice(mode, false), type: 'abschlag', performanceDate };
+}
+
 function storno(original: Invoice): Invoice {
   return {
     ...original,
@@ -104,6 +144,7 @@ function storno(original: Invoice): Invoice {
     number: 'ST-2026-0001',
     cancellationOf: original.id,
     lines: negateInvoiceLines(original.lines),
+    deductions: negateInvoiceDeductions(original.deductions),
     totals: negateInvoiceTotals(original.totals),
     cancellationReason: 'Falsches Aufmaß',
   };
@@ -139,9 +180,17 @@ function amounts(xml: string): Record<string, number[]> {
 const typeCode = (xml: string) =>
   /<rsm:ExchangedDocument>[\s\S]*?<ram:TypeCode>(\d+)<\/ram:TypeCode>/.exec(xml)?.[1];
 
+const CASES: [string, (mode: TaxMode) => Invoice][] = [
+  ['no negative line', (mode) => invoice(mode, false)],
+  ['a negative line', (mode) => invoice(mode, true)],
+  ['deductions', invoiceWithDeductions],
+  ['an Abschlagsrechnung', (mode) => abschlagInvoice(mode, '2026-12-01')],
+  ['an Abschlagsrechnung without a date', (mode) => abschlagInvoice(mode, null)],
+];
+
 const MATRIX = (['standard', 'reverse_charge'] as const).flatMap((mode) =>
-  [false, true].flatMap((withNegative) =>
-    (['invoice', 'storno'] as const).map((kind) => ({ mode, withNegative, kind })),
+  CASES.flatMap(([content, build]) =>
+    (['invoice', 'storno'] as const).map((kind) => ({ mode, content, kind, build })),
   ),
 );
 
@@ -152,16 +201,13 @@ describe('AC-701: factur-x.xml passes the EN 16931 CII business rules', () => {
     sef = compileEn16931Rules();
   }, 60_000);
 
-  it.each(MATRIX)(
-    '$mode, negative line: $withNegative, $kind — no fatal failed assert',
-    ({ mode, withNegative, kind }) => {
-      const original = invoice(mode, withNegative);
-      const xml =
-        kind === 'invoice' ? buildFacturXml(original) : buildFacturXml(storno(original), PRECEDING);
-      const fatal = validateEn16931(sef, xml).filter((f) => f.flag === 'fatal');
-      expect(fatal).toEqual([]);
-    },
-  );
+  it.each(MATRIX)('$mode, $content, $kind — no fatal failed assert', ({ mode, build, kind }) => {
+    const original = build(mode);
+    const xml =
+      kind === 'invoice' ? buildFacturXml(original) : buildFacturXml(storno(original), PRECEDING);
+    const fatal = validateEn16931(sef, xml).filter((f) => f.flag === 'fatal');
+    expect(fatal).toEqual([]);
+  });
 
   it('runs the vendored CEN artefact unmodified (src/test/en16931/README.md)', () => {
     const xslt = readFileSync(
@@ -219,6 +265,55 @@ describe('AC-693: data-model.md §5.15 signed XML amounts — factur-x.xml', () 
       expect(amounts(stornoXml)).toEqual(amounts(originalXml));
     },
   );
+});
+
+describe('AC-693: an Abschlagsrechnung in factur-x.xml (data-model.md §5.15)', () => {
+  const notes = (xml: string) =>
+    [...xml.matchAll(/<ram:IncludedNote><ram:Content>([^<]*)</g)].map((m) => m[1]);
+
+  it.each([
+    ['2026-12-01', 'Voraussichtliches Leistungsdatum: 01.12.2026'],
+    [null, 'Leistungszeitpunkt noch nicht vereinbart'],
+  ])('performanceDate %s: type code 386, the date in a note only', (performanceDate, note) => {
+    const original = abschlagInvoice('standard', performanceDate);
+    const xml = buildFacturXml(original);
+    const stornoXml = buildFacturXml(storno(original), PRECEDING);
+    expect([typeCode(xml), typeCode(stornoXml)]).toEqual(['386', '381']);
+    for (const of of [xml, stornoXml]) {
+      expect(notes(of)).toContain(note);
+      expect(of).not.toContain('ActualDeliverySupplyChainEvent');
+    }
+  });
+});
+
+describe('AC-693: deductions in factur-x.xml (data-model.md §5.15)', () => {
+  const lineNames = (xml: string) =>
+    [...xml.matchAll(/<ram:SpecifiedTradeProduct><ram:Name>([^<]*)</g)].map((m) => m[1]);
+  const FIRST = 'abzgl. Abschlagsrechnung RE-2026-0011 vom 01.08.2026';
+  const THIRD = 'abzgl. Abschlagsrechnung RE-2026-0013 vom 01.08.2026';
+
+  it.each([
+    {
+      // 500 of 107 (7 %) + 1,785 (19 %) gross; 900 at 19 %.
+      mode: 'standard' as const,
+      names: ['Anstrich Wohnzimmer', FIRST, FIRST, THIRD],
+      totals: [1500, -26.43, -396.4, -756.3],
+    },
+    {
+      mode: 'reverse_charge' as const,
+      names: ['Anstrich Wohnzimmer', FIRST, THIRD],
+      totals: [1500, -500, -900],
+    },
+  ])('$mode: each deduction other than 0 is a line per rate', ({ mode, names, totals }) => {
+    const original = invoiceWithDeductions(mode);
+    const xml = buildFacturXml(original);
+    expect(typeCode(xml)).toBe('380');
+    expect(lineNames(xml)).toEqual(names);
+    expect(amounts(xml).LineTotalAmount!.slice(0, totals.length)).toEqual(totals);
+    expect(amounts(xml).DuePayableAmount).toEqual([original.totals.grossGrandTotal]);
+    // The amounts of the Storno are its original's (type code 381 negates them).
+    expect(amounts(buildFacturXml(storno(original), PRECEDING))).toEqual(amounts(xml));
+  });
 });
 
 describe('AC-693: a Storno references its original by number (#548)', () => {

@@ -50,6 +50,18 @@ export const STRINGS = {
       'Diese Rechnung ist bereits ausgestellt und kann nicht mehr geändert oder gelöscht werden.',
     invoiceProjectState:
       'Das Projekt steht nicht im Status „Rechnung fällig" — die Rechnung kann nicht ausgestellt werden.',
+    abschlagProjectState:
+      'Eine Abschlagsrechnung kann nur ausgestellt werden, solange das Projekt im Status „Beauftragt", „Geplant", „In Arbeit" oder „Abnahme" steht.',
+    abschlagMissing: (number: string) =>
+      `Die Abschlagsrechnung ${number} fehlt im Entwurf. Bitte den Entwurf bearbeiten, die erhaltenen Abschläge prüfen und speichern.`,
+    abschlagCancelledMeanwhile: (number: string) =>
+      `Die Abschlagsrechnung ${number} wurde inzwischen storniert. Bitte den Entwurf bearbeiten, die erhaltenen Abschläge prüfen und speichern.`,
+    abschlagTaxMode: (number: string) =>
+      `Die Abschlagsrechnung ${number} hat einen anderen Steuermodus als dieser Entwurf und kann nicht abgezogen werden.`,
+    abschlagDeducted: (number: string) =>
+      `Die Rechnung ${number} zieht diese Abschlagsrechnung ab. Bitte zuerst ${number} stornieren.`,
+    invoiceTotalNegative:
+      'Der Rechnungsbetrag liegt unter 0 €: Die erhaltenen Abschläge übersteigen die Positionen.',
     invoiceNotIssued: 'Die Rechnung ist noch ein Entwurf.',
     invoiceAlreadyCancelled: 'Die Rechnung wurde bereits storniert.',
     stornoNotCancellable: 'Eine Stornorechnung kann nicht storniert werden.',
@@ -519,7 +531,7 @@ export const STRINGS = {
 
     openInvoices: 'Offene Rechnungen',
     openInvoicesHint:
-      'Ausgestellt, nicht storniert, Projekt noch nicht erledigt. Zahlungseingänge sind hier nicht erfasst.',
+      'Ausgestellt, nicht storniert, Projekt noch nicht erledigt; Abschlagsrechnungen nur, solange es keine Schlussrechnung gibt. Zahlungseingänge sind hier nicht erfasst.',
     noOpenInvoices: 'Keine offenen Rechnungen',
     invoice: 'Rechnung',
     date: 'Datum',
@@ -563,8 +575,15 @@ export const STRINGS = {
    */
   invoices: {
     sectionHeading: 'Rechnungen',
-    newInvoice: 'Neue Rechnung',
-    editDraftTitle: 'Entwurf bearbeiten',
+    /** `Invoice.type` as German text. */
+    typeNames: { final: 'Rechnung', abschlag: 'Abschlagsrechnung' },
+    /** Marks an Abschlagsrechnung in a list row (AC-947). */
+    abschlagMarker: 'Abschlag',
+    newDraft: { final: 'Neue Rechnung', abschlag: 'Neue Abschlagsrechnung' },
+    editDraftTitle: {
+      final: 'Entwurf bearbeiten',
+      abschlag: 'Entwurf der Abschlagsrechnung bearbeiten',
+    },
     empty: 'Noch keine Rechnungen',
 
     statusDraft: 'Entwurf',
@@ -609,6 +628,16 @@ export const STRINGS = {
     formRemoveLine: 'Entfernen',
     formTaxMode: 'Steuermodus',
     formPerformanceDate: 'Leistungsdatum',
+    expectedPerformanceDate: 'Voraussichtliches Leistungsdatum',
+    formExpectedDateHint: 'Kann leer bleiben, wenn noch kein Termin vereinbart ist.',
+
+    deductionsHeading: 'Erhaltene Abschläge',
+    formReceived: 'Erhalten (€ brutto)',
+    formReceivedInvalid: (max: string) => `Bitte einen Betrag von 0 bis ${max} eingeben.`,
+    totalsLines: 'Summe der Positionen',
+    /** With its rate where no column of its own shows it. */
+    totalsDeduction: (number: string, date: string, taxRate = 0) =>
+      `abzgl. Abschlagsrechnung ${number} vom ${date}${taxRate ? ` (${taxRate}%)` : ''}`,
 
     /**
      * Aggregate validation error fired by the draft form when the user
@@ -631,7 +660,10 @@ export const STRINGS = {
     // Cancel dialog (§8.16.3)
     cancelDialogTitle: 'Stornorechnung erstellen',
     cancelDialogWarning:
-      'Diese Aktion erstellt eine Storno-Rechnung. Beide Rechnungen bleiben dauerhaft erhalten. Der Projektstatus wird NICHT automatisch zurückgesetzt — bitte separat anpassen.',
+      'Diese Aktion erstellt eine Storno-Rechnung. Beide Rechnungen bleiben dauerhaft erhalten.',
+    /** Only a final invoice moved its project when it was issued. */
+    cancelDialogProjectWarning:
+      'Der Projektstatus wird NICHT automatisch zurückgesetzt — bitte separat anpassen.',
     cancelReasonLabel: 'Grund',
     cancelReasonPlaceholder: 'Grund',
     cancelConfirm: 'Stornieren',
@@ -641,8 +673,6 @@ export const STRINGS = {
     errorFrozen: 'Diese Rechnung ist bereits ausgestellt und kann nicht mehr geändert werden.',
     errorNotIssued: 'Die Rechnung ist noch ein Entwurf.',
     errorAlreadyCancelled: 'Die Rechnung wurde bereits storniert.',
-    errorProjectState:
-      'Das Projekt steht nicht im Status „Rechnung fällig" — die Rechnung kann nicht ausgestellt werden.',
     errorCompanyProfileRequired:
       'Firmendaten sind unvollständig. Bitte erst im Bereich „Rechnungen" vervollständigen.',
     errorPdfDownload: 'Die PDF konnte nicht geladen werden.',
@@ -714,6 +744,7 @@ export const STRINGS = {
     detailHeadingMeta: 'Rechnungsdaten',
     detailHeadingLines: 'Positionen',
     detailHeadingTotals: 'Summen',
+    detailLabelType: 'Art',
     detailLabelNumber: 'Nr.',
     detailLabelStatus: 'Status',
     detailLabelIssueDate: 'Ausstellungsdatum',

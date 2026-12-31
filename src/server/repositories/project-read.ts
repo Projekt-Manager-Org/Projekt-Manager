@@ -674,6 +674,22 @@ export async function getProjectRowById(
 }
 
 /**
+ * The active (non-archived) project row, held as it is until commit: a
+ * status change or an archiving waits. `null` for a missing or archived one.
+ */
+export async function getActiveProjectForShare(
+  tx: TxHandle,
+  id: string,
+): Promise<ProjectRow | null> {
+  const rows = await tx
+    .select()
+    .from(projects)
+    .where(and(eq(projects.id, id), eq(projects.deleted, false)))
+    .for('share');
+  return rows[0] ?? null;
+}
+
+/**
  * Fetch the active (non-archived) project row by id. Services use this
  * inside a `mutate()` callback to capture `payload.before` within the
  * same snapshot as the write. Returns null for missing or soft-deleted

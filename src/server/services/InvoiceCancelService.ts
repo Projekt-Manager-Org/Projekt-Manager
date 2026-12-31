@@ -9,11 +9,6 @@
  * original, `invoice:issue` on the Storno — the Storno is itself an
  * issuance), commit; then ONE SSE event. Any failure rolls back the number (AC-695). The project
  * status is never touched (AC-704).
- *
- * Rejections (AC-705):
- *   - draft → 409 `INVOICE_NOT_ISSUED`
- *   - cancelled → 409 `INVOICE_ALREADY_CANCELLED`
- *   - Storno → 409 `CONFLICT`
  */
 
 import crypto from 'node:crypto';
@@ -25,14 +20,17 @@ import { getProjectRowById } from '../repositories/project.js';
 import type { AuditLogRow } from './audit-publisher.js';
 import {
   negateInvoiceLines,
+  negateInvoiceDeductions,
   negateInvoiceTotals,
   type Invoice,
+  type InvoiceDeduction,
   type InvoiceLine,
   type InvoiceTotals,
   type InvoiceIssuerSnapshot,
   type InvoiceRecipientSnapshot,
   type TaxMode,
   type InvoiceProfile,
+  type InvoiceType,
 } from '../../domain/invoice.js';
 import {
   toInvoiceResponse,
@@ -49,6 +47,7 @@ import { STRINGS } from '../../config/strings.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
 import { emitInvoiceChanged, emitStorageUsageChanged } from '../sse/emitters.js';
 import { InvoiceBinaryService } from './InvoiceBinaryService.js';
+import { assertNotDeducted } from './invoiceDeductions.js';
 
 /**
  * Shape returned by the cancel call (pinned exactly
@@ -80,8 +79,8 @@ export class InvoiceCancelService {
     private binary: InvoiceBinaryService,
     renderer?: InvoiceRenderer,
   ) {
-    // Injectable like `InvoiceIssueService`'s; no test uses it today (the
-    // cancel abort test mocks modules in `invoices-xsd-abort.test.ts`).
+    // Injectable like `InvoiceIssueService`'s, for the race test in
+    // `invoices-abschlag.test.ts`.
     this.renderer = renderer ?? new InvoiceRenderer();
   }
 
@@ -107,6 +106,8 @@ export class InvoiceCancelService {
    *   - draft → 409 `INVOICE_NOT_ISSUED`
    *   - cancelled → 409 `INVOICE_ALREADY_CANCELLED`
    *   - Storno → 409 `CONFLICT`
+   *   - an Abschlagsrechnung an issued final invoice deducts → 409
+   *     `CONFLICT` (AC-946)
    */
   async cancel(
     id: string,
@@ -133,6 +134,7 @@ export class InvoiceCancelService {
       if (before.status === 'draft') throw invoiceNotIssued();
       if (before.status === 'cancelled') throw invoiceAlreadyCancelled();
       if (before.cancellationOf !== null) throw conflict(STRINGS.errors.stornoNotCancellable);
+      await assertNotDeducted(tx, before);
 
       // 5. Two audit rows in one tx (AC-623). Project status is
       //    deliberately NOT flipped — AC-704.
@@ -171,7 +173,9 @@ export class InvoiceCancelService {
             cancellationOf: stornoRow.cancellationOf,
             issuer: stornoRow.issuer,
             recipient: stornoRow.recipient,
+            type: stornoRow.type,
             lines: stornoRow.lines,
+            deductions: stornoRow.deductions,
             totals: stornoRow.totals,
             taxMode: stornoRow.taxMode,
             profile: stornoRow.profile,
@@ -233,6 +237,7 @@ export class InvoiceCancelService {
     //    performanceDate.
     const stornoId = crypto.randomUUID();
     const stornoLines = negateInvoiceLines(before.lines as InvoiceLine[]);
+    const stornoDeductions = negateInvoiceDeductions(before.deductions as InvoiceDeduction[]);
     const stornoTotals = negateInvoiceTotals(before.totals as InvoiceTotals);
     const cancellationReason = input.reason && input.reason.trim().length > 0 ? input.reason : null;
 
@@ -248,11 +253,13 @@ export class InvoiceCancelService {
       id: stornoId,
       number: stornoNumber,
       status: 'issued',
+      type: before.type as InvoiceType,
       projectId: before.projectId,
       cancellationOf: before.id,
       issuer: before.issuer as InvoiceIssuerSnapshot,
       recipient: before.recipient as InvoiceRecipientSnapshot,
       lines: stornoLines,
+      deductions: stornoDeductions,
       taxMode: before.taxMode as TaxMode,
       profile: before.profile as InvoiceProfile,
       totals: stornoTotals,
@@ -289,6 +296,7 @@ export class InvoiceCancelService {
     const stornoRow = await insertStornoInvoice(tx, {
       id: stornoId,
       projectId: before.projectId,
+      type: before.type,
       number: stornoNumber,
       issueDate,
       performanceDate: before.performanceDate,
@@ -297,6 +305,7 @@ export class InvoiceCancelService {
       issuer: before.issuer as InvoiceIssuerSnapshot,
       recipient: before.recipient as InvoiceRecipientSnapshot,
       lines: stornoLines,
+      deductions: stornoDeductions,
       totals: stornoTotals,
       cancellationOf: before.id,
       cancellationReason,

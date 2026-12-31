@@ -87,7 +87,10 @@ export function InvoiceCancelDialog({ invoice, onCancelled, onClose }: Props) {
           <h2 id={TITLE_ID} className={styles.formTitle}>
             {STRINGS.invoices.cancelDialogTitle}
           </h2>
-          <p className={styles.cancelDialogWarning}>{STRINGS.invoices.cancelDialogWarning}</p>
+          <p className={styles.cancelDialogWarning}>
+            {STRINGS.invoices.cancelDialogWarning}
+            {invoice.type === 'final' && ` ${STRINGS.invoices.cancelDialogProjectWarning}`}
+          </p>
           <label className={styles.formLabel} htmlFor="invoice-cancel-reason">
             {STRINGS.invoices.cancelReasonLabel}
           </label>

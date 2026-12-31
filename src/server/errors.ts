@@ -6,6 +6,7 @@
  */
 
 import { STRINGS } from '../config/strings.js';
+import type { InvoiceType } from '../domain/invoice.js';
 
 /**
  * Every machine-readable error code the server raises — the single form
@@ -273,12 +274,11 @@ export function invoiceFrozen(): AppError {
   return new AppError('INVOICE_FROZEN', STRINGS.errors.invoiceFrozen, 422);
 }
 
-/**
- * Issue call rejected because the parent project is not in
- * `rechnung_faellig`. AC-696.
- */
-export function invoiceProjectState(): AppError {
-  return new AppError('INVOICE_PROJECT_STATE', STRINGS.errors.invoiceProjectState, 409);
+/** Issue rejected: a project in this state cannot issue an invoice of `type` (AC-940, AC-941). */
+export function invoiceProjectState(type: InvoiceType): AppError {
+  const message =
+    type === 'abschlag' ? STRINGS.errors.abschlagProjectState : STRINGS.errors.invoiceProjectState;
+  return new AppError('INVOICE_PROJECT_STATE', message, 409);
 }
 
 /**

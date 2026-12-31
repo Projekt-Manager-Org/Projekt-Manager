@@ -85,6 +85,8 @@ const invoice = (over: Partial<EnvelopeInvoice>): EnvelopeInvoice => ({
     grossGrandTotal: 1190,
   },
   cancellationOf: null,
+  type: 'final',
+  deductions: [],
   cancellationReason: null,
   renderedPdfBinaryDescriptorId: 'pdf-1',
   ...stamps,
@@ -399,6 +401,35 @@ describe('AC-583: invoices in the overview', () => {
     expect(all).toContain('Entwurf');
   });
 
+  it('lists an Abschlagsrechnung as open until its project has a final invoice that counts', () => {
+    const other = { ...project, id: 'p-2', number: '2026-012' };
+    const abschlag = invoice({ id: 'i-2', number: 'RE-2026-0002', type: 'abschlag' });
+    const numbers = (...others: EnvelopeInvoice[]) =>
+      openInvoices(
+        open(input({ projects: [project, other], invoices: [abschlag, ...others] })),
+      ).map((row) => /RE-2026-\d{4}/.exec(row)![0]);
+    const storno = invoice({ id: 'i-3', number: 'ST-2026-0001', cancellationOf: 'i-1' });
+
+    expect(numbers()).toEqual(['RE-2026-0002']);
+    expect(numbers(invoice({ status: 'draft', number: null, issueDate: null }))).toEqual([
+      'RE-2026-0002',
+    ]);
+    expect(numbers(invoice({}))).toEqual(['RE-2026-0001']);
+    expect(numbers(invoice({ status: 'cancelled' }), storno)).toEqual(['RE-2026-0002']);
+    expect(numbers(invoice({ projectId: 'p-2' }))).toContain('RE-2026-0002');
+  });
+
+  it('names an Abschlagsrechnung as one, among the open invoices and under its project', () => {
+    const named = (type: EnvelopeInvoice['type']) => {
+      const doc = open(input({ invoices: [invoice({ type })] }));
+      return [openInvoices(doc)[0]!, text(doc.getElementById('p-p-1'))].map((shown) =>
+        shown.includes('Abschlagsrechnung'),
+      );
+    };
+    expect(named('abschlag')).toEqual([true, true]);
+    expect(named('final')).toEqual([false, false]);
+  });
+
   it('links the PDF, and only there, not among the documents', () => {
     const of = input({
       invoices: [invoice({})],
@@ -411,8 +442,18 @@ describe('AC-583: invoices in the overview', () => {
     expect(text(shown)).not.toContain('Anstrich Decke');
   });
 
-  it('shows recipient and lines of an invoice without a PDF', () => {
-    const of = input({ invoices: [invoice({})] });
+  it('shows recipient, lines and deductions of an invoice without a PDF', () => {
+    const deductions = [
+      {
+        invoiceId: 'i-9',
+        number: 'RE-2026-0009',
+        issueDate: '2026-03-02',
+        cancelled: false,
+        received: 595,
+        perRate: [{ taxRate: 19, net: 500 }],
+      },
+    ];
+    const of = input({ invoices: [invoice({ deductions })] });
     of.missing = [{ attachmentId: 'pdf-1', projectId: 'p-1', fileName: 'RE-2026-0001.pdf' }];
     const shown = text(open(of).getElementById('p-p-1'));
     expect(shown).toContain('Café Sonnenschein GmbH, Marktplatz 1, 51429 Bergisch Gladbach');
@@ -420,6 +461,7 @@ describe('AC-583: invoices in the overview', () => {
     expect(shown).toContain('2,5 m²');
     expect(shown).toContain('400,00 €');
     expect(shown).toContain('1.000,00 €');
+    expect(shown).toMatch(/RE-2026-0009.*02\.03\.2026.*500,00 €/s);
   });
 });
 

@@ -10,12 +10,12 @@ import { format } from 'date-fns';
 import { STORAGE_STATES } from './storage-states';
 
 /**
- * E2E — Invoice lifecycle (pins AC-689, AC-692 and AC-702 at the UI integration
+ * E2E — Invoice lifecycle (pins AC-689, AC-938 and AC-702 at the UI integration
  * level).
  *
  * Drives the owner-facing happy path end-to-end:
  *   1. Owner navigates to a project in `rechnung_faellig` (the only
- *      state from which issuance is allowed per AC-696).
+ *      state a final invoice can be issued in, AC-940).
  *   2. Opens the per-project invoice form (ui/invoices.md §8.16, and
  *      the per-project invoice block in ui/project-detail.md §8.15.11).
  *   3. Enters lines + performance date; selects `taxMode = 'standard'`.
@@ -24,7 +24,7 @@ import { STORAGE_STATES } from './storage-states';
  *      - the invoice list shows the new row with an `RE-YYYY-NNNN`
  *        number,
  *      - the parent project's status shows `abgerechnet` on the
- *        Kanban board (AC-692),
+ *        Kanban board (AC-938),
  *      - the rendered PDF/A-3 is downloadable through the per-invoice
  *        viewer.
  *   6. Cancels the issued invoice with a `cancellationReason`.
@@ -45,7 +45,7 @@ const year = new Date().getFullYear();
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('Invoice lifecycle (AC-689, AC-692, AC-702)', () => {
+test.describe('Invoice lifecycle (AC-689, AC-938, AC-702)', () => {
   let projectId: string;
   let invoiceNumber: string;
   let stornoNumber: string;
@@ -145,7 +145,7 @@ test.describe('Invoice lifecycle (AC-689, AC-692, AC-702)', () => {
     expect(invoiceNumber).toMatch(new RegExp(`^RE-${year}-\\d{4,}$`));
   });
 
-  test('the project status flips to abgerechnet on the Kanban board (AC-692)', async ({ page }) => {
+  test('the project status flips to abgerechnet on the Kanban board (AC-938)', async ({ page }) => {
     await page.goto('/kanban');
     await expect(page.getByTestId('kanban-board')).toBeVisible();
 
@@ -447,6 +447,69 @@ test.describe('Reverse-charge invoice from the UI', () => {
     ]);
 
     await expect(draftRow.getByTestId('invoice-status-badge')).toContainText(/Ausgestellt/i);
+  });
+});
+
+// ---------------------------------------------------------------------
+// #1591: billing part of the price before the work is done, in the browser
+// against the real API. The form's tests mock the API, and the API's tests
+// do not use the form. Owns its project.
+// ---------------------------------------------------------------------
+test.describe('Abschlagsrechnung', () => {
+  test('#1591: what the customer paid on it comes off the final invoice', async ({ page }) => {
+    const stamp = Date.now();
+    const post = async (url: string, data: object): Promise<{ id: string }> => {
+      const res = await page.request.post(url, { data });
+      expect(res.ok(), `${url} returned ${res.status()}`).toBe(true);
+      return res.json();
+    };
+    const { id: customerId } = await post('/api/customers', {
+      name: `E2E Abschlag ${stamp}`,
+      address: { street: 'Industriestr. 42', zip: '50667', city: 'Köln' },
+    });
+    const { id: projectId } = await post('/api/projects', {
+      number: `AB-${stamp % 1_000_000_000}`,
+      title: 'Fassade',
+      customerId,
+    });
+    const advanceFrom = async (...states: string[]) => {
+      for (const expectedStatus of states) {
+        await post(`/api/projects/${projectId}/transition/forward`, { expectedStatus });
+      }
+    };
+
+    const rows = page.getByTestId('invoice-list').locator('[data-testid^="invoice-row-"]');
+    /** Saves the open form and issues the draft it leaves. */
+    const saveAndIssue = async (price: string) => {
+      await page.getByTestId('invoice-tax-mode-select').selectOption('standard');
+      await page.getByTestId('invoice-line-description-input').fill('Fassade');
+      await page.getByTestId('invoice-line-unit-price-input').fill(price);
+      await page.getByTestId('invoice-form-save').click();
+      await expect(page.getByTestId('invoice-form')).toBeHidden();
+      await rows.getByTestId('invoice-issue-button').click();
+      await Promise.all([
+        page.waitForResponse((resp) => resp.url().includes('/issue') && resp.ok()),
+        page.getByTestId('confirm-ok').click(),
+      ]);
+      await expect(rows.getByTestId('invoice-issue-button')).toHaveCount(0);
+    };
+
+    await advanceFrom('anfrage', 'angebot', 'beauftragt', 'geplant');
+    await page.goto(`/projects/${projectId}`);
+    await page.getByRole('button', { name: 'Neue Abschlagsrechnung' }).click();
+    await saveAndIssue('1000');
+    await expect(rows).toHaveText(/Abschlag.*1\.190,00/);
+
+    await advanceFrom('in_arbeit', 'abnahme');
+    await page.reload();
+    await page.getByRole('button', { name: 'Neue Rechnung' }).click();
+    const received = page.getByRole('textbox', { name: 'Erhalten (€ brutto)' });
+    await expect(received).toHaveValue('1190');
+    await received.fill('900');
+    await page.getByTestId('invoice-performance-date-input').fill('2026-04-10');
+    await saveAndIssue('5000');
+    // 5,000 net less 756.30, plus 19 %.
+    await expect(rows.filter({ hasText: '5.050,00' })).toHaveCount(1);
   });
 });
 

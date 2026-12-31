@@ -423,6 +423,18 @@ describe('AC-186: the details of an entry', () => {
       },
       'Nettosumme: 100,00 €\nMwSt 19%: 19,00 €\nBruttosumme: 119,00 €',
     ],
+    [
+      'deductions',
+      [false, true].map((cancelled) => ({
+        invoiceId: 'a-1',
+        number: 'RE-2026-0001',
+        issueDate: '2026-03-02',
+        cancelled,
+        received: 900,
+        perRate: [{ taxRate: 19, net: 756.3 }],
+      })),
+      'RE-2026-0001, 02.03.2026: Erhalten (€ brutto) 900,00 €\nRE-2026-0001, 02.03.2026, Storniert: Erhalten (€ brutto) 900,00 €',
+    ],
   ])('shows a recorded %s (%j) in German', async (key, value, shown) => {
     await openDetails({ before: {}, after: { [key]: value } });
     expect(detailRows()[0]?.[2]).toBe(shown);

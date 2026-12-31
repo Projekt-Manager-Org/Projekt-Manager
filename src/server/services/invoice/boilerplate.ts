@@ -1,6 +1,7 @@
 /**
- * Per-tax-mode legal boilerplate strings rendered on the human-readable
- * PDF body (ADR-0026 §Tax modes, AC-693).
+ * Texts of a rendered invoice that its PDF body and its XML share: the
+ * per-tax-mode legal boilerplate (ADR-0026 §Tax modes, AC-693) and the
+ * wording for Abschlagsrechnungen (data-model.md §5.15).
  *
  * The §-references are statutory and must appear verbatim on the
  * rendered output; the surrounding German copy is a default the
@@ -11,7 +12,21 @@
  * per-rate breakdown in the totals block are the legal anchors for that
  * mode and live in the layout, not in a fixed string.
  */
-import type { TaxMode } from '../../../domain/invoice.js';
+import { STRINGS } from '../../../config/strings.js';
+import { formatCalendarDateDE } from '../../../domain/dateFormat.js';
+import type { DeductedAmount, Invoice, TaxMode } from '../../../domain/invoice.js';
+
+/** What an Abschlagsrechnung and its Storno state in place of the performance date. */
+export function expectedPerformance(performanceDate: Invoice['performanceDate']): string {
+  return performanceDate === null
+    ? 'Leistungszeitpunkt noch nicht vereinbart'
+    : `${STRINGS.invoices.expectedPerformanceDate}: ${formatCalendarDateDE(performanceDate)}`;
+}
+
+/** What a deducted amount is called on the final invoice and its Storno. */
+export function deductionLabel({ number, issueDate }: DeductedAmount): string {
+  return STRINGS.invoices.totalsDeduction(number, formatCalendarDateDE(issueDate));
+}
 
 /**
  * Returns the boilerplate paragraph to render in the document body for

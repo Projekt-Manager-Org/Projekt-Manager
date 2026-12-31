@@ -34,6 +34,8 @@ function makeInvoice(mode: TaxMode): Invoice {
     status: 'issued',
     projectId: '00000000-0000-0000-0000-000000000099',
     cancellationOf: null,
+    type: 'final',
+    deductions: [],
     issuer: {
       companyName: 'Test Maler GmbH',
       address: { street: 'Werkstr. 1', zip: '10115', city: 'Berlin' },
@@ -201,6 +203,90 @@ describe('AC-693: what the rendered document says', () => {
     expect(page!.text).not.toMatch(/%|USt auf|USt-Satz|Gesamtsteuer/);
   });
 
+  it.each([
+    ['2026-04-10', 'Voraussichtliches Leistungsdatum: 10.04.2026'],
+    [null, 'Leistungszeitpunkt noch nicht vereinbart'],
+  ])(
+    'an Abschlagsrechnung with the date %s is titled as one; it and its Storno say when the work is expected',
+    async (performanceDate, printed) => {
+      const invoice: Invoice = { ...makeInvoice('standard'), type: 'abschlag', performanceDate };
+      const pages = async (of: Invoice, precedingInvoice?: PrecedingInvoice) => {
+        const { pdfBytes } = await renderer.render({
+          invoice: of,
+          companyProfile: profile,
+          ...(precedingInvoice && { precedingInvoice }),
+        });
+        return (await pdfPages(pdfBytes))[0]!.text;
+      };
+      const own = await pages(invoice);
+      const storno = await pages(
+        { ...invoice, number: 'ST-2026-0001', cancellationOf: invoice.id },
+        { number: 'RE-2026-0001', issueDate: '2026-05-12' },
+      );
+
+      expect(own).toMatch(/Abschlagsrechnung Rechnungsnummer: RE-2026-0001/);
+      expect(storno).toMatch(/Stornorechnung Rechnungsnummer: ST-2026-0001/);
+      for (const text of [own, storno]) {
+        expect(text).toContain(printed);
+        expect(text).not.toMatch(/(?<!Voraussichtliches )Leistungsdatum/);
+      }
+    },
+  );
+
+  /** 5,000 net of work in two lines, 900 of 1,190 received on one of two Abschlagsrechnungen. */
+  function makeInvoiceWithDeductions(mode: TaxMode): Invoice {
+    const invoice = makeInvoice(mode);
+    const [line] = invoice.lines;
+    const deduction = (n: number, received: number, net: number) => ({
+      invoiceId: `00000000-0000-0000-0000-00000000001${n}`,
+      number: `RE-2026-001${n}`,
+      issueDate: '2026-03-02',
+      cancelled: false,
+      received,
+      perRate: [{ taxRate: mode === 'standard' ? 19 : 0, net }],
+    });
+    return {
+      ...invoice,
+      lines: [2000, 3000].map((net) => ({ ...line!, unitPrice: net, lineTotal: net })),
+      deductions: [deduction(1, 900, mode === 'standard' ? 756.3 : 900), deduction(2, 0, 0)],
+      totals:
+        mode === 'standard'
+          ? {
+              perRate: [{ taxRate: 19, netSubtotal: 4243.7, taxAmount: 806.3 }],
+              netGrandTotal: 4243.7,
+              taxGrandTotal: 806.3,
+              grossGrandTotal: 5050,
+            }
+          : { perRate: [], netGrandTotal: 4100, taxGrandTotal: 0, grossGrandTotal: 4100 },
+    };
+  }
+
+  it('a final invoice prints the sum of its lines, each deduction other than 0 and the totals after them', async () => {
+    const { pdfBytes } = await renderer.render({
+      invoice: makeInvoiceWithDeductions('standard'),
+      companyProfile: profile,
+    });
+    const { text } = (await pdfPages(pdfBytes))[0]!;
+    expect(text).toMatch(
+      /5\.000,00 €.*abzgl\. Abschlagsrechnung RE-2026-0011 vom 02\.03\.2026.*756,30 €.*Nettobetrag 4\.243,70 €.*Bruttobetrag 5\.050,00 €/,
+    );
+    const deduction = /abzgl\..*(?=Nettobetrag)/.exec(text)![0];
+    expect(deduction).toContain('19%');
+    // Neither what was received nor its VAT.
+    expect(deduction).not.toMatch(/900,00|143,70/);
+    expect(text).not.toContain('RE-2026-0012');
+  });
+
+  it('under reverse charge a deduction shows no rate', async () => {
+    const { pdfBytes } = await renderer.render({
+      invoice: makeInvoiceWithDeductions('reverse_charge'),
+      companyProfile: profile,
+    });
+    const { text } = (await pdfPages(pdfBytes))[0]!;
+    expect(text).toMatch(/abzgl\. Abschlagsrechnung RE-2026-0011 vom 02\.03\.2026.*900,00 €/);
+    expect(text).not.toContain('%');
+  });
+
   it('long names and addresses do not run into each other', async () => {
     const invoice = makeInvoice('standard');
     const long = 'Wohnungseigentümergemeinschaft Musterstraße 12-14, vertreten durch';
@@ -246,6 +332,14 @@ describe('AC-693: what the rendered document says', () => {
     const invoice = makeInvoice('standard');
     const footerText = `${'Zahlbar innerhalb von 14 Tagen ohne Abzug. '.repeat(20)}Vielen Dank.`;
     invoice.issuer.footerText = footerText;
+    invoice.deductions = makeInvoiceWithDeductions('standard').deductions.map((d) => ({
+      ...d,
+      received: 900,
+      perRate: [
+        { taxRate: 7, net: 100 },
+        { taxRate: 19, net: 666.39 },
+      ],
+    }));
     const [line] = invoice.lines;
     let longest = 0;
     for (let count = 25; count <= 50; count++) {
@@ -264,6 +358,9 @@ describe('AC-693: what the rendered document says', () => {
         .join(' ')
         .replace(/Seite \d+ \/ \d+ /g, '');
       for (const { description } of invoice.lines) expect(text).toContain(description);
+      for (const { number } of invoice.deductions) {
+        expect(text.split(`abzgl. Abschlagsrechnung ${number}`)).toHaveLength(3);
+      }
       expect(text).toContain('Bruttobetrag');
       expect(text).toContain(footerText);
     }

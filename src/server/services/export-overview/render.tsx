@@ -73,11 +73,13 @@ function Customer(props: { customer: EnvelopeCustomer; hasProjects: boolean }) {
 }
 
 function OpenInvoices({ data }: { data: OverviewData }) {
-  const open = data.invoices.filter(
+  const valid = data.invoices.filter((i) => i.status === 'issued' && !i.cancellationOf);
+  // A final invoice also bills what is still unpaid on an Abschlagsrechnung.
+  const finallyBilled = new Set(valid.filter((i) => i.type === 'final').map((i) => i.projectId));
+  const open = valid.filter(
     (i) =>
-      i.status === 'issued' &&
-      !i.cancellationOf &&
-      data.projects.get(i.projectId)!.status !== 'erledigt',
+      data.projects.get(i.projectId)!.status !== 'erledigt' &&
+      (i.type === 'final' || !finallyBilled.has(i.projectId)),
   );
   return (
     <div className="part">

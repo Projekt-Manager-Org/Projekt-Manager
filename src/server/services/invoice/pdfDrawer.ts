@@ -3,7 +3,7 @@
  * §E-invoice format, AC-693).
  *
  * Layout, on as many A4 pages as it takes: header (issuer), recipient
- * block, line-item table, totals block, the statutory tax-mode
+ * block, line-item table, deductions, totals block, the statutory tax-mode
  * boilerplate and the company's footer text.
  *
  * PDF/A-3: the fonts are embedded (`invoiceFonts.ts`); pdf-lib's
@@ -15,10 +15,16 @@ import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB } from '@cantoo/pdf-l
 
 const pdfLibImport: Promise<typeof import('@cantoo/pdf-lib')> = import('@cantoo/pdf-lib');
 
-import type { CompanyProfile, Invoice } from '../../../domain/invoice.js';
+import {
+  deductedAmounts,
+  sumOfLines,
+  type CompanyProfile,
+  type Invoice,
+} from '../../../domain/invoice.js';
 import { formatDecimal } from '../../../domain/money.js';
 import { BRANDING } from '../../../config/brandingConfig.js';
-import { taxModeBoilerplate } from './boilerplate.js';
+import { STRINGS } from '../../../config/strings.js';
+import { deductionLabel, expectedPerformance, taxModeBoilerplate } from './boilerplate.js';
 import { embedInvoiceFonts, toPrintable } from './invoiceFonts.js';
 import { loadBrandLogo, type LogoAsset } from './logoAsset.js';
 import type { PrecedingInvoice } from './facturXmlBuilder.js';
@@ -421,7 +427,7 @@ export async function drawInvoicePdf(
 
   // ----- Title + number + dates row -----
   ensureSpace(doc, cursor, font, pageNumberCount, 60);
-  const titleText = isStorno ? 'Stornorechnung' : 'Rechnung';
+  const titleText = isStorno ? 'Stornorechnung' : STRINGS.invoices.typeNames[invoice.type];
   cursor.page.drawText(titleText, {
     x: COL_LEFT,
     y: cursor.y,
@@ -444,7 +450,11 @@ export async function drawInvoicePdf(
     font,
   });
   cursor.y -= LINE_HEIGHT;
-  cursor.page.drawText(`Leistungsdatum: ${fmtDate(invoice.performanceDate)}`, {
+  const performance =
+    invoice.type === 'abschlag'
+      ? expectedPerformance(invoice.performanceDate)
+      : `Leistungsdatum: ${fmtDate(invoice.performanceDate)}`;
+  cursor.page.drawText(performance, {
     x: COL_LEFT,
     y: cursor.y,
     size: FONT_SIZE_BODY,
@@ -592,6 +602,27 @@ export async function drawInvoicePdf(
   cursor.y = lastBaseline - TEXT_DESCENDER_BODY - TABLE_RULE_PAD;
   drawHRule(cursor.page, cursor.y, ruleColor);
   cursor.y -= TABLE_RULE_PAD + LINE_HEIGHT;
+
+  // ----- Deductions (§5.15) -----
+  const deductions = deductedAmounts(invoice.deductions);
+  if (deductions.length > 0) {
+    const drawAmountRow = (label: string, amount: number, taxRate?: number) => {
+      const { page, y } = cursor;
+      page.drawText(label, { x: COL_LEFT, y, size: FONT_SIZE_BODY, font });
+      if (taxRate !== undefined && invoice.taxMode === 'standard') {
+        drawRight(page, `${taxRate}%`, TABLE_TAX_RATE_RIGHT_X, y, FONT_SIZE_BODY, font);
+      }
+      drawRight(page, fmtEur(amount), TABLE_LINE_TOTAL_RIGHT_X, y, FONT_SIZE_BODY, font);
+      cursor.y -= LINE_HEIGHT;
+    };
+    ensureSpace(doc, cursor, font, pageNumberCount, LINE_HEIGHT);
+    drawAmountRow(STRINGS.invoices.totalsLines, sumOfLines(invoice.lines));
+    for (const amount of deductions) {
+      ensureSpace(doc, cursor, font, pageNumberCount, LINE_HEIGHT);
+      drawAmountRow(deductionLabel(amount), -amount.net, amount.taxRate);
+    }
+    cursor.y -= TABLE_RULE_PAD;
+  }
 
   // ----- Totals block -----
   // The per-rate label can be wide ("zzgl. 19% USt auf 12.345,67 €");

@@ -1,7 +1,7 @@
 /**
  * API integration tests — issuing an invoice: what it writes (AC-689,
- * AC-691, AC-692), consecutive numbers (AC-694), refused issuances
- * (AC-696, AC-697, AC-698) and the encrypted document (AC-401).
+ * AC-691, AC-938), consecutive numbers (AC-694), refused issuances
+ * (AC-940, AC-697, AC-698) and the encrypted document (AC-401).
  */
 
 import crypto from 'node:crypto';
@@ -221,7 +221,7 @@ describe('Invoice issuance — what it writes', () => {
     await stopApp();
   });
 
-  it('AC-689, AC-691, AC-692, AC-693: gives the next number and the issue date, freezes the draft as it is, stores its document and moves the project', async () => {
+  it('AC-689, AC-691, AC-938, AC-693: gives the next number and the issue date, freezes the draft as it is, stores its document and moves the project', async () => {
     const draftId = await createDraft(ownerToken, projectId, {
       taxMode: 'reverse_charge',
       recipient: {
@@ -296,7 +296,7 @@ describe('Invoice issuance — what it writes', () => {
     }
   });
 
-  it('AC-692: moves the project through the transition path: one transition:forward row, dispatched to a matching rule', async () => {
+  it('AC-938: moves the project through the transition path: one transition:forward row, dispatched to a matching rule', async () => {
     const otherProjectId = await rechnungFaelligProjectId(ownerToken, issuedProjectIds);
     issuedProjectIds.add(otherProjectId);
     const draftId = await createDraft(ownerToken, otherProjectId);
@@ -461,7 +461,7 @@ describe('Invoice issuance — concurrent on two connections', () => {
     expect(after).toBe(expectedFirst + 2);
   });
 
-  it('AC-696: a project transition committed during the render rejects the issue; the moved status stands', async () => {
+  it('AC-940: a project transition committed during the render rejects the issue; the moved status stands', async () => {
     const projectId = await mintRechnungFaelligProject();
     const draftId = await createDraft(ownerToken, projectId);
 
@@ -577,7 +577,7 @@ describe('Invoice issuance — refused', () => {
     await stopApp();
   });
 
-  it('AC-696: when the project is not in Rechnung fällig', async () => {
+  it('AC-940: when the project is not in Rechnung fällig', async () => {
     const list = await authGet(ownerToken, '/api/projects');
     const target = (list.json().data as Project[]).find((p) => p.status === 'in_arbeit');
     if (!target) throw new Error('seed missing in_arbeit project');

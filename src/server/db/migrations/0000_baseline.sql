@@ -133,6 +133,7 @@ CREATE TABLE "invoices" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"project_id" uuid NOT NULL,
 	"status" text DEFAULT 'draft' NOT NULL,
+	"type" text DEFAULT 'final' NOT NULL,
 	"number" text,
 	"issue_date" date,
 	"performance_date" date,
@@ -141,6 +142,7 @@ CREATE TABLE "invoices" (
 	"issuer" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"recipient" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"lines" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"deductions" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"totals" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"cancellation_of" uuid,
 	"cancellation_reason" text,
@@ -151,6 +153,7 @@ CREATE TABLE "invoices" (
 	"created_by" uuid,
 	"updated_by" uuid,
 	CONSTRAINT "invoices_status_valid" CHECK ("invoices"."status" IN ('draft', 'issued', 'cancelled')),
+	CONSTRAINT "invoices_type_valid" CHECK ("invoices"."type" IN ('final', 'abschlag')),
 	CONSTRAINT "invoices_tax_mode_valid" CHECK ("invoices"."tax_mode" IN ('standard', 'reverse_charge')),
 	CONSTRAINT "invoices_profile_valid" CHECK ("invoices"."profile" IN ('zugferd-en16931')),
 	CONSTRAINT "invoices_number_format" CHECK ("invoices"."number" IS NULL
@@ -537,6 +540,7 @@ BEGIN
     -- shape the mechanism can take.
     IF NEW.id              <> OLD.id              THEN RAISE EXCEPTION 'invoices: id frozen on issued rows'              USING ERRCODE = 'P0001'; END IF;
     IF NEW.project_id      <> OLD.project_id      THEN RAISE EXCEPTION 'invoices: project_id frozen on issued rows'      USING ERRCODE = 'P0001'; END IF;
+    IF NEW.type            <> OLD.type            THEN RAISE EXCEPTION 'invoices: type frozen on issued rows'            USING ERRCODE = 'P0001'; END IF;
     IF NEW.number          <> OLD.number          THEN RAISE EXCEPTION 'invoices: number frozen on issued rows'          USING ERRCODE = 'P0001'; END IF;
     IF NEW.issue_date      <> OLD.issue_date      THEN RAISE EXCEPTION 'invoices: issue_date frozen on issued rows'      USING ERRCODE = 'P0001'; END IF;
     IF NEW.performance_date IS DISTINCT FROM OLD.performance_date
@@ -546,6 +550,7 @@ BEGIN
     IF NEW.issuer::text    <> OLD.issuer::text    THEN RAISE EXCEPTION 'invoices: issuer frozen on issued rows'          USING ERRCODE = 'P0001'; END IF;
     IF NEW.recipient::text <> OLD.recipient::text THEN RAISE EXCEPTION 'invoices: recipient frozen on issued rows'       USING ERRCODE = 'P0001'; END IF;
     IF NEW.lines::text     <> OLD.lines::text     THEN RAISE EXCEPTION 'invoices: lines frozen on issued rows'           USING ERRCODE = 'P0001'; END IF;
+    IF NEW.deductions::text <> OLD.deductions::text THEN RAISE EXCEPTION 'invoices: deductions frozen on issued rows'    USING ERRCODE = 'P0001'; END IF;
     IF NEW.totals::text    <> OLD.totals::text    THEN RAISE EXCEPTION 'invoices: totals frozen on issued rows'          USING ERRCODE = 'P0001'; END IF;
     IF NEW.cancellation_of IS DISTINCT FROM OLD.cancellation_of
        THEN RAISE EXCEPTION 'invoices: cancellation_of frozen on issued rows' USING ERRCODE = 'P0001'; END IF;

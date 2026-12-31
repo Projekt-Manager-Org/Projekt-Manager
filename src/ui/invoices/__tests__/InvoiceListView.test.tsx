@@ -17,6 +17,8 @@ function makeInvoice(n: number, status: Invoice['status'] = 'issued'): Invoice {
     status,
     projectId: 'proj-1',
     cancellationOf: null,
+    type: 'final',
+    deductions: [],
     issuer: { companyName: '', address: { street: '', zip: '', city: '' }, taxId: '' },
     recipient: { name: 'Kunde GmbH', address: null, ustId: null },
     lines: [],

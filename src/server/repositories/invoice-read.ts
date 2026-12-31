@@ -30,11 +30,13 @@ import {
   INVOICE_SEQUENCE_KINDS,
   type Invoice,
   type InvoiceLine,
+  type InvoiceDeduction,
   type InvoiceIssuerSnapshot,
   type InvoiceRecipientSnapshot,
   type InvoiceTotals,
   type InvoiceStatus,
   type InvoiceProfile,
+  type InvoiceType,
   type TaxMode,
   type InvoiceSequenceKind,
 } from '../../domain/invoice.js';
@@ -70,11 +72,13 @@ export function toInvoiceResponse(row: InvoiceRow, projectArchived: boolean): In
     id: row.id,
     number: row.number,
     status: row.status as InvoiceStatus,
+    type: row.type as InvoiceType,
     projectId: row.projectId,
     cancellationOf: row.cancellationOf,
     issuer: row.issuer as InvoiceIssuerSnapshot,
     recipient: row.recipient as InvoiceRecipientSnapshot,
     lines: row.lines as InvoiceLine[],
+    deductions: row.deductions as InvoiceDeduction[],
     taxMode: row.taxMode as TaxMode,
     profile: row.profile as InvoiceProfile,
     totals: row.totals as InvoiceTotals,
@@ -282,6 +286,39 @@ export async function getInvoiceRowForMutation(
   return rows[0]?.invoice ?? null;
 }
 
+/** A project's invoices of `type`, whatever their status, Stornos included; oldest number first. */
+export async function getProjectInvoicesOfType(
+  db: TransactionalDatabase,
+  projectId: string,
+  type: InvoiceType,
+): Promise<InvoiceRow[]> {
+  return db
+    .select()
+    .from(invoices)
+    .where(and(eq(invoices.projectId, projectId), eq(invoices.type, type)))
+    .orderBy(asc(invoices.issueDate), asc(invoices.number));
+}
+
+/**
+ * Hold a project's issued Abschlagsrechnungen as they are until commit: a
+ * cancellation of one takes the row for update first, so either it waits for
+ * this transaction or this one waits and then reads it cancelled (AC-942).
+ */
+export async function lockIssuedAbschlaege(tx: TxHandle, projectId: string): Promise<void> {
+  await tx
+    .select({ id: invoices.id })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.projectId, projectId),
+        eq(invoices.type, 'abschlag'),
+        eq(invoices.status, 'issued'),
+      ),
+    )
+    .orderBy(asc(invoices.id))
+    .for('share');
+}
+
 /**
  * Row-lock every draft on a customer's projects, archived ones included
  * (data-model.md §5.15). A waiter re-evaluates against the row it waited
@@ -474,12 +511,14 @@ export async function allocateInvoiceNumber(
 export interface InsertInvoiceDraftFields {
   id: string;
   projectId: string;
+  type: InvoiceType;
   performanceDate: Date | null;
   taxMode: TaxMode;
   profile: InvoiceProfile;
   issuer: InvoiceIssuerSnapshot;
   recipient: InvoiceRecipientSnapshot;
   lines: InvoiceLine[];
+  deductions: InvoiceDeduction[];
   totals: InvoiceTotals;
   createdBy: string;
   updatedBy: string;
@@ -500,6 +539,7 @@ export async function insertInvoiceDraft(
       id: fields.id,
       projectId: fields.projectId,
       status: 'draft',
+      type: fields.type,
       number: null,
       issueDate: null,
       performanceDate: fields.performanceDate,
@@ -508,6 +548,7 @@ export async function insertInvoiceDraft(
       issuer: fields.issuer,
       recipient: fields.recipient,
       lines: fields.lines,
+      deductions: fields.deductions,
       totals: fields.totals,
       cancellationOf: null,
       cancellationReason: null,
@@ -527,6 +568,7 @@ export async function insertInvoiceDraft(
 export interface UpdateInvoiceDraftFields {
   taxMode: TaxMode;
   lines: InvoiceLine[];
+  deductions: InvoiceDeduction[];
   totals: InvoiceTotals;
   recipient: InvoiceRecipientSnapshot;
   performanceDate: Date | null;
@@ -548,6 +590,7 @@ export async function updateInvoiceDraft(
     .set({
       taxMode: fields.taxMode,
       lines: fields.lines,
+      deductions: fields.deductions,
       totals: fields.totals,
       recipient: fields.recipient,
       performanceDate: fields.performanceDate,
@@ -583,6 +626,7 @@ export interface ApplyIssuanceUpdateFields {
   issuer: InvoiceIssuerSnapshot;
   recipient: InvoiceRecipientSnapshot;
   lines: InvoiceLine[];
+  deductions: InvoiceDeduction[];
   totals: InvoiceTotals;
   taxMode: TaxMode;
   profile: InvoiceProfile;
@@ -612,6 +656,7 @@ export async function applyIssuanceUpdate(
       issuer: fields.issuer,
       recipient: fields.recipient,
       lines: fields.lines,
+      deductions: fields.deductions,
       totals: fields.totals,
       taxMode: fields.taxMode,
       profile: fields.profile,
@@ -627,7 +672,7 @@ export async function applyIssuanceUpdate(
 /**
  * Fields for inserting a Storno (cancellation) sibling row. The service
  * snapshots issuer/recipient/taxMode/profile/performanceDate from the
- * original byte-for-byte (AC-703), negates the lines and the totals,
+ * original byte-for-byte (AC-703), negates lines, deductions and totals,
  * and pre-allocates a number from the `(year, 'storno')` sequence. The
  * descriptor id comes from a separate render+persist that ran earlier
  * in the cancel atom (same immutability-trigger reason as issuance:
@@ -637,6 +682,7 @@ export interface InsertStornoInvoiceFields {
   id: string;
   projectId: string;
   number: string;
+  type: typeof invoices.$inferInsert.type;
   /** The `YYYY-MM-DD` calendar date it is issued on. */
   issueDate: string;
   performanceDate: Date | null;
@@ -645,6 +691,7 @@ export interface InsertStornoInvoiceFields {
   issuer: typeof invoices.$inferInsert.issuer;
   recipient: typeof invoices.$inferInsert.recipient;
   lines: typeof invoices.$inferInsert.lines;
+  deductions: typeof invoices.$inferInsert.deductions;
   totals: typeof invoices.$inferInsert.totals;
   cancellationOf: string;
   cancellationReason: string | null;
@@ -668,6 +715,7 @@ export async function insertStornoInvoice(
       id: fields.id,
       projectId: fields.projectId,
       status: 'issued',
+      type: fields.type,
       number: fields.number,
       issueDate: sql`${fields.issueDate}::date`,
       performanceDate: fields.performanceDate,
@@ -676,6 +724,7 @@ export async function insertStornoInvoice(
       issuer: fields.issuer,
       recipient: fields.recipient,
       lines: fields.lines,
+      deductions: fields.deductions,
       totals: fields.totals,
       cancellationOf: fields.cancellationOf,
       cancellationReason: fields.cancellationReason,

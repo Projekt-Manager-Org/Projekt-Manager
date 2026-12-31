@@ -94,8 +94,6 @@ function decodeErrorMessage(code: string, serverMessage: string): string {
       return STRINGS.invoices.errorNotIssued;
     case 'INVOICE_ALREADY_CANCELLED':
       return STRINGS.invoices.errorAlreadyCancelled;
-    case 'INVOICE_PROJECT_STATE':
-      return STRINGS.invoices.errorProjectState;
     case 'COMPANY_PROFILE_REQUIRED':
       return STRINGS.invoices.errorCompanyProfileRequired;
     default:

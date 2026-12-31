@@ -115,6 +115,7 @@ function toInvoiceInsert(inv: EnvelopeInvoice) {
     id: inv.id,
     projectId: inv.projectId,
     status: inv.status,
+    type: inv.type,
     number: inv.number,
     // `issueDate` / `performanceDate` are DATE columns (calendar dates
     // per §14 UStG, not timestamps); the schema declares `mode: 'date'`
@@ -127,6 +128,7 @@ function toInvoiceInsert(inv: EnvelopeInvoice) {
     issuer: inv.issuer,
     recipient: inv.recipient,
     lines: inv.lines,
+    deductions: inv.deductions,
     totals: inv.totals,
     cancellationOf: inv.cancellationOf,
     cancellationReason: inv.cancellationReason,

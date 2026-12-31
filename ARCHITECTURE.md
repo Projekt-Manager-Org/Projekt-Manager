@@ -142,7 +142,7 @@ The EN 16931 core (ADR-0026).
 - `invoice/xsdValidator.ts` — validates every render against the bundled schemas in `src/server/services/invoice/xsd/`
 - `invoice/payloadCrypto.ts` — AES-256-GCM envelope for the rendered PDF, wire-identical to the browser's
 - `invoice/logoAsset.ts` — the brand logo for the PDF; never throws inside issuance
-- `invoice/boilerplate.ts` — per-tax-mode legal text, CategoryCode and exemption reason
+- `invoice/boilerplate.ts` — text the PDF and the XML share: per-tax-mode legal text, Abschlagsrechnung wording; CategoryCode
 
 #### `src/server/` (root files)
 
@@ -496,12 +496,13 @@ flowchart LR
   issued -->|cancel| storno["Stornorechnung<br/>sibling row"]
 ```
 
-Issuing is one transaction; any failure, an XSD rejection included, rolls back the number too. Step order: the `src/server/services/InvoiceIssueService.ts` header; cancelling, the `InvoiceCancelService.ts` header. A rollback leaves the already-written PDF object behind as a bucket orphan for the orphan prune; its number was never issued. After commit, `invoice_changed` + `project_changed`.
+Issuing is one transaction; any failure, an XSD rejection included, rolls back the number too. Step order: the `src/server/services/InvoiceIssueService.ts` header; cancelling, the `InvoiceCancelService.ts` header. A rollback leaves the already-written PDF object behind as a bucket orphan for the orphan prune; its number was never issued. After commit, `invoice_changed` and, for a final invoice, `project_changed`.
 
 | Concern                                                     | Where                                                                                                                                |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Route facade; issue; cancel                                 | `src/server/services/InvoiceService.ts`, `src/server/services/InvoiceIssueService.ts`, `src/server/services/InvoiceCancelService.ts` |
 | Customer correction into open drafts                        | `src/server/services/draftRecipientCorrection.ts`                                                                                    |
+| What a final invoice deducts for Abschlagsrechnungen        | `src/server/services/invoiceDeductions.ts`                                                                                           |
 | Immutability backstop below the services                    | `invoices_enforce_immutability` and `invoices_block_delete` triggers in `src/server/db/baseline/tail/30-invoices-immutability.sql`   |
 | Line and totals math — decimal (big.js)                     | `src/domain/invoice.ts`, `src/domain/money.ts`                                                                                       |
 | Gapless number per `(year, kind)`                           | `invoice_sequence` in `src/server/db/schema.ts`                                                                                      |

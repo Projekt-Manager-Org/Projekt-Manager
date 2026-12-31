@@ -3,7 +3,8 @@
  *
  * AC-729: the `Verwerfen` confirmation keeps the draft and the version it
  * opened on through a live refresh. Enter and Space open the invoice from the
- * row, not from its checkbox or buttons.
+ * row, not from its checkbox or buttons. AC-947, AC-937: the row and its
+ * `Verwerfen` confirmation name an Abschlagsrechnung as one.
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -24,6 +25,8 @@ function makeDraft(overrides: Partial<Invoice>): Invoice {
     status: 'draft',
     projectId: 'proj-1',
     cancellationOf: null,
+    type: 'final',
+    deductions: [],
     issuer: { companyName: '', address: { street: '', zip: '', city: '' }, taxId: '' },
     recipient: {
       name: 'Kunde GmbH',
@@ -181,5 +184,33 @@ describe('InvoiceListRow — keyboard (#1153)', () => {
     await userEvent.keyboard('{Enter}');
     expect(screen.getByTestId('confirm-dialog')).toBeVisible();
     expect(path()).toBe('/rechnungen');
+  });
+});
+
+describe('InvoiceListRow — Abschlagsrechnungen', () => {
+  function rowOf(overrides: Partial<Invoice>): HTMLElement {
+    signInOwner();
+    render(
+      <MemoryRouter>
+        <InvoiceListRow invoice={makeDraft(overrides)} originalNumber={null} />
+        <ConfirmDialog />
+      </MemoryRouter>,
+    );
+    return screen.getByTestId('invoice-row-inv-1');
+  }
+
+  it.each([
+    ['an Abschlagsrechnung', { number: 'RE-2026-0001', type: 'abschlag' }, true],
+    ['its Storno', { number: 'ST-2026-0001', type: 'abschlag', cancellationOf: 'a-1' }, true],
+    ['a final invoice', { number: 'RE-2026-0002', type: 'final' }, false],
+  ] as const)('AC-947: %s', (_name, fields, marked) => {
+    const row = rowOf({ ...fields, status: 'issued', issueDate: '2026-04-10' });
+    expect(row.textContent!.includes('Abschlag')).toBe(marked);
+  });
+
+  it('AC-937: the Verwerfen confirmation names an Abschlagsrechnung as one', async () => {
+    rowOf({ type: 'abschlag' });
+    await userEvent.click(screen.getByTestId('invoice-draft-delete'));
+    expect(screen.getByTestId('confirm-dialog')).toHaveTextContent('Abschlagsrechnung');
   });
 });

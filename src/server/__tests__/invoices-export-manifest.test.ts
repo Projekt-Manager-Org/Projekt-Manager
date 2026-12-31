@@ -15,6 +15,8 @@ function invoice(fields: Partial<Invoice>): Invoice {
     issueDate: '2026-01-02',
     status: 'issued',
     cancellationOf: null,
+    type: 'final',
+    deductions: [],
     recipient: { name: 'Müller GmbH' },
     totals: { netGrandTotal: 10, taxGrandTotal: 1.9, grossGrandTotal: 11.9 },
     ...fields,
@@ -35,7 +37,7 @@ function stornoRow(name: string): string {
 }
 
 const rowWithNameCell = (cell: string): string =>
-  `ST-2026-0001;02.01.2026;${cell};-10,00;-1,90;-11,90;Storno\r\n`;
+  `ST-2026-0001;02.01.2026;${cell};-10,00;-1,90;-11,90;Storno;Rechnung\r\n`;
 
 describe('AC-717: buildManifestCsv recipient name', () => {
   it.each([
@@ -81,7 +83,7 @@ describe('AC-717: buildManifestCsv recipient name', () => {
 });
 
 describe('AC-717: the manifest', () => {
-  it('lists each invoice in the German spreadsheet form, a cancelled one and a Storno named as such', () => {
+  it('lists each invoice in the German spreadsheet form, a cancelled one, a Storno and an Abschlagsrechnung named as such', () => {
     const csv = buildManifestCsv([
       invoice({
         number: 'RE-2025-0009',
@@ -95,15 +97,15 @@ describe('AC-717: the manifest', () => {
           grossGrandTotal: 1469.06,
         },
       }),
-      invoice({}),
-      invoice({ number: 'ST-2026-0001', cancellationOf: 'x' }),
+      invoice({ type: 'abschlag' }),
+      invoice({ number: 'ST-2026-0001', cancellationOf: 'x', type: 'abschlag' }),
     ]);
     expect(csv).toBe(
       '\uFEFF' +
-        'Nr.;Datum;Empfänger;Netto;USt;Brutto;Status\r\n' +
-        'RE-2025-0009;31.12.2025;"Bau; Söhne ""Nord""";1234,50;234,56;1469,06;Storniert\r\n' +
-        'RE-2026-0001;02.01.2026;Müller GmbH;10,00;1,90;11,90;Ausgestellt\r\n' +
-        'ST-2026-0001;02.01.2026;Müller GmbH;10,00;1,90;11,90;Storno\r\n',
+        'Nr.;Datum;Empfänger;Netto;USt;Brutto;Status;Art\r\n' +
+        'RE-2025-0009;31.12.2025;"Bau; Söhne ""Nord""";1234,50;234,56;1469,06;Storniert;Rechnung\r\n' +
+        'RE-2026-0001;02.01.2026;Müller GmbH;10,00;1,90;11,90;Ausgestellt;Abschlagsrechnung\r\n' +
+        'ST-2026-0001;02.01.2026;Müller GmbH;10,00;1,90;11,90;Storno;Abschlagsrechnung\r\n',
     );
   });
 });

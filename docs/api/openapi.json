@@ -2077,6 +2077,10 @@
                     "type": "string",
                     "format": "uuid"
                   },
+                  "type": {
+                    "type": "string",
+                    "enum": ["final", "abschlag"]
+                  },
                   "lines": {
                     "type": "array",
                     "items": {
@@ -2104,6 +2108,28 @@
                         "taxRate": {
                           "type": "number",
                           "enum": [0, 7, 19]
+                        }
+                      }
+                    },
+                    "maxItems": 500
+                  },
+                  "deductions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["invoiceId", "cancelled", "received"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "invoiceId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "cancelled": {
+                          "type": "boolean"
+                        },
+                        "received": {
+                          "type": "number",
+                          "minimum": 0
                         }
                       }
                     },
@@ -2231,6 +2257,28 @@
                         "taxRate": {
                           "type": "number",
                           "enum": [0, 7, 19]
+                        }
+                      }
+                    },
+                    "maxItems": 500
+                  },
+                  "deductions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["invoiceId", "cancelled", "received"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "invoiceId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "cancelled": {
+                          "type": "boolean"
+                        },
+                        "received": {
+                          "type": "number",
+                          "minimum": 0
                         }
                       }
                     },

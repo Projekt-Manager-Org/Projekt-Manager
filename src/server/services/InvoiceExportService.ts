@@ -199,13 +199,13 @@ function compareForExport(a: Invoice, b: Invoice): number {
  * Render the CSV manifest for an export (German conventions —
  * UTF-8 BOM, semicolon separator, comma decimal).
  *
- * Columns: `Nr.;Datum;Empfänger;Netto;USt;Brutto;Status`.
+ * Columns: `Nr.;Datum;Empfänger;Netto;USt;Brutto;Status;Art`.
  * One row per invoice, ordered as supplied (sort happens in
  * `resolveExportInvoices`). Drafts are excluded upstream — every row
  * here has a `number` and an `issueDate`.
  */
 export function buildManifestCsv(invoices: Invoice[]): string {
-  const header = ['Nr.', 'Datum', 'Empfänger', 'Netto', 'USt', 'Brutto', 'Status']
+  const header = ['Nr.', 'Datum', 'Empfänger', 'Netto', 'USt', 'Brutto', 'Status', 'Art']
     .map(csvField)
     .join(';');
   const rows = invoices.map((invoice) =>
@@ -217,6 +217,7 @@ export function buildManifestCsv(invoices: Invoice[]): string {
       csvField(formatGermanDecimal(invoice.totals.taxGrandTotal)),
       csvField(formatGermanDecimal(invoice.totals.grossGrandTotal)),
       csvField(statusLabel(invoice)),
+      csvField(STRINGS.invoices.typeNames[invoice.type]),
     ].join(';'),
   );
   return UTF8_BOM + [header, ...rows].join('\r\n') + '\r\n';

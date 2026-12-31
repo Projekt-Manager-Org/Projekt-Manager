@@ -16,6 +16,7 @@ export {
   getProject,
   getProjectRowById,
   getHighestProjectNumber,
+  getActiveProjectForShare,
   getProjectForMutation,
   insertProject,
   updateProjectFields,

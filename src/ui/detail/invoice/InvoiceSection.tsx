@@ -2,17 +2,17 @@
  * Per-project invoice block (ui/project-detail.md §8.15.11, ADR-0026).
  *
  * Argumented C-SIZE exception (review/conventions-code.md §C-SIZE,
- * 200 LOC guideline): this file is ~470 LOC. It assembles a single
+ * 200 LOC guideline): this file is ~530 LOC. It assembles a single
  * per-project invoice surface — invoices list, row-level actions
  * (Bearbeiten / Verwerfen / Ausstellen / Stornieren / PDF download),
- * `Neue Rechnung` CTA, COMPANY_PROFILE_REQUIRED banner, and the
+ * CTA for a new invoice, COMPANY_PROFILE_REQUIRED banner, and the
  * `Alle Rechnungen anzeigen` cross-link — all bound to one project's
  * store slice. Splitting per affordance would scatter the surface
  * across files without separating responsibility (no piece has its
  * own state or fetch).
  *
  * Surfaces the project's invoices as a list with row-level actions
- * (issue / cancel / PDF), the `Neue Rechnung` CTA, the inline draft
+ * (issue / cancel / PDF), the CTA for a new invoice, the inline draft
  * form, and the Storno confirmation dialog. Mounted from
  * `ProjectDetailPage` between the Attachments section and the Activity
  * Feed; the page never holds invoice state directly.
@@ -21,9 +21,8 @@
  * `invoice:read` (workers — the server refuses them too, AC-576).
  * Every change — CTA, row actions, draft form — needs
  * `invoice:write` on a project that is not archived (the server
- * refuses it otherwise, AC-826); the `Neue Rechnung` CTA
- * additionally needs `project.status === 'rechnung_faellig'` per spec
- * §8.15.11.
+ * refuses it otherwise, AC-826); the CTA creates the type the project
+ * can issue in its state, and is hidden where there is none (§8.15.11).
  *
  * Realtime: a global `invoice_changed` SSE subscription
  * (state/invoiceSseSubscription.ts) refreshes every project's invoice
@@ -34,8 +33,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { STRINGS } from '@/config/strings';
 import type { WorkflowState } from '@/config/stateConfig';
-import type { Invoice } from '@/domain/invoice';
-import { buildInvoiceDownloadFilename } from '@/domain/invoice';
+import {
+  buildInvoiceDownloadFilename,
+  issuableInvoiceType,
+  type Invoice,
+  type InvoiceType,
+} from '@/domain/invoice';
 import { orderInvoicesWithStornoGrouping } from '@/domain/invoiceGrouping';
 import { formatCurrencyDE, formatCalendarDateDE } from '@/domain/dateFormat';
 import { useInvoiceStore } from '@/state/invoiceStore';
@@ -112,7 +115,8 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
   const requestConfirm = useConfirmStore((s) => s.request);
   const showToast = useToastStore((s) => s.show);
 
-  const [formOpen, setFormOpen] = useState(false);
+  // Kept while its form is open, whatever state the project moves to.
+  const [newDraftType, setNewDraftType] = useState<InvoiceType | null>(null);
   const [editingDraft, setEditingDraft] = useState<Invoice | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -170,7 +174,11 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
 
   if (!canRead) return null;
 
-  const showCreateCta = canWrite && projectStatus === 'rechnung_faellig';
+  // Not before the invoices are there: the form reads the received amounts
+  // from them as it opens.
+  const creatableType = canWrite && invoices ? issuableInvoiceType(projectStatus) : null;
+  const formDraft = editingDraft ?? urlEditDraft;
+  const formType = newDraftType ?? formDraft?.type;
 
   const handleIssue = async (invoice: Invoice) => {
     setActionError(null);
@@ -201,10 +209,10 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
       setActionError(outcome.errorMessage);
       return;
     }
-    // The issue path flips the project status server-side (AC-692). Refresh
-    // the project so the Kanban / detail header reflect the new state without
-    // requiring a manual reload.
-    void useProjectStore.getState().fetchProject(projectId);
+    // Issuing a final invoice flips the project status server-side (AC-938).
+    // Refresh the project so the Kanban / detail header reflect the new state
+    // without requiring a manual reload.
+    if (invoice.type === 'final') void useProjectStore.getState().fetchProject(projectId);
   };
 
   const handleDeleteDraft = async (invoice: Invoice) => {
@@ -240,17 +248,14 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
     >
       <div className={styles.header}>
         <h3 className={styles.heading}>{STRINGS.invoices.sectionHeading}</h3>
-        {showCreateCta && (
+        {creatableType && (
           <button
             type="button"
             className={styles.createButton}
-            onClick={() => {
-              setEditingDraft(null);
-              setFormOpen(true);
-            }}
+            onClick={() => setNewDraftType(creatableType)}
             data-testid="invoice-draft-create"
           >
-            {STRINGS.invoices.newInvoice}
+            {STRINGS.invoices.newDraft[creatableType]}
           </button>
         )}
       </div>
@@ -306,10 +311,7 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
               }
               canWrite={canWrite}
               onIssue={() => void handleIssue(invoice)}
-              onEditDraft={() => {
-                setEditingDraft(invoice);
-                setFormOpen(true);
-              }}
+              onEditDraft={() => setEditingDraft(invoice)}
               onDeleteDraft={() => void handleDeleteDraft(invoice)}
               onCancel={() => {
                 setCancelTarget(invoice);
@@ -335,10 +337,11 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
       </div>
 
       {/* Opened by who may write; archiving the project meanwhile keeps it. */}
-      {(formOpen || urlEditDraft !== null) && (
+      {formType && (
         <InvoiceDraftForm
           projectId={projectId}
-          draft={editingDraft ?? urlEditDraft}
+          type={formType}
+          draft={formDraft}
           defaultPerformanceDate={project?.plannedEnd ?? null}
           fallbackRecipient={{
             name: project?.customer?.name ?? '',
@@ -348,7 +351,7 @@ export function InvoiceSection({ projectId, projectStatus, archived }: Props) {
             ustId: project?.customer?.ustId ?? '',
           }}
           onClose={() => {
-            setFormOpen(false);
+            setNewDraftType(null);
             setEditingDraft(null);
             if (searchParams.has('editDraft')) {
               const next = new URLSearchParams(searchParams);
@@ -452,8 +455,11 @@ function InvoiceRow({
         <div className={styles.cellNumber} data-testid="invoice-number">
           {invoice.number ?? '—'}
         </div>
+        {invoice.type === 'abschlag' && (
+          <div className={styles.numberHint}>{STRINGS.invoices.abschlagMarker}</div>
+        )}
         {isStorno && originalNumber && (
-          <div className={styles.stornoOfHint} data-testid="invoice-storno-of">
+          <div className={styles.numberHint} data-testid="invoice-storno-of">
             {STRINGS.invoices.stornoOfLabel(originalNumber)}
           </div>
         )}
