@@ -23,6 +23,7 @@ Who does what in operations — the operating company's duties, the operator rol
 | [remove-protected-data.md](remove-protected-data.md)           | Remove invoices or audit entries that the database protects                                            |
 | [backup/](backup/overview.md)                                  | Layer 2 backup — setup, DR restore, drills, troubleshooting                                            |
 | [binary-key/](binary-key/overview.md)                          | Layer 3 binary `age` identity — setup, paste-after-reboot, drills, recovery, rotation, troubleshooting |
+| [troubleshooting.md](troubleshooting.md)                       | Known traps, and how to find an error in the logs                                                      |
 | [local-dev.md](local-dev.md)                                   | Local development environment                                                                          |
 | [dep-management.md](dep-management.md)                         | Coverage matrix, guards, CVE handling, quarterly lifecycle review                                      |
 
