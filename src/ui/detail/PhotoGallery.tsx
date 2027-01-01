@@ -2,10 +2,11 @@
  * Photo gallery — ready photos and videos rendered via the synthetic-origin
  * Service-Worker decrypt path (ADR-0024, ui/project-detail.md §8.15.4).
  *
- * Each `<img src>` points at `/encrypted-storage/<projectId>/<id>.thumbnail`;
- * the SW intercepts, calls `download-url`, fetches ciphertext, decrypts,
- * and serves plaintext bytes. The component never calls `download-url`
- * itself — that is the SW's job (AC-416).
+ * Each thumbnail's `<img src>` points at
+ * `/encrypted-storage/<projectId>/<id>.thumbnail`; the SW intercepts, calls
+ * `download-url`, fetches ciphertext, decrypts, and serves plaintext bytes.
+ * The component never calls `download-url` itself — that is the SW's job
+ * (AC-416). The lightbox shows the original through `OpenedMedia`.
  *
  * Failure-mode placeholders (AC-436), distinguished by the `data-sw-error-code`
  * header of the SW's response:
@@ -30,7 +31,7 @@ import { useConfirmStore } from '@/state/confirmStore';
 import { formatDateDE } from '@/domain/dateFormat';
 import { loadErrorOf, synthAttachmentUrl, type AttachmentLoadError } from '@/sw/syntheticOrigin';
 import { AttachmentListLoadError } from './AttachmentListLoadError';
-import { VideoPlayer } from './VideoPlayer';
+import { OpenedMedia } from './OpenedMedia';
 import styles from './ProjectDetail.module.css';
 
 interface PhotoGalleryProps {
@@ -160,13 +161,7 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
     setLightbox({ url: synthAttachmentUrl(projectId, photo.id, 'original'), photo });
   };
 
-  const handleLightboxError = async (src: string): Promise<void> => {
-    const error = await readLoadError(src);
-    // The user may have closed the lightbox, or opened another photo, meanwhile.
-    setLightbox((current) => (current?.url === src ? { ...current, error } : current));
-  };
-
-  const showVideoError = useCallback((error: RowError): void => {
+  const showLightboxError = useCallback((error: RowError): void => {
     setLightbox((current) => current && { ...current, error });
   }, []);
 
@@ -301,14 +296,13 @@ export function PhotoGallery({ projectId, archived = false }: PhotoGalleryProps)
             <p role="alert" className={styles.lightboxMessage}>
               {PLACEHOLDERS[lightbox.error].label}
             </p>
-          ) : lightbox.photo.kind === 'video' ? (
-            <VideoPlayer
-              src={lightbox.url}
-              fileName={lightbox.photo.fileName}
-              onLoadError={showVideoError}
-            />
           ) : (
-            <img src={lightbox.url} alt="" onError={() => void handleLightboxError(lightbox.url)} />
+            <OpenedMedia
+              key={lightbox.url}
+              src={lightbox.url}
+              attachment={lightbox.photo}
+              onLoadError={showLightboxError}
+            />
           )}
         </div>
       )}

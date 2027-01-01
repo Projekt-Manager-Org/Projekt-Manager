@@ -103,7 +103,7 @@ async function uploadAndOpen(page: Page, jpeg: Buffer): Promise<Buffer> {
   const full = page.getByTestId('photo-lightbox').locator('img');
   await expect.poll(() => full.evaluate(width)).toBeGreaterThan(0);
 
-  // Read in the page: only its requests pass through the Service Worker.
+  // Read in the page: the photo's `blob:` URL exists only there.
   const base64 = await full.evaluate(async (el) => {
     const bytes = new Uint8Array(await (await fetch((el as HTMLImageElement).src)).arrayBuffer());
     let binary = '';
@@ -150,6 +150,28 @@ test('#126: a photo with the Orientation tag as LONG keeps its metadata', async 
   const stored = await uploadAndOpen(page, picked);
 
   expect((await sharp(stored).metadata()).exif).toEqual((await sharp(picked).metadata()).exif);
+});
+
+test("#1639: the browser's own download of an opened photo works", async ({ page }) => {
+  const picked = await photo(1200, 900);
+  const shown = await uploadAndOpen(page, picked);
+
+  // `Save image as` is out of a test's reach. Alt+click on a link to the same
+  // address is the same kind of download: it too skips the Service Worker.
+  await page
+    .getByTestId('photo-lightbox')
+    .locator('img')
+    .evaluate((img: HTMLImageElement) => {
+      const link = document.createElement('a');
+      link.href = img.src;
+      link.textContent = 'save';
+      img.after(link);
+    });
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'save', exact: true }).click({ modifiers: ['Alt'] });
+
+  const download = await downloading;
+  expect(fs.readFileSync(await download.path()).equals(shown)).toBe(true);
 });
 
 /** Read in the page: only its requests pass through the Service Worker. */

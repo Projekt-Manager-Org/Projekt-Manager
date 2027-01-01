@@ -261,7 +261,8 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
         // `blob:`, the browser blocks the resource, the `<img>` fires
         // `onerror` with "Failed to load image", and uploads fail at
         // the compression step — surfaced as "Bildbearbeitung
-        // fehlgeschlagen" in the UI.
+        // fehlgeschlagen" in the UI. An opened photo is shown from a
+        // `blob:` URL too (`OpenedMedia.tsx`).
         //
         // Both schemes are helmet's own default for `img-src` and
         // widely accepted as low-risk: SVG loaded via `<img>` cannot
@@ -270,7 +271,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
         // already created with `URL.createObjectURL`, so neither
         // scheme opens a cross-origin exfil channel.
         imgSrc: ["'self'", 'data:', 'blob:', ...storageSources],
-        // Videos play from a `blob:` URL of the decrypted bytes (`VideoPlayer.tsx`).
+        // Videos play from a `blob:` URL of the decrypted bytes (`OpenedMedia.tsx`).
         mediaSrc: ["'self'", 'blob:'],
         connectSrc: ["'self'", ...storageSources],
         fontSrc: ["'self'"],
