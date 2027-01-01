@@ -9,13 +9,14 @@
  * makes both.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import crypto from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   startApp,
@@ -41,6 +42,11 @@ import type { AuthUser } from '../middleware/auth.js';
 import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 import type { MissingFile } from '../../domain/dataExchange.js';
 import type { Manifest, ManifestFileEntry } from '../services/takeout-archive-layout.js';
+
+/** The export's wait for the storage passes at once, on the clock only. */
+vi.mock('node:timers/promises', () => ({
+  setTimeout: vi.fn(async (ms: number) => void vi.setSystemTime(Date.now() + ms)),
+}));
 
 // ---------------------------------------------------------------------
 // Job row wire shape — the subset this file reads (camelCase, §5.18).
@@ -278,6 +284,8 @@ describe('Export archive', () => {
     });
   });
 
+  afterEach(() => void vi.useRealTimers());
+
   it('AC-583, AC-909: holds the overview, data.json, a manifest describing every file, and each attachment as uploaded', async () => {
     // The second is decrypted in several steps (`decryptInPlace`).
     const plain = { first: crypto.randomBytes(321), second: crypto.randomBytes(200_000) };
@@ -423,6 +431,109 @@ describe('Export archive', () => {
       .filter((l) => l.event === 'takeout-export-row-failed');
     expect(logged.map((l) => l.attachment_id).sort()).toEqual([badKey.id, gone.id].sort());
     for (const line of logged) expect(line.error_hint).toBeTruthy();
+  });
+
+  /** The storage, each read taking `readMs`, and gone for `awayMs` from read number `goneAt` on. */
+  function storageAway(goneAt: number, readMs: number, awayMs: number): AttachmentStorageClient {
+    vi.setSystemTime(Date.now());
+    let reads = 0;
+    let backAt = 0;
+    return {
+      ...(storage as AttachmentStorageClient),
+      download: async (key) => {
+        reads += 1;
+        if (reads === goneAt) backAt = Date.now() + awayMs;
+        const away = Date.now() < backAt;
+        vi.setSystemTime(Date.now() + readMs);
+        if (away) throw new Error('Service unavailable, please try again later.');
+        return storage.download(key);
+      },
+    };
+  }
+
+  const MINUTE_MS = 60_000;
+
+  it.each([
+    { when: 'in the middle', goneAt: 2, readMs: MINUTE_MS / 2, unreadAtFirst: 2 },
+    { when: 'at the last file', goneAt: 4, readMs: 100, unreadAtFirst: 1 },
+  ])(
+    '#1608: an export holds every file although the storage is away for a minute $when',
+    async ({ goneAt, readMs, unreadAtFirst }) => {
+      const seeded: { id: string; plaintext: Buffer }[] = [];
+      // One name, so that a changed order would show in the paths.
+      for (let i = 0; i < 4; i++) {
+        seeded.push(
+          await seedReadyAttachment({ plaintext: crypto.randomBytes(64 + i), fileName: 'a.pdf' }),
+        );
+      }
+      const frames: { filesDone: number; bytesDone: number; currentItem: string | null }[] = [];
+      const logged: unknown[] = [];
+
+      const result = await build({
+        storage: storageAway(goneAt, readMs, MINUTE_MS),
+        logger: { error: (line: unknown) => void logged.push(line) } as unknown as ServiceLogger,
+        onProgress: async (frame) => void frames.push(frame),
+      });
+
+      expect(logged).toHaveLength(unreadAtFirst);
+      const bytes = seeded.reduce((sum, { plaintext }) => sum + plaintext.length, 0);
+      expect(result).toMatchObject({ filesTotal: 4, filesDone: 4, bytesDone: bytes });
+      expect(result.missingFiles).toEqual([]);
+      const entries = unzipSync(new Uint8Array(await readFile(result.archiveRef)));
+      const manifest = JSON.parse(
+        Buffer.from(entries['Technik/manifest.json']!).toString('utf-8'),
+      ) as Manifest;
+      expect(manifest.missing).toEqual([]);
+      const pathOf = (id: string) => manifest.files.find((f) => f.attachmentId === id)?.zipPath;
+      const folder = `Projekte/${projectNumber} Hof Süd`;
+      expect(seeded.map(({ id }) => pathOf(id))).toEqual(
+        ['a.pdf', 'a (2).pdf', 'a (3).pdf', 'a (4).pdf'].map((name) => `${folder}/${name}`),
+      );
+      for (const { id, plaintext } of seeded) {
+        expect(plaintext.equals(entries[pathOf(id)!]!)).toBe(true);
+      }
+      expect(frames.map((f) => f.filesDone)).toEqual(
+        frames.map((f) => f.filesDone).sort((a, b) => a - b),
+      );
+      expect(frames.at(-1)).toMatchObject({ filesDone: 4, bytesDone: bytes });
+    },
+  );
+
+  it('#1608, AC-907: a file the storage does not give a second time either is named as missing once', async () => {
+    const first = await seedReadyAttachment({
+      plaintext: crypto.randomBytes(64),
+      fileName: 'there.pdf',
+    });
+    const second = await seedReadyAttachment({
+      plaintext: crypto.randomBytes(64),
+      fileName: 'away.pdf',
+    });
+
+    const result = await build({ storage: storageAway(2, 100, 60 * MINUTE_MS) });
+
+    expect(result).toMatchObject({ filesTotal: 2, filesDone: 1, bytesDone: 64 });
+    expect(result.missingFiles.map((f) => f.fileName)).toEqual(['away.pdf']);
+    const entries = unzipSync(new Uint8Array(await readFile(result.archiveRef)));
+    const manifest = JSON.parse(
+      Buffer.from(entries['Technik/manifest.json']!).toString('utf-8'),
+    ) as Manifest;
+    expect(manifest.files.flatMap((f) => f.attachmentId ?? [])).toEqual([first.id]);
+    expect(manifest.missing.map((m) => m.attachmentId)).toEqual([second.id]);
+  });
+
+  it('#1608: an export does not wait for files that cannot come back', async () => {
+    vi.mocked(sleep).mockClear();
+    const plaintext = crypto.randomBytes(64);
+    await seedReadyAttachment({ plaintext, fileName: 'there.pdf' });
+    const gone = await seedReadyAttachment({ plaintext, fileName: 'gone.pdf' });
+    await db.execute(sql`
+      UPDATE attachments SET original_key = original_key || '.gone' WHERE id = ${gone.id}`);
+    await seedReadyAttachment({ plaintext, fileName: 'bad-key.pdf', corruptDek: true });
+
+    const result = await build({});
+
+    expect(result.missingFiles).toHaveLength(2);
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   // The state a lost storage key leaves (docs/ops/binary-key/recovery.md §4).

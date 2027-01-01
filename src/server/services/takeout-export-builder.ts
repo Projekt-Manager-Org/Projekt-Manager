@@ -16,9 +16,11 @@
  * append the plaintext. The GCM tag is VERIFIED before the plaintext enters
  * the archive (GCM cannot authenticate a partial stream).
  *
- * An attachment that cannot be read is left out, named as missing in the
- * overview, the manifest and the job, and logged with its cause (AC-907,
- * AC-910). Any other fault — envelope read, disk write — fails the job.
+ * What the storage did not give is read once more at the end: a storage away
+ * for a minute must leave nothing out (#1608). An attachment that still cannot
+ * be read is left out, named as missing in the overview, the manifest and the
+ * job, and logged with its cause (AC-907, AC-910). Any other fault — envelope
+ * read, disk write — fails the job.
  *
  * The envelope alone says which attachments travel. It is read in a
  * `repeatable read read only` snapshot that commits before the build starts; a
@@ -37,6 +39,7 @@ import crypto from 'node:crypto';
 import { chmod, mkdir, open } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { makeZip } from 'client-zip';
 
@@ -136,6 +139,12 @@ const MAX_UNFLUSHED_BYTES = 16 * 1024 * 1024;
 /** Text is written to the zip in chunks of about this size. */
 const TEXT_CHUNK_CHARS = 64 * 1024;
 
+/**
+ * From the last failed read to the second one. A storage away for a minute is
+ * back by then, with time to start.
+ */
+const STORAGE_RETURN_MS = 90_000;
+
 interface ZipEntry {
   name: string;
   input: Uint8Array | AsyncIterable<Uint8Array>;
@@ -191,12 +200,17 @@ export async function buildExportArchive(
     identityPath: deps.binaryAgeIdentityPath,
   });
 
+  // Named before the first read, so that a file read later keeps its place among
+  // others of the same name.
   const nextPath = createArchivePaths();
-  const pathById = new Map<string, string>();
+  const pathById = new Map(
+    attachments.map((a) => [a.id, nextPath(projectOf(a.projectId), a)] as const),
+  );
   const manifestFiles: ManifestFileEntry[] = [];
   let filesDone = 0;
   let bytesDone = 0;
   let lastProgressAt = 0;
+  let lastStorageFaultAt = 0;
 
   const emitProgress = async (currentItem: string | null, force: boolean): Promise<void> => {
     const now = Date.now();
@@ -221,28 +235,48 @@ export async function buildExportArchive(
     listFile(zipPath, sizeBytes, hash.digest('hex'));
   }
 
+  const nameMissing = ({ id, projectId, fileName }: EnvelopeAttachment) => {
+    missing.push({ attachmentId: id, projectId, fileName });
+    pathById.delete(id);
+  };
+
+  /** The files among `toRead` that can be read; `onStorageFault` gets those the storage did not give. */
+  async function* fileEntries(
+    toRead: EnvelopeAttachment[],
+    onStorageFault: (attachment: EnvelopeAttachment) => void,
+  ): AsyncGenerator<ZipEntry> {
+    for await (const [att, keys] of withKeys(deps.db, toRead)) {
+      const content = await readAttachment(att.id, keys, deps, envelopeService);
+      if (content === 'storage-fault') {
+        lastStorageFaultAt = Date.now();
+        onStorageFault(att);
+      } else if (content === 'unreadable') {
+        nameMissing(att);
+      } else {
+        const zipPath = pathById.get(att.id)!;
+        yield { name: zipPath, input: content };
+        const sha256 = crypto.createHash('sha256').update(content).digest('hex');
+        listFile(zipPath, content.length, sha256, att.id);
+
+        filesDone += 1;
+        bytesDone += content.length;
+      }
+      await emitProgress(att.fileName, false);
+    }
+  }
+
   /**
    * The zip's entries, in order. The zip asks for the next one when it has read
    * the last, so each step may rely on what the ones before it have listed.
    */
   async function* zipEntries(): AsyncGenerator<ZipEntry> {
-    for await (const [att, keys] of withKeys(deps.db, attachments)) {
-      const project = projectOf(att.projectId);
-      const plaintext = await readAttachment(att.id, keys, deps, envelopeService);
-      if (!plaintext) {
-        missing.push({ attachmentId: att.id, projectId: project.id, fileName: att.fileName });
-        await emitProgress(att.fileName, false);
-        continue;
-      }
-      const zipPath = nextPath(project, att);
-      yield { name: zipPath, input: plaintext };
-      const sha256 = crypto.createHash('sha256').update(plaintext).digest('hex');
-      listFile(zipPath, plaintext.length, sha256, att.id);
-      pathById.set(att.id, zipPath);
-
-      filesDone += 1;
-      bytesDone += plaintext.length;
-      await emitProgress(att.fileName, false);
+    const readAgain: EnvelopeAttachment[] = [];
+    yield* fileEntries(attachments, (att) => readAgain.push(att));
+    if (readAgain.length > 0) {
+      // The wait shows the file it is for.
+      await emitProgress(readAgain[0]!.fileName, true);
+      await sleep(Math.max(0, lastStorageFaultAt + STORAGE_RETURN_MS - Date.now()));
+      yield* fileEntries(readAgain, nameMissing);
     }
 
     // After the attachments: only now is known which ones the archive holds.
@@ -320,26 +354,28 @@ async function* withKeys(
 }
 
 /**
- * One attachment's plaintext, or `null` when it cannot be read: no row or
- * wrapped DEK, unwrap failure, storage fetch failure, GCM verify failure. The
- * cause is logged with the attachment's id (AC-910).
- *
- * Transient storage faults are already retried inside the S3 client (SDK
- * default: 3 attempts, standard mode with backoff).
+ * One attachment's plaintext, or why there is none: `storage-fault` may pass,
+ * although the S3 client has already retried; `unreadable` stays: no row or
+ * wrapped DEK, unwrap failure, object gone, GCM verify failure. The cause is
+ * logged with the attachment's id (AC-910).
  */
 async function readAttachment(
   attachmentId: string,
   keys: AttachmentKeys | undefined,
   { storage, logger, jobId }: Pick<BuildExportArchiveDeps, 'storage' | 'logger' | 'jobId'>,
   envelopeService: KeyEnvelopeService,
-): Promise<Uint8Array | null> {
+): Promise<Uint8Array | 'storage-fault' | 'unreadable'> {
+  let downloading = false;
   try {
     if (!keys) throw new Error('row deleted since the export started');
     if (!keys.wrappedDek) throw new Error('wrapped_dek missing on ready row');
     const dek = await envelopeService.unwrap(Buffer.from(keys.wrappedDek, 'base64'));
+    downloading = true;
     const { data } = await storage.download(keys.originalKey);
+    downloading = false;
     return decryptInPlace(ciphertextOf(data, keys.wrappedDekVersion), dek);
   } catch (err) {
+    const objectGone = err instanceof Error && err.name === 'NoSuchKey';
     logger.error(
       {
         event: 'takeout-export-row-failed',
@@ -349,7 +385,7 @@ async function readAttachment(
       },
       'takeout-export-row-failed',
     );
-    return null;
+    return downloading && !objectGone ? 'storage-fault' : 'unreadable';
   }
 }
 
