@@ -10,10 +10,10 @@
 # `docker-bump.sh revert --fresh-state` runs it between the deploy that
 # checks out the target's pins and the one that deploys them.
 #
-# Order: stop, move the state aside, install the pins, start, check. The
-# older binaries never start on state the newer ones wrote. The old state
-# stays in <dir>.pre-revert-<timestamp> until the operator deletes it after
-# acceptance.
+# Order: stop, remove the old network bridges, move the state aside, install
+# the pins, start, check. The older binaries never start on state the newer
+# ones wrote. The old state stays in <dir>.pre-revert-<timestamp> until the
+# operator deletes it after acceptance.
 #
 # Usage:
 #   sudo scripts/ops/docker-fresh-state.sh
@@ -75,8 +75,8 @@ fi
 # shellcheck disable=SC2317  # invoked via `trap on_error ERR`
 on_error() {
   echo "error: stopped mid-procedure. Docker is stopped; do not start it before the pins are installed." >&2
-  echo "State: $DOCKER_ROOT (volumes/ stays there); moved so far: $old_docker, $old_containerd" >&2
-  echo "Inspect, then: sudo $CONVERGE --packages-only && sudo systemctl start containerd.service docker.service" >&2
+  echo "State: $DOCKER_ROOT (volumes/ stays there); moved so far, if they exist: $old_docker, $old_containerd" >&2
+  echo "Inspect, then run this again; it moves what is left: sudo $0" >&2
 }
 trap on_error ERR
 
@@ -91,6 +91,15 @@ if shims="$(pgrep -a '^containerd-shim')"; then
   echo "Nothing was moved; Docker is stopped. Reboot the host (stops them cleanly), then re-run." >&2
   exit 1
 fi
+
+# The fresh daemon does not know the old networks, but their bridges stay in
+# the kernel. Compose pins our subnet, so the new bridge would share it with the
+# old one, which then takes the replies: containers reach nothing. A daemon
+# started on the old state after all recreates them.
+bridges="$(ip -o link show type bridge | sed -nE 's/^[0-9]+: (br-[0-9a-f]{12}): .*/\1/p')"
+for bridge in $bridges; do
+  ip link delete "$bridge"
+done
 
 if [[ -e "$CONTAINERD_ROOT" ]]; then
   mv "$CONTAINERD_ROOT" "$old_containerd"

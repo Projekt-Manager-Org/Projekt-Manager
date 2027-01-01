@@ -7,7 +7,7 @@
 # state aside, so a wrong order or a wrong path loses the Postgres volume
 # or starts older binaries on state newer ones wrote.
 #
-# `id`, `systemctl`, `docker`, `df`, `sleep` and the converge script are
+# `id`, `systemctl`, `docker`, `ip`, `df`, `sleep` and the converge script are
 # PATH/env stubs that log every call; DOCKER_ROOT and CONTAINERD_ROOT point
 # into a temp dir, so the cases run unprivileged and never touch the host.
 #
@@ -62,6 +62,17 @@ EOF
   printf '#!/usr/bin/env bash\necho "df $*" >>"%s/calls"\n' "$d" >"$d/bin/df"
   printf '#!/usr/bin/env bash\necho "pgrep $*" >>"%s/calls"\n[[ "${SHIMS:-0}" == 1 ]] || exit 1\necho "4242 containerd-shim"\n' "$d" >"$d/bin/pgrep"
   printf '#!/usr/bin/env bash\nexit 0\n' >"$d/bin/sleep"
+  # The bridges of two compose networks, Docker's default and a foreign one.
+  cat >"$d/bin/ip" <<EOF
+#!/usr/bin/env bash
+echo "ip \$*" >>"$d/calls"
+[[ "\$*" == "-o link show type bridge" ]] || exit 0
+[[ "\${FAIL_IP:-0}" == 1 ]] && exit 1
+echo '4: br-7867f70a1c51: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 state DOWN'
+echo '5: docker0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 state DOWN'
+echo '6: br-lan: <BROADCAST,MULTICAST,UP> mtu 1500 state UP'
+echo '7: br-0123456789ab: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 state DOWN'
+EOF
 
   # The converge stub logs its mode, what the Docker root held and whether
   # a daemon was up at that moment; FAIL_PACKAGES / FAIL_CHECK make it fail.
@@ -162,6 +173,11 @@ old_docker="$(compgen -G "$d/docker.pre-revert-*")"
 check "other Docker state moved aside" test -d "$old_docker/image" -a -d "$old_docker/network" -a -f "$old_docker/engine-id"
 check "containerd state moved aside" bash -c "[[ ! -e '$d/containerd' ]] && compgen -G '$d/containerd.pre-revert-*/io.containerd.metadata.v1.bolt' >/dev/null"
 check "Docker stopped before the pins install" before '^systemctl stop' '^converge --packages-only'
+# Left in place, the old bridge holds the pinned subnet and takes the replies
+# meant for the new one: containers reach nothing.
+check "removes the old network bridges, only those" [ "$(grep '^ip link delete' "$d/calls" | paste -sd'|')" == "ip link delete br-7867f70a1c51|ip link delete br-0123456789ab" ]
+check "looks for surviving containers before removing a bridge" before '^pgrep ' '^ip link delete'
+check "no old bridge once the daemon starts" before '^ip link delete br-0123456789ab' '^systemctl start'
 check "stops the socket too (no re-activation)" grep -q '^systemctl stop docker.socket' "$d/calls"
 check "looks for surviving containers before moving" before '^pgrep ' '^converge --packages-only'
 check "matches shims by process name, not command line" bash -c "! grep -q '^pgrep .*-f' '$d/calls'"
@@ -198,12 +214,20 @@ d="$(stage)"
 SHIMS=1 run "$d" "y"
 expect_rc 1 "refuses"
 check "nothing moved" untouched
+check "keeps the bridges" bash -c "! grep -q '^ip link delete' '$d/calls'"
 check "names the processes" grep -q '4242 containerd-shim' <<<"$out"
 check "says to reboot" grep -q 'Reboot the host' <<<"$out"
 
 echo "Case: stopping Docker fails"
 d="$(stage)"
 FAIL_STOP=1 run "$d" "y"
+if [[ "$rc" != 0 ]]; then ok "fails (exit $rc)"; else ko "reported success"; fi
+check "nothing moved" untouched
+check "says where things stand" grep -q 'Docker is stopped' <<<"$out"
+
+echo "Case: the bridges cannot be listed"
+d="$(stage)"
+FAIL_IP=1 run "$d" "y"
 if [[ "$rc" != 0 ]]; then ok "fails (exit $rc)"; else ko "reported success"; fi
 check "nothing moved" untouched
 check "says where things stand" grep -q 'Docker is stopped' <<<"$out"
@@ -216,8 +240,14 @@ chmod u+w "$d/docker"
 if [[ "$rc" != 0 ]]; then ok "fails (exit $rc)"; else ko "reported success"; fi
 check "volume data stays in place" volume_kept
 check "says where things stand" grep -q 'moved so far' <<<"$out"
+check "says to run it again, not to start Docker" bash -c "grep -q 'run this again' <<<'$out' && ! grep -q 'systemctl start' <<<'$out'"
 check "pins not installed" bash -c "! grep -q '^converge --packages-only' '$d/calls'"
 check "Docker not started" bash -c "! grep -q '^systemctl start' '$d/calls'"
+sleep 1 # the folder names carry the second
+run "$d" "y"
+expect_rc 0 "a second run finishes"
+check "Docker root holds only volumes/" test "$(ls -A "$d/docker")" == volumes
+check "volume data still in place" volume_kept
 
 echo "Case: starting Docker fails"
 d="$(stage)"
