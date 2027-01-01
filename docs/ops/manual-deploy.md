@@ -217,6 +217,18 @@ install -m 0600 /tmp/secrets.env.age /opt/projekt-manager/
 rm /tmp/secrets.env.age
 ```
 
+### Keep a copy
+
+The secrets are in the password manager, one entry each. Keep `.env` and `secrets.env.age` there as whole files too, next to the passphrase, and replace them after every change: a new server then starts with these two files instead of every value being filled in again.
+
+```bash
+# workstation
+mkdir -m 700 "$XDG_RUNTIME_DIR/server-files"
+scp hetzner:/opt/projekt-manager/.env hetzner:/opt/projekt-manager/secrets.env.age "$XDG_RUNTIME_DIR/server-files/"
+# attach both files to the password-manager entry, then:
+rm -rf "$XDG_RUNTIME_DIR/server-files"
+```
+
 ### Passphrase loss recovery
 
 1. Regenerate or re-read each secret from its source:
@@ -224,6 +236,8 @@ rm /tmp/secrets.env.age
    - `STORAGE_SECRET_KEY` -- B2 console: re-issue the app key (`b2 key delete <oldKeyId>` then `b2 key create … readFiles,writeFiles,listFiles`) and capture the new `applicationKey`. See [object-storage-provisioning.md § App key](object-storage-provisioning.md).
    - `CLOUDFLARE_API_TOKEN` -- Cloudflare dashboard, scope **DNS Write + Zone Read** on the managed zone (legacy names: `Zone:DNS:Edit` + `Zone:Zone:Read`). See [dns-setup.md § Cloudflare API token scope](dns-setup.md#cloudflare-api-token-scope).
    - `BACKUP_STORAGE_SECRET_KEY` -- the password-manager entry, or a new key per [backup/rotation.md](backup/rotation.md).
+   - `VAPID_PRIVATE_KEY` -- the password-manager entry. Do not issue a new one: every user would have to switch push on again on each device.
+   - `OPENROUTER_API_KEY` -- the password-manager entry, or a new key from the OpenRouter account; empty if the feature is unused.
    - `BACKUP_AGE_RECIPIENT`, `BINARY_AGE_RECIPIENT`, `BINARY_AGE_RETIRED_RECIPIENTS` -- not affected by passphrase loss: public values, readable from the running containers' env (`printenv`).
 2. Rebuild `secrets.env` and upload it per [§ Create secrets.env.age](#create-secretsenvage).
 3. Record new passphrase in password manager.
@@ -248,7 +262,8 @@ sudo chown deploy:deploy /opt/projekt-manager
 # 2. From here on as deploy (ssh hetzner: your ssh-config alias, index.md § Operator scripts): clone
 git clone https://github.com/Projekt-Manager-Org/Projekt-Manager.git /opt/projekt-manager
 
-# 3. Upload secrets.env.age per "Create secrets.env.age" above.
+# 3. Put the copies of .env and secrets.env.age in place ("Keep a copy" above).
+#    No copies: .env per server-setup.md Phase 8, secrets.env.age per "Create secrets.env.age".
 #    No GHCR login step — the packages are public.
 
 # 4. First deploy

@@ -412,7 +412,7 @@ Read-only Deploy Key scoped to this repo (outbound only).
    git clone <repo-ssh-url> /opt/projekt-manager
    ```
 
-2. Create `.env` from the production template:
+2. Replacing a server? Put the copies of `.env` and `secrets.env.age` in place ([manual-deploy.md § Keep a copy](manual-deploy.md#keep-a-copy)) and go on with step 3. Otherwise create `.env` from the production template:
 
    ```bash
    cp /opt/projekt-manager/.env.production.example /opt/projekt-manager/.env
