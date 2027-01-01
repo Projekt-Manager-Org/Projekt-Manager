@@ -52,7 +52,7 @@ The project's photo and video attachments ([AC-409](../verification.md#1526-atta
 
 - **Upload** — with `attachment:write`: drop zone and file browse, plus camera capture, photos only, on camera-capable devices. CTA copy **[C]** ([architecture.md §12.2](../architecture.md#122-company-configurable-settings)). Photos are labeled `Foto`, videos `Sonstiges`. Progress and failures: the upload bar ([index.md §8.1.2](index.md#812-authenticated-state)). Behavior: [AC-829](../verification.md#1526-attachments), [AC-830](../verification.md#1526-attachments), [AC-918](../verification.md#1526-attachments), [AC-919](../verification.md#1526-attachments), [AC-920](../verification.md#1526-attachments), [AC-831](../verification.md#1526-attachments), [AC-832](../verification.md#1526-attachments), [AC-827](../verification.md#1526-attachments).
 - **Files that did not arrive** — a notice above the upload area, for every type alike: `Diese Dateien wurden nicht hochgeladen. Bitte erneut hinzufügen.`, each file's name and time, and `Ausblenden` ([AC-875](../verification.md#1526-attachments), [AC-876](../verification.md#1526-attachments)).
-- **Per photo or video** — delete (§8.15.6).
+- **Per photo or video** — delete (§8.15.6); `Herunterladen` in the lightbox ([AC-416](../verification.md#1526-attachments)).
 - **Load failure** — [AC-808](../verification.md#1526-attachments).
 - **Unavailable content** — a placeholder in place of the photo or video, naming the reason ([AC-436](../verification.md#1526-attachments)).
 

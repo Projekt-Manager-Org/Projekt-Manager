@@ -2,7 +2,8 @@
  * What the photo gallery and the document list share: a list that cannot be
  * loaded (AC-808), content that cannot be delivered (AC-436), everyone who may
  * delete a file being offered `Löschen` (AC-852), and closing what was opened (AC-856). Plus the document
- * preview (AC-416), whose frame an e2e test cannot look into, and a video without a picture (AC-922).
+ * preview (AC-416), whose frame an e2e test cannot look into, the download of an opened photo or video
+ * (AC-416), and a video without a picture (AC-922).
  *
  * The Service Worker's request handler runs behind `fetch`, as it does in the
  * browser, so these tests span from the answer of the server or the storage to
@@ -271,7 +272,6 @@ const WAYS = [
     list: GALLERY,
     open: async () => {
       await userEvent.click(await screen.findByTestId('photo-thumb-photo'));
-      fireEvent.error(screen.getByRole('dialog').querySelector('img')!);
     },
     place: () => screen.getByRole('dialog'),
   },
@@ -383,6 +383,71 @@ describe('document preview', () => {
     expect(await content.text()).toBe('content');
     expect(content.type).toBe('application/pdf');
     expect(String(requests.mock.calls[0]![0])).toBe('/encrypted-storage/p-42/other.original');
+  });
+});
+
+describe('opened photo or video', () => {
+  it.each([PHOTO, VIDEO])(
+    'AC-416: a $kind is downloaded as stored, under its file name',
+    async (opened) => {
+      const content = new Map<string, Blob>();
+      vi.stubGlobal(
+        'URL',
+        class extends URL {
+          static override createObjectURL = (blob: Blob) => {
+            const url = `blob:${content.size}`;
+            content.set(url, blob);
+            return url;
+          };
+          static override revokeObjectURL = () => {};
+        },
+      );
+      const saved: Array<{ name: string; url: string }> = [];
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        saved.push({ name: this.download, url: this.href });
+      });
+      listing({ ...opened, id: 'other', fileName: 'other' }, opened);
+      await serveContent();
+      const requests = vi.spyOn(globalThis, 'fetch');
+      render(GALLERY.element);
+      await userEvent.click(await screen.findByTestId(`photo-thumb-${opened.id}`));
+
+      const dialog = screen.getByRole('dialog');
+      await userEvent.click(await within(dialog).findByRole('button', { name: 'Herunterladen' }));
+
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0]!.name).toBe(opened.fileName);
+      expect(await content.get(saved[0]!.url)!.text()).toBe('content');
+      // Not the thumbnail: `serveContent` answers both alike.
+      const delivered = requests.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.startsWith('/encrypted-storage/'));
+      expect(new Set(delivered)).toEqual(
+        new Set([`/encrypted-storage/p-42/${opened.id}.original`]),
+      );
+    },
+  );
+
+  it('AC-436: a photo that arrives but cannot be shown is reported, not a broken image', async () => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = () => 'blob:photo';
+        static override revokeObjectURL = () => {};
+      },
+    );
+    await serveContent();
+    render(GALLERY.element);
+    await userEvent.click(await screen.findByTestId('photo-thumb-photo'));
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(dialog.querySelector('img')).toBeInTheDocument());
+
+    fireEvent.error(dialog.querySelector('img')!);
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(FAILED);
+    expect(dialog.querySelector('img')).toBeNull();
   });
 });
 
