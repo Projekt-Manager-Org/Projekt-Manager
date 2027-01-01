@@ -6,6 +6,7 @@ import { APP_ROUTES } from './router';
 import { applyBranding } from './styles/applyBranding';
 import { startThemeRuntime } from './styles/themeRuntime';
 import { initDebugConsole } from './initDebugConsole';
+import { startClickShield } from './ui/common/clickShield';
 import './index.css';
 
 // Order matters: applyBranding populates --brand-accent-* so the theme
@@ -14,6 +15,7 @@ import './index.css';
 applyBranding();
 startThemeRuntime();
 initDebugConsole();
+startClickShield();
 
 // Eager Service Worker registration. The SW intercepts
 // `/encrypted-storage/*` requests (ADR-0024) and must be active

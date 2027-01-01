@@ -48,7 +48,12 @@ export function ProjectDetailPanel({ project, onClose }: ProjectDetailPanelProps
   return (
     <>
       <div className={styles.overlay} onClick={onClose} data-testid="detail-overlay" />
-      <div className={styles.panel} data-testid="detail-panel">
+      <div
+        className={styles.panel}
+        role="dialog"
+        aria-label={currentProject.title}
+        data-testid="detail-panel"
+      >
         <div className={styles.headerRow}>
           <button
             type="button"

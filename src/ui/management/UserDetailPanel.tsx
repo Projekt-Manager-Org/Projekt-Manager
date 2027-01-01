@@ -176,9 +176,11 @@ export function UserDetailPanel({ user, onClose }: Props) {
 
   return (
     <div className={styles.formOverlay}>
-      <div className={styles.formPanel}>
+      <div className={styles.formPanel} role="dialog" aria-labelledby={`${fieldId}-title`}>
         <LockFieldset locked={inFlight}>
-          <h2 className={styles.formTitle}>{user.displayName}</h2>
+          <h2 id={`${fieldId}-title`} className={styles.formTitle}>
+            {user.displayName}
+          </h2>
 
           <div className={styles.formGroup}>
             <label className={styles.formLabel}>{STRINGS.ui.username}</label>

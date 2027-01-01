@@ -63,7 +63,7 @@ export function PasswordChangeModal({ onClose }: Props) {
   return (
     <div className={styles.formOverlay}>
       {success ? (
-        <div className={styles.formPanel}>
+        <div className={styles.formPanel} role="dialog" aria-label={STRINGS.password.change}>
           <h2 className={styles.formTitle}>{STRINGS.password.change}</h2>
           <div className={styles.resultBox}>{STRINGS.password.changeSuccess}</div>
           <div className={styles.formActions}>
