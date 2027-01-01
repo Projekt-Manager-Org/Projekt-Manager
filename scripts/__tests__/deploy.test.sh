@@ -83,6 +83,7 @@ esac
 STUB
 cat >"$TMP/bin/age" <<'STUB'
 #!/usr/bin/env bash
+echo 'Enter passphrase:' >&2
 printf '%b' "$SECRETS"
 STUB
 printf '#!/usr/bin/env bash\n' >"$TMP/bin/sleep"
@@ -159,6 +160,8 @@ check "every compose call is pinned to the commit" only_tag "$LATEST"
 check "pulls the images before starting" before 'pull .*app backup db' "$UP"
 check "checks the configuration before starting" before 'deploy-preflight-cli' "$UP"
 check "checks app health, then HTTPS" before ' node -e ' '^smoke-caddy-health'
+check "names the secrets file right before age asks (manual-deploy.md § Deploy)" \
+  grep -qPzo 'Unlocking secrets\.env\.age [^\n]*\nEnter passphrase:' <<<"$OUT"
 
 echo "Case: AC-47 an earlier commit whose image is still on the host"
 deploy "$EARLIER"
