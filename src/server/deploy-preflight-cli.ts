@@ -309,7 +309,11 @@ async function probeCopyObjectVerb(env: {
     },
     forcePathStyle: true,
     maxAttempts: 1,
-    requestHandler: { requestTimeout: 25_000, connectionTimeout: 5_000 },
+    requestHandler: {
+      requestTimeout: 25_000,
+      connectionTimeout: 5_000,
+      throwOnRequestTimeout: true,
+    },
   });
   const t0 = Date.now();
   try {
