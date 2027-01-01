@@ -5,17 +5,20 @@
  */
 
 import { it, expect, vi, afterEach } from 'vitest';
-import { apiCall } from '@/api/client';
+import { apiCall, invoicesApi } from '@/api/client';
 
 afterEach(() => vi.unstubAllGlobals());
 
 const json = (status: number, body: unknown) => () =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
 
+/** Every browser has its own text for it; this is Safari's (#1623). */
+const noConnection = () => Promise.reject(new TypeError('Load failed'));
+
 it.each<{ failure: string; answer: () => Promise<Response>; message: string }>([
   {
     failure: 'no connection',
-    answer: () => Promise.reject(new TypeError('Failed to fetch')),
+    answer: noConnection,
     message: 'Netzwerkfehler. Bitte Verbindung überprüfen.',
   },
   {
@@ -44,4 +47,27 @@ it.each<{ failure: string; answer: () => Promise<Response>; message: string }>([
   const result = await apiCall('/api/projects', { method: 'POST', body: {} });
 
   expect(result).toMatchObject({ ok: false, error: { message } });
+});
+
+it.each<{ moment: string; answer: () => Promise<Response> }>([
+  { moment: 'before the answer', answer: noConnection },
+  {
+    moment: 'halfway through the file',
+    // Firefox calls this an abort.
+    answer: () =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({ start: (body) => body.error(new DOMException('', 'AbortError')) }),
+        ),
+      ),
+  },
+])('#1623: an invoice download that loses the connection $moment says so', async ({ answer }) => {
+  vi.stubGlobal('fetch', vi.fn(answer));
+
+  const result = await invoicesApi.exportZip({ ids: [] });
+
+  expect(result).toMatchObject({
+    ok: false,
+    error: { message: 'Netzwerkfehler. Bitte Verbindung überprüfen.' },
+  });
 });
