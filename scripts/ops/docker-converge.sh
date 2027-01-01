@@ -147,5 +147,5 @@ if [[ "$mode" == packages ]]; then
   echo "Docker packages converged to $PINS_FILE."
 else
   echo "Docker host converged to $PINS_FILE. If the daemon restarted,"
-  echo "re-run deploy.sh on the VPS to reload the binary and backup keys."
+  echo "deploy.sh has to reload the binary and backup keys on the VPS (docker-bump.sh runs it next)."
 fi
