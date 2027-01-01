@@ -10,11 +10,13 @@
  *
  *   2. An older answer never replaces a newer one; until the newer one is
  *      there, the older one is shown (AC-952).
+ *
+ *   3. A reload of the invoice list keeps the pages loaded (#1630).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ApiResult } from '@/api/client';
-import type { Invoice } from '@/domain/invoice';
+import type { ApiResult, ListInvoicesParams } from '@/api/client';
+import { INVOICE_LIST_MAX } from '@/domain/invoice';
 import { deferred } from '@/test/dialogInFlight';
 
 const customerListMock = vi.fn();
@@ -345,53 +347,167 @@ describe('#1620: the next user sees the loading state, not an answer of the prev
 });
 
 describe('invoiceListStore: paging and reloads', () => {
-  const page = (...ids: string[]) => ({
-    ok: true,
-    data: { data: ids.map((id) => ({ id })), total: 2 },
-  });
-  const listedIds = () => useInvoiceListStore.getState().invoices.map((i) => i.id);
+  const list = () => useInvoiceListStore.getState();
+  const listedIds = () => list().invoices.map((i) => i.id);
+  const ids = (count: number) => Array.from({ length: count }, (_, n) => `i-${n}`);
+
+  /** The server's rows; `beforeAnswer` runs when a request has reached it. */
+  let stored: string[];
+  let beforeAnswer: (() => void) | undefined;
+  /** Answers read the rows now and arrive with the returned function. */
+  const holdNext = () => {
+    const gate = deferred<void>();
+    invoiceListMock.mockImplementationOnce(async (params: ListInvoicesParams) => {
+      const answer = read(params);
+      await gate.promise;
+      return answer;
+    });
+    return () => gate.resolve();
+  };
+  const read = ({ offset = 0, limit = 50, status }: ListInvoicesParams) => {
+    if (limit > INVOICE_LIST_MAX) return FAILED;
+    const rows = status === 'draft' ? stored.filter((id) => id.startsWith('draft')) : stored;
+    const data = rows.slice(offset, offset + limit).map((id) => ({ id }));
+    return { ok: true, data: { data, total: rows.length } };
+  };
+  const showRows = async (count: number) => {
+    await list().fetch();
+    for (let shown = 50; shown < count; shown += 50) await list().fetchMore();
+  };
 
   beforeEach(() => {
-    useInvoiceListStore.setState({
-      invoices: [{ id: 'first-page' } as Invoice],
-      total: 2,
-      loading: false,
+    stored = ids(600);
+    beforeAnswer = undefined;
+    invoiceListMock.mockImplementation(async (params: ListInvoicesParams) => {
+      beforeAnswer?.();
+      return read(params);
     });
   });
 
-  it('#1357: a page requested before a newer list is not appended to it', async () => {
-    const olderPage = deferred<unknown>();
-    invoiceListMock.mockReturnValueOnce(olderPage.promise).mockResolvedValueOnce(page('fresh'));
+  it('#1630: a reload brings every loaded row up to date, another filter starts again', async () => {
+    await showRows(100);
+    stored = ['draft-new', ...stored];
 
-    const more = useInvoiceListStore.getState().fetchMore();
-    await useInvoiceListStore.getState().fetch();
-    olderPage.resolve(page('stale'));
-    await more;
+    await list().fetch();
+    expect(listedIds()).toEqual(stored.slice(0, 100));
 
-    expect(listedIds()).toEqual(['fresh']);
-    expect(useInvoiceListStore.getState().loading).toBe(false);
+    list().setFilter('status', 'draft');
+    await list().fetch();
+    expect(listedIds()).toEqual(['draft-new']);
+    list().setFilter('status', null);
+    await list().fetch();
+    expect(listedIds()).toEqual(stored.slice(0, 50));
   });
 
-  it('#1620: a running reload does not block the next page, and still arrives after it', async () => {
-    const reload = deferred<unknown>();
-    invoiceListMock.mockResolvedValueOnce(page('first-page')).mockReturnValueOnce(reload.promise);
-    await useInvoiceListStore.getState().fetch();
-    const reloading = useInvoiceListStore.getState().fetch();
-    invoiceListMock.mockResolvedValueOnce(page('second-page'));
+  it('#1630: a list loaded to its end stays complete when it grows', async () => {
+    stored = ids(82);
+    await showRows(82);
+    stored = ['draft-new', ...stored];
 
-    await useInvoiceListStore.getState().fetchMore();
-    expect(listedIds()).toEqual(['first-page', 'second-page']);
+    await list().fetch();
 
-    reload.resolve(page('changed'));
-    await reloading;
-    expect(listedIds()).toEqual(['changed']);
+    expect(listedIds()).toEqual(stored);
+  });
+
+  it.each([
+    ['inserted above', () => (stored = ['new', ...stored])],
+    ['removed above', () => (stored = stored.slice(1))],
+    ['moved up', () => (stored = ['i-520', ...stored.filter((id) => id !== 'i-520')])],
+  ])(
+    '#1630: a list longer than one answer misses and repeats no row, also with one %s meanwhile',
+    async (_, change) => {
+      await showRows(550);
+      let requests = 0;
+      beforeAnswer = () => {
+        if (++requests === 2) change();
+      };
+
+      await list().fetch();
+
+      expect(requests).toBeGreaterThan(1);
+      expect(listedIds()).toEqual(stored.slice(0, 550));
+    },
+  );
+
+  it.each(['reload', 'next page'])(
+    '#1630: a live update during `Weitere laden` keeps the next page, if the %s arrives first',
+    async (first) => {
+      await showRows(50);
+      const answerMore = holdNext();
+      const more = list().fetchMore();
+      stored = ['draft-new', ...stored];
+      const answerReload = holdNext();
+      const reload = list().fetch();
+
+      const arrivals = [
+        { answer: answerReload, done: reload },
+        { answer: answerMore, done: more },
+      ];
+      for (const { answer, done } of first === 'reload' ? arrivals : arrivals.reverse()) {
+        answer();
+        await done;
+      }
+
+      expect(listedIds()).toEqual(stored.slice(0, 100));
+      expect(list().loading).toBe(false);
+    },
+  );
+
+  it.each(['reload', 'next page'])(
+    '#1630: `Weitere laden` during a live update loads the next page, if the %s arrives first',
+    async (first) => {
+      await showRows(50);
+      const answerReload = holdNext();
+      const reload = list().fetch();
+      stored = ['draft-new', ...stored];
+      const answerMore = holdNext();
+      const more = list().fetchMore();
+
+      const arrivals = [
+        { answer: answerReload, done: reload },
+        { answer: answerMore, done: more },
+      ];
+      for (const { answer, done } of first === 'reload' ? arrivals : arrivals.reverse()) {
+        answer();
+        await done;
+      }
+
+      expect(listedIds()).toEqual(stored.slice(0, 100));
+      expect(list().loading).toBe(false);
+    },
+  );
+
+  it('#1630: a filter picked during `Weitere laden` starts with its first page', async () => {
+    await showRows(50);
+    const answerMore = holdNext();
+    const more = list().fetchMore();
+    stored = [...Array.from({ length: 80 }, (_, n) => `draft-${n}`), ...stored];
+
+    list().setFilter('status', 'draft');
+    await list().fetch();
+    answerMore();
+    await more;
+
+    expect(listedIds()).toEqual(stored.slice(0, 50));
+    expect(list().loading).toBe(false);
+  });
+
+  it('#1630: a failed `Weitere laden` keeps the rows and can be repeated', async () => {
+    await showRows(50);
+    invoiceListMock.mockResolvedValueOnce(FAILED);
+
+    await list().fetchMore();
+    expect(listedIds()).toEqual(stored.slice(0, 50));
+    expect(list().error).toBe(FAILED.error.message);
+
+    await list().fetchMore();
+    expect(listedIds()).toEqual(stored.slice(0, 100));
   });
 
   it('#1620: a change during the first load reloads the list', () => {
-    useInvoiceListStore.setState(useInvoiceListStore.getInitialState(), true);
     invoiceListMock.mockReturnValue(new Promise(() => {}));
     const unsubscribe = subscribeInvoiceStoreToSse();
-    void useInvoiceListStore.getState().fetch();
+    void list().fetch();
 
     sseHandlers.get('invoice_changed')!();
     unsubscribe();

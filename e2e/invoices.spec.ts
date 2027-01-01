@@ -785,3 +785,72 @@ test.describe('Invoice list and draft form', () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------
+// The place in a long list while others work: layout and scroll anchoring need
+// a real browser. Owns its project; the search keeps other invoices out.
+// ---------------------------------------------------------------------
+test.describe('Long invoice list', () => {
+  test('AC-967: keeps its rows and the view in place when others add and issue a draft', async ({
+    page,
+    request,
+  }) => {
+    const stamp = Date.now();
+    const recipientName = `E2E Lange Liste ${stamp}`;
+    // `request` is a second client: its changes reach the page only by live refresh.
+    const post = <T>(url: string, data: object) => okJson<T>(request.post(url, { data }), url);
+    const customer = await post<{ id: string }>('/api/customers', {
+      name: recipientName,
+      address: { street: 'Listenweg 1', zip: '10115', city: 'Berlin' },
+    });
+    const { id: projectId } = await post<{ id: string }>('/api/projects', {
+      number: `LL${stamp % 1_000_000_000}`,
+      title: 'Lange Liste',
+      customerId: customer.id,
+    });
+    for (const expectedStatus of ['anfrage', 'angebot', 'beauftragt', 'geplant']) {
+      await post(`/api/projects/${projectId}/transition/forward`, { expectedStatus });
+    }
+    const createDraft = () =>
+      post<ApiInvoice>('/api/invoices', {
+        projectId,
+        type: 'abschlag',
+        lines: [
+          { description: 'Anstrich', quantity: 1, unit: 'pauschal', unitPrice: 100, taxRate: 19 },
+        ],
+        taxMode: 'standard',
+        performanceDate: null,
+      });
+    const drafts: ApiInvoice[] = [];
+    for (let i = 0; i < 60; i++) drafts.unshift(await createDraft());
+
+    await page.goto('/rechnungen');
+    await page.getByRole('searchbox').fill(recipientName);
+    const rows = invoiceRows(page.getByTestId('invoice-list-cross-project'));
+    const expectRows = (expected: ApiInvoice[]) =>
+      expect.poll(() => rowIds(rows), { timeout: 2_000 }).toEqual(expected.map(({ id }) => id));
+    await expectRows(drafts.slice(0, 50));
+    await page.getByTestId('invoice-list-load-more').click();
+    await expectRows(drafts);
+
+    const watched = page.getByTestId(`${ROW_PREFIX}${drafts[30].id}`);
+    await watched.evaluate((row) => row.scrollIntoView({ block: 'center' }));
+    const place = async () => (await watched.boundingBox())!.y;
+    const before = await place();
+    // Scroll offsets are rounded; a lost place is at least one row, over 50 px.
+    const expectInPlace = () =>
+      expect
+        .poll(async () => Math.abs((await place()) - before), { timeout: 2_000 })
+        .toBeLessThan(2);
+
+    const added = await createDraft();
+    await expectRows([added, ...drafts]);
+    await expectInPlace();
+
+    // Issued, the last row becomes the first.
+    const oldest = drafts.pop()!;
+    await post(`/api/invoices/${oldest.id}/issue`, { expectedVersion: oldest.version });
+    await expectRows([oldest, added, ...drafts]);
+    await expectInPlace();
+  });
+});

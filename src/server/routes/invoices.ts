@@ -43,6 +43,7 @@ import type {
 } from '../../domain/invoice.js';
 import {
   TAX_MODES,
+  INVOICE_LIST_MAX,
   INVOICE_STATUSES,
   INVOICE_TAX_RATES,
   INVOICE_TEXT_MAX,
@@ -128,7 +129,7 @@ export function invoiceRoutes(db: Database) {
             type: 'object',
             properties: {
               offset: LIST_OFFSET_SCHEMA,
-              limit: { type: 'integer', minimum: 1, maximum: 500 },
+              limit: { type: 'integer', minimum: 1, maximum: INVOICE_LIST_MAX },
               status: { type: 'string', enum: [...INVOICE_STATUSES] },
               year: { type: 'integer', minimum: 1900, maximum: 9999 },
               projectId: { type: 'string', format: 'uuid' },

@@ -274,9 +274,12 @@ export function InvoiceListView() {
         </div>
       ) : (
         <div className={styles.list} data-testid="invoice-list-cross-project">
+          {/* Issuing gives a draft its date and moves it up. Under the same key
+              React would re-insert every row it passes instead of this one, and
+              the browser would lose the row that holds the view in place (AC-967). */}
           {ordered.map((invoice) => (
             <InvoiceListRow
-              key={invoice.id}
+              key={`${invoice.id} ${invoice.issueDate}`}
               invoice={invoice}
               originalNumber={
                 invoice.cancellationOf

@@ -232,6 +232,9 @@ export function taxRatesFor(mode: TaxMode): readonly number[] {
   return mode === 'standard' ? STANDARD_TAX_RATES : INVOICE_TAX_RATES;
 }
 
+/** Most invoices one `GET /api/invoices` request may ask for. */
+export const INVOICE_LIST_MAX = 500;
+
 /** §5.15 — `unitPrice` carries at most this many decimals. */
 export const UNIT_PRICE_MAX_DECIMALS = 4;
 

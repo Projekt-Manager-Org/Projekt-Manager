@@ -621,6 +621,7 @@ Issued invoices:
 Lists and export:
 
 - **AC-836** `[crit]`: The invoice list lets the user reach every invoice its filters match.
+- **AC-967** `[crit]`: When invoices change while a user has the invoice list open, the system keeps the list at least as long as it was, as far as its filters match that many invoices, and the user's place in it.
 - **AC-947** `[crit]`: The invoice list, a project's invoice block and the invoice viewer mark an Abschlagsrechnung, and its Storno, as an Abschlagsrechnung.
 - **AC-834** `[crit]`: When a user types in the invoice list search, the system shows only invoices whose number or recipient name contains the text.
 - **AC-715** `[crit]`: When a user picks a year or a status in the invoice list, the system shows only the invoices issued in that year, or in that status.
