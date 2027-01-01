@@ -37,7 +37,7 @@ interface ConfirmState {
   cancelLabel: string;
   /** Optional content below the message — e.g. what the action acts on. */
   details: ReactNode;
-  /** The cancel button gets the initial focus instead of the confirm button. */
+  /** The cancel button gets the initial focus and the bright style instead of the confirm button. */
   focusCancel: boolean;
   resolver: ((answer: boolean) => void) | null;
 

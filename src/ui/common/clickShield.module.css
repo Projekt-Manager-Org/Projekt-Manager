@@ -1,0 +1,6 @@
+/* Above everything, a question (1000) and the toasts (1100) included. */
+.shield {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+}
