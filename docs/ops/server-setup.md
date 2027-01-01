@@ -228,7 +228,14 @@ sudo /opt/projekt-manager/scripts/ops/docker-bump.sh switch origin/renovate/dock
 
 It records the Postgres `system_identifier` (once, in `/var/lib/projekt-manager/docker-bump-sysid`: it names the cluster, so a later switch refuses on another one; after replacing the cluster on purpose, a restore or a reseed on a new volume, delete the file), runs one backup cycle as the restore point, records the deployed commit for a revert (`docker-bump-previous`, same folder), then moves the host: `deploy.sh <ref>` checks out the PR's pins and refuses at the drift guard, `docker-converge.sh` installs them, `deploy.sh <sha>` deploys the SHA the first run checked out, even if Renovate rebased the branch meanwhile. It asks for the passphrase of `secrets.env.age`, the binary keyring and the backup key: have them ready, the app is down until the keyring is in.
 
-The backups run while the app is up, so the outage does not grow with the database. Measured on staging, 2027-01-01 (528 MB database): each backup 3 min, outage under 2 min. Keep clear of the scheduled backups (weekdays 9, 12, 15, 18 and 21 h, weekends 12 h, Europe/Berlin): a second one at the same time competes for memory.
+The backups run while the app is up, so the outage does not grow with the database. Measured on staging, 2027-01-01 (528 MB database):
+
+|                             | Backups, app up | Outage                                      |
+| --------------------------- | --------------- | ------------------------------------------- |
+| `switch`                    | 2 × 3 min       | under 2 min                                 |
+| `revert --fresh-state` (5c) | 1 × 3 min       | 5½ min: image downloads and the Caddy build |
+
+Keep clear of the scheduled backups (weekdays 9, 12, 15, 18 and 21 h, weekends 12 h, Europe/Berlin): a second one at the same time competes for memory.
 
 A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon (no `live-restore`): every container stops, `restart: unless-stopped` brings them back, and the binary/backup-key tmpfs is wiped. The app stays down until the second `deploy.sh` reloads the keys ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 
@@ -248,9 +255,14 @@ Not covered, accepted: ACME renewal (DNS-01 egress from Caddy, weeks later; Cadd
 1. `deploy.sh <sha>` with the last commit on `main` before the bump.
 2. `docker-bump.sh switch <sha>` with the merge commit of the bump, once its CI run on `main` is green: the script overrides `deploy.sh`'s CI check.
 
-Do it within a day of the merge: GHCR keeps only recent images, and revert c needs those of step 1 ([ADR-0011 § Retention](../adr/0011-build-images-in-ci-distribute-via-ghcr.md)). Later: open a draft PR that puts the old pins back on `main`, deploy its head in step 1 once its CI is green (past `deploy.sh`'s CI check), and in step 2 the `main` commit it branches from. An open PR keeps its images; close it after the acceptance.
+Do it within a day of the merge: GHCR keeps only recent images, and revert c needs those of step 1 ([ADR-0011 § Retention](../adr/0011-build-images-in-ci-distribute-via-ghcr.md)).
 
-**5. Fail.** Finish with this script, a new `switch` or a `revert`, not with `deploy.sh`: the recorded commit would go stale. Revert, then close the PR after the schedule window (the first seven days of January, April, July and October). A grouped PR has no version in its title, so Renovate recreates one closed inside the window. Reverts, in order of preference, each followed by the same acceptance against the recorded `system_identifier`. b and c return to the commit deployed before the switch, its app version included. If something else was deployed since, they refuse: name a commit with the old pins (`revert [--fresh-state] <ref>`), e.g. `origin/main` after reverting the PR there.
+**Later**, those images may be gone: `switch` straight to the current `main` commit (full SHA, CI green). Should it fail:
+
+1. Open a PR that puts the old pins back on `main`. Its CI publishes the images, about 7 minutes.
+2. `docker-bump.sh revert --fresh-state origin/<its branch>`. Always name the branch: without it, the revert returns to the older app too. Merge the PR after the acceptance; until then, `deploy.sh` refuses `main`. The VPS and the dev workstation then have to go back too: the same command on the VPS, `sudo scripts/ops/docker-fresh-state.sh` on the workstation, not the converge that `deploy.sh` suggests.
+
+**5. Fail.** Finish with this script, a new `switch` or a `revert`, not with `deploy.sh`: the recorded commit would go stale. Revert, then close the PR after the schedule window (the first seven days of January, April, July and October). A grouped PR has no version in its title, so Renovate recreates one closed inside the window. Reverts, in order of preference, each followed by the same acceptance against the recorded `system_identifier`. b and c return to the commit deployed before the switch, its app version included. If something else was deployed since, they refuse: name a commit with the old pins (`revert [--fresh-state] <ref>`), e.g. the PR branch of step 4, _Later_.
 
 - **a. Roll forward.** Docker fixes most regressions in the next patch. If one is out, edit the pins on the PR branch to it and repeat from step 2.
 - **b. Downgrade with apt** to the old pins. Low risk when `containerd.io` stays within one minor; unsupported upstream across one (use c). Needs no healthy stack:
@@ -265,7 +277,7 @@ Do it within a day of the merge: GHCR keeps only recent images, and revert c nee
   sudo /opt/projekt-manager/scripts/ops/docker-bump.sh revert --fresh-state   # asks before it stops Docker
   ```
 
-  After `PASS`, delete the old state with the `rm -rf` line the script printed.
+  After `PASS`, delete the old state with the `rm -rf` line the script ends with.
 
 - **d. Restore from backup:** [backup/recovery.md](backup/recovery.md).
 
