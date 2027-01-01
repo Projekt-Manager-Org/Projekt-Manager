@@ -26,10 +26,10 @@ Add a `ca` line inside the `tls` block:
 On the VPS, as `deploy`:
 
 ```bash
-docker exec projekt-manager-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+docker exec -i projekt-manager-caddy-1 caddy reload --config - --adapter caddyfile </opt/projekt-manager/Caddyfile
 ```
 
-Caddy's admin API (listens on `localhost:2019` inside the container) re-reads the bind-mounted `/etc/caddy/Caddyfile` and diff-applies the new config — new CA directive, re-provision via the new issuer, no container restart. Prefer this over `docker compose up -d --force-recreate caddy`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`.
+Caddy's admin API (listens on `localhost:2019` inside the container) applies the new config — new CA directive, re-provision via the new issuer, no container restart. The file goes in over stdin: an editor or `git checkout` may replace it, and the container's bind mount shows the old one until it restarts. Prefer this over `docker compose up -d --force-recreate caddy`: compose re-parses `docker-compose.yml`, needs every secret in shell env and aborts with `CLOUDFLARE_API_TOKEN must be declared`.
 
 ### 3. Verify staging cert
 
@@ -59,7 +59,7 @@ tls {
 ### 5. Reload Caddy again
 
 ```bash
-docker exec projekt-manager-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+docker exec -i projekt-manager-caddy-1 caddy reload --config - --adapter caddyfile </opt/projekt-manager/Caddyfile
 ```
 
 ### 6. Verify production cert
@@ -75,11 +75,11 @@ curl -v --resolve "<domain>:443:10.213.17.1" "https://<domain>/api/health"
 
 ## Config change reference
 
-| Command                                                        | Behavior                                                                                                                                                 |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker exec caddy caddy reload --config /etc/caddy/Caddyfile` | **Canonical path.** Caddy's admin API diff-applies the new config, re-provisioning certs as needed. No compose parse, no secrets required in shell env.  |
-| `docker compose restart caddy`                                 | SIGTERM only. `.env` changes **ignored** (compose file not re-parsed). Bind-mount changes ARE re-read on process restart, but `caddy reload` is cleaner. |
-| `docker compose up -d --force-recreate caddy`                  | Always recreates the container. Requires every secret in shell env; without them, hits `CLOUDFLARE_API_TOKEN must be declared`.                          |
+| Command                                                    | Behavior                                                                                                                                                 |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker exec -i … caddy reload --config - …`, as in step 2 | **Canonical path.** Applies the file as it is on the host, re-provisioning certs as needed. No compose parse, no secrets required in shell env.          |
+| `docker compose restart caddy`                             | SIGTERM only. `.env` changes **ignored** (compose file not re-parsed). Bind-mount changes ARE re-read on process restart, but `caddy reload` is cleaner. |
+| `docker compose up -d --force-recreate caddy`              | Always recreates the container. Requires every secret in shell env; without them, hits `CLOUDFLARE_API_TOKEN must be declared`.                          |
 
 ## Force re-issuance
 

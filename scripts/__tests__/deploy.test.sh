@@ -31,6 +31,8 @@ export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 ORIGIN="$TMP/origin"
 REPO="$TMP/repo"
 CALLS="$TMP/calls"
+# The Caddyfile as the running container sees it, and the one Caddy loaded.
+export MOUNTED="$TMP/mounted" LOADED="$TMP/loaded"
 BASELINE=src/server/db/migrations/0000_baseline.sql
 export CALLS
 
@@ -53,13 +55,15 @@ echo 'SELECT 1;' >"$ORIGIN/$BASELINE"
 printf 'DOMAIN=\nSTORAGE_REGION=\n# OPTIONAL=1\n' >"$ORIGIN/.env.production.example"
 printf 'POSTGRES_PASSWORD\nSTORAGE_SECRET_KEY\n' >"$ORIGIN/secrets.manifest.txt"
 printf '.env\nsecrets.env.age\n' >"$ORIGIN/.gitignore"
+echo earlier | tee "$MOUNTED" >"$ORIGIN/Caddyfile"
 git -C "$ORIGIN" init -q -b main
 git -C "$ORIGIN" add -A
 git -C "$ORIGIN" commit -qm earlier
 EARLIER="$(git -C "$ORIGIN" rev-parse HEAD)"
 # Cloned before the latest commit exists: the deploy has to fetch it.
 git clone -q "$ORIGIN" "$REPO"
-git -C "$ORIGIN" commit -qm latest --allow-empty
+echo latest >"$ORIGIN/Caddyfile"
+git -C "$ORIGIN" commit -qam latest
 LATEST="$(git -C "$ORIGIN" rev-parse HEAD)"
 echo encrypted >"$REPO/secrets.env.age"
 
@@ -73,6 +77,9 @@ fi
 case "$*" in
   'compose ps '*) echo db ;;
   *__drizzle_migrations*) echo "$LEDGER" ;;
+  # git replaces the file, the container's bind mount keeps the old one.
+  *'caddy reload --config - '*) cat >"$LOADED" ;;
+  *'caddy reload '*) cp "$MOUNTED" "$LOADED" ;;
   *' node -e '*)
     exec node -e "globalThis.fetch = async (url) => ({
       ok: $HEALTH === 200 && url.endsWith(':3000/api/health'),
@@ -217,6 +224,18 @@ deploy
 check "fails" test "$RC" -ne 0
 check "reports the app's answer" said 'HTTP 503 storage: fail'
 check "reports the failure" said 'ERROR: /api/health did not return 200'
+
+echo "Case: the commit changes the Caddyfile (manual-deploy.md § Deploy)"
+echo earlier >"$LOADED"
+deploy
+check "exits 0" test "$RC" -eq 0
+check "Caddy runs the file of the commit" grep -qx latest "$LOADED"
+
+echo "Case: Caddy refuses the Caddyfile (manual-deploy.md § Deploy)"
+FAIL='caddy reload'
+deploy
+check "fails" test "$RC" -ne 0
+check "names the reason" said 'stub refused: .*caddy reload'
 
 echo "Case: AC-48 HTTPS through the reverse proxy unhealthy after the start"
 FAIL='^smoke-caddy-health'
