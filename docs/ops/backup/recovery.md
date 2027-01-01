@@ -28,7 +28,7 @@ Not by hand with `pg_restore`: the app hides every file its database does not kn
   | B2 recovery key | The bucket with these files | `keyID` and `applicationKey` of `prmng-recovery` ([§ Recovery key](../object-storage-provisioning.md#recovery-key-read-only)) |
   | Backup identity | The backups                 | One `AGE-SECRET-KEY-PQ-…` line                                                                                                |
 
-- **New server?** Set it up first, with the old buckets and keys: [server-setup.md](../server-setup.md), then [setup.md §3–4](setup.md#3-push-the-values-to-the-vps). Upload nothing and let nobody in before the restore: once the empty database knows a single file, the app hides all others within a day.
+- **New server?** Set it up first, with the old buckets and keys ([the copies of `.env` and `secrets.env.age`](../manual-deploy.md#keep-a-copy)): [server-setup.md](../server-setup.md), then [setup.md §3–4](setup.md#3-push-the-values-to-the-vps). Upload nothing and let nobody in before the restore: once the empty database knows a single file, the app hides all others within a day.
 - Tell the users: the app is off for up to half an hour.
 
 ## 2. Restore
