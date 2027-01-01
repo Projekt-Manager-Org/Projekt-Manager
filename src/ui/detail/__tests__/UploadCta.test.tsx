@@ -3,7 +3,8 @@
  * drop sends to the server (AC-397), the files it refuses (AC-831), uploads that
  * fail (AC-832), hang (AC-917) or take long (#1552), and the files that never
  * arrived (AC-875, AC-876; a reload: `e2e/attachment-upload.spec.ts`).
- * The bar on other views: `src/ui/layout/__tests__/UploadBar.test.tsx`.
+ * The bar on other views, and a lost connection (AC-968):
+ * `src/ui/layout/__tests__/UploadBar.test.tsx`.
  * The API, object storage and the browser's image and video decoding and encoding are stubbed.
  */
 
@@ -38,6 +39,7 @@ const encodeMock = vi.fn<(file: Blob) => Promise<Blob>>();
 const shrinkVideoMock = vi.fn<ShrinkVideo>();
 const encodeVideoThumbnailMock = vi.fn<EncodeVideoThumbnail>();
 const putMock = vi.fn<StoragePut>();
+const sessionMock = vi.fn();
 
 vi.mock('@/api/client', async (importActual) => ({
   ...((await importActual()) as Record<string, unknown>),
@@ -47,6 +49,7 @@ vi.mock('@/api/client', async (importActual) => ({
     signUpload: (...args: unknown[]) => signMock(...args),
     completeUpload: (...args: unknown[]) => completeMock(...args),
   },
+  authApi: { me: () => sessionMock() },
 }));
 vi.mock('@uploadcare/image-shrink', () => ({ shrinkFile: (file: Blob) => encodeMock(file) }));
 
@@ -148,13 +151,19 @@ beforeEach(() => {
   }));
   putMock.mockImplementation(async () => new Response(null, { status: 200 }));
   completeMock.mockResolvedValue({ ok: true, data: {} });
+  sessionMock.mockResolvedValue({
+    ok: true,
+    data: { user: { id: 'u-1', username: 'u', displayName: 'U' } },
+  });
 });
 
 // An upload outlives its test unless stopped: a later test's mocks would
 // count its calls (#853).
-afterEach(() => {
+afterEach(async () => {
   const { pendingUploads, cancelUpload } = useAttachmentStore.getState();
   Object.keys(pendingUploads).forEach(cancelUpload);
+  // All uploads share one wait for the connection; the next test must not join it.
+  if (vi.isFakeTimers()) await act(() => vi.advanceTimersByTimeAsync(10_000));
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -171,6 +180,12 @@ const pick = (kind: 'photo' | 'binary', ...files: File[]) =>
   fireEvent.change(screen.getByTestId(`attachment-${kind}-input`), { target: { files } });
 const drop = (...files: File[]) =>
   fireEvent.drop(screen.getByTestId('upload-drop-zone'), { dataTransfer: { files } });
+
+/** Lets the pauses between the attempts of an upload pass until this is so. */
+async function untilAfterPauses(isSo: () => boolean): Promise<void> {
+  for (let second = 0; second < 300 && !isSo(); second += 1)
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+}
 
 /** What the server was told about each completed upload, by file name. */
 async function uploaded(count: number): Promise<Record<string, unknown>> {
@@ -495,9 +510,6 @@ describe('UploadCta — failed uploads', () => {
       if (!row) throw new Error(`no failed row for ${name}`);
       return row;
     });
-  const unreachable = async (): Promise<never> => {
-    throw new TypeError('Failed to fetch');
-  };
   /** The first transfer of this object ends so; every other one succeeds. */
   const failPutOnce = (name: 'original' | 'thumbnail', answer: () => Promise<Response>) => {
     let failed = false;
@@ -520,11 +532,6 @@ describe('UploadCta — failed uploads', () => {
       'Ein interner Fehler ist aufgetreten',
     ],
     [
-      'the server cannot be reached',
-      () => initMock.mockImplementationOnce(unreachable),
-      'Änderung fehlgeschlagen',
-    ],
-    [
       'the server refuses to sign it',
       () => signMock.mockResolvedValueOnce(refused('Ein interner Fehler ist aufgetreten.')),
       'Ein interner Fehler ist aufgetreten',
@@ -539,7 +546,6 @@ describe('UploadCta — failed uploads', () => {
       () => failPutOnce('thumbnail', async () => new Response(null, { status: 503 })),
       'Übertragung fehlgeschlagen',
     ],
-    ['the storage cannot be reached', () => failPutOnce('original', unreachable), 'Netzwerkfehler'],
     [
       'the content is missing at completion',
       () =>
@@ -570,9 +576,38 @@ describe('UploadCta — failed uploads', () => {
     },
   );
 
-  describe('AC-811: started again after the answer to its completion was lost', () => {
-    const lost = { ...refused('Netzwerkfehler.', 'NETWORK_ERROR'), category: 'network' as const };
+  it('AC-832: a file that breaks off three times although the app can be reached fails, while the others go on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signMock.mockImplementation(async (_projectId, id: string) => ({
+      ok: true,
+      data: { originalUpload: put(id) },
+    }));
+    let attempts = 0;
+    putMock.mockImplementation(async (url) => {
+      if (url !== put('id-of-plan.pdf').url) return new Response(null);
+      attempts += 1;
+      throw new TypeError('connection reset');
+    });
+    renderUploads();
+    pick('binary', file('plan.pdf', 'application/pdf'));
+    await waitFor(() => expect(attempts).toBe(1));
+    pick('binary', file('a.pdf', 'application/pdf'));
+    pick('binary', file('b.pdf', 'application/pdf'));
 
+    expect(Object.keys(await uploaded(2)).sort()).toEqual(['a.pdf', 'b.pdf']);
+    expect(failedRows()).toEqual([]);
+
+    await untilAfterPauses(() => failedRows().length > 0);
+    const row = await failedRow('plan.pdf');
+    expect(row).toHaveTextContent('Netzwerkfehler');
+    expect(attempts).toBe(3);
+    // Nor does it go on without the user.
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(attempts).toBe(3);
+    expect(within(row).getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument();
+  });
+
+  describe('AC-811: started again after the answer to its completion was lost', () => {
     async function startAgain() {
       renderUploads();
       pick('photo', file('dach.jpg', 'image/jpeg'));
@@ -582,12 +617,8 @@ describe('UploadCta — failed uploads', () => {
       await userEvent.click(within(row).getByRole('button', { name: 'Erneut versuchen' }));
     }
 
-    it.each<[string, () => void]>([
-      ['a network error', () => completeMock.mockResolvedValueOnce(lost)],
-      ['a server error', () => completeMock.mockResolvedValueOnce(refused('Fehler.'))],
-      ['no answer at all', () => completeMock.mockRejectedValueOnce(new Error('stalled'))],
-    ])('a file is not uploaded a second time after %s', async (_case, loseAnswer) => {
-      loseAnswer();
+    it('a file is not uploaded a second time', async () => {
+      completeMock.mockResolvedValueOnce(refused('Fehler.'));
 
       await startAgain();
 
@@ -603,7 +634,9 @@ describe('UploadCta — failed uploads', () => {
     it.each(['CONFLICT', 'NOT_FOUND'])(
       'a file is uploaded whole if the server answers %s',
       async (code) => {
-        completeMock.mockResolvedValueOnce(lost).mockResolvedValueOnce(refused('Fehler.', code));
+        completeMock
+          .mockResolvedValueOnce(refused('Fehler.'))
+          .mockResolvedValueOnce(refused('Fehler.', code));
 
         await startAgain();
 
@@ -688,6 +721,23 @@ it('AC-916: a video advances while it is shrunk, and on from there while it is s
   await waitFor(() => expect(percent()).toBeGreaterThan(50));
 });
 
+it('AC-916: a video whose transfer breaks off falls back to what was shrunk', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  encodeVideoThumbnailMock.mockResolvedValue(null);
+  let breakOff!: () => void;
+  putMock.mockImplementation((_url, body, reportSent) => {
+    reportSent(body.size * 0.9);
+    return new Promise((_resolve, reject) => (breakOff = () => reject(new TypeError())));
+  });
+  renderUploads();
+  pick('photo', file('clip.mp4', 'video/mp4', 1_000));
+  await waitFor(() => expect(percent()).toBeGreaterThan(50));
+
+  breakOff();
+
+  await waitFor(() => expect(percent()).toBe(50));
+});
+
 describe('UploadCta — a connection that hangs (AC-917)', () => {
   const never = () => new Promise<never>(() => {});
   const photos = (...names: string[]) => names.map((name) => file(name, 'image/jpeg'));
@@ -697,27 +747,26 @@ describe('UploadCta — a connection that hangs (AC-917)', () => {
   beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
 
   it.each([
-    ['the start', initMock, () => initMock.mockImplementation(never)],
-    ['the signature', signMock, () => signMock.mockImplementation(never)],
-    ['the transfer', putMock, () => putMock.mockImplementation(never)],
-    ['the completion', completeMock, () => completeMock.mockImplementation(never)],
-  ])('AC-917: %s fails after 30 s, and the next file goes on', async (_case, request, hang) => {
+    ['the start', initMock, () => initMock.mockImplementationOnce(never)],
+    ['the signature', signMock, () => signMock.mockImplementationOnce(never)],
+    ['the transfer', putMock, () => putMock.mockImplementationOnce(never)],
+    ['the completion', completeMock, () => completeMock.mockImplementationOnce(never)],
+  ])('AC-917: %s counts as lost after 30 s, and all files arrive', async (_case, request, hang) => {
+    hang();
     hang();
     renderUploads();
     pick('photo', ...photos('a.jpg', 'b.jpg', 'c.jpg'));
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
 
     await act(() => vi.advanceTimersByTimeAsync(25_000));
-    expect(screen.queryByTestId('upload-failed-row')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('uploads-wait')).not.toBeInTheDocument();
     expect(started()).toEqual(['a.jpg', 'b.jpg']);
 
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
-    const rows = screen.getAllByTestId('upload-failed-row');
-    expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/a\.jpg.*Netzwerkfehler/),
-      expect.stringMatching(/b\.jpg.*Netzwerkfehler/),
-    ]);
-    await waitFor(() => expect(started()).toEqual(['a.jpg', 'b.jpg', 'c.jpg']));
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(screen.getByTestId('uploads-wait')).toBeInTheDocument();
+    await untilAfterPauses(() => screen.queryByTestId('upload-bar') === null);
+    expect(screen.queryByTestId('upload-bar')).not.toBeInTheDocument();
+    expect(new Set(started())).toEqual(new Set(['a.jpg', 'b.jpg', 'c.jpg']));
   });
 
   it('AC-917: a slow transfer that goes on does not fail', async () => {

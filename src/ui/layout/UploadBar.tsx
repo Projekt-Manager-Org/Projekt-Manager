@@ -1,6 +1,6 @@
 /**
  * The uploads to all projects, on every view: how far the running ones are
- * (AC-916) and which failed (AC-832).
+ * (AC-916), that they wait for the connection (AC-968) and which failed (AC-832).
  */
 
 import { STRINGS } from '@/config/strings';
@@ -10,6 +10,7 @@ import styles from './UploadBar.module.css';
 export function UploadBar() {
   const pendingUploads = useAttachmentStore((s) => s.pendingUploads);
   const arrived = useAttachmentStore((s) => s.arrivedUploads);
+  const connectionLost = useAttachmentStore((s) => s.connectionLost);
   const retryUpload = useAttachmentStore((s) => s.retryUpload);
   const dismissUpload = useAttachmentStore((s) => s.dismissUpload);
 
@@ -36,6 +37,11 @@ export function UploadBar() {
             max={100}
           />
         </div>
+      )}
+      {connectionLost && (
+        <p className={styles.waiting} role="status" data-testid="uploads-wait">
+          {STRINGS.attachments.uploadsWaitForConnection}
+        </p>
       )}
       {failed.length > 0 && (
         <div className={styles.failures}>

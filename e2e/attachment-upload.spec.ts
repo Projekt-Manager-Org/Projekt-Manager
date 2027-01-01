@@ -221,7 +221,7 @@ test('AC-918: a large picture below the configured bitrate is shrunk too', async
   expect([await track.getDisplayWidth(), await track.getDisplayHeight()]).toEqual([1280, 720]);
 });
 
-test('#1531: a video picked without a connection is shrunk and uploaded at the second attempt', async ({
+test('#1531: a video whose processing does not load is shrunk and uploaded once started again', async ({
   page,
 }) => {
   const projectId = await createProject(page.request, 'Video');
@@ -232,7 +232,10 @@ test('#1531: a video picked without a connection is shrunk and uploaded at the s
   await page.getByTestId('attachment-photo-input').setInputFiles(clip);
 
   const row = page.getByTestId('upload-failed-row');
-  await expect(row).toContainText('Videobearbeitung konnte nicht geladen werden');
+  await expect(row).toContainText('Videobearbeitung konnte nicht geladen werden', {
+    // The app can be reached, so it gives up after the third attempt (AC-832).
+    timeout: 20_000,
+  });
   await page.unroute('**/videoProcessing*');
   await row.getByRole('button', { name: 'Erneut versuchen' }).click();
 
@@ -315,6 +318,27 @@ test('AC-918, AC-919, AC-921: a video is shrunk with its time and position, and 
   expect((await input.getMetadataTags()).creationTime).toEqual(new Date('2026-05-04T08:15:30Z'));
   // The position as Android writes it.
   expect(stored.includes(Buffer.from('+52.5200+013.4050/'))).toBe(true);
+});
+
+test('#1661: a photo and a video picked without a connection arrive once it is back', async ({
+  page,
+  context,
+}) => {
+  const projectId = await createProject(page.request, 'Funkloch');
+  await openProject(page, projectId);
+  await context.setOffline(true);
+
+  await page
+    .getByTestId('attachment-photo-input')
+    .setInputFiles(['clip.mp4', 'sample.jpg'].map((name) => path.join(FIXTURES, name)));
+
+  await expect(page.getByTestId('uploads-wait')).toBeVisible();
+  await expect(page.getByTestId('upload-failed-row')).toBeHidden();
+  await context.setOffline(false);
+
+  await expect(page.getByTestId('attachment-thumbnail')).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByTestId('upload-bar')).toBeHidden();
+  expect(await listAttachments(page.request, projectId)).toHaveLength(2);
 });
 
 test('#1509: a reload during an upload leaves a notice naming the file', async ({ page }) => {
