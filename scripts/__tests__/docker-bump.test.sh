@@ -37,7 +37,8 @@ trap 'rm -rf "$TMP_ROOT"' EXIT
 # FAIL_BACKUP=<n> (the n-th backup cycle fails), BACKUP_KEY_MISSING,
 # FAIL_BACKUP_KEY_LOAD, NO_GUARD (deploy.sh predates the drift guard),
 # NO_APP (no app container), NO_IMAGE=<name> (gone from the registry),
-# PINS_CHANGED / DIFF_ERROR (git diff exits 1 / 128).
+# PINS_CHANGED / DIFF_ERROR (git diff exits 1 / 128), ON_MAIN (origin/main
+# already carries the switched pins).
 stage() {
   local d
   d="$(mktemp -d -p "$TMP_ROOT")"
@@ -68,6 +69,7 @@ case "$1" in
   diff)
     echo "git $*" >>"$STUB_DIR/calls"
     [[ "${DIFF_ERROR:-0}" == 1 ]] && exit 128
+    [[ "$3" == origin/main ]] && { [[ "${ON_MAIN:-0}" == 1 ]]; exit; }
     [[ "${PINS_CHANGED:-0}" != 1 ]]
     ;;
   *) echo "git stub: unexpected $*" >&2; exit 99 ;;
@@ -126,6 +128,7 @@ EOF
 #!/usr/bin/env bash
 echo "fresh-state $(cat "$STUB_DIR/head")" >>"$STUB_DIR/calls"
 [[ "${FAIL_FRESH:-0}" == 1 ]] && exit 1
+mkdir "$STUB_DIR/docker.pre-revert-1" "$STUB_DIR/containerd.pre-revert-1"
 rm -f "$STUB_DIR/drift"
 exit 0
 EOF
@@ -142,7 +145,7 @@ run() {
   local d="$1"
   shift
   out="$(PATH="$d/bin:$PATH" STUB_DIR="$d" DOCKER_BUMP_REPO_DIR="$d/repo" \
-    DOCKER_BUMP_STATE_DIR="$d/state" bash "$SCRIPT" "$@" 2>&1 </dev/null)"
+    DOCKER_BUMP_STATE_DIR="$d/state" DOCKER_ROOT="$d/docker" CONTAINERD_ROOT="$d/containerd" bash "$SCRIPT" "$@" 2>&1 </dev/null)"
   rc=$?
 }
 
@@ -221,6 +224,12 @@ check "records the commit it came from" [ "$(previous)" == sha-old ]
 check "says the host stays on the pins" says "This host stays on these Docker versions"
 check "prints the merge check" says "merge-check $REF"
 check "prints the WireGuard check with the domain" says "curl -fsS https://pm.example.test/api/health"
+
+echo "Case: switch, the pins are on main already"
+d="$(stage)"
+ON_MAIN=1 run "$d" switch sha-merged
+expect_rc 0 "accepted"
+check "no merge check: there is no PR to merge" not_says "merge-check"
 
 echo "Case: switch, recorded identifier matches"
 d="$(RECORDED=$SYSID stage)"
@@ -418,7 +427,13 @@ d="$(RECORDED=$SYSID PREVIOUS=sha-before stage)"
 run "$d" revert --fresh-state
 expect_rc 0 "accepted"
 check "fresh state in place of the converge" [ "$(moves)" == "deploy sha-before|fresh-state sha-before|deploy sha-before" ]
-check "points to the old state" says "rm -rf line"
+check "ends with the command that deletes the old state" says "sudo rm -rf $d/docker.pre-revert-1 $d/containerd.pre-revert-1"
+
+echo "Case: revert, no old state left"
+d="$(RECORDED=$SYSID PREVIOUS=sha-before stage)"
+run "$d" revert
+expect_rc 0 "accepted"
+check "nothing to delete" not_says "rm -rf"
 
 for image in projekt-manager projekt-manager-backup projekt-manager-db; do
   echo "Case: revert --fresh-state, the registry no longer has $image"

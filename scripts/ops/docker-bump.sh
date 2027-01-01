@@ -52,6 +52,9 @@ STATE_DIR="${DOCKER_BUMP_STATE_DIR:-/var/lib/projekt-manager}"
 SYSID_FILE="$STATE_DIR/docker-bump-sysid"
 TESTED_FILE="$STATE_DIR/docker-bump-tested"
 PREVIOUS_FILE="$STATE_DIR/docker-bump-previous"
+# Where docker-fresh-state.sh leaves the old state: next to these.
+DOCKER_ROOT="${DOCKER_ROOT:-/var/lib/docker}"
+CONTAINERD_ROOT="${CONTAINERD_ROOT:-/var/lib/containerd}"
 PINS=docker/host-versions.txt
 IMAGE=ghcr.io/projekt-manager-org/projekt-manager
 APP=projekt-manager-app-1
@@ -226,7 +229,7 @@ merge_check() {
 }
 
 main() {
-  local mode="${1:-}" ref how=converge cur recorded=""
+  local mode="${1:-}" ref how=converge cur recorded="" old_state
   case "$mode" in
     switch | merge-check)
       [[ $# -eq 2 ]] || usage
@@ -302,11 +305,14 @@ EOF
   wg_hint
   if [[ "$mode" == switch ]]; then
     echo "$sha" >"$TESTED_FILE"
-    echo "  - Before merging the PR: sudo $0 merge-check $ref"
+    # Pins that main carries already have no PR left to merge.
+    as_deploy git -C "$REPO_DIR" diff --quiet origin/main "$sha" -- "$PINS" ||
+      echo "  - Before merging the PR: sudo $0 merge-check $ref"
   else
     rm -f "$PREVIOUS_FILE"
-    [[ "$how" == converge ]] ||
-      echo "  - Delete the old Docker state with the rm -rf line docker-fresh-state.sh printed above."
+    shopt -s nullglob
+    old_state=("$DOCKER_ROOT".pre-revert-* "$CONTAINERD_ROOT".pre-revert-*)
+    ((${#old_state[@]} == 0)) || echo "  - Delete the old Docker state: sudo rm -rf ${old_state[*]}"
     echo "  - PR still open: close it after the schedule window."
   fi
 }

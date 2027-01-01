@@ -228,7 +228,14 @@ sudo /opt/projekt-manager/scripts/ops/docker-bump.sh switch origin/renovate/dock
 
 It records the Postgres `system_identifier` (once, in `/var/lib/projekt-manager/docker-bump-sysid`: it names the cluster, so a later switch refuses on another one; after replacing the cluster on purpose, a restore or a reseed on a new volume, delete the file), runs one backup cycle as the restore point, records the deployed commit for a revert (`docker-bump-previous`, same folder), then moves the host: `deploy.sh <ref>` checks out the PR's pins and refuses at the drift guard, `docker-converge.sh` installs them, `deploy.sh <sha>` deploys the SHA the first run checked out, even if Renovate rebased the branch meanwhile. It asks for the passphrase of `secrets.env.age`, the binary keyring and the backup key: have them ready, the app is down until the keyring is in.
 
-The backups run while the app is up, so the outage does not grow with the database. Measured on staging, 2027-01-01 (528 MB database): each backup 3 min, outage under 2 min. Keep clear of the scheduled backups (weekdays 9, 12, 15, 18 and 21 h, weekends 12 h, Europe/Berlin): a second one at the same time competes for memory.
+The backups run while the app is up, so the outage does not grow with the database. Measured on staging, 2027-01-01 (528 MB database):
+
+|                             | Backups, app up | Outage                                      |
+| --------------------------- | --------------- | ------------------------------------------- |
+| `switch`                    | 2 × 3 min       | under 2 min                                 |
+| `revert --fresh-state` (5c) | 1 × 3 min       | 5½ min: image downloads and the Caddy build |
+
+Keep clear of the scheduled backups (weekdays 9, 12, 15, 18 and 21 h, weekends 12 h, Europe/Berlin): a second one at the same time competes for memory.
 
 A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon (no `live-restore`): every container stops, `restart: unless-stopped` brings them back, and the binary/backup-key tmpfs is wiped. The app stays down until the second `deploy.sh` reloads the keys ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 
@@ -270,7 +277,7 @@ Do it within a day of the merge: GHCR keeps only recent images, and revert c nee
   sudo /opt/projekt-manager/scripts/ops/docker-bump.sh revert --fresh-state   # asks before it stops Docker
   ```
 
-  After `PASS`, delete the old state with the `rm -rf` line the script printed.
+  After `PASS`, delete the old state with the `rm -rf` line the script ends with.
 
 - **d. Restore from backup:** [backup/recovery.md](backup/recovery.md).
 
