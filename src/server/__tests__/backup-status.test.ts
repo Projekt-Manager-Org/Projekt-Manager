@@ -47,6 +47,9 @@ import { runDrill, type DrillOptions } from '../services/backup-drill.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, '../db/migrations');
 
+/** The seed numbers its projects with the current year. */
+const SEEDED_PROJECT = `${new Date().getFullYear()}-001`;
+
 describe('Layer 2 backup — status record + manifest determinism', () => {
   let db: Database;
   let pool: pg.Pool;
@@ -85,7 +88,10 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
     it('produces byte-equal manifests for the same rows, however they are stored', async () => {
       const a = await computeManifest(db);
       // Same state in another physical order: a rewritten row moves.
-      await db.execute(sql`UPDATE projects SET title = title WHERE number = '2026-001'`);
+      const moved = await db.execute(
+        sql`UPDATE projects SET title = title WHERE number = ${SEEDED_PROJECT}`,
+      );
+      expect(moved.rowCount).toBe(1);
       const b = await computeManifest(db);
       expect(b).toEqual(a);
     });
@@ -95,16 +101,17 @@ describe('Layer 2 backup — status record + manifest determinism', () => {
       // Minimal mutation: flip one project's title. Guarded by a WHERE
       // that matches exactly one seeded row so the test doesn't depend
       // on implicit row order.
-      await db.execute(
-        sql`UPDATE projects SET title = title || ' (perturbation-test)' WHERE number = '2026-001'`,
+      const changed = await db.execute(
+        sql`UPDATE projects SET title = title || ' (perturbation-test)' WHERE number = ${SEEDED_PROJECT}`,
       );
+      expect(changed.rowCount).toBe(1);
       try {
         const after = await computeManifest(db);
         expect(after).not.toEqual(before);
       } finally {
         // Revert so sibling tests see the canonical seed dataset.
         await db.execute(
-          sql`UPDATE projects SET title = regexp_replace(title, ' \\(perturbation-test\\)$', '') WHERE number = '2026-001'`,
+          sql`UPDATE projects SET title = regexp_replace(title, ' \\(perturbation-test\\)$', '') WHERE number = ${SEEDED_PROJECT}`,
         );
       }
     });
