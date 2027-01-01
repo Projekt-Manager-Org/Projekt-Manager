@@ -32,9 +32,9 @@ For a request that failed in the browser, copy the `X-Request-Id` of its respons
 
 - `docker compose restart <svc>` — **does not** re-read `.env` or the compose file. Env-var changes are ignored. Never use after editing `.env`.
 - `docker compose up -d <svc>` — re-reads `.env` and the compose file, detects diffs, and recreates any service whose config changed. **Does not** notice bind-mount content changes.
-- `docker compose up -d --force-recreate <svc>` — always recreates. Use this when you edited a bind-mounted file (Caddyfile, Corefile, etc.) and need the container to see the new content.
+- `docker compose up -d --force-recreate <svc>` — always recreates. Use this when you edited a bind-mounted file and need the container to see the new content. The Caddyfile needs no recreation: [caddy-tls-bootstrap.md § 2](caddy-tls-bootstrap.md#2-reload-caddy).
 
-**Rule of thumb:** After editing `.env` → `up -d`. After editing a bind-mounted file → `up -d --force-recreate`. `restart` alone is almost never what you want.
+**Rule of thumb:** After editing `.env` → `up -d`. After editing a bind-mounted file other than the Caddyfile → `up -d --force-recreate`. `restart` alone is almost never what you want.
 
 ## \[skip ci\] matches anywhere in the commit body, including quoted text
 
