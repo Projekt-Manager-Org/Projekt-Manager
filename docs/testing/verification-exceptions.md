@@ -503,6 +503,8 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-824 | retired | —                                                                                  |
 | AC-825 | retired | —                                                                                  |
 | AC-828 | retired | —                                                                                  |
+| AC-843 | retired | —                                                                                  |
+| AC-844 | retired | —                                                                                  |
 | AC-851 | retired | —                                                                                  |
 | AC-887 | retired | —                                                                                  |
 | AC-888 | retired | —                                                                                  |

@@ -103,11 +103,6 @@ export interface AuthUserProfile {
   themePreference: ThemePreference;
 }
 
-export interface SummaryData {
-  agedBufferCounts: { state: WorkflowState; count: number; thresholdDays: number }[];
-  projectsWithoutDates: number;
-}
-
 /**
  * Available view modes. Extend this union and App.tsx when adding new views.
  * See ARCHITECTURE.md § Adding a new view.

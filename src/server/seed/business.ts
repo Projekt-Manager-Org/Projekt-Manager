@@ -14,7 +14,7 @@
  * Dataset intent — a realistic snapshot of a small German painting
  * company, dated relative to `now`:
  * - every workflow state, with an accumulation in `rechnung_faellig`
- *   and entries past their aging thresholds;
+ *   and late projects in several states;
  * - customers from partial contact data down to name only; two with no
  *   project yet (one marked imported);
  * - one project at a site address differing from its customer's, the
@@ -54,7 +54,7 @@ interface ProjectSpec {
   status: EnvelopeProject['status'];
   /**
    * Days from the seed `now` for `statusChangedAt` (negative = past) —
-   * drives the Kanban aging surfaces. NOTE: for projects the invoice
+   * decides which projects the board shows as late. NOTE: for projects the invoice
    * loader re-issues (seed/invoices.ts), issuance overwrites this with the
    * invoice's issueDate, and the loader then re-stamps the final board age
    * via `IssueSpec.finalStatusChangedAtDaysFromNow`. For those rows the
@@ -309,7 +309,7 @@ const PROJECT_SPECS: readonly ProjectSpec[] = [
     statusChangedAtDays: -3,
     customerName: 'Familie Hoffmann',
     plannedStartDays: -3,
-    plannedEndDays: -1, // slightly past end — edge case
+    plannedEndDays: -1, // late by a day
     estimatedValue: '2800.00',
     createdAtDays: -12,
     updatedAtDays: -3,
@@ -372,9 +372,9 @@ const PROJECT_SPECS: readonly ProjectSpec[] = [
     createdAtDays: -22,
     updatedAtDays: -8,
   },
-  // Abgerechnet (2) — invoice sent, waiting for payment. Board age (a
-  // little past the 30-day threshold, for the aged-buffer showcase) is set
-  // by the invoice loader — see the `statusChangedAtDays` field doc.
+  // Abgerechnet (2) — invoice sent, waiting for payment. Board age (past
+  // the threshold, so that the board shows them as late) is set by the
+  // invoice loader — see the `statusChangedAtDays` field doc.
   {
     numberSuffix: '016',
     title: 'Fassadenanstrich Schule am Park',

@@ -98,13 +98,4 @@ describe('AC-497: an archived project held by the store', () => {
 
     expect(screen.queryByTestId('detail-panel')).toBeNull();
   });
-
-  it('is not counted among the projects without dates', () => {
-    const undated = { plannedStart: null, plannedEnd: null };
-    useProjectStore.setState({
-      projects: [project('aktiv', undated), project('archiviert', { ...undated, deleted: true })],
-    });
-
-    expect(useProjectStore.getState().getSummary().projectsWithoutDates).toBe(1);
-  });
 });

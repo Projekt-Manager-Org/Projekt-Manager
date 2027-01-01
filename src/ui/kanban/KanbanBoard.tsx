@@ -4,7 +4,7 @@ import type { WorkflowState } from '@/config/stateConfig';
 import { useActiveProjects, useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
 import { STRINGS } from '@/config/strings';
-import { lacksDates } from '@/domain/summary';
+import { lacksDates } from '@/domain/plannedDates';
 import { ProjectsLoadState } from '@/ui/common/ProjectsLoadState';
 import { useCollapseTier } from './useCollapseTier';
 import { KanbanColumn } from './KanbanColumn';
@@ -16,11 +16,6 @@ export function KanbanBoard() {
   const loadFailed = useProjectStore((s) => s.loadError !== null);
   const filterNoDates = useUIStore((s) => s.filterNoDates);
   const clearFilters = useUIStore((s) => s.clearFilters);
-  // Select the function (stable ref); call below to compute the
-  // summary fresh each render. Selecting `getSummary()` directly would
-  // return a new object every render and re-trigger the selector.
-  const getSummary = useProjectStore((s) => s.getSummary);
-  const summary = getSummary();
   const activeTier = useCollapseTier();
   // Per-column override of the auto-collapse tier. `true` = forced collapsed,
   // `false` = forced expanded, absent = follow the tier.
@@ -37,10 +32,6 @@ export function KanbanBoard() {
   if (loading || (loadFailed && projects.length === 0)) return <ProjectsLoadState marks />;
 
   const filteredProjects = filterNoDates ? projects.filter(lacksDates) : projects;
-
-  // Aged-buffer counts keyed by state so the matching column header can
-  // surface the warning inline (AC-844).
-  const agedByState = new Map(summary.agedBufferCounts.map((b) => [b.state, b]));
 
   return (
     <>
@@ -77,7 +68,6 @@ export function KanbanBoard() {
               config={config}
               projects={columnProjects}
               collapsed={collapsed}
-              agedBuffer={agedByState.get(config.key) ?? null}
               onToggleExpand={() => toggleCollapsed(config.key, collapsed)}
             />
           );

@@ -36,21 +36,27 @@ Out of scope: [kickoff § Not Doing](../project/kickoff.md#not-doing).
 
 ## 3. Workflow States
 
-| #   | State               | Type   | Description                                          | Aging threshold, days **[C]** | Collapse tier **[C]** |
-| --- | ------------------- | ------ | ---------------------------------------------------- | ----------------------------- | --------------------- |
-| 1   | **Anfrage**         | Action | Inquiry received — company must write an offer       | 3                             | 1                     |
-| 2   | **Angebot**         | Buffer | Offer sent — waiting for customer confirmation       | 14                            | 3                     |
-| 3   | **Beauftragt**      | Action | Customer confirmed — company must plan and schedule  | 5                             | 1                     |
-| 4   | **Geplant**         | Buffer | Planned — waiting for its turn on the calendar       | 21                            | 2                     |
-| 5   | **In Arbeit**       | Active | Being executed (incl. Aufmaß, photos, etc.)          | —                             | 2                     |
-| 6   | **Abnahme**         | Buffer | Execution complete — waiting for customer acceptance | 7                             | 2                     |
-| 7   | **Rechnung fällig** | Action | Customer accepted — company must write the invoice   | 3                             | 1                     |
-| 8   | **Abgerechnet**     | Buffer | Invoice sent — waiting for payment                   | 30                            | 3                     |
-| 9   | **Erledigt**        | Done   | Payment received — project closed                    | —                             | 3                     |
+| #   | State               | Type   | Description                                          | Late after, days **[C]** | Collapse tier **[C]** |
+| --- | ------------------- | ------ | ---------------------------------------------------- | ------------------------ | --------------------- |
+| 1   | **Anfrage**         | Action | Inquiry received — company must write an offer       | 3                        | 1                     |
+| 2   | **Angebot**         | Buffer | Offer sent — waiting for customer confirmation       | 14                       | 3                     |
+| 3   | **Beauftragt**      | Action | Customer confirmed — company must plan and schedule  | 5                        | 1                     |
+| 4   | **Geplant**         | Buffer | Planned — waiting for its turn on the calendar       | —                        | 2                     |
+| 5   | **In Arbeit**       | Active | Being executed (incl. Aufmaß, photos, etc.)          | —                        | 2                     |
+| 6   | **Abnahme**         | Buffer | Execution complete — waiting for customer acceptance | 7                        | 2                     |
+| 7   | **Rechnung fällig** | Action | Customer accepted — company must write the invoice   | 3                        | 1                     |
+| 8   | **Abgerechnet**     | Buffer | Invoice sent — waiting for payment                   | 14                       | 3                     |
+| 9   | **Erledigt**        | Done   | Payment received — project closed                    | —                        | 3                     |
 
 A project moves one state forward or back at a time. No transition leaves Erledigt; Anfrage has no previous state.
 
-A project is aged once it has been in its state for the aging threshold, counted in calendar days ([AC-843](verification.md#151-workflow-board), [AC-844](verification.md#151-workflow-board)). Collapse tier: [ui/workflow-views.md §8.2.1](ui/workflow-views.md#821-columns).
+A project is late ([AC-953](verification.md#151-workflow-board), [AC-954](verification.md#151-workflow-board)):
+
+- in a state with a threshold, once it has been there for that many days, counted from its entry date up to the day before today. In an action state, where the company has to act, only Monday to Friday count, public holidays included;
+- in Geplant, from the day after its planned start, or while it has none;
+- in the state In Arbeit, from the day after its planned end.
+
+Collapse tier: [ui/workflow-views.md §8.2.1](ui/workflow-views.md#821-columns).
 
 ---
 

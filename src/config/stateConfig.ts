@@ -35,6 +35,14 @@ export const STATE_KEYS = [
 
 export type WorkflowState = (typeof STATE_KEYS)[number];
 
+/**
+ * When a project in the state is late (docs/spec/index.md §3): after that many
+ * days in it, counted Monday to Friday or as calendar days, or after its
+ * planned start or end.
+ */
+export type LateRule =
+  { weekdays: number } | { calendarDays: number } | 'afterPlannedStart' | 'afterPlannedEnd';
+
 export interface StateConfig {
   key: WorkflowState;
   label: string;
@@ -43,8 +51,7 @@ export interface StateConfig {
   /** Fill behind state labels: must meet WCAG AA with slate-900 text. */
   color: string;
   collapseTier: CollapseTier;
-  agingThresholdDays?: number;
-  agingBoldDays?: number;
+  late?: LateRule;
 }
 
 export const STATE_CONFIGS: StateConfig[] = [
@@ -55,7 +62,7 @@ export const STATE_CONFIGS: StateConfig[] = [
     order: 1,
     color: '#F97316',
     collapseTier: 1,
-    agingBoldDays: 3,
+    late: { weekdays: 3 },
   },
   {
     key: 'angebot',
@@ -64,8 +71,7 @@ export const STATE_CONFIGS: StateConfig[] = [
     order: 2,
     color: '#93C5FD',
     collapseTier: 3,
-    agingThresholdDays: 14,
-    agingBoldDays: 14,
+    late: { calendarDays: 14 },
   },
   {
     key: 'beauftragt',
@@ -74,7 +80,7 @@ export const STATE_CONFIGS: StateConfig[] = [
     order: 3,
     color: '#F59E0B',
     collapseTier: 1,
-    agingBoldDays: 5,
+    late: { weekdays: 5 },
   },
   {
     key: 'geplant',
@@ -83,8 +89,7 @@ export const STATE_CONFIGS: StateConfig[] = [
     order: 4,
     color: '#3B82F6',
     collapseTier: 2,
-    agingThresholdDays: 21,
-    agingBoldDays: 21,
+    late: 'afterPlannedStart',
   },
   {
     key: 'in_arbeit',
@@ -93,6 +98,7 @@ export const STATE_CONFIGS: StateConfig[] = [
     order: 5,
     color: '#22C55E',
     collapseTier: 2,
+    late: 'afterPlannedEnd',
   },
   {
     key: 'abnahme',
@@ -101,8 +107,7 @@ export const STATE_CONFIGS: StateConfig[] = [
     order: 6,
     color: '#14B8A6',
     collapseTier: 2,
-    agingThresholdDays: 7,
-    agingBoldDays: 7,
+    late: { calendarDays: 7 },
   },
   {
     key: 'rechnung_faellig',
@@ -111,7 +116,7 @@ export const STATE_CONFIGS: StateConfig[] = [
     order: 7,
     color: '#EF4444',
     collapseTier: 1,
-    agingBoldDays: 3,
+    late: { weekdays: 3 },
   },
   {
     key: 'abgerechnet',
@@ -120,8 +125,7 @@ export const STATE_CONFIGS: StateConfig[] = [
     order: 8,
     color: '#A78BFA',
     collapseTier: 3,
-    agingThresholdDays: 30,
-    agingBoldDays: 30,
+    late: { calendarDays: 14 },
   },
   {
     key: 'erledigt',

@@ -8,6 +8,7 @@
   max-height: calc(100vh - 120px);
   max-height: calc(100dvh - 120px);
   overflow: hidden;
+  background: var(--color-surface-muted);
 }
 
 .columnCollapsed {
@@ -25,23 +26,12 @@
   background: var(--color-surface-base);
 }
 
-.columnAction {
-  background: var(--color-warning-bg);
-}
-
-.columnBuffer,
-.columnActive,
-.columnDone {
-  background: var(--color-surface-muted);
-}
-
 .header {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
   border-bottom: 3px solid;
-  background: inherit;
   cursor: pointer;
   transition: background 0.15s;
 }
@@ -50,14 +40,17 @@
   background: var(--color-surface-base);
 }
 
-/* Title + collapse chevron share the top row; the aged-buffer warning
-   drops to its own line below so its (nowrap) pill never competes for
-   horizontal room in the narrow column and gets clipped. */
 .headerTop {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+
+/* Keeps its height while empty, so that the cards of all columns start level. */
+.headerSignals {
+  display: flex;
+  min-height: 20px;
 }
 
 .collapseChevron {
@@ -94,40 +87,30 @@
   border-radius: 10px;
 }
 
+/* Work there waits on the company, not on someone else. */
+.headerAction {
+  background: var(--color-warning-bg);
+}
+
+.columnCollapsed:hover .headerAction {
+  background: inherit;
+}
+
 .label {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text);
 }
 
-/* Inline aged-buffer warning shown in the column header when the
-   summary surfaced rows past the column's aging threshold. Replaces
-   the old per-state chip in the header; living in the column keeps the
-   warning at the unit of work the user has to act on. */
-.agedWarning {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  border: 1px solid var(--color-warning);
+.lateCount {
+  padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.7rem;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* Collapsed-column variant: a small dot rather than a pill, since the
-   collapsed layout has no horizontal room for the text. The tooltip
-   carries the full message. */
-.collapsedAgedDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
   background: var(--color-warning);
-  cursor: help;
+  color: var(--color-text-on-state);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .cards {

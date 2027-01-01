@@ -89,6 +89,11 @@ export function formatCalendarDateDE(isoDate: string): string {
   return formatCalendarDate(isoDate, 'dd.MM.yyyy');
 }
 
+/** Format a `YYYY-MM-DD` calendar date to German DD.MM., where the year is clear. */
+export function formatShortDateDE(isoDate: string): string {
+  return formatCalendarDate(isoDate, 'dd.MM.');
+}
+
 /**
  * Format a range of `YYYY-MM-DD` calendar dates for display. Uses short
  * format for start if same year.
@@ -98,7 +103,7 @@ export function formatDateRange(start?: string, end?: string): string {
   if (start && !end) return formatCalendarDateDE(start);
   if (start && end) {
     if (parseISO(start).getFullYear() === parseISO(end).getFullYear()) {
-      return `${formatCalendarDate(start, 'dd.MM.')} – ${formatCalendarDateDE(end)}`;
+      return `${formatShortDateDE(start)} – ${formatCalendarDateDE(end)}`;
     }
     return `${formatCalendarDateDE(start)} – ${formatCalendarDateDE(end)}`;
   }

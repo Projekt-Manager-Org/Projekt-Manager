@@ -6,6 +6,7 @@ import { useUIStore } from '@/state/uiStore';
 import { useRouterNav, pathFromView } from '@/hooks/useRouterNav';
 import { STRINGS } from '@/config/strings';
 import { formatDateOnly, formatDateRange } from '@/domain/dateFormat';
+import { lacksDates } from '@/domain/plannedDates';
 import { ProjectsLoadState } from '@/ui/common/ProjectsLoadState';
 import { CalendarGrid } from './CalendarGrid';
 import styles from './CalendarView.module.css';
@@ -18,10 +19,7 @@ export function CalendarView() {
   const projects = useActiveProjects();
   const loading = useProjectStore((s) => s.loading);
   const loadFailed = useProjectStore((s) => s.loadError !== null);
-  const getSummary = useProjectStore((s) => s.getSummary);
   const { navigateTo } = useRouterNav();
-
-  const summary = getSummary();
 
   let navigationLabel: string;
   if (viewMode === 'week') {
@@ -35,6 +33,7 @@ export function CalendarView() {
 
   // Only show projects with at least plannedStart.
   const calendarProjects = projects.filter((p) => p.plannedStart);
+  const noDatesCount = projects.filter(lacksDates).length;
 
   const setFilterNoDates = useUIStore((s) => s.setFilterNoDates);
 
@@ -86,7 +85,7 @@ export function CalendarView() {
         </div>
       </div>
       <CalendarGrid month={currentMonth} projects={calendarProjects} view={viewMode} />
-      {summary.projectsWithoutDates > 0 && (
+      {noDatesCount > 0 && (
         <div
           className={styles.noDatesCounter}
           onClick={handleNoDatesClick}
@@ -97,7 +96,7 @@ export function CalendarView() {
             if (e.key === 'Enter' || e.key === ' ') handleNoDatesClick();
           }}
         >
-          {STRINGS.ui.projectsNoDates(summary.projectsWithoutDates)}
+          {STRINGS.ui.projectsNoDates(noDatesCount)}
         </div>
       )}
     </div>
