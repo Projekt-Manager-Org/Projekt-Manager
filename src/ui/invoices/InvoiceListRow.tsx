@@ -47,12 +47,12 @@ interface RowAttrs {
   rowClassName: string;
 }
 
-function statusAttrs(invoice: Invoice): RowAttrs {
+function statusAttrs(invoice: Invoice, isUnderOriginal: boolean): RowAttrs {
   if (invoice.cancellationOf) {
     return {
       label: STRINGS.invoices.statusStorno,
       className: `${styles.statusBadge} ${styles.statusStorno}`,
-      rowClassName: `${styles.row} ${styles.rowStorno}`,
+      rowClassName: isUnderOriginal ? `${styles.row} ${styles.rowStorno}` : styles.row,
     };
   }
   switch (invoice.status) {
@@ -79,7 +79,10 @@ function statusAttrs(invoice: Invoice): RowAttrs {
 
 interface Props {
   invoice: Invoice;
-  /** Original's `number`, when this row is a Storno sibling. */
+  /**
+   * On a Storno whose original is in the list, the original's `number`. That
+   * row is then the one above (`orderInvoicesWithStornoGrouping`).
+   */
   originalNumber: string | null;
 }
 
@@ -92,7 +95,7 @@ export function InvoiceListRow({ invoice, originalNumber }: Props) {
   const deleteDraft = useInvoiceStore((s) => s.deleteDraft);
   const requestConfirm = useConfirmStore((s) => s.request);
   const showToast = useToastStore((s) => s.show);
-  const attrs = statusAttrs(invoice);
+  const attrs = statusAttrs(invoice, originalNumber !== null);
   const isDraft = invoice.status === 'draft';
   const showDownload = invoice.status !== 'draft';
 

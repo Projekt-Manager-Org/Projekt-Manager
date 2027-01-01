@@ -1,4 +1,8 @@
-/** AC-836: `Weitere laden` reaches the invoices beyond the first page. */
+/**
+ * AC-836: `Weitere laden` reaches the invoices beyond the first page.
+ * #1622: the export button's number and the indentation of a Storno
+ * (ui/invoices.md §8.16.1).
+ */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -89,5 +93,48 @@ describe('AC-836: InvoiceListView', () => {
       await waitFor(() => expect(shown()).toEqual(all.slice(0, count)));
     }
     expect(screen.queryByRole('button', { name: 'Weitere laden' })).toBeNull();
+  });
+});
+
+describe('#1622: InvoiceListView misleads neither about the export nor about a Storno', () => {
+  function renderList(data: Invoice[], total: number) {
+    vi.spyOn(invoicesApi, 'list').mockResolvedValue({ ok: true, data: { data, total } });
+    render(
+      <MemoryRouter>
+        <InvoiceListView />
+      </MemoryRouter>,
+    );
+  }
+
+  it('the export of every match names no number, that of a selection its own', async () => {
+    renderList([makeInvoice(1), makeInvoice(2), makeInvoice(3, 'draft')], 120);
+    const checkbox = await screen.findByRole('checkbox', { name: 'Rechnung RE-2026-1 auswählen' });
+    const button = screen.getByTestId('invoice-export-button');
+    expect(button).toHaveTextContent(/^Alle herunterladen$/);
+    await userEvent.click(checkbox);
+    expect(button).toHaveTextContent(/^1 ausgewählte herunterladen$/);
+  });
+
+  it('a Storno is indented only below its original', async () => {
+    const storno = (n: number, of: number): Invoice => ({
+      ...makeInvoice(n),
+      number: `ST-2026-${n}`,
+      cancellationOf: `inv-${of}`,
+    });
+    renderList(
+      [makeInvoice(1), storno(11, 91), storno(12, 92), storno(13, 2), makeInvoice(2, 'cancelled')],
+      5,
+    );
+    await screen.findByTestId('invoice-row-inv-1');
+    const rows = screen
+      .getAllByTestId(/^invoice-row-/)
+      .map((row) => [row.dataset.testid, row.className.includes('rowStorno')]);
+    expect(rows).toEqual([
+      ['invoice-row-inv-1', false],
+      ['invoice-row-inv-11', false],
+      ['invoice-row-inv-12', false],
+      ['invoice-row-inv-2', false],
+      ['invoice-row-inv-13', true],
+    ]);
   });
 });

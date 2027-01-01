@@ -175,6 +175,28 @@ export interface CompanyProfile {
 }
 
 /**
+ * The fields a draft lacks to be issued (data-model.md §5.15, "Required to
+ * issue"), all at once so the user can fill them in one go. Shared between the
+ * server's refusal (AC-697) and the check before the question (AC-948).
+ */
+export function invoiceMissingFields(
+  draft: Pick<Invoice, 'type' | 'lines' | 'taxMode' | 'recipient'> & {
+    performanceDate: string | Date | null;
+  },
+): string[] {
+  const { type, lines, taxMode, recipient, performanceDate } = draft;
+  return [
+    ...(lines.length === 0 ? ['lines'] : []),
+    ...(type === 'final' && !performanceDate ? ['performanceDate'] : []),
+    ...(!recipient.name ? ['recipient.name'] : []),
+    ...(!recipient.address?.street ? ['recipient.address.street'] : []),
+    ...(!recipient.address?.zip ? ['recipient.address.zip'] : []),
+    ...(!recipient.address?.city ? ['recipient.address.city'] : []),
+    ...(taxMode === 'reverse_charge' && !recipient.ustId ? ['recipient.ustId'] : []),
+  ];
+}
+
+/**
  * Compute the missing-field list for a candidate company-profile snapshot
  * (data-model.md §5.17 — required in every tax mode). The order is the
  * order of `details.missingFields`. Shared between the upsert validator

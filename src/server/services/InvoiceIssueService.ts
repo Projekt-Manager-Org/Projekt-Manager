@@ -44,6 +44,7 @@ import type { TransitionResult } from '../repositories/project-transitions.js';
 import {
   computeInvoiceTotals,
   invalidStoredLineFields,
+  invoiceMissingFields,
   issuableInvoiceType,
   taxRatesFor,
   invoiceTotalsAreFinite,
@@ -189,21 +190,18 @@ export class InvoiceIssueService {
     // (AC-697). Order matters: the cheaper checks (no DB
     // round-trip) run first so they don't waste a sequence lock.
 
-    // Every missing field at once, so the user can fill them in one go.
     const type = before.type as InvoiceType;
     const lines = before.lines as InvoiceLine[];
     const deductions = before.deductions as InvoiceDeduction[];
     const taxMode = before.taxMode as TaxMode;
     const recipient = before.recipient as InvoiceRecipientSnapshot;
-    const missingFields = [
-      ...(lines.length === 0 ? ['lines'] : []),
-      ...(type === 'final' && !before.performanceDate ? ['performanceDate'] : []),
-      ...(!recipient.name ? ['recipient.name'] : []),
-      ...(!recipient.address?.street ? ['recipient.address.street'] : []),
-      ...(!recipient.address?.zip ? ['recipient.address.zip'] : []),
-      ...(!recipient.address?.city ? ['recipient.address.city'] : []),
-      ...(taxMode === 'reverse_charge' && !recipient.ustId ? ['recipient.ustId'] : []),
-    ];
+    const missingFields = invoiceMissingFields({
+      type,
+      lines,
+      taxMode,
+      recipient,
+      performanceDate: before.performanceDate,
+    });
     if (missingFields.length > 0) {
       throw validationError(STRINGS.errors.invalidInput, { missingFields });
     }
