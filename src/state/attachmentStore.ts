@@ -281,7 +281,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
   function refusedAsTooLarge(clientId: string, mimeType: string, sizeBytes: number): boolean {
     const cap = sizeCapOf(mimeType);
     if (sizeBytes <= cap.bytes) return false;
-    FILES_BY_CLIENT_ID.get(clientId)?.remembered.forget();
+    forget(clientId);
     markFailed(clientId, cap.message, {
       stage: 'size-cap',
       details: { sizeBytes, cap: cap.bytes },
@@ -324,6 +324,30 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     FILES_BY_CLIENT_ID.get(clientId)?.remembered.release();
     FILES_BY_CLIENT_ID.delete(clientId);
     ABORTERS_BY_CLIENT_ID.delete(clientId);
+  }
+
+  /** Another upload of the same picked file that this page still has and that may yet arrive. */
+  function otherUploadOf(clientId: string): PendingFileSlot | undefined {
+    const uploads = get().pendingUploads;
+    const file = FILES_BY_CLIENT_ID.get(clientId)?.file;
+    return [...FILES_BY_CLIENT_ID].find(
+      ([id, other]) =>
+        id !== clientId &&
+        uploads[id]?.projectId === uploads[clientId]?.projectId &&
+        uploads[id]?.canRetry &&
+        other.file.name === file?.name &&
+        other.file.size === file.size,
+    )?.[1];
+  }
+
+  /**
+   * The user knows that this upload will not arrive. Only the latest pick of a
+   * file is remembered: an earlier one still here takes its place.
+   */
+  function forget(clientId: string): void {
+    if (FILES_BY_CLIENT_ID.get(clientId)?.remembered.forget()) {
+      otherUploadOf(clientId)?.remembered.rememberAgain();
+    }
   }
 
   /**
@@ -394,7 +418,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // dropped, so grab it before removal), then remove the pending entry
       // and refresh the list. Other failed rows stay until the user retries
       // or dismisses them (AC-832).
-      remembered.forget();
+      useUnfinishedUploadStore.getState().dropSameFile(projectId, file);
       useToastStore.getState().show('success', STRINGS.attachments.uploadSuccessToast(file.name));
       removePending(clientId, true);
       // The next upload need not wait for the list.
@@ -767,14 +791,11 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
 
     uploadFile: async (projectId, file, input) => {
       const clientId = newClientId();
-      // Without the list the notice does not show, so the user cannot mean its files.
-      if (get().byProject[projectId]) {
-        useUnfinishedUploadStore.getState().dropRepicked(projectId, file.name);
-      }
+      useUnfinishedUploadStore.getState().dropSameFile(projectId, file);
       FILES_BY_CLIENT_ID.set(clientId, {
         file,
         hasThumbnail: input.hasThumbnail,
-        remembered: rememberUpload(projectId, clientId, file.name),
+        remembered: rememberUpload(projectId, clientId, file),
       });
       countFromHere();
       set((s) => ({
@@ -817,7 +838,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       // said "forget this" and we should not let a racing POST land a
       // row after the dismiss.
       ABORTERS_BY_CLIENT_ID.get(clientId)?.abort();
-      FILES_BY_CLIENT_ID.get(clientId)?.remembered.forget();
+      forget(clientId);
       removePending(clientId);
     },
 

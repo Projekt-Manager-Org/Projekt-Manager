@@ -455,7 +455,7 @@ Upload:
 - **AC-880** `[crit]`: If the user signs out while the open page is running an upload to a project, the system asks first ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) and signs out only when the user confirms; otherwise the user stays signed in and the upload continues.
 - **AC-916** `[crit]`: While a user's uploads to projects are running, the system shows on every view how many of them there are, how many have arrived, and how far they all are in percent, the shrinking of videos included.
 - **AC-875** `[crit]`: When a user opens a project that offers them the upload, the system names each file they picked for it in the same browser that did not arrive, with the time it was picked — except files refused ([AC-831](#1526-attachments)) or dismissed ([AC-832](#1526-attachments)), and those whose upload an open page still runs or shows as failed.
-- **AC-876** `[crit]`: The system keeps naming a file of [AC-875](#1526-attachments) until it arrives, the user picks a file of that name again, which removes one of them, or hides the notice, which removes all of that project.
+- **AC-876** `[crit]`: The system keeps naming a file of [AC-875](#1526-attachments) until it arrives, the user picks a file of that name and size again, which removes all of them, or hides the notice, which removes all of that project.
 
 Access and download:
 

@@ -1,8 +1,8 @@
 /**
  * Files the signed-in user picked whose upload never arrived (AC-875, AC-876).
  *
- * The upload queue dies with the page, so the browser remembers the name of
- * each picked file until it has arrived. An upload holds a Web Lock for as
+ * The upload queue dies with the page, so the browser remembers the name and
+ * size of each picked file until it has arrived. An upload holds a Web Lock for as
  * long as an open page has it; the browser frees it when the page goes, even
  * without warning. A remembered file without a lock is unfinished.
  *
@@ -17,6 +17,8 @@ const KEY_PREFIX = 'unfinished-upload';
 
 interface RememberedFile {
   fileName: string;
+  /** As picked, before the app shrinks the file. */
+  sizeBytes: number;
   /** ISO timestamp. */
   pickedAt: string;
   /** Null until the server has issued one. */
@@ -31,8 +33,10 @@ export interface UnfinishedUpload extends RememberedFile {
 /** What a running upload does with its remembered file. */
 export interface RememberedUpload {
   setAttachmentId: (attachmentId: string) => void;
-  /** The file has arrived, or the user knows that it will not. */
-  forget: () => void;
+  /** The user knows that the file will not arrive. Answers whether it was still remembered. */
+  forget: () => boolean;
+  /** A later pick of the file was dismissed or refused, but not this upload. */
+  rememberAgain: () => void;
   /** This page no longer has the upload. */
   release: () => void;
 }
@@ -42,8 +46,11 @@ interface UnfinishedUploadState {
   byProject: Record<string, UnfinishedUpload[]>;
 
   load: (projectId: string) => Promise<void>;
-  /** The user picks a file: one unfinished file of that name is no longer missing. */
-  dropRepicked: (projectId: string, fileName: string) => void;
+  /**
+   * The user picks this file again, or it has arrived: none of its earlier
+   * picks is missing. The size tells apart photos an iPhone calls `image.jpg`.
+   */
+  dropSameFile: (projectId: string, file: File) => void;
   /** Files that arrived although their page did not live to see it. */
   dropArrived: (projectId: string, attachmentIds: string[]) => void;
   dismiss: (projectId: string) => void;
@@ -65,15 +72,21 @@ function write(key: string, file: RememberedFile): void {
   withStorage((storage) => storage.setItem(key, JSON.stringify(file)), undefined);
 }
 
+function isRemembered(key: string): boolean {
+  return withStorage((storage) => storage.getItem(key) !== null, false);
+}
+
 function remove(key: string): void {
   withStorage((storage) => storage.removeItem(key), undefined);
 }
 
 function parse(key: string, value: string | null): UnfinishedUpload[] {
   try {
-    const { fileName, pickedAt, attachmentId } = JSON.parse(value ?? '') as RememberedFile;
+    const { fileName, sizeBytes, pickedAt, attachmentId } = JSON.parse(
+      value ?? '',
+    ) as RememberedFile;
     if (typeof fileName !== 'string' || Number.isNaN(Date.parse(pickedAt))) return [];
-    return [{ key, fileName, pickedAt, attachmentId }];
+    return [{ key, fileName, sizeBytes, pickedAt, attachmentId }];
   } catch {
     return [];
   }
@@ -111,11 +124,12 @@ if (typeof window !== 'undefined') {
 export function rememberUpload(
   projectId: string,
   clientId: string,
-  fileName: string,
+  { name, size }: File,
 ): RememberedUpload {
   const key = keyPrefix(projectId) + clientId;
-  const file: RememberedFile = {
-    fileName,
+  let file: RememberedFile = {
+    fileName: name,
+    sizeBytes: size,
     pickedAt: new Date().toISOString(),
     attachmentId: null,
   };
@@ -123,8 +137,17 @@ export function rememberUpload(
   holdLock(key);
   write(key, file);
   return {
-    setAttachmentId: (attachmentId) => write(key, { ...file, attachmentId }),
-    forget: () => remove(key),
+    setAttachmentId: (attachmentId) => {
+      file = { ...file, attachmentId };
+      // Gone once the user has picked the file again.
+      if (isRemembered(key)) write(key, file);
+    },
+    forget: () => {
+      const wasRemembered = isRemembered(key);
+      remove(key);
+      return wasRemembered;
+    },
+    rememberAgain: () => write(key, file),
     release: () => {
       heldLocks.get(key)?.();
       heldLocks.delete(key);
@@ -158,10 +181,14 @@ export const useUnfinishedUploadStore = create<UnfinishedUploadState>((set, get)
       set((s) => ({ byProject: { ...s.byProject, [projectId]: files } }));
     },
 
-    dropRepicked: (projectId, fileName) => {
-      const repicked = get().byProject[projectId]?.find((file) => file.fileName === fileName);
-      if (repicked) drop(projectId, [repicked]);
-    },
+    dropSameFile: (projectId, { name, size }) =>
+      drop(
+        projectId,
+        // The notice may still show one that another tab has removed.
+        [...readAll(projectId), ...(get().byProject[projectId] ?? [])].filter(
+          (file) => file.fileName === name && file.sizeBytes === size,
+        ),
+      ),
 
     dropArrived: (projectId, attachmentIds) =>
       drop(
