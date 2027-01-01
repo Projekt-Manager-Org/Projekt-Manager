@@ -248,9 +248,14 @@ Not covered, accepted: ACME renewal (DNS-01 egress from Caddy, weeks later; Cadd
 1. `deploy.sh <sha>` with the last commit on `main` before the bump.
 2. `docker-bump.sh switch <sha>` with the merge commit of the bump, once its CI run on `main` is green: the script overrides `deploy.sh`'s CI check.
 
-Do it within a day of the merge: GHCR keeps only recent images, and revert c needs those of step 1 ([ADR-0011 § Retention](../adr/0011-build-images-in-ci-distribute-via-ghcr.md)). Later: open a draft PR that puts the old pins back on `main`, deploy its head in step 1 once its CI is green (past `deploy.sh`'s CI check), and in step 2 the `main` commit it branches from. An open PR keeps its images; close it after the acceptance.
+Do it within a day of the merge: GHCR keeps only recent images, and revert c needs those of step 1 ([ADR-0011 § Retention](../adr/0011-build-images-in-ci-distribute-via-ghcr.md)).
 
-**5. Fail.** Finish with this script, a new `switch` or a `revert`, not with `deploy.sh`: the recorded commit would go stale. Revert, then close the PR after the schedule window (the first seven days of January, April, July and October). A grouped PR has no version in its title, so Renovate recreates one closed inside the window. Reverts, in order of preference, each followed by the same acceptance against the recorded `system_identifier`. b and c return to the commit deployed before the switch, its app version included. If something else was deployed since, they refuse: name a commit with the old pins (`revert [--fresh-state] <ref>`), e.g. `origin/main` after reverting the PR there.
+**Later**, those images may be gone: `switch` straight to the current `main` commit (full SHA, CI green). Should it fail:
+
+1. Open a PR that puts the old pins back on `main`. Its CI publishes the images, about 7 minutes.
+2. `docker-bump.sh revert --fresh-state origin/<its branch>`. Always name the branch: without it, the revert returns to the older app too. Merge the PR after the acceptance; until then, `deploy.sh` refuses `main`. The VPS and the dev workstation then have to go back too: the same command on the VPS, `sudo scripts/ops/docker-fresh-state.sh` on the workstation, not the converge that `deploy.sh` suggests.
+
+**5. Fail.** Finish with this script, a new `switch` or a `revert`, not with `deploy.sh`: the recorded commit would go stale. Revert, then close the PR after the schedule window (the first seven days of January, April, July and October). A grouped PR has no version in its title, so Renovate recreates one closed inside the window. Reverts, in order of preference, each followed by the same acceptance against the recorded `system_identifier`. b and c return to the commit deployed before the switch, its app version included. If something else was deployed since, they refuse: name a commit with the old pins (`revert [--fresh-state] <ref>`), e.g. the PR branch of step 4, _Later_.
 
 - **a. Roll forward.** Docker fixes most regressions in the next patch. If one is out, edit the pins on the PR branch to it and repeat from step 2.
 - **b. Downgrade with apt** to the old pins. Low risk when `containerd.io` stays within one minor; unsupported upstream across one (use c). Needs no healthy stack:

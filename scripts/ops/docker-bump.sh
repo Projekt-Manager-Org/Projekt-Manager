@@ -128,7 +128,7 @@ require_images() {
   local ref
   for ref in "$IMAGE:sha-$1" "$IMAGE-backup:sha-$1" "$IMAGE-db:sha-$1"; do
     docker manifest inspect "$ref" >/dev/null || {
-      next="Docker not stopped. Image gone: revert the pins on main, wait for its CI, then revert --fresh-state origin/main"
+      next="Docker not stopped. Image gone: open a PR that puts the old pins back, wait for its CI, then revert --fresh-state origin/<its branch>"
       fail "cannot find $ref in the registry (output above)"
     }
   done
