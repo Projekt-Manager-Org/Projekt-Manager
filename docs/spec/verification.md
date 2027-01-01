@@ -60,7 +60,13 @@ States, their order and per-state values: [index.md §3](index.md#3-workflow-sta
 - **AC-846** `[crit]`: The calendar shows each day under its weekday.
 - **AC-924** `[crit]`: While projects in a state before Abnahme have no planned dates, the calendar shows their count.
 - **AC-925** `[crit]`: When a user clicks the calendar's no-dates counter, the system shows the board with only the projects it counts ([AC-924](#151-workflow-board)).
-- **AC-466** `[crit]`: When a user clicks "Filter aufheben", the system removes the no-dates filter.
+- **AC-955** `[crit]`: The board shows how many of its projects are late and how many are unread for the user.
+- **AC-956** `[crit]`: When a user clicks a counter of late or unread projects ([AC-955](#151-workflow-board)), the system shows on the board only the projects it counts, in expanded columns.
+- **AC-964** `[crit]`: When a filter applies to the board, the system brings the first column with a match into view.
+- **AC-957** `[crit]`: When a user returns to the board from a Project Detail Page they opened there, the board's filter still applies.
+- **AC-963** `[crit]`: When a user opens a view other than the board or a Project Detail Page, the system removes the board's filter.
+- **AC-958** `[crit]`: While the board is open and no project on it matches its filter, the system removes the filter.
+- **AC-959** `[crit]`: When a user clicks `Filter aufheben` or the counter of the active filter, the system shows all projects on the board again.
 - **AC-7** `[crit]`: When a user changes a planned date in the detail panel, the system stores it.
 - **AC-845** `[crit]`: The system shows dates in the configured display format ([`[C]`](architecture.md#122-company-configurable-settings), default DD.MM.YYYY).
 
@@ -418,7 +424,9 @@ Devices:
 Unread marks ([data-model.md §5.20](data-model.md#520-unread-mark)):
 
 - **AC-927** `[crit]`: When an event of a project class fires ([data-model.md §5.11](data-model.md#511-notification-rule)), the system marks its project unread for each recipient ([AC-192](#1524-notifications)), users with push muted included, except the user who caused the event.
-- **AC-928** `[crit]`: While a project is unread for the user, the system marks it on the board and in Meine Projekte; a collapsed column holding such a project carries the mark in its place.
+- **AC-960** `[crit]`: While a project is unread for the user, its card on the board and its row in Meine Projekte are marked.
+- **AC-961** `[crit]`: While a column of the board holds projects unread for the user, its header shows their number, whether the column is expanded or collapsed.
+- **AC-962** `[crit]`: If no unread project is known because the user's marks are not loaded or their last load failed, the board shows no number of unread projects ([AC-955](#151-workflow-board)) instead of a zero.
 - **AC-929** `[crit]`: When a user views the Project Detail Page of a project that is unread for them, or it becomes unread while they view it, the system ends their mark on it. A page is viewed once it shows the project, in a hidden tab or window once the user returns to it.
 - **AC-930** `[crit]`: If ending a mark fails, the project stays marked, without an error message.
 - **AC-931** `[crit]`: No caller can read or end another user's marks.

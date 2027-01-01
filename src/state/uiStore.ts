@@ -1,46 +1,44 @@
 /**
- * UI state — view mode, filters, selection.
+ * UI state — view mode, board filter, selection.
  *
  * Local-only state that never touches the API.
  * Separated so view concerns don't trigger project refetches.
- *
- * The only persistent filter is `filterNoDates`, set from CalendarView's
- * "projects without dates" jump and cleared on view change. Workflow-state
- * filters used to live here too; they were dropped together with the
- * summary-action chips that drove them — Kanban column headers already
- * carry the state-level counts (and how many are late), so a global
- * filter on top added noise rather than information.
  */
 
 import { create } from 'zustand';
 import type { ViewMode } from '@/domain/types';
 
+/** Shows only the projects that are late, unread for the user, or lack dates. */
+export type BoardFilter = 'late' | 'unread' | 'noDates';
+
 interface UIState {
-  filterNoDates: boolean;
+  boardFilter: BoardFilter | null;
   activeView: ViewMode;
   selectedProjectId: string | null;
 
-  setFilterNoDates: (value: boolean) => void;
-  clearFilters: () => void;
+  setBoardFilter: (filter: BoardFilter | null) => void;
   setView: (view: ViewMode) => void;
   selectProject: (projectId: string | null) => void;
 }
 
+/** The user works through a filtered board by opening its projects (AC-957). */
+const KEEPS_BOARD_FILTER: readonly ViewMode[] = ['kanban', 'projektDetail'];
+
 export const useUIStore = create<UIState>((set) => ({
-  filterNoDates: false,
+  boardFilter: null,
   activeView: 'kanban',
   selectedProjectId: null,
 
-  setFilterNoDates: (value: boolean) => {
-    set({ filterNoDates: value });
-  },
-
-  clearFilters: () => {
-    set({ filterNoDates: false });
+  setBoardFilter: (filter) => {
+    set({ boardFilter: filter });
   },
 
   setView: (view: ViewMode) => {
-    set({ activeView: view, filterNoDates: false, selectedProjectId: null });
+    set((s) => ({
+      activeView: view,
+      boardFilter: KEEPS_BOARD_FILTER.includes(view) ? s.boardFilter : null,
+      selectedProjectId: null,
+    }));
   },
 
   selectProject: (projectId: string | null) => {

@@ -35,14 +35,11 @@ export function CalendarView() {
   const calendarProjects = projects.filter((p) => p.plannedStart);
   const noDatesCount = projects.filter(lacksDates).length;
 
-  const setFilterNoDates = useUIStore((s) => s.setFilterNoDates);
+  const setBoardFilter = useUIStore((s) => s.setBoardFilter);
 
   const handleNoDatesClick = () => {
-    // Switch to kanban and apply the "no dates" filter (AC-925). Order
-    // matters: navigateTo calls setView which clears filters, so the
-    // filter must be set AFTER the navigation.
     navigateTo(pathFromView('kanban'));
-    setFilterNoDates(true);
+    setBoardFilter('noDates');
   };
 
   const handlePrev = () => {

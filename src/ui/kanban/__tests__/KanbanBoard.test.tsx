@@ -1,6 +1,7 @@
 /**
- * KanbanBoard — which projects the board shows, where, in which order,
- * and how a column signals its late ones (docs/spec/verification.md §15.1).
+ * KanbanBoard — which projects the board shows, where, in which order, how
+ * it counts the late and the unread ones, and its filters
+ * (docs/spec/verification.md §15.1, §15.24).
  *
  * The states come from the spec (index.md §3), not from the state config, so
  * a wrong config value fails here.
@@ -13,6 +14,7 @@ import type { Project } from '@/domain/types';
 import type { WorkflowState } from '@/config/stateConfig';
 import { useProjectStore } from '@/state/projectStore';
 import { useUIStore } from '@/state/uiStore';
+import { useUnreadStore } from '@/state/unreadStore';
 import { installMatchMedia, type MatchMediaStub } from '@/test/matchMediaStub';
 import { KanbanBoard } from '@/ui/kanban/KanbanBoard';
 
@@ -63,6 +65,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   useUIStore.setState(useUIStore.getInitialState(), true);
   useProjectStore.setState(useProjectStore.getInitialState(), true);
+  useUnreadStore.setState(useUnreadStore.getInitialState(), true);
 });
 
 afterEach(() => {
@@ -130,36 +133,42 @@ describe('AC-840: a click on a collapsed column shows its cards', () => {
   });
 });
 
+/** Late in every state except Erledigt (index.md §3). */
+const LATE = {
+  statusChangedAt: daysAgo(40),
+  plannedStart: '2026-04-20',
+  plannedEnd: '2026-04-24',
+};
+/** Late in no state. */
+const ON_TIME = {
+  statusChangedAt: daysAgo(0),
+  plannedStart: '2026-06-08',
+  plannedEnd: '2026-06-12',
+};
+
+const markUnread = (...ids: string[]) =>
+  useUnreadStore.setState({ projectIds: new Set(ids), loaded: true });
+
 describe.each([
-  { shown: 'expanded', narrow: false, count: /^2 überfällig$/ },
-  { shown: 'collapsed', narrow: true, count: /^2$/ },
-])('AC-954: an $shown column shows how many of its projects are late', ({ narrow, count }) => {
-  /** Late in every state except Erledigt (index.md §3). */
-  const LATE = {
-    statusChangedAt: daysAgo(40),
-    plannedStart: '2026-04-20',
-    plannedEnd: '2026-04-24',
-  };
-  /** Late in no state. */
-  const ON_TIME = {
-    statusChangedAt: daysAgo(0),
-    plannedStart: '2026-06-08',
-    plannedEnd: '2026-06-12',
-  };
+  { shown: 'expanded', narrow: false, late: /^2 überfällig$/, unread: /^2 neu$/ },
+  { shown: 'collapsed', narrow: true, late: /^2$/, unread: /^2$/ },
+])('an $shown column', ({ narrow, late, unread }) => {
+  it.each(STATES.filter(({ key }) => key !== 'erledigt'))(
+    'AC-954: shows how many of its projects are late: $label',
+    ({ key }) => {
+      renderBoard(
+        [
+          makeProject('late-1', { status: key, ...LATE }),
+          makeProject('late-2', { status: key, ...LATE }),
+          makeProject('on-time', { status: key, ...ON_TIME }),
+        ],
+        { narrow },
+      );
+      expect(within(column(key)).getByTestId(`column-late-${key}`)).toHaveTextContent(late);
+    },
+  );
 
-  it.each(STATES.filter(({ key }) => key !== 'erledigt'))('$label', ({ key }) => {
-    renderBoard(
-      [
-        makeProject('late-1', { status: key, ...LATE }),
-        makeProject('late-2', { status: key, ...LATE }),
-        makeProject('on-time', { status: key, ...ON_TIME }),
-      ],
-      { narrow },
-    );
-    expect(within(column(key)).getByTestId(`column-late-${key}`)).toHaveTextContent(count);
-  });
-
-  it('no count where no project is late', () => {
+  it('AC-954: shows no count where no project is late', () => {
     renderBoard(
       [
         ...STATES.map(({ key }) => makeProject(`p-${key}`, { status: key, ...ON_TIME })),
@@ -170,20 +179,115 @@ describe.each([
     expect(screen.getAllByTestId(/^column-count-/)).toHaveLength(STATES.length);
     expect(screen.queryAllByTestId(/^column-late-/)).toEqual([]);
   });
+
+  it('AC-961: shows how many of its projects are unread, and no other column does', () => {
+    markUnread('unread-1', 'unread-2');
+    renderBoard(
+      [
+        makeProject('unread-1', { status: 'geplant', ...ON_TIME }),
+        makeProject('unread-2', { status: 'geplant', ...ON_TIME }),
+        makeProject('read-1', { status: 'geplant', ...ON_TIME }),
+        makeProject('read-2', { status: 'abnahme', ...ON_TIME }),
+      ],
+      { narrow },
+    );
+    expect(screen.getAllByTestId(/^column-unread-/)).toEqual([
+      within(column('geplant')).getByTestId('column-unread-geplant'),
+    ]);
+    expect(screen.getByTestId('column-unread-geplant')).toHaveTextContent(unread);
+  });
 });
 
-describe('AC-466: "Filter aufheben" removes the no-dates filter', () => {
-  it('shows the projects with dates again', () => {
-    useUIStore.setState({ filterNoDates: true });
+/** A counter above the board; a column header's name has more than the count in it. */
+const counter = (name: string) => screen.getByRole('button', { name });
+const shownCards = () => cardIds(document.body).sort();
+
+describe('the counters above the board', () => {
+  const PROJECTS = [
+    makeProject('late', { status: 'anfrage', ...LATE }),
+    makeProject('late-unread', { status: 'abnahme', ...LATE }),
+    makeProject('unread-1', { status: 'geplant', ...ON_TIME }),
+    makeProject('unread-2', { status: 'erledigt', ...ON_TIME }),
+    makeProject('neither', { status: 'geplant', ...ON_TIME }),
+    makeProject('archived', { status: 'anfrage', ...LATE, deleted: true }),
+  ];
+  const ON_BOARD = ['late', 'late-unread', 'neither', 'unread-1', 'unread-2'];
+
+  beforeEach(() => markUnread('late-unread', 'unread-1', 'unread-2', 'archived'));
+
+  it('AC-955: count the late and the unread projects that are on the board', () => {
+    renderBoard(PROJECTS);
+    expect(counter('2 überfällig')).toBeEnabled();
+    expect(counter('3 neu')).toBeEnabled();
+  });
+
+  it('AC-955: a board without late projects shows a zero', () => {
+    renderBoard([makeProject('on-time', ON_TIME)]);
+    expect(counter('0 überfällig')).toBeVisible();
+  });
+
+  it.each([
+    { name: '2 überfällig', counted: ['late', 'late-unread'] },
+    { name: '3 neu', counted: ['late-unread', 'unread-1', 'unread-2'] },
+  ])('AC-956: a click on $name shows only what it counts', ({ name, counted }) => {
+    renderBoard(PROJECTS);
+    // A column the user collapsed opens too.
+    fireEvent.click(screen.getByTestId('column-header-abnahme'));
+    expect(shownCards()).not.toContain('late-unread');
+
+    fireEvent.click(counter(name));
+
+    expect(shownCards()).toEqual(counted);
+  });
+
+  it('AC-956: on a board too narrow for its columns too, and one counter after the other', () => {
+    renderBoard(PROJECTS, { narrow: true });
+    expect(shownCards()).toEqual([]);
+
+    fireEvent.click(counter('2 überfällig'));
+    expect(shownCards()).toEqual(['late', 'late-unread']);
+
+    fireEvent.click(counter('3 neu'));
+    expect(shownCards()).toEqual(['late-unread', 'unread-1', 'unread-2']);
+  });
+
+  it.each(['2 überfällig', '3 neu'])('AC-959: a second click on %s shows all again', (name) => {
+    renderBoard(PROJECTS);
+    fireEvent.click(counter(name));
+    expect(shownCards()).not.toEqual(ON_BOARD);
+
+    fireEvent.click(counter(name));
+
+    expect(shownCards()).toEqual(ON_BOARD);
+  });
+
+  it('AC-958: the filter is gone once no project matches it, also for later ones', () => {
+    renderBoard(PROJECTS);
+    fireEvent.click(counter('2 überfällig'));
+    const load = (projects: Project[]) => act(() => useProjectStore.setState({ projects }));
+
+    load([makeProject('moved-on', ON_TIME), makeProject('other', ON_TIME)]);
+    expect(shownCards()).toEqual(['moved-on', 'other']);
+
+    load([makeProject('moved-on', LATE), makeProject('other', ON_TIME)]);
+    expect(shownCards()).toEqual(['moved-on', 'other']);
+  });
+});
+
+describe('AC-959: "Filter aufheben" shows all projects again', () => {
+  it.each(['noDates', 'late', 'unread'] as const)('from the %s filter', (boardFilter) => {
+    markUnread('unread');
+    useUIStore.setState({ boardFilter });
     renderBoard([
-      makeProject('undated', {}),
-      makeProject('start-only', { plannedStart: '2026-06-01' }),
-      makeProject('dated', { plannedStart: '2026-06-01', plannedEnd: '2026-06-05' }),
+      makeProject('noDates', { status: 'anfrage' }),
+      makeProject('late', { status: 'anfrage', ...LATE }),
+      makeProject('unread', { status: 'anfrage', ...ON_TIME }),
+      makeProject('start-only', { status: 'anfrage', plannedStart: '2026-06-01' }),
     ]);
-    expect(cardIds(document.body)).toEqual(['undated']);
+    expect(shownCards()).toEqual([boardFilter]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Filter aufheben' }));
 
-    expect(cardIds(document.body).sort()).toEqual(['dated', 'start-only', 'undated']);
+    expect(shownCards()).toEqual(['late', 'noDates', 'start-only', 'unread']);
   });
 });

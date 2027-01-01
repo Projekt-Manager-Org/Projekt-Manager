@@ -286,5 +286,28 @@ test.describe('Kanban board flows', () => {
         await expect(page.getByTestId(`column-count-${state}`)).toHaveText('0');
       }
     });
+
+    test.describe('on a phone', () => {
+      // The service worker would send requests past `page.route`.
+      test.use({ viewport: { width: 360, height: 800 }, serviceWorkers: 'block' });
+
+      test('AC-964: a filter brings its first match into view', async ({ page }) => {
+        // Late in the last but one column only: seven collapsed ones come first.
+        await page.route(/\/api\/projects(\?|$)/, async (route) => {
+          const response = await route.fetch();
+          const body = await response.json();
+          const late = body.data
+            .filter((p: { status: string }) => p.status === 'abgerechnet')
+            .map((p: object) => ({ ...p, statusChangedAt: '2020-01-01T00:00:00.000Z' }));
+          await route.fulfill({ response, json: { ...body, data: late } });
+        });
+        await page.reload();
+
+        await page.getByRole('button', { name: /^\d+ überfällig$/ }).click();
+
+        const card = page.getByTestId('kanban-column-abgerechnet').getByTestId(/^project-card-/);
+        await expect(card.first()).toBeInViewport({ ratio: 1 });
+      });
+    });
   });
 });

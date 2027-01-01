@@ -2,8 +2,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { installMatchMedia, type MatchMediaStub } from '@/test/matchMediaStub';
 import { useProjectStore } from '@/state/projectStore';
+import { useUIStore } from '@/state/uiStore';
 import { useUnreadStore } from '@/state/unreadStore';
 import { openAs, PROJECTS, stubServer } from '@/test/stubbedApp';
 
@@ -21,7 +21,6 @@ const VIEWED = 'DELETE /api/projects/geplant/unread';
 /** What the server holds for the signed-in user. */
 let unread: string[];
 let changes: string[];
-let media: MatchMediaStub | undefined;
 
 const failed = () =>
   new Response(JSON.stringify({ code: 'SERVER_ERROR', message: 'Serverfehler' }), {
@@ -63,6 +62,7 @@ const mark = (scope: HTMLElement) => within(scope).queryByText('Neu');
 beforeEach(() => {
   useProjectStore.setState(useProjectStore.getInitialState(), true);
   useUnreadStore.setState(useUnreadStore.getInitialState(), true);
+  useUIStore.setState(useUIStore.getInitialState(), true);
   unread = ['geplant'];
   changes = [];
   liveHandlers.clear();
@@ -71,28 +71,15 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  media?.restore();
-  media = undefined;
 });
 
-describe('AC-928: an unread project is marked', () => {
+describe('AC-960: an unread project is marked', () => {
   it('on its card on the board, and no other card is', async () => {
     serve();
     openAs('office', '/kanban');
 
     await waitFor(async () => expect(mark(await card('geplant'))).toBeVisible());
     expect(mark(await card('faellig'))).toBeNull();
-  });
-
-  it('on its collapsed column, and no other column is', async () => {
-    media = installMatchMedia(true);
-    serve();
-    openAs('office', '/kanban');
-
-    const column = await screen.findByTestId('kanban-column-geplant');
-    await waitFor(() => expect(mark(column)).toBeVisible());
-    expect(screen.queryByTestId('project-card-geplant')).toBeNull();
-    expect(mark(screen.getByTestId('kanban-column-rechnung_faellig'))).toBeNull();
   });
 
   it('on its row in Meine Projekte, and no other row is', async () => {
@@ -185,6 +172,82 @@ describe('AC-929: viewing the page of an unread project ends the mark', () => {
     expect(await screen.findByRole('button', { name: 'Öffnen' })).toBeVisible();
     expect(changes).toEqual([]);
     expect(mark(unreadCard)).toBeVisible();
+  });
+});
+
+describe('AC-957: the filter of the board outlasts a visit to a project page', () => {
+  it.each([
+    ['Back', (router: ReturnType<typeof openAs>) => act(() => router.navigate(-1))],
+    ['the navigation', () => fireEvent.click(screen.getByTestId('view-toggle-kanban'))],
+  ])('left with %s', async (_way, leave) => {
+    unread = ['geplant', 'faellig'];
+    serve({ projects: [...PROJECTS, { ...PROJECTS[0]!, id: 'gelesen' }] });
+    const router = openAs('office', '/kanban');
+    fireEvent.click(await screen.findByRole('button', { name: '2 neu' }));
+    expect(screen.queryByTestId('project-card-gelesen')).toBeNull();
+
+    // The side panel would not end the mark, so the click leads to the page.
+    fireEvent.click(await card('geplant'));
+    await screen.findByTestId('project-detail-page');
+    await waitFor(() => expect(useUnreadStore.getState().projectIds).not.toContain('geplant'));
+    await leave(router);
+
+    expect(await card('faellig')).toBeVisible();
+    expect(screen.queryByTestId('project-card-geplant')).toBeNull();
+    expect(screen.queryByTestId('project-card-gelesen')).toBeNull();
+  });
+});
+
+it('AC-963: a visit to the calendar removes the filter of the board', async () => {
+  serve();
+  openAs('office', '/kanban');
+  fireEvent.click(await screen.findByRole('button', { name: '1 neu' }));
+  expect(screen.queryByTestId('project-card-faellig')).toBeNull();
+
+  fireEvent.click(screen.getByTestId('view-toggle-kalender'));
+  await screen.findByTestId('calendar-view');
+  fireEvent.click(screen.getByTestId('view-toggle-kanban'));
+
+  expect(await card('faellig')).toBeVisible();
+  expect(await card('geplant')).toBeVisible();
+});
+
+describe('AC-962: the board shows no `0 neu` unless it knows that nothing is unread', () => {
+  const unreadCounter = () => screen.queryByRole('button', { name: /^\d+ neu$/ });
+
+  it('marks loaded, none unread: a zero', async () => {
+    unread = [];
+    serve();
+    openAs('office', '/kanban');
+    expect(await screen.findByRole('button', { name: '0 neu' })).toBeDisabled();
+  });
+
+  it('marks not loaded yet: no number', async () => {
+    serve({ answers: { '/api/projects/unread': () => new Promise(() => {}) } });
+    openAs('office', '/kanban');
+    await card('geplant');
+    expect(unreadCounter()).toBeNull();
+  });
+
+  it('last load failed: no number, but the marks loaded before still count', async () => {
+    let answer: () => unknown = () => ({ projectIds: ['geplant'] });
+    serve({ answers: { '/api/projects/unread': () => answer() } });
+    openAs('office', '/kanban');
+    expect(await screen.findByRole('button', { name: '1 neu' })).toBeVisible();
+
+    answer = failed;
+    await eventOn('geplant');
+    await screen.findByRole('alert');
+    expect(unreadCounter()).toHaveAccessibleName('1 neu');
+
+    answer = () => ({ projectIds: [] });
+    await eventOn('geplant');
+    expect(await screen.findByRole('button', { name: '0 neu' })).toBeVisible();
+
+    answer = failed;
+    await eventOn('geplant');
+    await screen.findByRole('alert');
+    expect(unreadCounter()).toBeNull();
   });
 });
 

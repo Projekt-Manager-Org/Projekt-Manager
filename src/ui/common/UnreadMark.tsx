@@ -1,4 +1,4 @@
-/** `Neu`: something happened on the project since the user last viewed it (AC-928). */
+/** `Neu`: something happened on the project since the user last viewed it (AC-960). */
 
 import { STRINGS } from '@/config/strings';
 import styles from './UnreadMark.module.css';

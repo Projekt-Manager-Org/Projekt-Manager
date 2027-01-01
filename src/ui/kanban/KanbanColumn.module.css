@@ -50,6 +50,7 @@
 /* Keeps its height while empty, so that the cards of all columns start level. */
 .headerSignals {
   display: flex;
+  gap: 6px;
   min-height: 20px;
 }
 
@@ -102,15 +103,27 @@
   color: var(--color-text);
 }
 
-.lateCount {
-  padding: 1px 8px;
+.headerCount {
+  padding: 0 7px;
+  border: 1px solid;
   border-radius: 999px;
-  background: var(--color-warning);
-  color: var(--color-text-on-state);
   font-size: 0.7rem;
-  font-weight: 700;
   line-height: 1.5;
   white-space: nowrap;
+}
+
+.lateCount {
+  background: var(--color-warning);
+  border-color: var(--color-warning);
+  color: var(--color-text-on-state);
+  font-weight: 700;
+}
+
+.unreadCount {
+  background: var(--color-surface-raised);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: 600;
 }
 
 .cards {

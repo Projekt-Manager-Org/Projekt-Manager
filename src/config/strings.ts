@@ -113,6 +113,7 @@ export const STRINGS = {
     loadFailed: 'Projekte konnten nicht geladen werden.',
     loadRetry: 'Erneut versuchen',
     unread: 'Neu',
+    unreadCount: (n: number) => `${n} neu`,
     unreadHint: 'Seit Ihrem letzten Besuch gibt es hier etwas Neues.',
     unreadLoadFailed: 'Neuigkeiten konnten nicht geladen werden.',
     numberTaken: (n: string) => `Projektnummer "${n}" ist bereits vergeben.`,

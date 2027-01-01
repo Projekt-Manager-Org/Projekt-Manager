@@ -1,26 +1,78 @@
+import type { Ref } from 'react';
 import type { StateConfig } from '@/config/stateConfig';
 import type { Project } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
 import { getLateReason } from '@/domain/lateness';
 import { useUnreadStore } from '@/state/unreadStore';
-import { UnreadMark } from '@/ui/common/UnreadMark';
 import { ProjectCard } from './ProjectCard';
 import styles from './KanbanColumn.module.css';
 
 interface KanbanColumnProps {
+  ref?: Ref<HTMLDivElement>;
   config: StateConfig;
   projects: Project[];
   collapsed?: boolean;
   onToggleExpand?: () => void;
 }
 
-export function KanbanColumn({ config, projects, collapsed, onToggleExpand }: KanbanColumnProps) {
-  const holdsUnread = useUnreadStore((s) => projects.some((p) => s.projectIds.has(p.id)));
+interface HeaderCountProps {
+  count: number;
+  words: string;
+  /** The number alone: a collapsed column has no room for the words. */
+  short?: boolean;
+  className?: string;
+  testId: string;
+}
+
+function HeaderCount({ count, words, short, className, testId }: HeaderCountProps) {
+  return (
+    <span
+      className={`${styles.headerCount} ${className}`}
+      data-testid={testId}
+      aria-label={words}
+      title={words}
+    >
+      {short ? count : words}
+    </span>
+  );
+}
+
+export function KanbanColumn({
+  ref,
+  config,
+  projects,
+  collapsed,
+  onToggleExpand,
+}: KanbanColumnProps) {
+  const unreadCount = useUnreadStore((s) => projects.filter((p) => s.projectIds.has(p.id)).length);
   const lateCount = projects.filter((p) => getLateReason(p) !== null).length;
   const tint = config.type === 'action' ? styles.headerAction : '';
+  const counts = (
+    <>
+      {lateCount > 0 && (
+        <HeaderCount
+          count={lateCount}
+          words={STRINGS.late.count(lateCount)}
+          short={collapsed}
+          className={styles.lateCount}
+          testId={`column-late-${config.key}`}
+        />
+      )}
+      {unreadCount > 0 && (
+        <HeaderCount
+          count={unreadCount}
+          words={STRINGS.projects.unreadCount(unreadCount)}
+          short={collapsed}
+          className={styles.unreadCount}
+          testId={`column-unread-${config.key}`}
+        />
+      )}
+    </>
+  );
   if (collapsed) {
     return (
       <div
+        ref={ref}
         className={`${styles.column} ${styles.columnCollapsed}`}
         data-testid={`kanban-column-${config.key}`}
         onClick={onToggleExpand}
@@ -35,24 +87,14 @@ export function KanbanColumn({ config, projects, collapsed, onToggleExpand }: Ka
           <span className={styles.collapsedCount} data-testid={`column-count-${config.key}`}>
             {projects.length}
           </span>
-          {lateCount > 0 && (
-            <span
-              className={styles.lateCount}
-              data-testid={`column-late-${config.key}`}
-              aria-label={STRINGS.late.count(lateCount)}
-              title={STRINGS.late.count(lateCount)}
-            >
-              {lateCount}
-            </span>
-          )}
-          {holdsUnread && <UnreadMark />}
+          {counts}
         </div>
       </div>
     );
   }
 
   return (
-    <div className={styles.column} data-testid={`kanban-column-${config.key}`}>
+    <div ref={ref} className={styles.column} data-testid={`kanban-column-${config.key}`}>
       <div
         className={`${styles.header} ${tint}`}
         style={{ borderBottomColor: config.color }}
@@ -90,13 +132,7 @@ export function KanbanColumn({ config, projects, collapsed, onToggleExpand }: Ka
             </span>
           )}
         </div>
-        <div className={styles.headerSignals}>
-          {lateCount > 0 && (
-            <span className={styles.lateCount} data-testid={`column-late-${config.key}`}>
-              {STRINGS.late.count(lateCount)}
-            </span>
-          )}
-        </div>
+        <div className={styles.headerSignals}>{counts}</div>
       </div>
       <div className={styles.cards}>
         {projects.map((project) => (

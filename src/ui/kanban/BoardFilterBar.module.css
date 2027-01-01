@@ -1,0 +1,57 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 0;
+  font-size: 0.8125rem;
+  color: var(--color-text);
+}
+
+.counter {
+  padding: 6px 14px;
+  border: 1px solid;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.late {
+  background: var(--color-warning);
+  border-color: var(--color-warning);
+  color: var(--color-text-on-state);
+}
+
+.unread {
+  background: var(--color-surface-raised);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.counter[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--color-surface-base),
+    0 0 0 4px var(--color-text);
+}
+
+.counter:disabled {
+  background: transparent;
+  border-color: var(--color-border-subtle);
+  color: var(--color-text-subtle);
+  cursor: default;
+}
+
+.clear {
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.clear:hover {
+  color: var(--color-text);
+}

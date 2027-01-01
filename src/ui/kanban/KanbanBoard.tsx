@@ -1,78 +1,63 @@
-import { useState, useCallback } from 'react';
-import { STATE_CONFIGS } from '@/config/stateConfig';
-import type { WorkflowState } from '@/config/stateConfig';
-import { useActiveProjects, useProjectStore } from '@/state/projectStore';
-import { useUIStore } from '@/state/uiStore';
-import { STRINGS } from '@/config/strings';
+import { useEffect } from 'react';
+import { getLateReason } from '@/domain/lateness';
 import { lacksDates } from '@/domain/plannedDates';
+import type { Project } from '@/domain/types';
+import { useActiveProjects, useProjectStore } from '@/state/projectStore';
+import { useUIStore, type BoardFilter } from '@/state/uiStore';
+import { useUnreadStore } from '@/state/unreadStore';
 import { ProjectsLoadState } from '@/ui/common/ProjectsLoadState';
-import { useCollapseTier } from './useCollapseTier';
-import { KanbanColumn } from './KanbanColumn';
-import styles from './KanbanBoard.module.css';
+import { BoardColumns } from './BoardColumns';
+import { BoardFilterBar } from './BoardFilterBar';
 
 export function KanbanBoard() {
   const projects = useActiveProjects();
   const loading = useProjectStore((s) => s.loading);
   const loadFailed = useProjectStore((s) => s.loadError !== null);
-  const filterNoDates = useUIStore((s) => s.filterNoDates);
-  const clearFilters = useUIStore((s) => s.clearFilters);
-  const activeTier = useCollapseTier();
-  // Per-column override of the auto-collapse tier. `true` = forced collapsed,
-  // `false` = forced expanded, absent = follow the tier.
-  const [userOverride, setUserOverride] = useState<Map<WorkflowState, boolean>>(new Map());
-
-  const toggleCollapsed = useCallback((key: WorkflowState, currentlyCollapsed: boolean) => {
-    setUserOverride((prev) => {
-      const next = new Map(prev);
-      next.set(key, !currentlyCollapsed);
-      return next;
-    });
-  }, []);
 
   if (loading || (loadFailed && projects.length === 0)) return <ProjectsLoadState marks />;
-
-  const filteredProjects = filterNoDates ? projects.filter(lacksDates) : projects;
 
   return (
     <>
       <ProjectsLoadState marks />
-      {filterNoDates && (
-        <div className={styles.filterBanner} data-testid="kanban-filter-banner">
-          <span>{STRINGS.ui.projectsNoDates(filteredProjects.length)}</span>
-          <button
-            type="button"
-            onClick={clearFilters}
-            data-testid="kanban-filter-clear"
-            aria-label={STRINGS.ui.clearFilter}
-          >
-            ×
-          </button>
-        </div>
-      )}
-      <div className={styles.board} data-testid="kanban-board">
-        {STATE_CONFIGS.map((config) => {
-          const columnProjects = filteredProjects
-            .filter((p) => p.status === config.key)
-            .sort(
-              (a, b) =>
-                new Date(a.statusChangedAt).getTime() - new Date(b.statusChangedAt).getTime(),
-            );
+      <LoadedBoard projects={projects} />
+    </>
+  );
+}
 
-          const autoCollapsed = activeTier > 0 && config.collapseTier >= activeTier;
-          const override = userOverride.get(config.key);
-          const collapsed = override ?? autoCollapsed;
+function LoadedBoard({ projects }: { projects: Project[] }) {
+  const unreadIds = useUnreadStore((s) => s.projectIds);
+  const chosenFilter = useUIStore((s) => s.boardFilter);
+  const setBoardFilter = useUIStore((s) => s.setBoardFilter);
 
-          return (
-            <KanbanColumn
-              key={config.key}
-              config={config}
-              projects={columnProjects}
-              collapsed={collapsed}
-              onToggleExpand={() => toggleCollapsed(config.key, collapsed)}
-            />
-          );
-        })}
-      </div>
+  const matches: Record<BoardFilter, Project[]> = {
+    late: projects.filter((p) => getLateReason(p) !== null),
+    unread: projects.filter((p) => unreadIds.has(p.id)),
+    noDates: projects.filter(lacksDates),
+  };
+  const filter = chosenFilter !== null && matches[chosenFilter].length > 0 ? chosenFilter : null;
+
+  // Without this, the filter would come back with the next match (AC-958).
+  useEffect(() => {
+    if (filter !== chosenFilter) setBoardFilter(filter);
+  }, [filter, chosenFilter, setBoardFilter]);
+
+  return (
+    <>
+      <BoardFilterBar
+        filter={filter}
+        counts={{
+          late: matches.late.length,
+          unread: matches.unread.length,
+          noDates: matches.noDates.length,
+        }}
+        onFilter={setBoardFilter}
+      />
+      {/* The key drops what the user expanded or collapsed: a filter expands every match (AC-956). */}
+      <BoardColumns
+        key={filter}
+        projects={filter === null ? projects : matches[filter]}
+        filtered={filter !== null}
+      />
     </>
   );
 }
