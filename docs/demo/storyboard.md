@@ -147,9 +147,9 @@ decisions that belong to _this film_.
 - **Green backup badge (coda)** — the badge must read green for the data-integrity coda, so the
   demo seeds a healthy `meta_backup_status` (see demo-recordings.md). Clicking it fires a
   status toast.
-- **Aged-buffer badge (live-board beats)** — left ON, not hidden: "make inaction visible" is
-  the product's headline, so the Abgerechnet column carries its `⚠ N× seit mind. 30 Tagen` warning.
-  The seed parks two invoiced-but-unpaid projects a little past the 30-day threshold
+- **Late signals (live-board beats)** — left ON, not hidden: "make inaction visible" is
+  the product's headline, so late cards carry an amber edge and the columns their `N überfällig`.
+  The seed parks two invoiced-but-unpaid projects past the Abgerechnet threshold
   (`seed/invoices.ts` `finalStatusChangedAtDaysFromNow`) for realistic ages.
 - **Continuity is narrative, not DB threading** — segments record against the shared seed,
   stitched by consistent naming + captions; no live project is threaded across specs.

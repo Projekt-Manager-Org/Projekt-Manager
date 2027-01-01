@@ -2,21 +2,21 @@
  * ProjectCard — a card offers the transitions of its state (AC-842), its
  * buttons ask for confirmation naming the current and the target state
  * (AC-457) and only a confirmed dialog transitions the project, and it
- * shows that its project is aged (AC-843) and its dates (AC-845).
+ * shows that its project is late (AC-953) and its dates (AC-845).
  *
- * States, their order and their aging thresholds come from the spec
+ * States, their order and when a project in them is late come from the spec
  * (index.md §3), not from the state config, so a mislabelled, reordered or
  * misconfigured state fails here.
  */
 
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
+import { subDays } from 'date-fns';
 import type { Project } from '@/domain/types';
 import type { WorkflowState } from '@/config/stateConfig';
+import { formatDateOnly } from '@/domain/dateFormat';
 import { ProjectCard } from '@/ui/kanban/ProjectCard';
 import { ConfirmDialog } from '@/ui/common/ConfirmDialog';
 import { useAuthStore } from '@/state/authStore';
@@ -25,15 +25,15 @@ import { useProjectStore } from '@/state/projectStore';
 import { useTimezone } from '@/test/timezone';
 
 /** index.md §3 — the workflow states in order. */
-const STATES: readonly { key: WorkflowState; label: string; agingDays?: number }[] = [
-  { key: 'anfrage', label: 'Anfrage', agingDays: 3 },
-  { key: 'angebot', label: 'Angebot', agingDays: 14 },
-  { key: 'beauftragt', label: 'Beauftragt', agingDays: 5 },
-  { key: 'geplant', label: 'Geplant', agingDays: 21 },
+const STATES: readonly { key: WorkflowState; label: string }[] = [
+  { key: 'anfrage', label: 'Anfrage' },
+  { key: 'angebot', label: 'Angebot' },
+  { key: 'beauftragt', label: 'Beauftragt' },
+  { key: 'geplant', label: 'Geplant' },
   { key: 'in_arbeit', label: 'In Arbeit' },
-  { key: 'abnahme', label: 'Abnahme', agingDays: 7 },
-  { key: 'rechnung_faellig', label: 'Rechnung fällig', agingDays: 3 },
-  { key: 'abgerechnet', label: 'Abgerechnet', agingDays: 30 },
+  { key: 'abnahme', label: 'Abnahme' },
+  { key: 'rechnung_faellig', label: 'Rechnung fällig' },
+  { key: 'abgerechnet', label: 'Abgerechnet' },
   { key: 'erledigt', label: 'Erledigt' },
 ];
 
@@ -180,47 +180,61 @@ describe('ProjectCard — AC-845: a card shows its dates in the configured forma
   });
 });
 
-describe('ProjectCard — AC-843: a card shows that its project is aged', () => {
-  // Early in the day, and entered late in the day: the threshold counts
-  // calendar days, not 24-hour periods.
-  const NOW = new Date(2026, 4, 31, 6);
-  const enteredDaysAgo = (days: number) => new Date(2026, 4, 31 - days, 20).toISOString();
-
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-  });
+describe('ProjectCard — AC-953: a card shows that its project is late and why', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  /** The bold entry date. */
-  const showsAged = () => screen.getByTestId('entry-date-p-1').className.includes('entryDateBold');
+  /** The reason on the card at 06:00 of `today`; null when the card shows none. */
+  function lateReason(today: string, status: WorkflowState, project: Partial<Project>) {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${today}T06:00`) });
+    renderCard(status, project.statusChangedAt, {
+      plannedStart: project.plannedStart ?? null,
+      plannedEnd: project.plannedEnd ?? null,
+    });
+    return screen.queryByTestId('late-reason-p-1')?.textContent ?? null;
+  }
 
-  it('the class that marks it sets a bold weight', () => {
-    const css = readFileSync(
-      path.resolve(import.meta.dirname, '../ProjectCard.module.css'),
-      'utf8',
+  // Evenings; the Monday after both days is Whit Monday.
+  const FRIDAY = '2026-05-22T20:00';
+  const SATURDAY = '2026-05-23T20:00';
+
+  it.each([
+    { key: 'anfrage', entered: FRIDAY, from: '2026-05-27', reason: 'seit 5 Tagen' },
+    { key: 'anfrage', entered: SATURDAY, from: '2026-05-28', reason: 'seit 5 Tagen' },
+    { key: 'beauftragt', entered: FRIDAY, from: '2026-05-29', reason: 'seit 7 Tagen' },
+    { key: 'rechnung_faellig', entered: FRIDAY, from: '2026-05-27', reason: 'seit 5 Tagen' },
+    { key: 'angebot', entered: FRIDAY, from: '2026-06-05', reason: 'seit 14 Tagen' },
+    { key: 'abnahme', entered: FRIDAY, from: '2026-05-29', reason: 'seit 7 Tagen' },
+    { key: 'abgerechnet', entered: FRIDAY, from: '2026-06-05', reason: 'seit 14 Tagen' },
+  ] as const)('$key, entered $entered: from $from on', ({ key, entered, from, reason }) => {
+    const statusChangedAt = new Date(entered).toISOString();
+    const dayBefore = formatDateOnly(subDays(new Date(`${from}T12:00`), 1));
+    expect(lateReason(dayBefore, key, { statusChangedAt })).toBeNull();
+    cleanup();
+    expect(lateReason(from, key, { statusChangedAt })).toBe(reason);
+  });
+
+  it.each([
+    { planned: 'start today', plannedStart: '2026-06-10', reason: null },
+    { planned: 'start yesterday', plannedStart: '2026-06-09', reason: 'Beginn war 09.06.' },
+    { planned: 'no start', plannedStart: null, reason: 'Termin fehlt' },
+  ])('Geplant, $planned: $reason', ({ plannedStart, reason }) => {
+    expect(lateReason('2026-06-10', 'geplant', { plannedStart })).toBe(reason);
+  });
+
+  it.each([
+    { planned: 'end today', plannedEnd: '2026-06-10', reason: null },
+    { planned: 'end yesterday', plannedEnd: '2026-06-09', reason: 'Ende war 09.06.' },
+    { planned: 'start last week, no end', plannedEnd: null, reason: null },
+  ])('In Arbeit, $planned: $reason', ({ plannedEnd, reason }) => {
+    expect(lateReason('2026-06-10', 'in_arbeit', { plannedStart: '2026-06-03', plannedEnd })).toBe(
+      reason,
     );
-    const rule = /\.entryDateBold\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(rule).toMatch(/font-weight:\s*(?:bold|[7-9]00)\s*;/);
   });
 
-  const aging = STATES.flatMap(({ agingDays, ...state }) =>
-    agingDays === undefined ? [] : [{ ...state, agingDays }],
-  );
-
-  it.each(aging)('$label from $agingDays days on', ({ key, agingDays }) => {
-    renderCard(key, enteredDaysAgo(agingDays));
-    expect(showsAged()).toBe(true);
-  });
-
-  it.each(aging)('$label not before', ({ key, agingDays }) => {
-    renderCard(key, enteredDaysAgo(agingDays - 1));
-    expect(showsAged()).toBe(false);
-  });
-
-  it.each(STATES.filter(({ agingDays }) => agingDays === undefined))('$label never', ({ key }) => {
-    renderCard(key, enteredDaysAgo(999));
-    expect(showsAged()).toBe(false);
+  it('Erledigt: never', () => {
+    const past = { plannedStart: '2026-04-01', plannedEnd: '2026-04-02' };
+    expect(lateReason('2026-06-10', 'erledigt', past)).toBeNull();
   });
 });

@@ -756,10 +756,13 @@ export const STRINGS = {
     downloadZugferdAction: 'ZUGFeRD herunterladen',
   },
 
-  aging: {
+  /** Why a project is late, and how many are (spec ui/workflow-views.md §8.2). */
+  late: {
     sinceNDays: (n: number) => `seit ${n} Tagen`,
-    /** Short form for use inside a column header where the state label is redundant. */
-    agedBufferShort: (count: number, days: number) => `${count}× seit mind. ${days} Tagen`,
+    noStart: 'Termin fehlt',
+    startWas: (date: string) => `Beginn war ${date}`,
+    endWas: (date: string) => `Ende war ${date}`,
+    count: (n: number) => `${n} überfällig`,
   },
 
   /**

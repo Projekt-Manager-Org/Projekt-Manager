@@ -53,8 +53,8 @@ States, their order and per-state values: [index.md §3](index.md#3-workflow-sta
 - **AC-457** `[crit]`: When a user clicks a card's forward or backward button, the system asks for confirmation, naming the current and the target state.
 - **AC-458** `[crit]`: When a user confirms a transition, the system stores the target state as the project's state.
 - **AC-459** `[crit]`: If a transition request breaks the transition rule of [index.md §3](index.md#3-workflow-states), the system refuses it as a validation error ([api.md §14.4.1](api.md#1441-error-categories)) and changes nothing.
-- **AC-843** `[crit]`: While a project has been in an action or buffer state for at least that state's aging threshold, its card shows that it is aged.
-- **AC-844** `[crit]`: While a buffer column holds aged projects, its header shows that it does, whether the column is expanded or collapsed.
+- **AC-953** `[crit]`: While a project is late ([index.md §3](index.md#3-workflow-states)), its card shows that it is and why.
+- **AC-954** `[crit]`: While a column holds late projects, its header shows their number, whether the column is expanded or collapsed.
 - **AC-455** `[crit]`: The calendar shows a project with a planned start and end as a bar spanning those dates.
 - **AC-456** `[crit]`: The calendar shows a project with a planned start and no end as a one-day block on its start date.
 - **AC-846** `[crit]`: The calendar shows each day under its weekday.

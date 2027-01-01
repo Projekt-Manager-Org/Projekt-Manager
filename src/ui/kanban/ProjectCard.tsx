@@ -2,7 +2,7 @@ import { STATE_CONFIG_MAP } from '@/config/stateConfig';
 import { STRINGS } from '@/config/strings';
 import type { Project } from '@/domain/types';
 import { formatDateRange, formatDateDE } from '@/domain/dateFormat';
-import { isAgingBold, getAgingText } from '@/domain/aging';
+import { getLateReason } from '@/domain/lateness';
 import { useProjectTransition } from '@/hooks/useProjectTransition';
 import { usePermission } from '@/hooks/usePermission';
 import { useOpenProject } from '@/hooks/useOpenProject';
@@ -20,8 +20,7 @@ export function ProjectCard({ project }: ProjectCardProps) {
   const openProject = useOpenProject();
   const unread = useUnreadStore((s) => s.projectIds.has(project.id));
   const config = STATE_CONFIG_MAP[project.status];
-  const bold = isAgingBold(project.status, project.statusChangedAt);
-  const agingText = getAgingText(project.status, project.statusChangedAt);
+  const lateReason = getLateReason(project);
   const dateRange = formatDateRange(
     project.plannedStart ?? undefined,
     project.plannedEnd ?? undefined,
@@ -44,7 +43,7 @@ export function ProjectCard({ project }: ProjectCardProps) {
 
   return (
     <div
-      className={styles.card}
+      className={`${styles.card} ${lateReason ? styles.cardLate : ''}`}
       onClick={handleCardClick}
       data-testid={`project-card-${project.id}`}
       role="button"
@@ -54,11 +53,6 @@ export function ProjectCard({ project }: ProjectCardProps) {
       }}
     >
       <div className={styles.topRow}>
-        <span
-          className={styles.dot}
-          style={{ backgroundColor: config.color }}
-          data-testid={`card-dot-${project.id}`}
-        />
         <span className={styles.projectNumber}>{project.number}</span>
         {unread && <UnreadMark />}
       </div>
@@ -70,16 +64,13 @@ export function ProjectCard({ project }: ProjectCardProps) {
       >
         {dateRange}
       </div>
-      <div
-        className={`${styles.entryDate} ${bold ? styles.entryDateBold : ''}`}
-        data-testid={`entry-date-${project.id}`}
-      >
+      <div className={styles.entryDate} data-testid={`entry-date-${project.id}`}>
         {entryDate}
       </div>
       <div className={styles.bottomRow}>
-        {agingText ? (
-          <span className={styles.agingText} data-testid={`aging-text-${project.id}`}>
-            {agingText}
+        {lateReason ? (
+          <span className={styles.lateReason} data-testid={`late-reason-${project.id}`}>
+            {lateReason}
           </span>
         ) : (
           <span />

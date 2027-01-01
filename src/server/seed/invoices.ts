@@ -208,10 +208,9 @@ const ISSUE_SPECS: readonly IssueSpec[] = [
       },
     },
     finalProjectStatus: 'abgerechnet',
-    // Showcase the "make inaction visible" buffer badge: a little past
-    // the 30-day `abgerechnet` aging threshold (stateConfig.ts) so the
-    // board reads "an invoice has been waiting on payment too long" with
-    // realistic data — not the ~2-year gap the 2024 issueDate would imply.
+    // Showcase "make inaction visible": past the `abgerechnet` threshold
+    // (stateConfig.ts), so the board reads "an invoice has been waiting on
+    // payment too long" with realistic data — not the ~2-year gap the 2024 issueDate would imply.
     finalStatusChangedAtDaysFromNow: -34,
   },
 
@@ -234,8 +233,8 @@ const ISSUE_SPECS: readonly IssueSpec[] = [
       },
     ],
     finalProjectStatus: 'abgerechnet',
-    // Second aged buffer so the Abgerechnet column badge reads "2× seit
-    // mind. 30 Tagen" — a slightly older overdue invoice than RE-0001's.
+    // A second late project, so the Abgerechnet column reads "2 überfällig"
+    // — a slightly older unpaid invoice than RE-0001's.
     finalStatusChangedAtDaysFromNow: -41,
   },
 
@@ -265,7 +264,7 @@ const ISSUE_SPECS: readonly IssueSpec[] = [
       },
     ],
     finalProjectStatus: 'erledigt',
-    // Paid + done a few days ago. `erledigt` is type `done` (no aging),
+    // Paid + done a few days ago. `erledigt` is never late,
     // so this only sets the detail panel's "Status seit:".
     finalStatusChangedAtDaysFromNow: -5,
   },
@@ -313,7 +312,7 @@ const ISSUE_SPECS: readonly IssueSpec[] = [
     ],
     finalProjectStatus: 'abnahme',
     // Work just finished, awaiting acceptance — comfortably under the
-    // 7-day `abnahme` aging threshold, so the column stays unflagged.
+    // `abnahme` threshold, so the column shows nothing late.
     finalStatusChangedAtDaysFromNow: -1,
   },
 ];
@@ -597,7 +596,7 @@ async function applyIssueSpec(
   // `abnahme` additionally need the status flipped back. In every case
   // re-stamp `statusChangedAt` so the board reflects the project's
   // intended age in its current state rather than the invoice's issue
-  // date. A `finalStatusChangedAtDaysFromNow` offset (the two aged
+  // date. A `finalStatusChangedAtDaysFromNow` offset (the two late
   // `abgerechnet` showcases) re-stamps to that deliberate window; without
   // one the project lands at `now`.
   const finalStatusChangedAt =

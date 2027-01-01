@@ -317,10 +317,10 @@ describe('Project Operations — Transitions', () => {
 
   // ---------------------------------------------------------------
   // The entry date counts from the last transition, or a project that has
-  // just moved shows as aged.
+  // just moved shows as late.
   // ---------------------------------------------------------------
   describe('entry date', () => {
-    it.each(['forward', 'backward'])('AC-843: a move %s renews it', async (direction) => {
+    it.each(['forward', 'backward'])('AC-953: a move %s renews it', async (direction) => {
       const { data } = (await authGet(token, '/api/projects')).json();
       const project = data.find((p: Record<string, unknown>) => p.status === 'geplant');
       expect(project).toBeDefined();

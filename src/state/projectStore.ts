@@ -10,9 +10,8 @@ import { create } from 'zustand';
 import { flushSync } from 'react-dom';
 import { STRINGS } from '@/config/strings';
 import type { WorkflowState } from '@/config/stateConfig';
-import type { Address, Project, SummaryData } from '@/domain/types';
+import type { Address, Project } from '@/domain/types';
 import { getNextState, getPreviousState } from '@/domain/transitions';
-import { computeSummary } from '@/domain/summary';
 import { projectApi, type ApiResult } from '@/api/client';
 import { createAnswerOrder } from './answerOrder';
 import { useAuthStore } from './authStore';
@@ -88,7 +87,6 @@ interface ProjectState {
   clearMutationError: () => void;
 
   getProjectsByState: (state: WorkflowState) => Project[];
-  getSummary: () => SummaryData;
   isMutationInFlight: (projectId: string) => boolean;
 }
 
@@ -417,10 +415,6 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
     getProjectsByState: (state: WorkflowState) => {
       return get().projects.filter((p) => p.status === state);
-    },
-
-    getSummary: () => {
-      return computeSummary(get().projects.filter((p) => !p.deleted));
     },
 
     isMutationInFlight: (projectId: string) => {

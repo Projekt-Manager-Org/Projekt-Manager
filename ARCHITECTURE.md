@@ -85,7 +85,7 @@ Each `Owns` cell is a one-line summary. Below it, [§ Directory Detail](#directo
 | Directory                      | Owns                                                                                                                                                      | Must NOT                                                                  |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `src/config/`                  | Deployment-tunable constants and catalogs. Every `[C]` value is indexed in [§ Configuration Files](#configuration-files).                                 | Import anything outside `src/config/`                                     |
-| `src/domain/`                  | Framework-free types and pure rules: transitions, aging, summaries, dates, envelopes, image pipeline.                                                     | Import from state, API, storage, or UI                                    |
+| `src/domain/`                  | Framework-free types and pure rules: transitions, lateness, dates, envelopes, image pipeline.                                                             | Import from state, API, storage, or UI                                    |
 | `src/server/config/`           | Env validation (Zod), centralized policy constants (auth, rate limits, storage), VAPID key material, the common-passwords list.                           | Contain business logic or import from layers above                        |
 | `src/server/db/`               | Drizzle schema, connection, SQL migrations and their hand-written parts (`baseline/`), named constraints (`constraints.ts`).                              | Contain business logic                                                    |
 | `src/server/services/`         | Business logic orchestration — one service per entity, plus the audit, backup, notification, attachment, key-envelope, invoice and takeout subsystems.    | Know about HTTP, Fastify, or request objects; query the database directly |
@@ -208,7 +208,7 @@ Maps spec `[C]` markers (values that vary per deployment) to files. For how oper
 | ----------------------------------------------------------------------------------- | -------------------------------------- |
 | App name, branding, footer brand line, brand accent (light + dark), logo asset path | `src/config/brandingConfig.ts`         |
 | Color design tokens — primitive palette, semantic tokens, dark overrides            | `src/styles/tokens.css`                |
-| Workflow states (labels, colors, order, aging thresholds, collapse tiers)           | `src/config/stateConfig.ts`            |
+| Workflow states (labels, colors, order, when a project is late, collapse tiers)     | `src/config/stateConfig.ts`            |
 | German UI and error strings                                                         | `src/config/strings.ts`                |
 | Date and locale display settings                                                    | `src/config/localeConfig.ts`           |
 | Password policy (min length, max bytes, blocklist)                                  | `src/server/config/password-policy.ts` |
@@ -332,10 +332,10 @@ Backend changes are usually not needed — the store exposes the full project li
 
 ### Adding a new workflow state
 
-Most of the Kanban, calendar, and aging rendering is genuinely config-driven. Three specific places still hardcode boundary-state literals and will need updating in addition to the config:
+Most of the Kanban, calendar, and lateness rendering is genuinely config-driven. Three specific places still hardcode boundary-state literals and will need updating in addition to the config:
 
-1. Update the state array in `src/config/stateConfig.ts` (name, type, color, aging thresholds, collapse tier).
-2. **Boundary states**: `src/domain/transitions.ts` hardcodes `'anfrage'` (first) and `'erledigt'` (terminal). Update them only if the new state takes the first or last position. `src/domain/summary.ts` hardcodes `'abnahme'`, the first state that needs no planned dates (AC-924); update it only if the new state takes that place.
+1. Update the state array in `src/config/stateConfig.ts` (name, type, color, late rule, collapse tier).
+2. **Boundary states**: `src/domain/transitions.ts` hardcodes `'anfrage'` (first) and `'erledigt'` (terminal). Update them only if the new state takes the first or last position. `src/domain/plannedDates.ts` hardcodes `'abnahme'`, the first state that needs no planned dates (AC-924); update it only if the new state takes that place.
 3. **Database constraints**: `src/server/db/schema.ts` has (a) a `status` column default of `'anfrage'` and (b) a `projects_valid_status` CHECK constraint that hard-codes all nine state literals. Adding, renaming or removing a state means regenerating the baseline (see the entity recipe), or the DB rejects the new state.
 4. **Hardcoded test fixtures**: a couple of tests pin the full state list — grep for the state keys and update as needed.
 5. Re-seed the database if existing data must be migrated to a new state (`SEED=force npm run dev`). A removed or renamed state still held by any project, archived included, makes start refuse (`src/server/workflow-state-guard.ts`).

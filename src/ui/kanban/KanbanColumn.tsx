@@ -1,6 +1,7 @@
-import type { StateConfig, WorkflowState } from '@/config/stateConfig';
+import type { StateConfig } from '@/config/stateConfig';
 import type { Project } from '@/domain/types';
 import { STRINGS } from '@/config/strings';
+import { getLateReason } from '@/domain/lateness';
 import { useUnreadStore } from '@/state/unreadStore';
 import { UnreadMark } from '@/ui/common/UnreadMark';
 import { ProjectCard } from './ProjectCard';
@@ -10,30 +11,17 @@ interface KanbanColumnProps {
   config: StateConfig;
   projects: Project[];
   collapsed?: boolean;
-  /** Aged-buffer summary for THIS column, or null when no rows are at or past the threshold. */
-  agedBuffer?: { state: WorkflowState; count: number; thresholdDays: number } | null;
   onToggleExpand?: () => void;
 }
 
-const typeClassMap: Record<string, string> = {
-  action: styles.columnAction,
-  buffer: styles.columnBuffer,
-  active: styles.columnActive,
-  done: styles.columnDone,
-};
-
-export function KanbanColumn({
-  config,
-  projects,
-  collapsed,
-  agedBuffer,
-  onToggleExpand,
-}: KanbanColumnProps) {
+export function KanbanColumn({ config, projects, collapsed, onToggleExpand }: KanbanColumnProps) {
   const holdsUnread = useUnreadStore((s) => projects.some((p) => s.projectIds.has(p.id)));
+  const lateCount = projects.filter((p) => getLateReason(p) !== null).length;
+  const tint = config.type === 'action' ? styles.headerAction : '';
   if (collapsed) {
     return (
       <div
-        className={`${styles.column} ${typeClassMap[config.type] ?? ''} ${styles.columnCollapsed}`}
+        className={`${styles.column} ${styles.columnCollapsed}`}
         data-testid={`kanban-column-${config.key}`}
         onClick={onToggleExpand}
         role="button"
@@ -42,32 +30,31 @@ export function KanbanColumn({
           if (e.key === 'Enter' || e.key === ' ') onToggleExpand?.();
         }}
       >
-        <div className={styles.collapsedHeader} style={{ borderColor: config.color }}>
+        <div className={`${styles.collapsedHeader} ${tint}`} style={{ borderColor: config.color }}>
           <span className={styles.collapsedLabel}>{config.label}</span>
           <span className={styles.collapsedCount} data-testid={`column-count-${config.key}`}>
             {projects.length}
           </span>
-          {holdsUnread && <UnreadMark />}
-          {agedBuffer && (
+          {lateCount > 0 && (
             <span
-              className={styles.collapsedAgedDot}
-              data-testid={`column-aged-${config.key}`}
-              aria-label={STRINGS.aging.agedBufferShort(agedBuffer.count, agedBuffer.thresholdDays)}
-              title={STRINGS.aging.agedBufferShort(agedBuffer.count, agedBuffer.thresholdDays)}
-            />
+              className={styles.lateCount}
+              data-testid={`column-late-${config.key}`}
+              aria-label={STRINGS.late.count(lateCount)}
+              title={STRINGS.late.count(lateCount)}
+            >
+              {lateCount}
+            </span>
           )}
+          {holdsUnread && <UnreadMark />}
         </div>
       </div>
     );
   }
 
   return (
-    <div
-      className={`${styles.column} ${typeClassMap[config.type] ?? ''}`}
-      data-testid={`kanban-column-${config.key}`}
-    >
+    <div className={styles.column} data-testid={`kanban-column-${config.key}`}>
       <div
-        className={styles.header}
+        className={`${styles.header} ${tint}`}
         style={{ borderBottomColor: config.color }}
         data-testid={`column-header-${config.key}`}
         onClick={onToggleExpand}
@@ -103,11 +90,13 @@ export function KanbanColumn({
             </span>
           )}
         </div>
-        {agedBuffer && (
-          <span className={styles.agedWarning} data-testid={`column-aged-${config.key}`}>
-            ⚠ {STRINGS.aging.agedBufferShort(agedBuffer.count, agedBuffer.thresholdDays)}
-          </span>
-        )}
+        <div className={styles.headerSignals}>
+          {lateCount > 0 && (
+            <span className={styles.lateCount} data-testid={`column-late-${config.key}`}>
+              {STRINGS.late.count(lateCount)}
+            </span>
+          )}
+        </div>
       </div>
       <div className={styles.cards}>
         {projects.map((project) => (

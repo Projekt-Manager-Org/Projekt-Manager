@@ -1,9 +1,9 @@
 /**
  * KanbanBoard — which projects the board shows, where, in which order,
- * and how a column signals its aged ones (docs/spec/verification.md §15.1).
+ * and how a column signals its late ones (docs/spec/verification.md §15.1).
  *
- * The states and thresholds come from the spec (index.md §3), not from the
- * state config, so a wrong config value fails here.
+ * The states come from the spec (index.md §3), not from the state config, so
+ * a wrong config value fails here.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -29,16 +29,6 @@ const STATES: readonly { key: WorkflowState; label: string }[] = [
   { key: 'erledigt', label: 'Erledigt' },
 ];
 
-/** index.md §3 — the buffer states and their aging thresholds in days. */
-const BUFFERS: readonly { key: WorkflowState; threshold: number }[] = [
-  { key: 'angebot', threshold: 14 },
-  { key: 'geplant', threshold: 21 },
-  { key: 'abnahme', threshold: 7 },
-  { key: 'abgerechnet', threshold: 30 },
-];
-
-// Early in the day, and entered late in the day: the thresholds count
-// calendar days, not 24-hour periods.
 const NOW = new Date(2026, 4, 31, 6);
 const daysAgo = (days: number) => new Date(2026, 4, 31 - days, 20).toISOString();
 
@@ -141,22 +131,44 @@ describe('AC-840: a click on a collapsed column shows its cards', () => {
 });
 
 describe.each([
-  { shown: 'expanded', narrow: false },
-  { shown: 'collapsed', narrow: true },
-])('AC-844: an $shown buffer column shows that it holds aged projects', ({ narrow }) => {
-  it.each(BUFFERS)('$key from $threshold days on', ({ key, threshold }) => {
-    renderBoard([makeProject('aged', { status: key, statusChangedAt: daysAgo(threshold) })], {
-      narrow,
-    });
-    expect(screen.getByTestId(`column-aged-${key}`)).toBeInTheDocument();
+  { shown: 'expanded', narrow: false, count: /^2 überfällig$/ },
+  { shown: 'collapsed', narrow: true, count: /^2$/ },
+])('AC-954: an $shown column shows how many of its projects are late', ({ narrow, count }) => {
+  /** Late in every state except Erledigt (index.md §3). */
+  const LATE = {
+    statusChangedAt: daysAgo(40),
+    plannedStart: '2026-04-20',
+    plannedEnd: '2026-04-24',
+  };
+  /** Late in no state. */
+  const ON_TIME = {
+    statusChangedAt: daysAgo(0),
+    plannedStart: '2026-06-08',
+    plannedEnd: '2026-06-12',
+  };
+
+  it.each(STATES.filter(({ key }) => key !== 'erledigt'))('$label', ({ key }) => {
+    renderBoard(
+      [
+        makeProject('late-1', { status: key, ...LATE }),
+        makeProject('late-2', { status: key, ...LATE }),
+        makeProject('on-time', { status: key, ...ON_TIME }),
+      ],
+      { narrow },
+    );
+    expect(within(column(key)).getByTestId(`column-late-${key}`)).toHaveTextContent(count);
   });
 
-  it.each(BUFFERS)('$key not before', ({ key, threshold }) => {
-    renderBoard([makeProject('fresh', { status: key, statusChangedAt: daysAgo(threshold - 1) })], {
-      narrow,
-    });
-    expect(column(key)).toBeInTheDocument();
-    expect(screen.queryByTestId(`column-aged-${key}`)).toBeNull();
+  it('no count where no project is late', () => {
+    renderBoard(
+      [
+        ...STATES.map(({ key }) => makeProject(`p-${key}`, { status: key, ...ON_TIME })),
+        makeProject('done', { status: 'erledigt', ...LATE }),
+      ],
+      { narrow },
+    );
+    expect(screen.getAllByTestId(/^column-count-/)).toHaveLength(STATES.length);
+    expect(screen.queryAllByTestId(/^column-late-/)).toEqual([]);
   });
 });
 

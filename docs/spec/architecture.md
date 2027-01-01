@@ -34,7 +34,7 @@ The `[C]` values. A deployment changes one through the env var or the place its 
   - Generic mark colors — the header mark while no logo is configured.
   - Logo — optional; the header mark at every width and the invoice issuer block ([AC-850](verification.md#1520-branding)). Used on the invoice only when it names, by an absolute same-origin path, a PNG or JPEG file of at most 2 MB under the served `brand/` directory. A deployment ships its own; this generalized system ships none ([ADR-0001](../adr/0001-generalized-system-with-configurable-customer-specifics.md)).
 - Favicon and installed-app icons — files, not values: a deployment replaces them.
-- Workflow state configuration — labels, colors, order, count, aging thresholds, collapse tiers ([index.md §3](index.md#3-workflow-states)).
+- Workflow state configuration — labels, colors, order, count, late thresholds, collapse tiers ([index.md §3](index.md#3-workflow-states)).
 - German UI and error strings.
 - Date and locale display settings.
 - Password policy — [data-model.md §5.3](data-model.md#53-user-entity).

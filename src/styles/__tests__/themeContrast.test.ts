@@ -52,7 +52,7 @@ const TEXT_ON: Record<string, string[]> = {
   // The default accent fails on surface-muted (dark) and -sunken (light).
   accent: ['surface-base', 'surface-raised', 'surface-hover'],
   'text-on-accent': ['accent', 'accent-hover'],
-  'text-on-state': ['success', ...STATE_FILLS],
+  'text-on-state': ['success', 'warning', ...STATE_FILLS],
   'text-on-inverse': INVERSE_SURFACES,
   'text-on-inverse-muted': INVERSE_SURFACES,
   'text-on-inverse-subtle': INVERSE_SURFACES,
@@ -72,7 +72,6 @@ const NOT_TEXT: Record<string, string> = {
 const NOT_SURFACE: Record<string, string> = {
   'text-subtle': 'disabled primary action; WCAG exempts disabled controls',
   'border-subtle': 'divider line',
-  warning: 'aged-card dot',
 };
 
 // --- tokens.css, resolved --------------------------------------------------
