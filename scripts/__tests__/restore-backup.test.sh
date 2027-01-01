@@ -349,6 +349,18 @@ restore
 expect_rc 0 "passes"
 check "they do not reach the terminal" says "Dach[2Jausbau"
 
+echo "Case: the keyring pasted at the wrong prompt (#1617)"
+d="$(stage_restore)"
+# As age-keygen writes it, with more keys than the terminal passes on at once (4 KB).
+key="# public key: age1pq1$(printf 'q%.0s' {1..1950})\\n$K1\\n"
+printf '%s\t%s\n' \
+  "$ " "bash $OPS/restore-backup.sh" \
+  "Number: " "$key$key$key$key$IDENTITY" \
+  "$ " exit >"$d/answers"
+SHELL_FIRST="bash --norc -i" restore
+nothing_changed
+check "the shell runs none of it" not_says "command not found"
+
 echo "Case: the window is closed"
 for prompt in "Type RESTORE to go on: " "Type LOST to go on without them: "; do
   stage_unreadable attachments/p1/new.orig LOST
