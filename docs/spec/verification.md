@@ -583,6 +583,8 @@ Issuance:
 - **AC-693** `[crit]`: When the system issues an invoice or a Storno, it stores its document, rendered as [data-model.md §5.15](data-model.md#515-invoice-entity) describes.
 - **AC-694** `[crit]`: Within each year, the system numbers invoices, and separately Stornos, consecutively from 1, without a duplicate — concurrent issuances included — and without a gap except after a restore ([data-model.md §6.13](data-model.md#613-gapless-sequence-allocation)).
 - **AC-695** `[crit]`: If an issuance or a cancellation fails at any step, the system changes nothing: no number is used, and the invoice and its project keep their states.
+- **AC-965** `[crit]`: While object storage accepts connections but does not answer, the system fails each issuance and cancellation within 60 seconds ([AC-695](#1530-invoices)).
+- **AC-966** `[crit]`: While issuances or cancellations wait for object storage that does not answer, the system answers requests that need no object storage.
 - **AC-940** `[crit]`: If a user issues a final invoice draft whose project is not in `Rechnung fällig`, the system refuses it as a conflict and changes nothing.
 - **AC-941** `[crit]`: If a user issues an Abschlagsrechnung draft whose project is not in `Beauftragt`, `Geplant`, `In Arbeit` or `Abnahme`, the system refuses it as a conflict and changes nothing.
 - **AC-942** `[crit]`: If a user issues a final invoice draft whose deductions do not match its project's Abschlagsrechnungen — one is missing, or one was cancelled since the user was shown it —, the system refuses it as a conflict with a message saying so and changes nothing; an Abschlagsrechnung issued or cancelled at the same moment counts.

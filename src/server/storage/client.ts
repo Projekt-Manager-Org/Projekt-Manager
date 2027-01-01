@@ -579,7 +579,10 @@ function toLifecycleRuleSnapshot(rule: LifecycleRule): LifecycleRuleSnapshot {
   };
 }
 
-/** The S3 connection every bucket-side caller shares: path-style, region defaulting as MinIO needs. */
+/**
+ * The S3 connection every bucket-side caller shares: path-style, region defaulting as MinIO needs,
+ * and never waiting without a limit (AC-965). By default the SDK does.
+ */
 export function createS3Client(
   config: Pick<StorageConfig, 'endpoint' | 'region' | 'accessKey' | 'secretKey'>,
 ): S3Client {
@@ -588,6 +591,14 @@ export function createS3Client(
     region: config.region ?? 'us-east-1',
     credentials: { accessKeyId: config.accessKey, secretAccessKey: config.secretKey },
     forcePathStyle: true,
+    requestHandler: {
+      // From connecting to the first byte of the answer, the upload included.
+      requestTimeout: STORAGE_CONFIG.requestTimeoutMs,
+      // Without it, the limit above is only a warning in the log.
+      throwOnRequestTimeout: true,
+      // Without traffic: a large download may take longer, as long as it moves.
+      socketTimeout: STORAGE_CONFIG.requestTimeoutMs,
+    },
   });
 }
 

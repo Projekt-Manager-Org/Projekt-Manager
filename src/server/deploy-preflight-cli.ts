@@ -46,10 +46,9 @@
  *      specific failure mode is B2-specific: an app key without
  *      `writeFileRetentions` on a bucket with default Compliance
  *      retention silently HANGS `CopyObject` for ~5 minutes per attempt
- *      before B2 returns 503; the SDK then retries 3×, totaling ~17
- *      minutes before the user-facing restore call surfaces a 500. See
- *      docs/ops/object-storage-provisioning.md (App key table) for the
- *      cap rationale. Verifying at deploy time means the same
+ *      before B2 returns 503; the app gives up before that, so every
+ *      restore fails. See docs/ops/object-storage-provisioning.md (App
+ *      key table) for the cap rationale. Verifying at deploy time means the same
  *      misconfiguration surfaces here, not at first user-clicked
  *      Wiederherstellen.
  *   7. Bucket-safety probe — `assertStorageBucketSafe()`, the same
@@ -269,8 +268,8 @@ async function probeUploadVerb(storage: AttachmentStorageClient, bucket: string)
  * The B2-specific failure mode this catches: an app key without
  * `writeFileRetentions` against a bucket with default Compliance
  * retention silently HANGS `CopyObject` for ~5 minutes per attempt
- * before B2 returns 503 ServiceUnavailable. The SDK retries 3×
- * (~17 minutes total) before the user-facing call surfaces an error.
+ * before B2 returns 503 ServiceUnavailable. The app gives up before that,
+ * so every restore fails.
  * The cap requirement is documented at
  * `docs/ops/object-storage-provisioning.md` (App key table). MinIO
  * does not surface this quirk, so the same probe passes against the
@@ -300,7 +299,7 @@ async function probeCopyObjectVerb(env: {
   const bucket = env.STORAGE_BUCKET;
   // Short-leash client — the whole point of this probe is to catch a
   // hang quickly. The production storage client uses default retries
-  // (3 attempts) which would mask the hang as a 17-minute stall.
+  // (3 attempts).
   const s3 = new S3Client({
     endpoint: env.STORAGE_ENDPOINT,
     region: env.STORAGE_REGION,

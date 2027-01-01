@@ -69,6 +69,7 @@ import { isOutOfScope } from '../repositories/scope.js';
 import { emitInvoiceChanged } from '../sse/emitters.js';
 import { InvoiceBinaryService, type InvoiceBinaryDeps } from './InvoiceBinaryService.js';
 import { InvoiceIssueService } from './InvoiceIssueService.js';
+import { InvoiceTurns } from './InvoiceTurns.js';
 import {
   InvoiceCancelService,
   type CancelInput,
@@ -173,6 +174,8 @@ export interface UpdateDraftInput {
 }
 
 export class InvoiceService {
+  private readonly turns = new InvoiceTurns();
+
   constructor(
     private db: Database,
     private issue: InvoiceIssueService,
@@ -629,7 +632,7 @@ export class InvoiceService {
   }
 
   // -------------------------------------------------------------------
-  // Issue / Cancel — pure delegation
+  // Issue / Cancel — one at a time, otherwise pure delegation
   // -------------------------------------------------------------------
 
   async issueDraft(
@@ -640,7 +643,9 @@ export class InvoiceService {
     correlationId?: string | null,
     now: Date = new Date(),
   ): Promise<Invoice> {
-    return this.issue.issueDraft(id, expectedVersion, userId, log, correlationId, now);
+    return this.turns.run(() =>
+      this.issue.issueDraft(id, expectedVersion, userId, log, correlationId, now),
+    );
   }
 
   async cancel(
@@ -651,7 +656,7 @@ export class InvoiceService {
     correlationId?: string | null,
     now: Date = new Date(),
   ): Promise<CancelResult> {
-    return this.cancel_.cancel(id, input, userId, log, correlationId, now);
+    return this.turns.run(() => this.cancel_.cancel(id, input, userId, log, correlationId, now));
   }
 }
 
