@@ -453,6 +453,7 @@ Attachment upload and download never pass file bytes through the app: ciphertext
 | Decrypt-on-fetch and push, one Service Worker                          | `src/sw/index.ts`                                                                                           |
 | ZIP download, batched and streamed to disk through the SW              | `src/state/attachmentZipDownload.ts`, `src/sw/streamDownload.ts`, `src/sw/streamDownloadHandler.ts`         |
 | Storage client; internal vs browser-facing endpoint                    | `src/server/storage/client.ts`                                                                              |
+| How long the app waits for the storage (AC-965)                        | `STORAGE_CONFIG` in `src/server/config/index.ts`                                                            |
 | Self-describing objects; DB-less recovery (AC-439, AC-441)             | `src/domain/objectBody.ts`, `src/server/storage/objectMetadata.ts`, `src/server/services/recoverObjects.ts` |
 | Boot probes: bucket shape, credential capability, `age` identity       | `src/server/storage/safety.ts`, `src/server/storage/binaryIdentity.ts`                                      |
 | No version-destroying delete anywhere (ADR-0022)                       | `src/server/__tests__/storage-architecture-detector.ts`                                                     |
@@ -496,7 +497,7 @@ flowchart LR
   issued -->|cancel| storno["Stornorechnung<br/>sibling row"]
 ```
 
-Issuing is one transaction; any failure, an XSD rejection included, rolls back the number too. Step order: the `src/server/services/InvoiceIssueService.ts` header; cancelling, the `InvoiceCancelService.ts` header. A rollback leaves the already-written PDF object behind as a bucket orphan for the orphan prune; its number was never issued. After commit, `invoice_changed` and, for a final invoice, `project_changed`.
+Issuing is one transaction; any failure, an XSD rejection included, rolls back the number too. Step order: the `src/server/services/InvoiceIssueService.ts` header; cancelling, the `InvoiceCancelService.ts` header. A rollback leaves the already-written PDF object behind as a bucket orphan for the orphan prune; its number was never issued. Issuances and cancellations run one after the other and take a DB connection only when it is their turn (`src/server/services/InvoiceTurns.ts`): each holds its connection while the PDF uploads, and a storage that does not answer must not empty the pool (AC-966). The numbers rely on the row lock, not on this queue. After commit, `invoice_changed` and, for a final invoice, `project_changed`.
 
 | Concern                                                     | Where                                                                                                                                |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

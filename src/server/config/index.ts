@@ -120,6 +120,21 @@ export const STORAGE_CONFIG = {
   maxSignedUrlExpirySec: 3600,
 
   /**
+   * How long a request to the storage may take until its answer begins, and a
+   * transfer may then stand still (AC-965). The SDK makes three attempts, so a
+   * call without an answer gives up after 30 to 40 seconds.
+   *
+   * Much shorter than the backup's limit (`services/backupStorage.ts`): here a
+   * user waits, and a call can hold a DB connection. What the app uploads is
+   * an invoice PDF, and what it copies is at most a video of
+   * `ATTACHMENT_CONFIG.videoCapBytes`.
+   */
+  requestTimeoutMs: 10_000,
+
+  /** How long an issuance or cancellation waits for those before it (AC-965). */
+  invoiceTurnWaitMs: 20_000,
+
+  /**
    * Bucket-orphan prune cadence, in minutes (issue #169). Daily:
    * an orphan is inert — it costs bucket space and nothing else — so
    * nothing is gained by sweeping more often. Source constant, no env
