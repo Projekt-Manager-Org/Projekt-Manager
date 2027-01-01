@@ -479,9 +479,8 @@ export const STRINGS = {
     exportDescription:
       'Eine Kopie zum Aufbewahren, lesbar ohne dieses Programm: das Archiv entpacken und „Übersicht.html“ öffnen.',
     exportAction: 'Export',
+    exportShowProgress: 'Fortschritt anzeigen',
     exportPreflightTitle: 'Daten exportieren',
-    exportPreflightCount: (n: number) => `${n} Anhänge`,
-    exportPreflightSize: (formatted: string) => `Größe der Anhänge: ${formatted}`,
     exportPreflightConfirm: 'Export starten',
     exportPreflightCancel: 'Abbrechen',
     exportMobileWarning: 'Für Desktop-Nutzung gedacht; Downloads können sehr groß sein.',
@@ -489,9 +488,6 @@ export const STRINGS = {
     exportProgressCounter: (done: number, total: number) => `${done} / ${total} Dateien`,
     exportProgressBytes: (done: string, total: string) => `${done} / ${total}`,
     exportProgressCurrentFile: (name: string) => `Aktuelle Datei: ${name}`,
-    exportCancel: 'Abbrechen',
-    exportSummaryTitle: 'Export abgeschlossen',
-    exportSummaryFile: (name: string) => `Datei: ${name}`,
     exportSummaryClose: 'Schließen',
     exportError: 'Export fehlgeschlagen.',
     /** AC-907, AC-908. */

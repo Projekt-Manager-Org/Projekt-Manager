@@ -19,7 +19,13 @@ An Export section: `Eine Kopie zum Aufbewahren, lesbar ohne dieses Programm: das
 | Ready       | `Export bereit`; for an archive that lacks attachments, `In diesem Export fehlt 1 von 340 Dateien. Alles andere ist enthalten.` (`fehlen 2 von 340 Dateien`; if all are missing, `Die übrigen Daten sind enthalten.` instead) and the list of them, each with its project; `Herunterladen`                               |
 | Failed      | The failure reason                                                                                                                                                                                                                                                                                                       |
 
-The dialog is open while an export is in progress. Once it is closed, the Export section shows the latest export's download, with its missing files, or failure reason inline; once its archive is deleted ([AC-589](../verification.md#1514-data-exchange)), `Das Archiv ist nicht mehr verfügbar. Starten Sie einen neuen Export.` instead of the download. The download is named `projekt-manager-export-<YYYY-MM-DD>T<HH-mm-ss>.zip`.
+The dialog is open while an export is in progress, until the user closes it. While it is closed, the Export section shows the latest export inline:
+
+- In progress: `Export läuft: 12 / 340 Dateien` and, instead of `Export`, `Fortschritt anzeigen`, which opens the dialog again.
+- Ready: its download, with its missing files; once its archive is deleted ([AC-589](../verification.md#1514-data-exchange)), `Das Archiv ist nicht mehr verfügbar. Starten Sie einen neuen Export.` instead.
+- Failed: the failure reason.
+
+The download is named `projekt-manager-export-<YYYY-MM-DD>T<HH-mm-ss>.zip`.
 
 ### 8.11.3 Speichernutzung
 
