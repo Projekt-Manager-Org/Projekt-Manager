@@ -39,14 +39,21 @@ const PROJECT: Project = {
   updatedBy: null,
 };
 
+/** What the server holds: a confirmed save changes it. */
+let stored = PROJECT;
+
 vi.mock('@/api/client', async (importOriginal) => {
   const empty = vi.fn().mockResolvedValue({ ok: true, data: { data: [], total: 0 } });
   return {
     ...(await importOriginal<typeof import('@/api/client')>()),
     projectApi: {
-      list: empty,
-      get: vi.fn(async () => ({ ok: true, data: PROJECT })),
-      updateDates: (id: string, dates: unknown) => updateDates(id, dates),
+      list: async () => ({ ok: true, data: { data: [stored], total: 1 } }),
+      get: vi.fn(async () => ({ ok: true, data: stored })),
+      updateDates: async (id: string, dates: unknown) => {
+        const result = await updateDates(id, dates);
+        if (result.ok) stored = result.data;
+        return result;
+      },
     },
     userApi: { list: vi.fn().mockResolvedValue({ ok: true, data: { users: [], total: 0 } }) },
     messageApi: { list: vi.fn().mockResolvedValue({ ok: true, data: { data: [] } }) },
@@ -90,6 +97,7 @@ async function openFromPanel() {
 }
 
 beforeEach(() => {
+  stored = PROJECT;
   updateDates.mockReset().mockResolvedValue({ ok: true, data: PROJECT });
   useAuthStore.setState({
     authUser: {

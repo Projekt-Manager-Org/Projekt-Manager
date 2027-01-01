@@ -12,16 +12,16 @@
  * Aktivität view and the per-project detail panel overlay — and the
  * latter mounts ON TOP of the former without unmounting it. A singleton
  * store would have both consumers writing over each other's `entries`
- * via `fetchList(filters)`, turning the staleness-guard into a coin
- * flip on which surface wins. `createAuditStore()` returns a fresh
- * Zustand instance per consumer; each instance owns its own `fetchSeq`
- * counter, so responses from one surface never land on another.
+ * via `fetchList(filters)`. `createAuditStore()` returns a fresh
+ * Zustand instance per consumer, so responses from one surface never
+ * land on another.
  */
 
 import { create } from 'zustand';
 import type { AuditEntry, AuditListParams } from '@/domain/audit';
 import { auditApi } from '@/api/client';
 import { AUDIT_LIST_MAX, AUDIT_PAGE_SIZE } from '@/config/auditPageSize';
+import { createAnswerOrder } from './answerOrder';
 import { handleSessionExpired } from './sessionExpired';
 
 interface AuditState {
@@ -31,9 +31,11 @@ interface AuditState {
   total: number;
   /** Active filter / pagination parameters for the next fetch. */
   filters: AuditListParams;
+  /** No list for the current filters has arrived yet. */
   loading: boolean;
   /** True while a "load older" fetch is in flight. */
   loadingMore: boolean;
+  /** Failure of the last request, until one succeeds or the filters change. */
   error: string | null;
 
   /**
@@ -56,34 +58,28 @@ interface AuditState {
 
 /**
  * Build a fresh Zustand audit store. One instance per consumer surface
- * — never reach for a shared singleton. Each instance closes over its
- * own `fetchSeq` counter so a later call on the same instance discards
- * a stale in-flight response from an earlier call without interacting
- * with any other instance.
+ * — never reach for a shared singleton.
  */
 export function createAuditStore() {
   const initialState = {
     entries: [] as AuditEntry[],
     total: 0,
     filters: { limit: AUDIT_PAGE_SIZE } satisfies AuditListParams,
-    loading: false,
+    loading: true,
     loadingMore: false,
     error: null as string | null,
   };
 
-  /**
-   * Monotonic counter — identical pattern to `projectStore.ts`. Local
-   * to the closure: each store instance has its own counter, so two
-   * concurrent feeds cannot invalidate each other. A newer call
-   * increments the counter; any in-flight response whose captured
-   * `seq` no longer matches is discarded.
-   */
-  let fetchSeq = 0;
+  const answers = createAnswerOrder();
+  const LIST = 'entries';
+
+  /** `fetchList` requests still running. */
+  let reloads = 0;
 
   /** Entries the user has asked for under the current filters. */
   let wanted = AUDIT_PAGE_SIZE;
 
-  return create<AuditState>((set, get) => ({
+  const store = create<AuditState>((set, get) => ({
     ...initialState,
 
     fetchList: async (filters) => {
@@ -92,26 +88,31 @@ export function createAuditStore() {
         ...(filters ?? get().filters),
         offset: 0,
       };
+      // A reload of the same list must not hide what is known about it.
       if (JSON.stringify(merged) !== JSON.stringify(get().filters)) {
         wanted = merged.limit ?? AUDIT_PAGE_SIZE;
+        set({ loading: true, loadingMore: false, error: null, filters: merged });
       }
       const limit = Math.min(wanted, AUDIT_LIST_MAX);
-      const seq = ++fetchSeq;
-      set({ loading: true, loadingMore: false, error: null, filters: merged });
+      const isUsable = answers(LIST, question);
+      reloads++;
       const result = await auditApi.list({ ...merged, limit });
-      if (seq !== fetchSeq) return;
+      reloads--;
+      if (!isUsable()) return;
       if (!result.ok) {
         if (result.sessionExpired) {
           handleSessionExpired();
           return;
         }
-        set({ loading: false, error: result.error.message });
+        set({ loading: false, loadingMore: false, error: result.error.message });
         return;
       }
       set({
         entries: result.data.data,
         total: result.data.total,
         loading: false,
+        loadingMore: false,
+        error: null,
       });
     },
 
@@ -121,16 +122,14 @@ export function createAuditStore() {
       const limit = filters.limit ?? AUDIT_PAGE_SIZE;
       const offset = entries.length;
       if (offset >= get().total && get().total > 0) return;
-      // Capture the sequence at call time. A concurrent `fetchList`
-      // (e.g. a filter change) increments the counter; when this
-      // append's response arrives the captured seq no longer matches
-      // and we drop it — otherwise the older-page rows would land on
-      // top of the new filter's result set.
-      const seq = ++fetchSeq;
       wanted = offset + limit;
       set({ loadingMore: true, error: null });
+      // A running reload lacks this page, and this page the changes the reload
+      // brings: ask for both at once.
+      if (reloads > 0) return get().fetchList();
+      const isUsable = answers(LIST, question);
       const result = await auditApi.list({ ...filters, offset, limit });
-      if (seq !== fetchSeq) return;
+      if (!isUsable()) return;
       if (!result.ok) {
         if (result.sessionExpired) {
           handleSessionExpired();
@@ -155,6 +154,8 @@ export function createAuditStore() {
       set({ ...initialState, filters: { limit: AUDIT_PAGE_SIZE } });
     },
   }));
+  const question = () => JSON.stringify(store.getState().filters);
+  return store;
 }
 
 export type AuditStore = ReturnType<typeof createAuditStore>;

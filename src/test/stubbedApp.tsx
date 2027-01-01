@@ -174,6 +174,8 @@ let signedIn: AuthUser;
 /**
  * Stubs the network. `write` answers every change, given its body; without it a
  * change stays open. `put` answers the transfers to object storage instead.
+ * A saved project is in the project list from then on, unless a function gives
+ * that list.
  * Returns the changes sent, as `<method> <path>`.
  */
 export function stubServer({
@@ -187,6 +189,7 @@ export function stubServer({
 } = {}): string[] {
   const all: Record<string, unknown> = { ...ANSWERS, ...answers };
   const changes: string[] = [];
+  const saved = new Map<string, Project>();
   stubStorage((url, ...transfer) => {
     changes.push(`PUT ${url}`);
     if (put) return put(url, ...transfer);
@@ -200,12 +203,21 @@ export function stubServer({
       if (method !== 'GET') {
         changes.push(`${method} ${path}`);
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
-        return write?.(body) ?? new Promise(() => {});
+        const response = await (write?.(body) ?? new Promise<Response>(() => {}));
+        if (method === 'PATCH' && path.startsWith('/api/projects/') && response.ok) {
+          const project = (await response.clone().json()) as Project;
+          saved.set(project.id, project);
+        }
+        return response;
       }
       const stubbed = path === '/api/auth/me' ? { user: signedIn } : all[path];
       const answer = typeof stubbed === 'function' ? await stubbed() : stubbed;
       if (answer === undefined) return new Promise(() => {});
       if (answer instanceof Response) return answer.clone();
+      if (path === '/api/projects' && stubbed === answer) {
+        const { data } = answer as { data: Project[] };
+        return new Response(JSON.stringify(list(data.map((p) => saved.get(p.id) ?? p))));
+      }
       return new Response(JSON.stringify(answer), {
         headers: { 'Content-Type': 'application/json' },
       });

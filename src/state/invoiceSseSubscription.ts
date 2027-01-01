@@ -8,10 +8,9 @@
  *     invalidation hint only), so the handler refreshes every project
  *     the user has already loaded.
  *   - `useInvoiceListStore` — cross-project list view. Refreshed only
- *     once an entry exists (`hasInitialized === true` — the user has
- *     visited `/rechnungen` at least once); skipping the initial fetch
- *     keeps an idle login from issuing a list query the user hasn't
- *     asked for.
+ *     once `requested` — the user has visited `/rechnungen` at least
+ *     once; this keeps an idle login from issuing a list query the user
+ *     hasn't asked for.
  *   - `useInvoiceDetailStore` — per-id viewer cache (AC-833,
  *     AC-720). Every id the user has already loaded gets refetched;
  *     the store keeps a cached invoice on screen meanwhile, so an open
@@ -34,7 +33,7 @@ export function subscribeInvoiceStoreToSse(): () => void {
     for (const projectId of projectIds) {
       void useInvoiceStore.getState().fetchByProject(projectId);
     }
-    if (useInvoiceListStore.getState().hasInitialized) {
+    if (useInvoiceListStore.getState().requested) {
       void useInvoiceListStore.getState().fetch();
       // The year-filter dropdown source can shift too — a fresh
       // issuance might introduce a previously-empty year. Refetch in

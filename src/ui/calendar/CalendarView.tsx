@@ -6,7 +6,7 @@ import { useUIStore } from '@/state/uiStore';
 import { useRouterNav, pathFromView } from '@/hooks/useRouterNav';
 import { STRINGS } from '@/config/strings';
 import { formatDateOnly, formatDateRange } from '@/domain/dateFormat';
-import { ProjectsLoadError } from '@/ui/common/ProjectsLoadError';
+import { ProjectsLoadState } from '@/ui/common/ProjectsLoadState';
 import { CalendarGrid } from './CalendarGrid';
 import styles from './CalendarView.module.css';
 
@@ -16,6 +16,7 @@ export function CalendarView() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
   const projects = useActiveProjects();
+  const loading = useProjectStore((s) => s.loading);
   const loadFailed = useProjectStore((s) => s.loadError !== null);
   const getSummary = useProjectStore((s) => s.getSummary);
   const { navigateTo } = useRouterNav();
@@ -52,11 +53,11 @@ export function CalendarView() {
     setCurrentMonth(viewMode === 'week' ? addWeeks(currentMonth, 1) : addMonths(currentMonth, 1));
   };
 
-  if (loadFailed && projects.length === 0) return <ProjectsLoadError />;
+  if (loading || (loadFailed && projects.length === 0)) return <ProjectsLoadState />;
 
   return (
     <div className={styles.container} data-testid="calendar-view">
-      <ProjectsLoadError />
+      <ProjectsLoadState />
       <div className={styles.navigation}>
         <button className={styles.navButton} onClick={handlePrev} data-testid="calendar-prev">
           &larr;

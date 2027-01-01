@@ -42,6 +42,7 @@ import { create } from 'zustand';
 import { storageUsageApi, type StorageUsageDto } from '@/api/client';
 import { STORAGE_USAGE_CHANGED } from '@/config/sseEvents';
 import { onSseEvent } from '@/sse/client';
+import { useAuthStore } from './authStore';
 import { handleSessionExpired } from './sessionExpired';
 
 interface StorageUsageStore {
@@ -127,6 +128,8 @@ export const useStorageUsageStore = create<StorageUsageStore>(() => ({
   },
 
   refresh: async () => {
+    // The mutation was confirmed after the sign-out: nobody to refresh for.
+    if (!useAuthStore.getState().authUser) return;
     await refetch();
   },
 }));

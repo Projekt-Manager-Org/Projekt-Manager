@@ -96,8 +96,10 @@ export function UserManagement() {
         </tbody>
       </table>
 
-      {!loading && users.length === 0 && (
-        <div className={styles.noResults}>{STRINGS.ui.noResults}</div>
+      {users.length === 0 && !error && (
+        <div className={styles.noResults}>
+          {loading ? STRINGS.ui.loading : STRINGS.ui.noResults}
+        </div>
       )}
 
       {formOpen && <UserCreateForm onClose={() => setFormOpen(false)} />}

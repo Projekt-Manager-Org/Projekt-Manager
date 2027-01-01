@@ -14,6 +14,7 @@ import type { Address, Project, SummaryData } from '@/domain/types';
 import { getNextState, getPreviousState } from '@/domain/transitions';
 import { computeSummary } from '@/domain/summary';
 import { projectApi, type ApiResult } from '@/api/client';
+import { createAnswerOrder } from './answerOrder';
 import { useAuthStore } from './authStore';
 import { handleSessionExpired } from './sessionExpired';
 import { useProjectManagementStore } from './projectManagementStore';
@@ -33,6 +34,8 @@ export type FetchProjectOutcome =
 
 interface ProjectState {
   projects: Project[];
+  /** No list has arrived yet; `projects` can already hold some loaded by id. */
+  loading: boolean;
   /**
    * Failure of the last list fetch (AC-839). Stays until a fetch succeeds,
    * so a running retry never shows the empty view in between.
@@ -98,8 +101,16 @@ export function useActiveProjects(): Project[] {
   return useMemo(() => projects.filter((p) => !p.deleted), [projects]);
 }
 
-/** Monotonic counter to discard stale fetch responses. */
-let fetchSeq = 0;
+const listAnswers = createAnswerOrder();
+
+/**
+ * Call before a request is sent. What it returns says whether that user is still
+ * signed in: the next one must not see the outcome (AC-885).
+ */
+function sameUser(): () => boolean {
+  const id = useAuthStore.getState().authUser?.id;
+  return () => useAuthStore.getState().authUser?.id === id;
+}
 
 /**
  * Per-project serialization for `updateAssignedWorkers`. A second
@@ -111,10 +122,18 @@ let fetchSeq = 0;
  * whatever the server wrote back (or the revert), which is a true
  * server-authoritative snapshot. The queue is empty once all chained
  * calls settle; we drop the entry so the map does not grow unbounded.
+ * A project in the map has an assignment the server has not confirmed, by this
+ * user or, if it is not in `mutationInFlight`, by one who has signed out since.
  */
 const ASSIGNED_WORKERS_QUEUE = new Map<string, Promise<unknown>>();
 
 export const useProjectStore = create<ProjectState>((set, get) => {
+  /** Call once the store shows a confirmed change of this user (see `createAnswerOrder`). */
+  function reloadAfterOwnChange(): void {
+    listAnswers('projects')();
+    void get().fetchProjects();
+  }
+
   /**
    * Shared transition runner used by both forward and backward transitions.
    *
@@ -145,8 +164,10 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       mutationError: null,
     }));
 
+    const isSameUser = sameUser();
     apiCall(projectId, project.status)
       .then((result) => {
+        if (!isSameUser()) return;
         if (!result.ok) {
           if (result.sessionExpired) {
             handleSessionExpired();
@@ -186,10 +207,12 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         set((s) => ({
           projects: s.projects.map((p) => (p.id === projectId ? updated : p)),
         }));
+        reloadAfterOwnChange();
         // Sync the management store so both views stay consistent.
         useProjectManagementStore.getState().fetchProjects();
       })
       .catch(() => {
+        if (!isSameUser()) return;
         set((s) => {
           const { [projectId]: _, ...rest } = s.mutationInFlight;
           return {
@@ -210,10 +233,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     apiCall: () => Promise<ApiResult<Project>>,
   ): Promise<boolean> {
     set({ mutationError: null });
-    const userId = useAuthStore.getState().authUser?.id;
+    const isSameUser = sameUser();
     const result = await apiCall();
-    // Signed out meanwhile (AC-877): the next user must not see the outcome.
-    if (useAuthStore.getState().authUser?.id !== userId) return false;
+    if (!isSameUser()) return false;
     if (!result.ok) {
       if (result.sessionExpired) {
         handleSessionExpired();
@@ -225,6 +247,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     set((s) => ({
       projects: s.projects.map((p) => (p.id === projectId ? result.data : p)),
     }));
+    reloadAfterOwnChange();
     // Sync the management store
     useProjectManagementStore.getState().fetchProjects();
     return true;
@@ -232,28 +255,39 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
   return {
     projects: [],
+    loading: true,
     loadError: null,
     mutationError: null,
     mutationInFlight: {},
 
     fetchProjects: async () => {
-      const seq = ++fetchSeq;
+      const isUsable = listAnswers('projects');
       const result = await projectApi.list();
-      // Discard if a newer fetch was initiated while this one was in flight
-      if (seq !== fetchSeq) return;
+      if (!isUsable()) return;
       if (!result.ok) {
         if (result.sessionExpired) {
           handleSessionExpired();
           return;
         }
-        set({ loadError: result.error.message });
+        set({ loading: false, loadError: result.error.message });
         return;
       }
-      set({ projects: result.data.data ?? result.data, loadError: null });
+      set((s) => ({
+        projects: result.data.data.map((p) => {
+          const isAssigning = ASSIGNED_WORKERS_QUEUE.has(p.id) && s.mutationInFlight[p.id];
+          const shown = isAssigning && s.projects.find((q) => q.id === p.id);
+          return shown ? { ...p, assignedWorkers: shown.assignedWorkers } : p;
+        }),
+        loading: false,
+        loadError: null,
+      }));
     },
 
     fetchProject: async (id: string): Promise<FetchProjectOutcome> => {
+      const isSameUser = sameUser();
       const result = await projectApi.get(id);
+      // The page that asked is gone.
+      if (!isSameUser()) return { kind: 'error', message: STRINGS.errors.mutationFailed };
       if (!result.ok) {
         if (result.sessionExpired) {
           handleSessionExpired();
@@ -286,7 +320,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       // rapidly-dispatched remove-Anna + remove-Bernd thus rolls back
       // to the right baseline on failure.
       const prior = ASSIGNED_WORKERS_QUEUE.get(id) ?? Promise.resolve();
+      const isSameUser = sameUser();
       const task = prior.then(async () => {
+        if (!isSameUser()) return false;
         const before = get().projects.find((p) => p.id === id)?.assignedWorkers;
         set((s) => ({
           projects: s.projects.map((p) =>
@@ -300,6 +336,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         try {
           result = await projectApi.update(id, { assignedWorkerIds });
         } catch {
+          if (!isSameUser()) return false;
           set((s) => {
             const { [id]: _, ...rest } = s.mutationInFlight;
             return {
@@ -312,6 +349,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
           });
           return false;
         }
+        if (!isSameUser()) return false;
 
         if (!result.ok) {
           if (result.sessionExpired) {
@@ -338,6 +376,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
             mutationInFlight: rest,
           };
         });
+        reloadAfterOwnChange();
         return true;
       });
 

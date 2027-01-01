@@ -92,7 +92,7 @@ function renderBoard(projects: Project[], { narrow = false } = {}): void {
       <KanbanBoard />
     </MemoryRouter>,
   );
-  act(() => useProjectStore.setState({ projects }));
+  act(() => useProjectStore.setState({ projects, loading: false }));
 }
 
 const column = (key: WorkflowState) => screen.getByTestId(`kanban-column-${key}`);

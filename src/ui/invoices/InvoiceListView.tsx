@@ -59,7 +59,6 @@ export function InvoiceListView() {
   const total = useInvoiceListStore((s) => s.total);
   const loading = useInvoiceListStore((s) => s.loading);
   const error = useInvoiceListStore((s) => s.error);
-  const hasInitialized = useInvoiceListStore((s) => s.hasInitialized);
   const selectedIds = useInvoiceListStore((s) => s.selectedIds);
   const exporting = useInvoiceListStore((s) => s.exporting);
   const exportError = useInvoiceListStore((s) => s.exportError);
@@ -200,7 +199,7 @@ export function InvoiceListView() {
 
   if (!canRead) return <NotPermittedView />;
 
-  const showEmpty = hasInitialized && !loading && ordered.length === 0;
+  const showEmpty = ordered.length === 0 && !error;
   const hasMore = invoices.length < total;
 
   return (
@@ -271,7 +270,7 @@ export function InvoiceListView() {
 
       {showEmpty ? (
         <div className={styles.empty} data-testid="invoice-list-empty">
-          {STRINGS.invoices.listEmpty}
+          {loading ? STRINGS.ui.loading : STRINGS.invoices.listEmpty}
         </div>
       ) : (
         <div className={styles.list} data-testid="invoice-list-cross-project">
