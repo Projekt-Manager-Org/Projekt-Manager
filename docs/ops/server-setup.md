@@ -204,11 +204,11 @@ sleep 1; sudo grep syslog-check /var/log/syslog   # only the line from "other"
 
 #### Upgrading pinned versions
 
-A Docker release arrives once a quarter as a grouped Renovate PR (`docker-host`, branch `renovate/docker-host`) that edits only `docker/host-versions.txt`. CI does not run the pins: the PR is tested on the VPS (staging) **before** merge. Merging finalizes the bump; closing it skips the round (step 5). Outside the schedule window Renovate leaves the PR as it is. While open, the PR blocks Renovate's other scheduled PRs, so act on it within days.
+A Docker release arrives once a quarter as a grouped Renovate PR (`docker-host`, branch `renovate/docker-host`) that edits only `docker/host-versions.txt`. CI does not run the pins: the VPS (staging) switches to them **before** the merge. Merging finalizes the bump; closing it skips the round (step 5). Outside the schedule window Renovate leaves the PR as it is. While open, the PR blocks Renovate's other scheduled PRs, so act on it within days.
 
 ```
-Renovate PR ─▶ 1. review ─▶ 2. test on the VPS ─▶ 3. acceptance ─┬─ pass ─▶ 4. merge, converge the dev workstation
-                                                                  └─ fail ─▶ 5. revert, close the PR
+Renovate PR ─▶ 1. review ─▶ 2. switch the VPS ─▶ 3. acceptance ─┬─ pass ─▶ 4. merge, converge the dev workstation, real deployment
+                                                                 └─ fail ─▶ 5. revert, close the PR
 ```
 
 Out of schedule (a security advisory, [§ Triaging a Docker host advisory](#triaging-a-docker-host-advisory)): tick `docker-host` under "Awaiting Schedule" on the Dependency Dashboard, or edit the pins file in a PR yourself. Same procedure.
@@ -220,13 +220,15 @@ Out of schedule (a security advisory, [§ Triaging a Docker host advisory](#tria
 - A fresh `.0` release: let it settle (skip it) unless a fix is needed now.
 - **`containerd.io` minor change** (e.g. 2.3 → 2.4): a one-way door. Upstream supports sequential minor upgrades only, never downgrades, and may migrate storage formats. Never skip a minor: if the PR jumps two, edit `containerd.io` on the PR branch to the last patch of the next minor first. A revert takes step 5c, not 5b.
 
-**2. Test on the VPS** once the PR's CI is green (it publishes the images):
+**2. Switch the VPS** once the PR's CI is green (it publishes the images). It stays on the new versions unless you revert. The first time in a round, deploy current `main` before it and rebase the PR if it is behind (its checkbox; by hand if you edited the pins, the checkbox discards edits): then the switch, and a revert, change only Docker. Not when you repeat this step: the host is no longer on the pins of `main`.
 
 ```bash
-sudo /opt/projekt-manager/scripts/ops/docker-bump.sh test origin/renovate/docker-host
+sudo /opt/projekt-manager/scripts/ops/docker-bump.sh switch origin/renovate/docker-host
 ```
 
-It records the Postgres `system_identifier` (once, in `/var/lib/projekt-manager/docker-bump-sysid`: it names the cluster, so a later test refuses on another one; after replacing the cluster on purpose, a restore or a reseed on a new volume, delete the file), runs one backup cycle as the restore point, then switches: `deploy.sh <ref>` checks out the PR's pins and refuses at the drift guard, `docker-converge.sh` installs them, `deploy.sh <sha>` deploys the SHA the first run checked out, even if Renovate rebased the branch meanwhile. It asks for the secrets passphrase and the key pastes.
+It records the Postgres `system_identifier` (once, in `/var/lib/projekt-manager/docker-bump-sysid`: it names the cluster, so a later switch refuses on another one; after replacing the cluster on purpose, a restore or a reseed on a new volume, delete the file), runs one backup cycle as the restore point, records the deployed commit for a revert (`docker-bump-previous`, same folder), then moves the host: `deploy.sh <ref>` checks out the PR's pins and refuses at the drift guard, `docker-converge.sh` installs them, `deploy.sh <sha>` deploys the SHA the first run checked out, even if Renovate rebased the branch meanwhile. It asks for the passphrase of `secrets.env.age`, the binary keyring and the backup key: have them ready, the app is down until the keyring is in.
+
+The backups run while the app is up, so the outage does not grow with the database. Measured on staging, 2027-01-01 (528 MB database): each backup 3 min, outage under 2 min. Keep clear of the scheduled backups (weekdays 9, 12, 15, 18 and 21 h, weekends 12 h, Europe/Berlin): a second one at the same time competes for memory.
 
 A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon (no `live-restore`): every container stops, `restart: unless-stopped` brings them back, and the binary/backup-key tmpfs is wiped. The app stays down until the second `deploy.sh` reloads the keys ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 
@@ -239,18 +241,25 @@ A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon 
 
 Not covered, accepted: ACME renewal (DNS-01 egress from Caddy, weeks later; Caddy retries), load-dependent limits, the next reboot.
 
-**4. Pass.** Merge the PR once `sudo /opt/projekt-manager/scripts/ops/docker-bump.sh merge-check origin/renovate/docker-host` says `unchanged`. It compares the PR's pins with those of the SHA the last passed test recorded: the PR rebases whenever `main` moves inside the window, which does not matter, but a newer Docker release does (repeat from step 2). Dev workstation: `git pull`, `sudo scripts/ops/docker-converge.sh`, `docker compose up -d` ([local-dev.md](local-dev.md)). Deploying the merged `main` to the VPS needs no converge.
+**4. Pass.** Merge the PR once `sudo /opt/projekt-manager/scripts/ops/docker-bump.sh merge-check origin/renovate/docker-host` says `unchanged`. It compares the PR's pins with those of the SHA the last accepted switch recorded: the PR rebases whenever `main` moves inside the window, which does not matter, but a newer Docker release does (repeat from step 2). Dev workstation: `git pull`, `sudo scripts/ops/docker-converge.sh`, `docker compose up -d` ([local-dev.md](local-dev.md)). Deploying the merged `main` to the VPS needs no converge.
 
-**5. Fail.** Revert, then close the PR after the schedule window (the first seven days of January, April, July and October). A grouped PR has no version in its title, so Renovate recreates one closed inside the window. Reverts, in order of preference, each followed by the same acceptance against the recorded `system_identifier`:
+**Real deployment**, after the merge, in two moves, so that a revert changes only Docker and never puts an older app on a newer database:
+
+1. `deploy.sh <sha>` with the last commit on `main` before the bump.
+2. `docker-bump.sh switch <sha>` with the merge commit of the bump, once its CI run on `main` is green: the script overrides `deploy.sh`'s CI check.
+
+Do it within a day of the merge: GHCR keeps only recent images, and revert c needs those of step 1 ([ADR-0011 § Retention](../adr/0011-build-images-in-ci-distribute-via-ghcr.md)). Later: open a draft PR that puts the old pins back on `main`, deploy its head in step 1 once its CI is green (past `deploy.sh`'s CI check), and in step 2 the `main` commit it branches from. An open PR keeps its images; close it after the acceptance.
+
+**5. Fail.** Finish with this script, a new `switch` or a `revert`, not with `deploy.sh`: the recorded commit would go stale. Revert, then close the PR after the schedule window (the first seven days of January, April, July and October). A grouped PR has no version in its title, so Renovate recreates one closed inside the window. Reverts, in order of preference, each followed by the same acceptance against the recorded `system_identifier`. b and c return to the commit deployed before the switch, its app version included. If something else was deployed since, they refuse: name a commit with the old pins (`revert [--fresh-state] <ref>`), e.g. `origin/main` after reverting the PR there.
 
 - **a. Roll forward.** Docker fixes most regressions in the next patch. If one is out, edit the pins on the PR branch to it and repeat from step 2.
-- **b. Downgrade with apt** to `main`'s pins. Low risk when `containerd.io` stays within one minor; unsupported upstream across one (use c). Needs no healthy stack:
+- **b. Downgrade with apt** to the old pins. Low risk when `containerd.io` stays within one minor; unsupported upstream across one (use c). Needs no healthy stack:
 
   ```bash
   sudo /opt/projekt-manager/scripts/ops/docker-bump.sh revert
   ```
 
-- **c. Fresh Docker state, volumes kept** (after a containerd minor change, or when b leaves the daemon broken or without its images). In place of the converge, `scripts/ops/docker-fresh-state.sh` moves the state aside, installs `main`'s pins before any daemon starts, then starts Docker and checks it. Named volumes (Postgres data) stay in place; `deploy.sh` rebuilds the rest:
+- **c. Fresh Docker state, volumes kept** (after a containerd minor change, or when b leaves the daemon broken or without its images). In place of the converge, `scripts/ops/docker-fresh-state.sh` moves the state aside, installs the old pins before any daemon starts, then starts Docker and checks it. Named volumes (Postgres data) stay in place; `deploy.sh` pulls and builds the rest, so the script first checks that the registry still has the images:
 
   ```bash
   sudo /opt/projekt-manager/scripts/ops/docker-bump.sh revert --fresh-state   # asks before it stops Docker

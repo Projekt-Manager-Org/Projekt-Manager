@@ -164,6 +164,8 @@ export APP_IMAGE_TAG="sha-$EXPECTED_SHA"
 # Plaintext lives in `SECRETS_PLAINTEXT` for one statement and is
 # unset immediately; never written to disk (same property the old
 # form had).
+echo
+echo "==> Unlocking secrets.env.age (passphrase of the secrets file; the two keys come later)"
 SECRETS_PLAINTEXT="$(age -d "$SECRETS_FILE")"
 set -a
 # shellcheck disable=SC1090
