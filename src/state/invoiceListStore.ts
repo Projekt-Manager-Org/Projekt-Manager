@@ -3,21 +3,20 @@
  *
  * Distinct from `invoiceStore.ts` which is per-project. The standalone
  * `/rechnungen` view has its own filters (year / status / search) and
- * its own paginated cursor — coupling the two stores would force one
+ * its own paging — coupling the two stores would force one
  * surface's mutations to invalidate the other's cache.
  *
- * Pagination model: monotonic offset/limit. Each `fetchMore()` issues a
- * GET with the next page's offset and appends to the local cache. The
- * server returns `{ data, total }` so the consumer can stop loading when
- * `invoices.length >= total`. SSE refresh re-runs page 0 only — late
- * pages are discarded because the order may have shifted (a new draft
- * issued on top of the list); re-paginating is the conservative path.
+ * Paging: every request asks for the list from its first row on. A live
+ * update asks for as many rows as the user has asked for (AC-967),
+ * `fetchMore()` for one page more, and another filter starts at one page
+ * again. So each answer is a whole list, and none has to be matched to rows
+ * loaded earlier, which a change by somebody else may have shifted.
  */
 
 import { create } from 'zustand';
 import { invoicesApi, type ExportInvoicesBody, type ListInvoicesParams } from '@/api/client';
 import { STRINGS } from '@/config/strings';
-import type { Invoice, InvoiceStatus } from '@/domain/invoice';
+import { INVOICE_LIST_MAX, type Invoice, type InvoiceStatus } from '@/domain/invoice';
 import { createAnswerOrder } from './answerOrder';
 import { handleSessionExpired } from './sessionExpired';
 
@@ -47,6 +46,8 @@ interface InvoiceListState {
   filters: InvoiceListFilters;
   invoices: Invoice[];
   total: number;
+  /** Rows the user has asked for under the current filters. */
+  wanted: number;
   /** No list for the current filters has arrived yet, or a further page is loading. */
   loading: boolean;
   /** Failure of the last request, until one succeeds or asks for another list. */
@@ -79,7 +80,9 @@ interface InvoiceListState {
 
   setFilter: <K extends keyof InvoiceListFilters>(key: K, value: InvoiceListFilters[K]) => void;
   setSearchDraft: (value: string) => void;
+  /** Load the list for the current filters; a reload keeps its length. */
   fetch: () => Promise<void>;
+  /** Load the list with one more page. */
   fetchMore: () => Promise<void>;
   fetchYears: () => Promise<void>;
   /** Reset every filter (year, status, search, searchDraft) to its
@@ -99,11 +102,8 @@ interface InvoiceListState {
   exportZip: () => Promise<{ ok: true; blob: Blob; filename: string } | { ok: false }>;
 }
 
-function buildParams(filters: InvoiceListFilters, offset: number): ListInvoicesParams {
-  const params: ListInvoicesParams = {
-    offset,
-    limit: INVOICE_LIST_PAGE_SIZE,
-  };
+function buildParams(filters: InvoiceListFilters): ListInvoicesParams {
+  const params: ListInvoicesParams = {};
   if (filters.year !== null) params.year = filters.year;
   if (filters.status !== null) params.status = filters.status;
   if (filters.projectId !== null) params.projectId = filters.projectId;
@@ -112,14 +112,42 @@ function buildParams(filters: InvoiceListFilters, offset: number): ListInvoicesP
   return params;
 }
 
-/** What the list shows now: the filters, without the page. */
-const question = (): string =>
-  JSON.stringify(buildParams(useInvoiceListStore.getState().filters, 0));
+/** What the list shows now: the filters, without the number of rows. */
+const question = (): string => JSON.stringify(buildParams(useInvoiceListStore.getState().filters));
+
+/**
+ * The first `count` rows. Beyond `INVOICE_LIST_MAX` it takes several requests;
+ * each asks for the last known row again. If that row is not where it was, a
+ * row was added, removed or moved in between: start over, or one would be
+ * missing or listed twice.
+ */
+async function listFirst(
+  count: number,
+  params: ListInvoicesParams,
+): ReturnType<typeof invoicesApi.list> {
+  let rows: Invoice[] = [];
+  for (;;) {
+    const offset = Math.max(rows.length - 1, 0);
+    const limit = Math.min(count - offset, INVOICE_LIST_MAX);
+    const result = await invoicesApi.list({ ...params, offset, limit });
+    if (!result.ok) return result;
+    const page = result.data.data;
+    if (rows.length > 0 && page[0]?.id !== rows.at(-1)!.id) {
+      rows = [];
+      continue;
+    }
+    rows = [...rows.slice(0, offset), ...page];
+    if (page.length < limit || rows.length >= count) {
+      return { ok: true, data: { data: rows, total: result.data.total } };
+    }
+  }
+}
 
 export const useInvoiceListStore = create<InvoiceListState>((set, get) => ({
   filters: { year: null, status: null, search: '', projectId: null },
   invoices: [],
   total: 0,
+  wanted: INVOICE_LIST_PAGE_SIZE,
   loading: true,
   error: null,
   requested: false,
@@ -181,11 +209,13 @@ export const useInvoiceListStore = create<InvoiceListState>((set, get) => ({
 
   fetch: async () => {
     // A reload of the same list must not hide what is known about it.
-    if (question() !== lastAsked) set({ loading: true, error: null });
+    if (question() !== lastAsked) {
+      set({ loading: true, error: null, wanted: INVOICE_LIST_PAGE_SIZE });
+    }
     lastAsked = question();
     set({ requested: true });
     const isUsable = listAnswers('invoices', question);
-    const result = await invoicesApi.list(buildParams(get().filters, 0));
+    const result = await listFirst(get().wanted, buildParams(get().filters));
     if (!isUsable()) return;
     if (!result.ok) {
       if (result.sessionExpired) {
@@ -204,28 +234,11 @@ export const useInvoiceListStore = create<InvoiceListState>((set, get) => ({
   },
 
   fetchMore: async () => {
-    const { filters, invoices, total, loading } = get();
+    const { invoices, total, loading } = get();
     if (loading) return;
     if (invoices.length >= total) return;
-    set({ loading: true, error: null });
-    const isUsable = listAnswers('pages', question);
-    const result = await invoicesApi.list(buildParams(filters, invoices.length));
-    // The page continues this list only. Its answer does not count as a newer
-    // list: a reload still running brings changes the page does not have.
-    if (!isUsable() || get().invoices !== invoices) return;
-    if (!result.ok) {
-      if (result.sessionExpired) {
-        handleSessionExpired();
-        return;
-      }
-      set({ loading: false, error: result.error.message });
-      return;
-    }
-    set({
-      invoices: [...invoices, ...result.data.data],
-      total: result.data.total,
-      loading: false,
-    });
+    set({ loading: true, error: null, wanted: invoices.length + INVOICE_LIST_PAGE_SIZE });
+    await get().fetch();
   },
 
   exportZip: async () => {
