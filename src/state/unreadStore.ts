@@ -13,6 +13,8 @@ const listAnswers = createAnswerOrder();
 
 interface UnreadState {
   projectIds: ReadonlySet<string>;
+  /** Whether the marks were ever loaded: none known is not none unread (AC-962). */
+  loaded: boolean;
   loadError: string | null;
   fetch: () => Promise<void>;
   /** Ends the mark on a project the user views. On failure it stays (AC-930). */
@@ -21,6 +23,7 @@ interface UnreadState {
 
 export const useUnreadStore = create<UnreadState>((set, get) => ({
   projectIds: new Set(),
+  loaded: false,
   loadError: null,
 
   fetch: async () => {
@@ -32,7 +35,7 @@ export const useUnreadStore = create<UnreadState>((set, get) => ({
     }
     if (!isNewestAnswer()) return;
     if (result?.ok) {
-      set({ projectIds: new Set(result.data.projectIds), loadError: null });
+      set({ projectIds: new Set(result.data.projectIds), loaded: true, loadError: null });
       return;
     }
     set({ loadError: result ? result.error.message : STRINGS.errors.networkError });

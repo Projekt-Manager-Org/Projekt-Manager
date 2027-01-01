@@ -11,11 +11,10 @@ Sections 8.2–8.4 of the [product spec](../index.md) — the Kanban board, the 
 One column per workflow state ([index.md §3](../index.md#3-workflow-states)). Each column header shows:
 
 - the German state label and the card count;
-- the number of late projects, `"N überfällig"`, if there are any ([AC-954](../verification.md#151-workflow-board)).
+- the number of late projects, `"N überfällig"`, if there are any ([AC-954](../verification.md#151-workflow-board));
+- the number of projects unread for the user, `"N neu"`, if there are any ([AC-961](../verification.md#1524-notifications)).
 
-The headers of action columns are tinted. When the board is too narrow for all its columns, they collapse by tier ([index.md §3](../index.md#3-workflow-states)), highest first; a click on a header toggles one column. A collapsed column shows its label, card count and number of late projects, and `Neu` while it holds an unread project ([AC-928](../verification.md#1524-notifications)), and hides its cards ([AC-840](../verification.md#151-workflow-board)).
-
-While the no-dates filter is active ([AC-925](../verification.md#151-workflow-board)), a banner above the board shows the number of projects shown and a `×` button, `"Filter aufheben"` ([AC-466](../verification.md#151-workflow-board)). Switching views removes the filter too.
+The headers of action columns are tinted. When the board is too narrow for all its columns, they collapse by tier ([index.md §3](../index.md#3-workflow-states)), highest first; a click on a header toggles one column. A collapsed column shows its label and the numbers alone, and hides its cards ([AC-840](../verification.md#151-workflow-board)).
 
 Load failure: [AC-839](../verification.md#151-workflow-board), [AC-932](../verification.md#1524-notifications).
 
@@ -33,7 +32,7 @@ Load failure: [AC-839](../verification.md#151-workflow-board), [AC-932](../verif
 ```
 
 - **Project number** and **title**.
-- **`Neu`** — on a project unread for the user ([AC-928](../verification.md#1524-notifications)).
+- **`Neu`** — on a project unread for the user ([AC-960](../verification.md#1524-notifications)); an outline, so that late work stands out first.
 - **Customer name**; `—` when none.
 - **Planned dates** ([AC-845](../verification.md#151-workflow-board)), a range within one year without the year of its start; `"Kein Termin"` when none.
 - **Entry date** — when the project entered its state.
@@ -42,6 +41,16 @@ Load failure: [AC-839](../verification.md#151-workflow-board), [AC-932](../verif
   - in Geplant `"Beginn war 14.04."`, or `"Termin fehlt"` without a planned start;
   - in the state In Arbeit `"Ende war 18.04."`.
 - **[←] [→]** backward and forward transition buttons ([AC-457](../verification.md#151-workflow-board), [AC-842](../verification.md#151-workflow-board)), for users holding `project:transition` ([api.md §14.3](../api.md#143-authorization-rules)).
+
+### 8.2.3 Counters and Filters
+
+Above the board:
+
+- **`"N überfällig"`**, **`"N neu"`** — the counters ([AC-955](../verification.md#151-workflow-board), [AC-962](../verification.md#1524-notifications)). A click filters the board ([AC-956](../verification.md#151-workflow-board)); at zero a counter is muted and cannot be clicked.
+- **`"X Projekte ohne Termin"`** — while the no-dates filter is active ([AC-925](../verification.md#151-workflow-board)).
+- **`"Filter aufheben"`** — while any filter is active ([AC-959](../verification.md#151-workflow-board)).
+
+One filter applies at a time. It expands the columns that hold a match, collapses the others and brings the first match into view ([AC-964](../verification.md#151-workflow-board)); the column headers count the projects shown. Opening a Project Detail Page keeps it ([AC-957](../verification.md#151-workflow-board)), any other view removes it ([AC-963](../verification.md#151-workflow-board)).
 
 ---
 
@@ -56,7 +65,7 @@ Load failure: [AC-839](../verification.md#151-workflow-board), [AC-932](../verif
 
 ## 8.4 Project Detail Panel
 
-Above 768 px viewport width, a click on a project ([AC-847](../verification.md#151-workflow-board)) opens this panel over the board or calendar; the view stays visible behind it. Up to 768 px it opens the Project Detail Page.
+Above 768 px viewport width, a click on a project ([AC-847](../verification.md#151-workflow-board)) opens this panel over the board or calendar; the view stays visible behind it. Up to 768 px, and on a board filtered by `neu`, it opens the Project Detail Page: only there a mark ends ([AC-929](../verification.md#1524-notifications)).
 
 Contents:
 
