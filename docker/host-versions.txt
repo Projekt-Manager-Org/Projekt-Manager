@@ -4,8 +4,8 @@
 # grouped PR (deb datasource, download.docker.com, Ubuntu noble).
 #
 # One <package>=<apt version> per line; the line is passed to apt-get as is.
-docker-ce=5:29.10.2-1~ubuntu.24.04~noble
-docker-ce-cli=5:29.10.2-1~ubuntu.24.04~noble
-containerd.io=2.4.3-1~ubuntu.24.04~noble
-docker-buildx-plugin=0.39.1-1~ubuntu.24.04~noble
-docker-compose-plugin=5.8.1-1~ubuntu.24.04~noble
+docker-ce=5:29.8.2-1~ubuntu.24.04~noble
+docker-ce-cli=5:29.8.2-1~ubuntu.24.04~noble
+containerd.io=2.3.6-1~ubuntu.24.04~noble
+docker-buildx-plugin=0.35.0-1~ubuntu.24.04~noble
+docker-compose-plugin=5.3.1-1~ubuntu.24.04~noble
