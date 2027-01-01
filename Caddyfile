@@ -37,8 +37,11 @@
 		}
 	}
 
-	# Application reverse proxy.
+	# Application reverse proxy. `encode` sits here, not on the whole site,
+	# so that the event stream above stays uncompressed. By default it skips
+	# zip, PDF and photos, and never touches a partial (206) response.
 	handle {
+		encode zstd gzip
 		reverse_proxy app:3000
 	}
 }
