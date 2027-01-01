@@ -6,7 +6,7 @@
  * connection are stubbed.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, act } from '@testing-library/react';
+import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 import type { ApiResult, AuthUser, DataExchangeJobDto } from '@/api/client';
 import { DATA_EXCHANGE_JOB_CHANGED } from '@/config/sseEvents';
 
@@ -136,4 +136,43 @@ describe('DatenView — the latest export', () => {
 
     expect(await screen.findByTestId('export-job-status')).toHaveTextContent('Datei unlesbar');
   });
+
+  it('#1638: shows the progress as it advances after the dialog is closed', async () => {
+    const job = makeJob({ status: 'running', filesTotal: 340, filesDone: 12 });
+    exportGetLatestMock.mockResolvedValue(ok({ job }));
+    render(<DatenView />);
+    fireEvent.click(await screen.findByTestId('export-job-close'));
+    expect(screen.getByTestId('export-job-status')).toHaveTextContent(
+      'Export läuft: 12 / 340 Dateien',
+    );
+
+    exportGetLatestMock.mockResolvedValue(ok({ job: { ...job, filesDone: 13 } }));
+    await act(async () => sseHandlers.get(DATA_EXCHANGE_JOB_CHANGED)!.forEach((h) => h()));
+    expect(screen.getByTestId('export-job-status')).toHaveTextContent(
+      'Export läuft: 13 / 340 Dateien',
+    );
+  });
+
+  it.each([
+    ['pending', 'ready'],
+    ['running', 'failed'],
+  ] as const)(
+    '#1638: a %s export is named and the button opens its progress; once %s, a new export',
+    async (status, endStatus) => {
+      const job = makeJob({ status });
+      exportGetLatestMock.mockResolvedValue(ok({ job }));
+      render(<DatenView />);
+      fireEvent.click(await screen.findByTestId('export-job-close'));
+      expect(screen.getByTestId('export-job-status')).toHaveTextContent('Export läuft');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Fortschritt anzeigen' }));
+      expect(screen.getByTestId('export-job-progress')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('export-job-close'));
+
+      exportGetLatestMock.mockResolvedValue(ok({ job: { ...job, status: endStatus } }));
+      await act(async () => sseHandlers.get(DATA_EXCHANGE_JOB_CHANGED)!.forEach((h) => h()));
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      expect(screen.getByTestId('export-job-preflight')).toBeInTheDocument();
+    },
+  );
 });

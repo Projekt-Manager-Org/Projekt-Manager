@@ -479,6 +479,7 @@ export const STRINGS = {
     exportDescription:
       'Eine Kopie zum Aufbewahren, lesbar ohne dieses Programm: das Archiv entpacken und „Übersicht.html“ öffnen.',
     exportAction: 'Export',
+    exportShowProgress: 'Fortschritt anzeigen',
     exportPreflightTitle: 'Daten exportieren',
     exportPreflightConfirm: 'Export starten',
     exportPreflightCancel: 'Abbrechen',

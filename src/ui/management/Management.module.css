@@ -563,6 +563,10 @@ fieldset.formGroup {
   flex-wrap: wrap;
 }
 
+.inlineGroup + .inlineGroup {
+  margin-top: 12px;
+}
+
 .resultBox {
   padding: 12px;
   background: var(--color-success-bg);

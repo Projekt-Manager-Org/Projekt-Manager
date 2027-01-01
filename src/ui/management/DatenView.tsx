@@ -6,8 +6,8 @@
  * Resume (ui/daten.md §8.11.1 step 1): the view subscribes to the job store on
  * mount, whose probe re-attaches to an existing job, so a page reload loses
  * nothing. Dialog open-state is DERIVED, never set from an effect: the dialog
- * is open when the user opened it (and has not closed it) or while a build is
- * active. An ended export is shown inline.
+ * is open when the user opened it or while a build is active, until the user
+ * closes it. While it is closed, the latest export is shown inline.
  */
 
 import { useEffect, useState } from 'react';
@@ -39,11 +39,10 @@ export function DatenView() {
     return useExportJobStore.getState().subscribe();
   }, [canExport]);
 
-  // An explicit close wins for the rest of the visit; a fresh mount (route
-  // revisit / reload) re-attaches.
-  const exportAutoOpen =
-    !!exportJob && (exportJob.status === 'pending' || exportJob.status === 'running');
-  const exportDialogOpen = !exportUserClosed && (exportUserOpened || exportAutoOpen);
+  // An explicit close wins until the user reopens the dialog; a fresh mount
+  // (route revisit / reload) re-attaches.
+  const exportActive = exportJob?.status === 'pending' || exportJob?.status === 'running';
+  const exportDialogOpen = !exportUserClosed && (exportUserOpened || exportActive);
 
   const openExportDialog = () => {
     setExportUserClosed(false);
@@ -63,10 +62,20 @@ export function DatenView() {
           <h3 className={styles.sectionTitle}>{STRINGS.dataExchange.exportHeading}</h3>
           <p className={styles.sectionDescription}>{STRINGS.dataExchange.exportDescription}</p>
 
-          {/* Terminal-job affordances live inline (the dialog hosts only the
-              active build); guarded by !exportDialogOpen so they never
-              co-render with the dialog's own ready view — one
+          {/* The latest export inline; guarded by !exportDialogOpen so it never
+              co-renders with the dialog's own views — one
               `export-job-download` at a time. */}
+          {!exportDialogOpen && exportJob && exportActive && (
+            <div className={styles.inlineGroup} data-testid="export-job-status">
+              <span>
+                {STRINGS.dataExchange.exportProgressTitle}:{' '}
+                {STRINGS.dataExchange.exportProgressCounter(
+                  exportJob.filesDone,
+                  exportJob.filesTotal,
+                )}
+              </span>
+            </div>
+          )}
           {!exportDialogOpen && exportJob?.status === 'ready' && exportJob.archiveAvailable && (
             <MissingFiles
               heading={STRINGS.dataExchange.exportMissing(
@@ -104,7 +113,9 @@ export function DatenView() {
               onClick={openExportDialog}
               data-testid="data-export-button"
             >
-              {STRINGS.dataExchange.exportAction}
+              {exportActive
+                ? STRINGS.dataExchange.exportShowProgress
+                : STRINGS.dataExchange.exportAction}
             </button>
           </div>
         </div>
