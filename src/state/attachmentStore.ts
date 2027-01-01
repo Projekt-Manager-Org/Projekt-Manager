@@ -13,9 +13,10 @@
  *
  * Upload orchestration (`uploadFile` + `retryUpload`) runs the full
  * happy-path: pipeline → init → MD5 → sign → PUT thumbnail → PUT original →
- * complete → refetch, a few uploads at a time (`uploadTurns.ts`). Any
- * failure, a hanging connection included (`uploadStall.ts`), marks the pending
- * row `failed` with a German message. Only the user starts a retry.
+ * complete → refetch, a few uploads at a time (`uploadTurns.ts`). A lost
+ * connection, a hanging one included (`uploadStall.ts`), makes it start over by
+ * itself (`uploadConnection.ts`, AC-968). Any other failure marks the pending
+ * row `failed` with a German message; only the user starts that one again.
  */
 
 import { create } from 'zustand';
@@ -34,7 +35,8 @@ import { handleSessionExpired } from './sessionExpired';
 import { putPresigned } from './storagePut';
 import { useStorageUsageStore } from './storageUsageStore';
 import { useToastStore } from './toastStore';
-import { failWhenStalled, UploadStalledError } from './uploadStall';
+import { askApp, untilAppAnswers } from './uploadConnection';
+import { ConnectionLostError, failWhenStalled } from './uploadStall';
 import { takeTurn } from './uploadTurns';
 import {
   rememberUpload,
@@ -85,6 +87,8 @@ interface AttachmentState {
   pendingUploads: Record<string, PendingUpload>;
   /** Uploads that arrived since one started while no other ran. */
   arrivedUploads: number;
+  /** Uploads that broke off wait for the connection (AC-968). */
+  connectionLost: boolean;
   loadErrorByProject: Record<string, string>;
 
   fetchForProject: (projectId: string) => Promise<void>;
@@ -130,7 +134,7 @@ interface AttachmentState {
    *
    * Within a single lifecycle the retry reuses the cached `ProcessedUpload`
    * (see `FILES_BY_CLIENT_ID.processed`) so the heavy image or video
-   * pipeline does not re-run for a network-level failure at init / POST / complete.
+   * pipeline does not re-run.
    * An unanswered completion is asked again before anything is sent (AC-811).
    */
   retryUpload: (clientId: string) => Promise<void>;
@@ -159,9 +163,9 @@ interface AttachmentState {
  * JSON-stringified in devtools / persistence adapters.
  *
  * Lifecycle: populated on `uploadFile`; `processed` is filled in after
- * the first successful image or video pipeline run so a later `retryUpload`
- * (triggered by a network failure at init / POST / complete) reuses
- * the already-encoded blobs instead of encoding again.
+ * the first successful image or video pipeline run so that an upload started
+ * again, by the user or after a lost connection, reuses the already-encoded
+ * blobs instead of encoding again.
  * Cleared entirely on successful complete or `dismissUpload`. A page
  * reload drops the map, so `retryUpload` without a backing file cannot
  * resume — the reload cancels the upload, and the orphan reaper removes
@@ -178,6 +182,15 @@ interface PendingFileSlot {
 
 /** Of a video's upload. A phone can take longer to shrink a video than to send it. */
 const SHRINKING_SHARE = 0.5;
+
+/** In a row, with the app reachable each time: then it is not the signal (AC-832). */
+const MAX_BREAKS = 3;
+
+/** What an upload that starts again need not do again. */
+function shareKept({ file, processed, completionAsked }: PendingFileSlot): number {
+  if (completionAsked) return 1;
+  return processed && isVideo(file.type) ? SHRINKING_SHARE : 0;
+}
 
 /** The server has no such upload to complete: its content or its row is missing. */
 const COMPLETION_REFUSED: readonly string[] = ['CONFLICT', 'NOT_FOUND'];
@@ -218,11 +231,6 @@ function objectBodyBlob(header: Uint8Array, ciphertext: Uint8Array): Blob {
       type: 'application/octet-stream',
     },
   );
-}
-
-/** Status 0: the PUT never got an answer from storage. */
-function putFailureMessage(status: number): string {
-  return status === 0 ? STRINGS.errors.networkError : STRINGS.attachments.uploadTransferFailed;
 }
 
 export const useAttachmentStore = create<AttachmentState>((set, get) => {
@@ -292,27 +300,18 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
 
   /**
    * Loads the code that processes videos — shrinking and the thumbnail: a large
-   * library that most visits never need. Without it the upload has failed. It
-   * must not go on with the file as picked, which is for videos that cannot be
-   * shrunk (AC-920).
+   * library that most visits never need. Without it the upload must not go on
+   * with the file as picked, which is for videos that cannot be shrunk (AC-920).
    */
-  async function loadVideoProcessing(
-    clientId: string,
-    signal: AbortSignal,
-  ): Promise<VideoProcessing | null> {
+  async function loadVideoProcessing(signal: AbortSignal): Promise<VideoProcessing> {
     try {
       const { shrinkVideo, encodeVideoThumbnail } = await failWhenStalled(
         signal,
         () => import('@/domain/videoProcessing'),
       );
-      return signal.aborted ? null : { shrink: shrinkVideo, thumbnail: encodeVideoThumbnail };
-    } catch (err) {
-      if (signal.aborted) return null;
-      markFailed(clientId, STRINGS.attachments.uploadVideoCodeNotLoaded, {
-        stage: 'video-code',
-        details: err instanceof Error ? `${err.name}: ${err.message}` : err,
-      });
-      return null;
+      return { shrink: shrinkVideo, thumbnail: encodeVideoThumbnail };
+    } catch {
+      throw new ConnectionLostError(STRINGS.attachments.uploadVideoCodeNotLoaded);
     }
   }
 
@@ -351,17 +350,15 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
   }
 
   /**
-   * Core upload orchestration — shared by `uploadFile` (fresh) and
-   * `retryUpload` (same `clientId`, fresh run-through).
-   *
-   * Each run registers a fresh `AbortController` so cancellation (dismissal
-   * or sign-out) tears down every in-flight request at the transport level.
-   * After any terminal state the controller is released via
-   * `removePending` or the explicit `delete` on a failed row kept in state.
+   * Core upload orchestration — shared by `uploadFile` (fresh) and an upload
+   * that starts again (same `clientId`, fresh run-through). Throws
+   * `ConnectionLostError` and leaves the rest to `runInTurn`; handles every
+   * other failure.
    */
   async function runUpload(
     clientId: string,
     projectId: string,
+    signal: AbortSignal,
     endTurn: () => void,
   ): Promise<void> {
     const slot = FILES_BY_CLIENT_ID.get(clientId);
@@ -378,16 +375,6 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     const { file, hasThumbnail, remembered } = slot;
     const label = pending.label;
 
-    // Abort any prior controller for this clientId (a retry that starts
-    // while a previous attempt's transport is still unwinding) then
-    // install a fresh one.
-    ABORTERS_BY_CLIENT_ID.get(clientId)?.abort();
-    const aborter = new AbortController();
-    ABORTERS_BY_CLIENT_ID.set(clientId, aborter);
-    const signal = aborter.signal;
-    // The image pipeline cannot be aborted; the next upload need not wait for it.
-    signal.addEventListener('abort', endTurn);
-
     const wasAborted = (): boolean => signal.aborted;
 
     /**
@@ -396,7 +383,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
      */
     const complete = async (attachmentId: string): Promise<string | null> => {
       slot.completionAsked = attachmentId;
-      const result = await failWhenStalled(signal, (requestSignal) =>
+      const result = await askApp(signal, (requestSignal) =>
         attachmentApi.completeUpload(projectId, attachmentId, requestSignal),
       );
       if (wasAborted()) return null;
@@ -438,15 +425,13 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       if (slot.completionAsked && (await complete(slot.completionAsked)) === null) return;
 
       // Step 1 — client image or video pipeline. Reuse the cached result from a
-      // prior successful pipeline run if one exists (a retry after a
-      // network failure at init / POST / complete shouldn't re-encode
-      // the file), otherwise run it and cache the output for any
-      // subsequent retry.
+      // prior successful pipeline run if one exists, otherwise run it and
+      // cache the output in case the upload starts again.
       let processed = slot.processed;
       if (!processed) {
         if (isVideo(file.type)) {
-          const processing = await loadVideoProcessing(clientId, signal);
-          if (!processing) return;
+          const processing = await loadVideoProcessing(signal);
+          if (wasAborted()) return;
           processed = await runVideoPipeline(file, processing, signal, (share) =>
             updatePending(clientId, { progress: share * SHRINKING_SHARE }),
           );
@@ -497,7 +482,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           ? { thumbDekMaterial: encodeDekMaterial(thumbDek), thumbSizeBytes: thumbnailBlob.size }
           : {}),
       };
-      const initResult = await failWhenStalled(signal, (requestSignal) =>
+      const initResult = await askApp(signal, (requestSignal) =>
         attachmentApi.initUpload(projectId, initInput, requestSignal),
       );
       if (wasAborted()) return;
@@ -553,7 +538,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       const contentMd5 = await computeMd5Base64(originalBody);
       const thumbContentMd5 = thumbBody ? await computeMd5Base64(thumbBody) : undefined;
       if (wasAborted()) return;
-      const signResult = await failWhenStalled(signal, (requestSignal) =>
+      const signResult = await askApp(signal, (requestSignal) =>
         attachmentApi.signUpload(
           projectId,
           initData.attachment.id,
@@ -597,7 +582,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         );
         if (wasAborted()) return;
         if (status < 200 || status > 299) {
-          markFailed(clientId, putFailureMessage(status), {
+          markFailed(clientId, STRINGS.attachments.uploadTransferFailed, {
             stage,
             details: { status, url: to.url },
           });
@@ -612,13 +597,10 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       if (refusal !== null) markFailed(clientId, refusal, { stage: 'complete' });
     } catch (err) {
       // Ignore aborts — the caller intentionally tore the run down; no
-      // user-visible failure. Everything else marks failed.
+      // user-visible failure. Everything else but a lost connection marks failed.
       const aborted = err instanceof DOMException ? err.name === 'AbortError' : signal.aborted;
       if (aborted) return;
-      if (err instanceof UploadStalledError) {
-        markFailed(clientId, STRINGS.errors.networkError, { stage: 'stalled' });
-        return;
-      }
+      if (err instanceof ConnectionLostError) throw err;
       // Tagged error from the pipeline — surface the specific cause so
       // "compression crashed" is diagnosable from "compressed output too
       // big", rather than collapsing both into the size-cap message. The
@@ -634,11 +616,47 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
         stage: 'unexpected',
         details: err instanceof Error ? `${err.name}: ${err.message}` : err,
       });
-    } finally {
-      // Release the controller if it's still the one we installed. If a
-      // retry has already replaced it, leave that entry alone.
-      if (ABORTERS_BY_CLIENT_ID.get(clientId) === aborter) {
-        ABORTERS_BY_CLIENT_ID.delete(clientId);
+    }
+  }
+
+  /** The upload counts as running again, from what it need not do again. */
+  function startOver(clientId: string): void {
+    const slot = FILES_BY_CLIENT_ID.get(clientId);
+    updatePending(clientId, {
+      status: 'initializing',
+      errorMessage: null,
+      progress: slot ? shareKept(slot) : 0,
+    });
+  }
+
+  /**
+   * Runs an upload until it has arrived, failed or been cancelled. One whose
+   * connection is lost starts over once the app answers, and keeps its turn
+   * meanwhile: a waiting one would only break off too (AC-968).
+   */
+  async function runUntilSettled(
+    clientId: string,
+    projectId: string,
+    signal: AbortSignal,
+    endTurn: () => void,
+  ): Promise<void> {
+    let breaks = 0;
+    for (;;) {
+      try {
+        await runUpload(clientId, projectId, signal, endTurn);
+        return;
+      } catch (err) {
+        if (!(err instanceof ConnectionLostError)) throw err;
+        startOver(clientId);
+        set({ connectionLost: true });
+        const appWasGone = await untilAppAnswers();
+        set({ connectionLost: false });
+        if (signal.aborted) return;
+        breaks = appWasGone ? 0 : breaks + 1;
+        if (breaks === MAX_BREAKS) {
+          markFailed(clientId, err.message, { stage: 'connection' });
+          return;
+        }
       }
     }
   }
@@ -646,10 +664,20 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
   /** An upload cancelled while waiting still gets its turn; `runUpload` then finds no row. */
   async function runInTurn(clientId: string, projectId: string): Promise<void> {
     const endTurn = await takeTurn();
+    // A retry can start while the transport of the attempt before still unwinds.
+    ABORTERS_BY_CLIENT_ID.get(clientId)?.abort();
+    const aborter = new AbortController();
+    ABORTERS_BY_CLIENT_ID.set(clientId, aborter);
+    // The image pipeline cannot be aborted; the next upload need not wait for it.
+    aborter.signal.addEventListener('abort', endTurn);
     try {
-      await runUpload(clientId, projectId, endTurn);
+      await runUntilSettled(clientId, projectId, aborter.signal, endTurn);
     } finally {
       endTurn();
+      // Another attempt may have replaced it.
+      if (ABORTERS_BY_CLIENT_ID.get(clientId) === aborter) {
+        ABORTERS_BY_CLIENT_ID.delete(clientId);
+      }
     }
   }
 
@@ -658,6 +686,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
     hiddenByProject: {},
     pendingUploads: {},
     arrivedUploads: 0,
+    connectionLost: false,
     loadErrorByProject: {},
 
     fetchForProject: async (projectId: string) => {
@@ -827,9 +856,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       const pending = get().pendingUploads[clientId];
       if (!pending) return;
       countFromHere();
-      // Clear the failed state synchronously so the file counts as running
-      // again during the retry.
-      updatePending(clientId, { status: 'initializing', errorMessage: null, progress: 0 });
+      startOver(clientId);
       await runInTurn(clientId, pending.projectId);
     },
 

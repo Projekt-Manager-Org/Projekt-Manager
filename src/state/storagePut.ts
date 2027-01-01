@@ -1,4 +1,5 @@
 import type { PresignedUpload } from '@/api/client';
+import { ConnectionLostError } from './uploadStall';
 
 /**
  * PUT a blob to object storage using the presigned-PUT descriptor. The
@@ -14,8 +15,8 @@ import type { PresignedUpload } from '@/api/client';
  *
  * XMLHttpRequest, because `fetch` does not report the bytes sent (#1530).
  *
- * Resolves to the HTTP status, 0 when storage never answered. Rejects with an
- * `AbortError` once `signal` fires.
+ * Resolves to the HTTP status. Rejects with a `ConnectionLostError` when storage
+ * never answered, with an `AbortError` once `signal` fires.
  */
 export function putPresigned(
   descriptor: PresignedUpload,
@@ -31,7 +32,7 @@ export function putPresigned(
     }
     request.upload.addEventListener('progress', (event) => onSent(event.loaded));
     request.addEventListener('load', () => resolve(request.status));
-    request.addEventListener('error', () => resolve(0));
+    request.addEventListener('error', () => reject(new ConnectionLostError()));
     request.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
     signal.addEventListener('abort', () => request.abort());
     request.send(body);

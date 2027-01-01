@@ -109,6 +109,20 @@ const CONNECTION_LOST: ApiFailure = {
   sessionExpired: false,
 };
 
+/** The app itself never answers with these: the reverse proxy does when it cannot reach the app. */
+const PROXY_STATUSES: readonly number[] = [502, 503, 504];
+
+const NO_ANSWER_CODES: readonly string[] = [
+  CONNECTION_LOST.error.code,
+  'APP_NOT_REACHED',
+  'INVALID_RESPONSE',
+];
+
+/** The app did not answer, or its answer was cut off. */
+export function isConnectionLost({ error }: ApiFailure): boolean {
+  return NO_ANSWER_CODES.includes(error.code);
+}
+
 /**
  * Make an authenticated API call.
  * - Attaches correct headers and credentials
@@ -138,7 +152,9 @@ export async function apiCall<T>(url: string, opts: RequestOptions = {}): Promis
 
   if (!res.ok) {
     const data = await res.json().catch(() => ({ code: 'UNKNOWN', message: '' }));
-    const rawCode = (data.code as string | undefined) ?? 'API_ERROR';
+    const rawCode = PROXY_STATUSES.includes(res.status)
+      ? 'APP_NOT_REACHED'
+      : ((data.code as string | undefined) ?? 'API_ERROR');
     const category = classifyCode(rawCode);
 
     // Authentication-category with a *pre-existing* session context

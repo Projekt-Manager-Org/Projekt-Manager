@@ -942,9 +942,11 @@ export const STRINGS = {
     uploadDismiss: 'Verwerfen',
     uploadProgress: (arrived: number, total: number, percent: number) =>
       `${arrived} von ${total} · ${percent} %`,
+    uploadsWaitForConnection:
+      'Verbindung unterbrochen. Die Uploads gehen von selbst weiter, solange die App offen bleibt.',
     uploadFileTooLarge: 'Datei zu groß.',
     uploadVideoTooLarge: 'Video zu groß. Bitte ein kürzeres aufnehmen.',
-    /** No connection, or a newer version of the app was deployed since the page was opened. */
+    /** E.g. a newer version of the app was deployed since the page was opened. */
     uploadVideoCodeNotLoaded:
       'Videobearbeitung konnte nicht geladen werden. Bitte Verbindung prüfen oder Seite neu laden.',
     /** An opened video whose picture has no decoder here (AC-922). */
