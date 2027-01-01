@@ -358,7 +358,9 @@ services:
 
   caddy:
     build: ./docker/caddy
-    mem_limit: 128m
+    # Every response being compressed holds its own buffers until the client
+    # has taken it. In a load test with 128m, ten slow clients got it killed.
+    mem_limit: 512m
     # SECURITY: Caddy's :443 listener is published only on the WireGuard
     # interface IP. WG_BIND_IP must be set to the wg0 address (e.g.
     # 10.213.17.1) in production. If unset, defaults to 127.0.0.1 (loopback
