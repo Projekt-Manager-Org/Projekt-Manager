@@ -296,6 +296,9 @@ export const STRINGS = {
     crashed: 'Es ist ein Fehler aufgetreten.',
     reload: 'Neu laden',
     serverUnreachable: 'Der Server ist gerade nicht erreichbar.',
+    /** The app has lost the server (AC-969). */
+    notConnected: (since: string) =>
+      `Keine Verbindung seit ${since} Uhr. Neuere Änderungen fehlen.`,
     checkAgain: 'Erneut versuchen',
     clearFilter: 'Filter aufheben',
     close: 'Schließen',

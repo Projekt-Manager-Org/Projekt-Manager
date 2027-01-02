@@ -33,11 +33,9 @@ import { onSseEvent } from '@/sse/client';
 export function subscribeAttachmentStoreToSse(): () => void {
   return onSseEvent(ATTACHMENT_CHANGED, () => {
     const state = useAttachmentStore.getState();
-    for (const projectId of Object.keys(state.byProject)) {
-      void state.fetchForProject(projectId);
-    }
-    for (const projectId of Object.keys(state.hiddenByProject)) {
-      void state.fetchTrashForProject(projectId);
-    }
+    return Promise.all([
+      ...Object.keys(state.byProject).map((id) => state.fetchForProject(id)),
+      ...Object.keys(state.hiddenByProject).map((id) => state.fetchTrashForProject(id)),
+    ]);
   });
 }

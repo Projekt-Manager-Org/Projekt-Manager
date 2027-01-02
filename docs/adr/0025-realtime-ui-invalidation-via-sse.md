@@ -27,7 +27,7 @@ Shape:
 - **Authentication: existing session cookie.** `EventSource` sends cookies natively; the same session middleware admits or rejects the connection.
 - **Authorization: at the consumer endpoint, not at the event.** Events are broadcast to all authenticated sessions. Event names carry no information beyond "a thing of kind X changed"; sensitive content lives behind the gated read endpoints the client refetches.
 - **Emission: in-process, post-commit, from the mutation call sites.** Out-of-band SQL writes (admin shell, future migrations) are not covered in v1 — flagged as a known gap.
-- **Heartbeat: configurable **[C]** SSE comment line (default 25 s; bounded 1 s … 600 s; env `SSE_HEARTBEAT_INTERVAL_MS`)** to defeat proxy and browser idle disconnects.
+- **Heartbeat: configurable **[C]** `heartbeat` event (default 25 s; bounded 1 s … 25 s; env `SSE_HEARTBEAT_INTERVAL_MS`)** to defeat proxy and browser idle disconnects, and to let the page tell a dead connection from a quiet one: a comment line never reaches it. The first comes at once: some proxies hold the headers back until then. The client's time limits assume at most 25 s.
 - **No `Last-Event-ID` replay.** Events are invalidation hints, not a log; on reconnect the client refetches state.
 - **Reverse proxy: `flush_interval -1`** on the `/api/events` upstream. Caddy auto-flushes responses with `Content-Type: text/event-stream` already; the directive is explicit belt-and-suspenders so the buffering posture is obvious in the config.
 - **Connection model: one EventSource per tab.** No server-side cap (single-tenant per ADR-0001); flag for monitor-and-revisit.
@@ -72,6 +72,7 @@ Cleaner per-route auth at the cost of N TCP connections per tab and per-domain s
 - Caddy needs the `flush_interval -1` directive on the `/api/events` upstream as defensive config; misconfigure and SSE buffers until the connection closes.
 - In-process bus is not durable. App restart drops all connections; clients reconnect and refetch (acceptable, same posture as ADR-0021's notification publisher).
 - A non-200 answer to a reconnect — the proxy's 502 while the app restarts, a 401 after session revocation — closes `EventSource` for good. The client owns that recovery: it checks the session with backoff, then reopens or shows what the session says.
+- A connection can die without an error, e.g. in a dead spot. The client drops one whose heartbeat stays away and recovers it the same way.
 - v1 emission is tied to mutation call sites: out-of-band SQL writes do not fire events. `LISTEN`/`NOTIFY` upgrade closes this gap if it becomes load-bearing.
 - Event-name broadcast to all authenticated sessions is a (deliberately) low-information signal but still a side channel — it leaks the existence of cross-domain mutations to roles that cannot read the affected entity. Acceptable under the project's threat model (single-tenant, role-trust within the customer organization, [ADR-0019](0019-worker-data-scoping-repository-layer-predicate.md)); recorded so the assumption is explicit.
 - **Security audit required** under [CONTRIBUTING.md §Security audit](../../CONTRIBUTING.md#security-audit) — new long-lived authenticated network surface, broadcast semantics across role boundaries.

@@ -23,6 +23,11 @@
  *     source to CLOSED for good. The client then checks the session
  *     with growing delays; once it is confirmed, a fresh source opens.
  *     A subscribe meanwhile opens it at once.
+ *   - Without a signal nothing fails, it hangs. An attempt to connect, and
+ *     an open source between two signs of life, each have a time limit;
+ *     past it the source is dropped and recovered like a closed one.
+ *   - Once the page has been without a connection, or not caught up
+ *     after one, for too long, `connectionStore` holds since when (AC-969).
  *   - No replay (ADR-0025): every open but one at the first attempt of
  *     a subscription lifetime runs each handler once, so every view
  *     refetches what changed while the connection was down. It checks
@@ -33,17 +38,38 @@
  *     causes a CORS preflight that the server is not configured for).
  */
 
+import { HEARTBEAT } from '@/config/sseEvents';
+import { unansweredRequests } from '@/api/client';
 import { useAuthStore } from '@/state/authStore';
+import { useConnectionStore } from '@/state/connectionStore';
 
 const SSE_URL = '/api/events';
 const RECOVERY_DELAY_MIN_MS = 1_000;
-const RECOVERY_DELAY_MAX_MS = 15_000; // inside AC-682's 30 s, with margin
+const RECOVERY_DELAY_MAX_MS = 5_000; // with the session check's limit inside AC-682's 30 s
+const CONNECT_LIMIT_MS = 10_000;
+const SILENCE_LIMIT_MS = 30_000; // the server's heartbeat comes at least every 25 s
+const NOTICE_AFTER_MS = 55_000; // within AC-969's minute; leaves a deploy 30 s after the last heartbeat
+const WATCH_INTERVAL_MS = 1_000;
+const ASLEEP_AFTER_MS = 5_000;
+const WOKEN_GRACE_MS = 10_000;
+
+/** Returns its refetch, never `void`: the page has caught up once all are answered. */
+type SseHandler = () => Promise<unknown>;
 
 let source: EventSource | null = null;
-const handlersByEvent = new Map<string, Set<() => void>>();
+const handlersByEvent = new Map<string, Set<SseHandler>>();
 const listenersByEvent = new Map<string, (e: MessageEvent) => void>();
-/** A source opened or failed since the first subscribe: the next open refetches. */
-let mayHaveMissedEvents = false;
+/** False from a loss of the connection until every handler's refetch is answered. */
+let isCaughtUp = true;
+/** The last sign of life while the page was caught up. */
+let connectedUntil = 0;
+/** Counts the losses: a refetch from before the last one proves nothing. */
+let losses = 0;
+/** When the source counts as dead unless it gives a sign of life. */
+let signDueAt = 0;
+let noticeDueAt = 0;
+let watchTimer: ReturnType<typeof setInterval> | null = null;
+let watchedAt = 0;
 /** A reconnect waits for its session check, after which every handler runs. */
 let checkingReopened = false;
 let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -57,14 +83,21 @@ function ensureSource(): EventSource {
   const opened = new EventSource(SSE_URL);
   source = opened;
   checkingReopened = false;
+  signDueAt = Date.now() + CONNECT_LIMIT_MS;
   source.addEventListener('open', () => {
-    if (mayHaveMissedEvents) void refetchOnceChecked(opened);
-    mayHaveMissedEvents = true;
+    noteSignOfLife();
+    if (!isCaughtUp) void refetchOnceChecked();
   });
+  source.addEventListener(HEARTBEAT, noteSignOfLife);
   // A CLOSED source never reconnects on its own: drop it and recover.
   source.addEventListener('error', () => {
-    mayHaveMissedEvents = true;
-    if (source && source.readyState === EventSource.CLOSED) dropSource();
+    if (opened.readyState === EventSource.CLOSED) {
+      dropSource();
+      return;
+    }
+    noteLoss();
+    // The browser may try again and again, with ever longer pauses.
+    signDueAt = Math.min(signDueAt, Date.now() + CONNECT_LIMIT_MS);
   });
   // Re-attach DOM listeners to the newly created source for every
   // event name we already track: a resubscribe after the last
@@ -76,38 +109,72 @@ function ensureSource(): EventSource {
 }
 
 function dropSource(): void {
+  noteLoss();
+  source?.close();
   source = null;
   listenersByEvent.clear();
   scheduleRecovery();
 }
 
-async function refetchOnceChecked(opened: EventSource): Promise<void> {
+function noteLoss(): void {
+  isCaughtUp = false;
+  losses += 1;
+}
+
+function noteSignOfLife(): void {
+  signDueAt = Date.now() + SILENCE_LIMIT_MS;
+  if (isCaughtUp) noteCaughtUp();
+}
+
+function noteCaughtUp(): void {
+  isCaughtUp = true;
+  connectedUntil = Date.now();
+  noticeDueAt = connectedUntil + NOTICE_AFTER_MS;
+  useConnectionStore.setState({ lostSince: null });
+}
+
+function watch(): void {
+  const now = Date.now();
+  // The device slept; a connection that is back right away needs no notice.
+  if (now - watchedAt > ASLEEP_AFTER_MS) {
+    noticeDueAt = Math.max(noticeDueAt, now + WOKEN_GRACE_MS);
+  }
+  watchedAt = now;
+  if (source && now >= signDueAt) dropSource();
+  if (now >= noticeDueAt) useConnectionStore.setState({ lostSince: connectedUntil });
+}
+
+async function refetchOnceChecked(): Promise<void> {
+  const lossesBefore = losses;
   checkingReopened = true;
   const check = await useAuthStore.getState().checkSession();
-  // Closed meanwhile, or the app shows someone else and subscribes anew.
-  if (source !== opened || check === 'changed') return;
+  // Lost again meanwhile, or the app shows someone else and subscribes anew.
+  if (losses !== lossesBefore || check === 'changed') return;
   if (check === 'no-answer') {
-    opened.close();
     dropSource();
     return;
   }
   checkingReopened = false;
+  const unansweredBefore = unansweredRequests();
+  await Promise.allSettled([...handlersByEvent.values()].flatMap(runHandlers));
+  if (losses !== lossesBefore) return;
+  // Without an answer the stores keep their old data and report nothing.
+  if (unansweredRequests() !== unansweredBefore) {
+    dropSource();
+    return;
+  }
   recoveryDelayMs = RECOVERY_DELAY_MIN_MS;
-  runAllHandlers();
+  noteCaughtUp();
 }
 
-function runAllHandlers(): void {
-  for (const set of handlersByEvent.values()) runHandlers(set);
-}
-
-function runHandlers(set: Set<() => void>): void {
-  for (const h of [...set]) {
+function runHandlers(set: Set<SseHandler>): (Promise<unknown> | undefined)[] {
+  return [...set].map((h) => {
     try {
-      h();
+      return h();
     } catch {
       /* a faulty handler must not poison the fan-out */
     }
-  }
+  });
 }
 
 function scheduleRecovery(): void {
@@ -146,7 +213,8 @@ function attachDomListener(es: EventSource, eventName: string): void {
 function teardownIfIdle(): void {
   if (handlersByEvent.size > 0) return;
   cancelRecovery();
-  mayHaveMissedEvents = false;
+  if (watchTimer) clearInterval(watchTimer);
+  watchTimer = null;
   recoveryDelayMs = RECOVERY_DELAY_MIN_MS;
   if (!source) return;
   for (const [name, listener] of listenersByEvent) {
@@ -162,7 +230,13 @@ function teardownIfIdle(): void {
  * the server emits with this event name. Returns an unsubscribe handle;
  * dropping the last handler closes the underlying connection.
  */
-export function onSseEvent(name: string, handler: () => void): () => void {
+export function onSseEvent(name: string, handler: SseHandler): () => void {
+  if (!watchTimer) {
+    // A view loads its data when it subscribes.
+    noteCaughtUp();
+    watchedAt = Date.now();
+    watchTimer = setInterval(watch, WATCH_INTERVAL_MS);
+  }
   let set = handlersByEvent.get(name);
   if (!set) {
     set = new Set();

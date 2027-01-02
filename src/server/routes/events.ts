@@ -29,13 +29,14 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { HEARTBEAT } from '../../config/sseEvents.js';
 import type { Database } from '../db/connection.js';
 import { requireSession } from '../middleware/auth.js';
-import { subscribe, unsubscribe, type SseConnection } from '../sse/bus.js';
+import { sseFrame, subscribe, unsubscribe, type SseConnection } from '../sse/bus.js';
 import { AuthService } from '../services/AuthService.js';
 import { getEnv } from '../config/env.js';
 
-const HEARTBEAT_FRAME = ': keepalive\n\n';
+const HEARTBEAT_FRAME = sseFrame(HEARTBEAT);
 
 export function eventsRoutes(db: Database) {
   return async function (app: FastifyInstance): Promise<void> {
@@ -50,7 +51,9 @@ export function eventsRoutes(db: Database) {
       reply.raw.setHeader('Content-Type', 'text/event-stream');
       reply.raw.setHeader('Cache-Control', 'no-store');
       reply.raw.setHeader('Connection', 'keep-alive');
-      reply.raw.flushHeaders();
+      // At once: a proxy may hold the headers back until the first bytes of
+      // the body, and the page gives up a connection that does not open.
+      reply.raw.write(HEARTBEAT_FRAME);
       // Hand the response off to the route — Fastify must not try to
       // close it on its own when the async handler returns.
       reply.hijack();
@@ -84,14 +87,14 @@ export function eventsRoutes(db: Database) {
         tickInFlight = true;
         void (async () => {
           try {
-            let valid: boolean;
+            let valid = true;
             try {
               valid = await authService.isSessionValid(sessionToken);
             } catch {
-              // Transient DB error — skip this tick and try again on
-              // the next. Disconnecting on a momentary blip would
-              // punish every active subscriber for a backend hiccup.
-              return;
+              // Transient DB error — check again on the next tick. The
+              // heartbeat still goes out: without it the page would drop
+              // the connection, which punishes every active subscriber
+              // for a backend hiccup.
             }
             if (!valid) {
               clearInterval(heartbeat);

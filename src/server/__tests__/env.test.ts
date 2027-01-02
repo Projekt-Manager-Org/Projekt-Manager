@@ -405,10 +405,9 @@ describe('envSchema OPENROUTER_MODEL', () => {
 
 /**
  * SSE_HEARTBEAT_INTERVAL_MS — bounded heartbeat cadence per
- * architecture.md §12.2 (default 25 s; 1 s … 600 s). Bounds reject
- * pathological values (1 ms heartbeat flood, 23-day silence) at boot
- * rather than at runtime when the proxy starts dropping connections
- * the operator did not realise were misconfigured.
+ * architecture.md §12.2 (default 25 s; 1 s … 25 s). Bounds reject
+ * at boot a flood, and a silence every open page would take for a lost
+ * connection.
  */
 describe('envSchema SSE_HEARTBEAT_INTERVAL_MS handling', () => {
   const minimal = { DATABASE_URL: 'postgres://unused' };
@@ -433,9 +432,9 @@ describe('envSchema SSE_HEARTBEAT_INTERVAL_MS handling', () => {
     expect(parsed.SSE_HEARTBEAT_INTERVAL_MS).toBe(1_000);
   });
 
-  it('accepts the inclusive upper bound (600 s)', () => {
-    const parsed = envSchema.parse({ ...minimal, SSE_HEARTBEAT_INTERVAL_MS: '600000' });
-    expect(parsed.SSE_HEARTBEAT_INTERVAL_MS).toBe(600_000);
+  it('accepts the inclusive upper bound (25 s)', () => {
+    const parsed = envSchema.parse({ ...minimal, SSE_HEARTBEAT_INTERVAL_MS: '25000' });
+    expect(parsed.SSE_HEARTBEAT_INTERVAL_MS).toBe(25_000);
   });
 
   it('rejects values below the lower bound', () => {
@@ -443,7 +442,7 @@ describe('envSchema SSE_HEARTBEAT_INTERVAL_MS handling', () => {
   });
 
   it('rejects values above the upper bound', () => {
-    expect(() => envSchema.parse({ ...minimal, SSE_HEARTBEAT_INTERVAL_MS: '600001' })).toThrow();
+    expect(() => envSchema.parse({ ...minimal, SSE_HEARTBEAT_INTERVAL_MS: '25001' })).toThrow();
   });
 
   it('rejects 0, negatives, fractions, and non-numeric input', () => {

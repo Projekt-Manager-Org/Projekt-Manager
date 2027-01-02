@@ -23,6 +23,8 @@
  *      reconnect such as the proxy's 502 during an app restart — is
  *      reopened once the session check succeeds; a revoked session
  *      ends the recovery instead of a reconnect loop.
+ *   8. A connection that hangs — no error, no sign of life — is recovered
+ *      the same way (#1665).
  *
  * Lives under `src/state/__tests__/` so vitest's `unit` project picks
  * it up alongside the other SSE-aware unit tests
@@ -132,6 +134,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Time for a recovery, but not for a time limit to strike. */
+const recovery = () => vi.advanceTimersByTimeAsync(8_000);
+
 async function loadClient(): Promise<typeof import('../../sse/client')> {
   return import('../../sse/client');
 }
@@ -142,7 +147,7 @@ describe('sse/client — subscription lifecycle', () => {
 
     expect(constructorCallCount).toBe(0);
 
-    const off = onSseEvent('project_changed', () => {});
+    const off = onSseEvent('project_changed', vi.fn());
     expect(constructorCallCount).toBe(1);
     expect(lastEs!.closed).toBe(false);
 
@@ -259,10 +264,10 @@ describe('AC-682: sse/client — a reconnect refetches (ADR-0025: no replay)', (
     // Network drop: the browser reconnects the same source on its own,
     // so the client must not start a recovery of its own.
     lastEs!.dropTransient();
-    await vi.runAllTimersAsync();
+    await recovery();
     expect(checkSession).not.toHaveBeenCalled();
     lastEs!.open();
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(projectHandler).toHaveBeenCalledTimes(1);
     expect(storageHandler).toHaveBeenCalledTimes(1);
@@ -276,7 +281,7 @@ describe('AC-682: sse/client — a reconnect refetches (ADR-0025: no replay)', (
 
     lastEs!.dropTransient();
     lastEs!.open();
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(checkSession).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledTimes(1);
@@ -293,11 +298,11 @@ describe('AC-682: sse/client — a reconnect refetches (ADR-0025: no replay)', (
     lastEs!.dropTransient();
     lastEs!.open();
     lastEs!.dispatch('project_changed');
-    await vi.runAllTimersAsync();
+    await recovery();
     expect(handler).not.toHaveBeenCalled();
 
     settle('confirmed');
-    await vi.runAllTimersAsync();
+    await recovery();
     expect(handler).toHaveBeenCalledTimes(1);
 
     lastEs!.dispatch('project_changed');
@@ -313,10 +318,10 @@ describe('AC-682: sse/client — a reconnect refetches (ADR-0025: no replay)', (
 
     lastEs!.dropTransient();
     lastEs!.open();
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(handler).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(constructorCallCount).toBe(1);
   });
 
   it('a reconnect whose session check gets no answer checks again, then refetches', async () => {
@@ -328,12 +333,12 @@ describe('AC-682: sse/client — a reconnect refetches (ADR-0025: no replay)', (
 
     lastEs!.dropTransient();
     lastEs!.open();
-    await vi.runAllTimersAsync();
+    await recovery();
     expect(handler).not.toHaveBeenCalled();
     expect(constructorCallCount).toBe(2);
 
     lastEs!.open();
-    await vi.runAllTimersAsync();
+    await recovery();
     expect(handler).toHaveBeenCalledTimes(1);
   });
 });
@@ -349,11 +354,11 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     // the reconnect gets a 502 and the source closes for good.
     lastEs!.dropTransient();
     lastEs!.failClosed();
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(constructorCallCount).toBe(2);
     lastEs!.open();
-    await vi.runAllTimersAsync();
+    await recovery();
     expect(handler).toHaveBeenCalledTimes(1);
 
     lastEs!.dispatch('project_changed');
@@ -362,7 +367,7 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     // The next deploy: the recovered source recovers too.
     lastEs!.dropTransient();
     lastEs!.failClosed();
-    await vi.runAllTimersAsync();
+    await recovery();
     expect(constructorCallCount).toBe(3);
   });
 
@@ -392,7 +397,10 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     serverUp = true;
 
     // 30 s minus 1 s each for the new connection, its session check and the refetch.
-    await vi.advanceTimersByTimeAsync(30_000 - 3 * 1_000);
+    const connectBy = Date.now() + 30_000 - 3 * 1_000;
+    while (constructorCallCount === 1 && Date.now() < connectBy) {
+      await vi.advanceTimersByTimeAsync(100);
+    }
 
     expect(constructorCallCount).toBe(2);
     lastEs!.open();
@@ -410,7 +418,7 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
       .mockResolvedValue('confirmed');
 
     lastEs!.failClosed();
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(checkSession).toHaveBeenCalledTimes(3);
     expect(constructorCallCount).toBe(2);
@@ -423,11 +431,10 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     checkSession.mockResolvedValue('changed');
 
     lastEs!.failClosed();
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
 
     expect(checkSession).toHaveBeenCalledTimes(1);
     expect(constructorCallCount).toBe(1);
-    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('unsubscribing the last handler cancels a pending recovery', async () => {
@@ -437,7 +444,7 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
 
     lastEs!.failClosed();
     off();
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(constructorCallCount).toBe(1);
     expect(checkSession).not.toHaveBeenCalled();
@@ -457,7 +464,7 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
 
     off();
     settleProbe('confirmed');
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(constructorCallCount).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
@@ -474,11 +481,10 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     await vi.runOnlyPendingTimersAsync();
     onSseEvent('storage_usage_changed', vi.fn());
     settleProbe('no-answer');
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(checkSession).toHaveBeenCalledTimes(1);
     expect(constructorCallCount).toBe(2);
-    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('a subscribe while recovery is pending leaves exactly one live source', async () => {
@@ -490,10 +496,68 @@ describe('AC-682: sse/client — recovery when the source closes for good', () =
     // A view mounts during the outage and opens a source itself.
     onSseEvent('storage_usage_changed', vi.fn());
     const subscribedEs = lastEs;
-    await vi.runAllTimersAsync();
+    await recovery();
 
     expect(constructorCallCount).toBe(2);
     expect(lastEs).toBe(subscribedEs);
     expect(subscribedEs!.closed).toBe(false);
+  });
+});
+
+describe('AC-682: sse/client — a connection that hangs without an error (#1665)', () => {
+  const HEARTBEAT_MS = 25_000;
+  /** For the change to be shown: AC-682's 30 s, and the longest silence of a live connection. */
+  const BUDGET_MS = HEARTBEAT_MS + 30_000;
+
+  it('keeps a quiet connection as long as the server gives signs of life', async () => {
+    const { onSseEvent } = await loadClient();
+    const handler = vi.fn();
+    onSseEvent('project_changed', handler);
+    lastEs!.open();
+
+    for (let i = 0; i < 20; i++) {
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+      lastEs!.dispatch('heartbeat');
+    }
+
+    expect(constructorCallCount).toBe(1);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('replaces a connection without signs of life, and refetches', async () => {
+    const { onSseEvent } = await loadClient();
+    const handler = vi.fn();
+    onSseEvent('project_changed', handler);
+    const silent = lastEs!;
+    silent.open();
+
+    await vi.advanceTimersByTimeAsync(BUDGET_MS - 20_000);
+
+    expect(silent.closed).toBe(true);
+    expect(constructorCallCount).toBe(2);
+    lastEs!.open();
+    await recovery();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the first attempt, which hangs', () => {}],
+    [
+      "the browser's own attempts, which keep failing",
+      () => {
+        lastEs!.open();
+        for (let i = 0; i < 5; i++) setTimeout(() => lastEs!.dropTransient(), i * 3_000);
+      },
+    ],
+  ])('gives up after 10 s: %s', async (_case, lose) => {
+    const { onSseEvent } = await loadClient();
+    onSseEvent('project_changed', vi.fn());
+    const lost = lastEs!;
+    lose();
+
+    await vi.advanceTimersByTimeAsync(11_500);
+
+    expect(lost.closed).toBe(true);
+    expect(constructorCallCount).toBe(2);
   });
 });

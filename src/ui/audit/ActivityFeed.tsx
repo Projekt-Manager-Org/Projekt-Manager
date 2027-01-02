@@ -115,9 +115,7 @@ export function ActivityFeed({
 
   useEffect(() => {
     // Subscribe to `audit_changed` (ADR-0025): one frame per commit.
-    const unsubscribe = onSseEvent(AUDIT_CHANGED, () => {
-      void fetchList(filtersRef.current);
-    });
+    const unsubscribe = onSseEvent(AUDIT_CHANGED, () => fetchList(filtersRef.current));
     return unsubscribe;
   }, [fetchList]);
 

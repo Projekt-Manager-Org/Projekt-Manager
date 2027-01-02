@@ -91,9 +91,7 @@ function attachListeners(): void {
     }
   };
   document.addEventListener('visibilitychange', visibilityHandler);
-  unsubscribeSse = onSseEvent(STORAGE_USAGE_CHANGED, () => {
-    void refetch();
-  });
+  unsubscribeSse = onSseEvent(STORAGE_USAGE_CHANGED, refetch);
 }
 
 function detachListeners(): void {

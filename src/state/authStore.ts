@@ -16,6 +16,7 @@ import { dropPendingAnswers } from './answerOrder';
 import { useAttachmentStore } from './attachmentStore';
 import { useCompanyProfileStore } from './companyProfileStore';
 import { useConfirmStore } from './confirmStore';
+import { useConnectionStore } from './connectionStore';
 import { useCustomerStore } from './customerStore';
 import { useExportJobStore } from './exportJobStore';
 import { useInvoiceDetailStore } from './invoiceDetailStore';
@@ -135,6 +136,7 @@ function clearDownstreamState(): void {
 
   resetStore(useAttachmentStore);
   resetStore(useCompanyProfileStore);
+  resetStore(useConnectionStore);
   resetStore(useCustomerStore);
   resetStore(useInvoiceDetailStore);
   resetStore(useInvoiceListStore);

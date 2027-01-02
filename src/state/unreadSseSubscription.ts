@@ -11,5 +11,5 @@ import { useUnreadStore } from './unreadStore';
 export function subscribeUnreadStoreToSse(): () => void {
   const { fetch } = useUnreadStore.getState();
   void fetch();
-  return onSseEvent(UNREAD_CHANGED, () => void fetch());
+  return onSseEvent(UNREAD_CHANGED, fetch);
 }

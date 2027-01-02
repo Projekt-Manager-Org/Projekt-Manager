@@ -12,8 +12,7 @@ import { useMessageStore } from './messageStore';
 export function subscribeMessageStoreToSse(): () => void {
   return onSseEvent(MESSAGE_CHANGED, () => {
     const { byProject, loadErrorByProject, fetchForProject } = useMessageStore.getState();
-    for (const projectId of Object.keys({ ...byProject, ...loadErrorByProject })) {
-      void fetchForProject(projectId);
-    }
+    const projectIds = Object.keys({ ...byProject, ...loadErrorByProject });
+    return Promise.all(projectIds.map((id) => fetchForProject(id)));
   });
 }

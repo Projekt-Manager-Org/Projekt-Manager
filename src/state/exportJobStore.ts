@@ -85,9 +85,7 @@ async function refetch(): Promise<string | null> {
 }
 
 function attachListeners(): void {
-  unsubscribeSse = onSseEvent(DATA_EXCHANGE_JOB_CHANGED, () => {
-    void refetch();
-  });
+  unsubscribeSse = onSseEvent(DATA_EXCHANGE_JOB_CHANGED, refetch);
 }
 
 function detachListeners(): void {

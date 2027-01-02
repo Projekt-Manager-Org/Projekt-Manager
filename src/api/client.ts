@@ -123,6 +123,19 @@ export function isConnectionLost({ error }: ApiFailure): boolean {
   return NO_ANSWER_CODES.includes(error.code);
 }
 
+let unanswered = 0;
+
+/** How many requests have got no answer since the page loaded. */
+export function unansweredRequests(): number {
+  return unanswered;
+}
+
+export async function apiCall<T>(url: string, opts: RequestOptions = {}): Promise<ApiResult<T>> {
+  const result = await request<T>(url, opts);
+  if (!result.ok && isConnectionLost(result)) unanswered += 1;
+  return result;
+}
+
 /**
  * Make an authenticated API call.
  * - Attaches correct headers and credentials
@@ -130,7 +143,7 @@ export function isConnectionLost({ error }: ApiFailure): boolean {
  * - Normalizes errors into a consistent shape
  * - Handles network failures gracefully
  */
-export async function apiCall<T>(url: string, opts: RequestOptions = {}): Promise<ApiResult<T>> {
+async function request<T>(url: string, opts: RequestOptions): Promise<ApiResult<T>> {
   const method = opts.method ?? 'GET';
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) {
