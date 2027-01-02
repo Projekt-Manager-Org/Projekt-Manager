@@ -206,8 +206,7 @@ export function createBackupDownloader(config: BackupStorageConfig): BackupDownl
  *
  * Covers sending the whole body: the dump of 100,000 photos (about 370 MB)
  * needs 10 Mbit/s upstream. Three attempts, by the SDK or by `upload`, put
- * the worst case per object at 15 minutes; a run touches three objects and
- * the tick interval is three hours.
+ * the worst case per object at 15 minutes; a run touches three objects.
  */
 const REQUEST_TIMEOUT_MS = 5 * 60_000;
 

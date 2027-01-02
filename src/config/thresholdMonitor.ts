@@ -33,7 +33,7 @@
  *     window. 2 points is wide enough to absorb ordinary churn without
  *     making a genuinely resolved condition wait to be forgotten.
  *   - intervalMinutes = 15 — sweep cadence. Both conditions move on the
- *     order of hours (backup runs 5×/weekday; storage grows by upload),
+ *     order of hours (backups are hours apart; storage grows by upload),
  *     so a sub-15-minute sweep would burn ticks without shortening the
  *     time-to-notice in any meaningful way.
  *   - repeatMinutes = 1440 — re-notify cadence while a condition stays

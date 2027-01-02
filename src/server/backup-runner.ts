@@ -170,8 +170,9 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
 // ---------------------------------------------------------------
 
 /**
- * Cron expressions for the two registered jobs — the schedule in
- * docs/ops/backup/overview.md.
+ * When backups start [C], one job per cron expression. No two may start at the
+ * same time: `protect` below holds within a job only. The operator reads the
+ * times in docs/ops/backup/overview.md § Cadence; it says what else to change.
  *
  * Times are Europe/Berlin local — croner reads `timezone:` and uses
  * the JS runtime's IANA `Intl` API. `node:22-alpine` bundles full ICU
@@ -180,10 +181,7 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
  * croner will silently fall back to UTC and the schedule will drift
  * by an hour twice a year — see Dockerfile.backup for the guard.
  */
-const SCHEDULES = {
-  backupWeekday: '0 9,12,15,18,21 * * 1-5',
-  backupWeekend: '0 12 * * 6,0',
-} as const;
+const SCHEDULE = ['0 9,12,15,18,21 * * 1-5', '0 12 * * 6,0'];
 
 const SCHEDULE_TZ = 'Europe/Berlin';
 
@@ -194,11 +192,11 @@ export interface ScheduleHandlers {
 }
 
 /**
- * Build the two croner jobs the production schedule registers. Each runs a
- * backup, then a drill: the drill checks the backup just uploaded (AC-616),
- * and the two never compete for memory and disk.
- * Exported so tests can assert pattern + TZ + dispatch wiring without
- * spinning up a real DB or object store.
+ * Build the croner jobs of a schedule. Each runs a backup, then a drill: the
+ * drill checks the backup just uploaded (AC-616), and the two never compete
+ * for memory and disk.
+ * Exported so tests can assert TZ + dispatch wiring without spinning up a real
+ * DB or object store, on a schedule of their own.
  *
  * `protect: true` is croner's in-process equivalent of the former
  * `flock` in `run-backup.sh` — a tick that runs long blocks the next
@@ -211,8 +209,7 @@ export interface ScheduleHandlers {
  * accept it but pinning makes a stray space or typo fail loudly rather
  * than parse as a different layout.
  */
-export function buildScheduleJobs(handlers: ScheduleHandlers): Cron[] {
-  const common = { timezone: SCHEDULE_TZ, protect: true, mode: '5-part' as const };
+export function buildScheduleJobs(handlers: ScheduleHandlers, schedule = SCHEDULE): Cron[] {
   // The handlers' exit codes are for the one-shot subcommands. Here the
   // per-tick log line is the operator signal, and a failed backup does not
   // keep the drill from checking the last good one.
@@ -220,10 +217,14 @@ export function buildScheduleJobs(handlers: ScheduleHandlers): Cron[] {
     await handlers.backupHandler();
     await handlers.drillHandler();
   };
-  return [
-    new Cron(SCHEDULES.backupWeekday, { ...common, name: 'backup-weekday' }, tick),
-    new Cron(SCHEDULES.backupWeekend, { ...common, name: 'backup-weekend' }, tick),
-  ];
+  return schedule.map(
+    (pattern) =>
+      new Cron(
+        pattern,
+        { name: pattern, timezone: SCHEDULE_TZ, protect: true, mode: '5-part' },
+        tick,
+      ),
+  );
 }
 
 async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<number> {
