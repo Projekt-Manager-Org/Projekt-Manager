@@ -24,12 +24,7 @@ A copy to keep, readable without the system. It does not go back into the applic
 
 Started in the **Daten** view, built by a **server-side asynchronous job**: a zip with a page to read (`Übersicht.html`), every `status='ready'` attachment as a plaintext file in its project's folder, and under `Technik` the same data as `data.json` and a manifest with each file's SHA-256. An attachment that cannot be read is named as missing instead of failing the export ([AC-907](docs/spec/verification.md#1514-data-exchange)). Without room for the archive on the server's disk, the export fails and says so ([AC-915](docs/spec/verification.md#1514-data-exchange)). The archive stages only on the VPS, inside the trust radius — never on B2, per [ADR-0024](docs/adr/0024-client-side-encryption-of-binary-attachments.md).
 
-**Before a full export:** it takes about 50 to 65 minutes per 10,000 photos. The server needs as much free disk as the **Daten** view shows under `Sichtbar`, plus 500 MB; that is about 6 GB per 10,000 photos of 0.6 MB. Measured:
-
-| Files  | Archive | Time    | Server               |
-| ------ | ------- | ------- | -------------------- |
-| 20,106 | 12 GB   | 102 min | otherwise idle       |
-| 20,755 | 12.2 GB | 135 min | busy with other work |
+**Before a full export:** it takes about 17 minutes per 10,000 photos on an otherwise idle server, longer while people work (measured: 20,907 files, 12.2 GB, 34 minutes). The server needs as much free disk as the **Daten** view shows under `Sichtbar`, plus 500 MB; that is about 6 GB per 10,000 photos of 0.6 MB.
 
 - **Rationale and scope:** [ADR-0018](docs/adr/0018-data-persistence-and-recovery-layered-strategy.md), [ADR-0024](docs/adr/0024-client-side-encryption-of-binary-attachments.md) (full-account export)
 - **Behavior:** [spec verification.md §15.14 — Data Exchange](docs/spec/verification.md#1514-data-exchange)

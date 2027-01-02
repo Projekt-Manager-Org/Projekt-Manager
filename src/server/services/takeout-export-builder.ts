@@ -3,12 +3,13 @@
  * staged archive of data-model.md §5.8 that a `ready` export job serves.
  *
  * Memory: the app shares its limit with the web server, and a failure here
- * takes the app down (#1548). The zip is written as its entries are built: two
- * or three attachments in memory at a time, wrapped keys in batches, and the
- * overview, `data.json` and the manifest in parts. Held for the whole build are
- * the envelope and, per attachment, its path, its manifest entry and its entry
- * in the zip's directory: under 2 KB together. What the disk has not taken yet
- * counts too, so the build waits for it (`writeFlushed`).
+ * takes the app down (#1548). The zip is written as its entries are built:
+ * attachments of `MAX_BYTES_AT_ONCE` in memory and one or two more on their way
+ * to the disk, wrapped keys in batches, and the overview, `data.json` and the
+ * manifest in parts. Held for the whole build are the envelope and, per
+ * attachment, its path, its manifest entry and its entry in the zip's
+ * directory: under 2 KB together. What the disk has not taken yet counts too, so
+ * the build waits for it (`writeFlushed`).
  * `scripts/export/verify-memory.sh` checks it in the container.
  *
  * Per attachment: unwrap the row's `wrappedDek` with the operator-loaded
@@ -50,6 +51,7 @@ import type { ServiceLogger } from './Logger.js';
 import { ExportService } from './ExportService.js';
 import { KeyEnvelopeService } from './KeyEnvelopeService.js';
 import { decryptInPlace } from './invoice/payloadCrypto.js';
+import { readAhead } from './readAhead.js';
 import { ciphertextOf } from '../../domain/objectBody.js';
 import { assertFreeSpace } from './freeSpace.js';
 import { jsonParts } from './jsonParts.js';
@@ -65,6 +67,7 @@ import {
   type MissingAttachment,
 } from './takeout-archive-layout.js';
 import { exportOverviewParts } from './export-overview/render.js';
+import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import type { Envelope, EnvelopeAttachment, MissingFile } from '../../domain/dataExchange.js';
 import { buildInvoiceDownloadFilename } from '../../domain/invoice.js';
 import type { AuthUser } from '../middleware/auth.js';
@@ -129,6 +132,18 @@ interface AttachmentKeys {
 
 /** Attachments whose wrapped keys are fetched, and held, at a time. */
 const KEY_BATCH_SIZE = 500;
+
+/**
+ * Attachments read at once: the export mostly waits for the storage (#1653).
+ * Each costs an `age` process, and from 16 on those fill the CPU the users need.
+ */
+const MAX_FILES_AT_ONCE = 8;
+
+/**
+ * Their size together: one of the largest files, which the memory must hold
+ * anyway. The database's size is what a file takes, as it is decrypted in place.
+ */
+const MAX_BYTES_AT_ONCE = ATTACHMENT_CONFIG.videoCapBytes;
 
 /** Rows per attachment in the overview, `data.json`, the manifest and the zip's own directory, rounded up. */
 const LISTING_BYTES_PER_FILE = 2000;
@@ -245,8 +260,16 @@ export async function buildExportArchive(
     toRead: EnvelopeAttachment[],
     onStorageFault: (attachment: EnvelopeAttachment) => void,
   ): AsyncGenerator<ZipEntry> {
-    for await (const [att, keys] of withKeys(deps.db, toRead)) {
-      const content = await readAttachment(att.id, keys, deps, envelopeService);
+    let storageAway = false;
+    const reads = readAhead(withKeys(deps.db, toRead), {
+      // While it is away, more at once would only fail more files.
+      maxItems: () => (storageAway ? 1 : MAX_FILES_AT_ONCE),
+      maxBytes: MAX_BYTES_AT_ONCE,
+      sizeOf: ([att]) => att.sizeBytes,
+      read: ([att, keys]) => readAttachment(att.id, keys, deps, envelopeService),
+    });
+    for await (const [[att], content] of reads) {
+      storageAway = content === 'storage-fault';
       if (content === 'storage-fault') {
         lastStorageFaultAt = Date.now();
         onStorageFault(att);
@@ -302,9 +325,11 @@ export async function buildExportArchive(
   }
 
   const archiveRef = stagedArtifactPath(deps.stagingDir, deps.jobId);
+  // `await using`: after a failed write, the reads under way end before the export does.
+  await using entries = zipEntries();
   // Rejects on a fault on either side; the runner unlinks the partial archive.
   await pipeline(
-    Readable.fromWeb(makeZip(zipEntries()) as ReadableStream<Uint8Array>),
+    Readable.fromWeb(makeZip(entries) as ReadableStream<Uint8Array>),
     (chunks: AsyncIterable<Uint8Array>) => writeFlushed(archiveRef, chunks),
   );
 

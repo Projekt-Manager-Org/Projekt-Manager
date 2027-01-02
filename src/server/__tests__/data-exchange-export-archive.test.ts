@@ -15,7 +15,7 @@ import { unzipSync } from 'fflate';
 import crypto from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, symlink } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
@@ -36,8 +36,10 @@ import {
   buildExportArchive,
   type BuildExportArchiveDeps,
 } from '../services/takeout-export-builder.js';
+import { stagedArtifactPath } from '../services/takeout-staging.js';
 import type { ServiceLogger } from '../services/Logger.js';
 import { getEnv } from '../config/env.js';
+import { ATTACHMENT_CONFIG } from '../../config/attachmentConfig.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { TEST_OBJECT_ENVELOPE } from '../../test/fixtures/objectEnvelope.js';
 import type { MissingFile } from '../../domain/dataExchange.js';
@@ -509,7 +511,15 @@ describe('Export archive', () => {
       fileName: 'away.pdf',
     });
 
-    const result = await build({ storage: storageAway(2, 100, 60 * MINUTE_MS) });
+    const result = await build({
+      storage: {
+        ...(storage as AttachmentStorageClient),
+        download: async (key) => {
+          if (key.includes(second.id)) throw new Error('Service unavailable');
+          return storage.download(key);
+        },
+      },
+    });
 
     expect(result).toMatchObject({ filesTotal: 2, filesDone: 1, bytesDone: 64 });
     expect(result.missingFiles.map((f) => f.fileName)).toEqual(['away.pdf']);
@@ -519,6 +529,95 @@ describe('Export archive', () => {
     ) as Manifest;
     expect(manifest.files.flatMap((f) => f.attachmentId ?? [])).toEqual([first.id]);
     expect(manifest.missing.map((m) => m.attachmentId)).toEqual([second.id]);
+  });
+
+  /** The storage, answering as `answer` decides; `underWay` holds the count of reads at the start of each. */
+  function countedStorage(answer: (key: string, readNumber: number) => Promise<void>) {
+    const underWay: number[] = [];
+    let now = 0;
+    const counted: AttachmentStorageClient = {
+      ...(storage as AttachmentStorageClient),
+      download: async (key) => {
+        now += 1;
+        const readNumber = underWay.push(now);
+        try {
+          await answer(key, readNumber);
+          return await storage.download(key);
+        } finally {
+          now -= 1;
+        }
+      },
+    };
+    return { counted, underWay, readsNow: () => now };
+  }
+
+  const wait = (ms: number) => new Promise<void>((resolve) => void setTimeout(resolve, ms));
+
+  async function seedFiles(count: number): Promise<string[]> {
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const plaintext = crypto.randomBytes(64 + i);
+      ids.push((await seedReadyAttachment({ plaintext, fileName: `${i}.pdf` })).id);
+    }
+    return ids;
+  }
+
+  it('#1653: reads eight files at once, and the archive holds them in order', async () => {
+    const ids = await seedFiles(12);
+    const { counted, underWay } = countedStorage(async (key) => {
+      await vi.waitFor(() => expect(underWay.length).toBeGreaterThanOrEqual(8));
+      // The first file of all is the last to arrive.
+      await wait(key.includes(ids[0]!) ? 300 : 50);
+    });
+
+    const result = await build({ storage: counted });
+
+    expect(Math.max(...underWay)).toBe(8);
+    const entries = unzipSync(new Uint8Array(await readFile(result.archiveRef)));
+    const files = Object.keys(entries).filter((name) => name.startsWith('Projekte/'));
+    expect(files.map((name) => name.split('/').at(-1))).toEqual(ids.map((_, i) => `${i}.pdf`));
+  });
+
+  it('#1653: reads at once no more than the largest video allowed', async () => {
+    await seedFiles(5);
+    await db.execute(
+      sql`UPDATE attachments SET size_bytes = ${ATTACHMENT_CONFIG.videoCapBytes / 2}`,
+    );
+    const { counted, underWay } = countedStorage(() => wait(100));
+
+    await build({ storage: counted });
+
+    expect(Math.max(...underWay)).toBe(2);
+  });
+
+  it('#1653: while the storage is away, one file is tried at a time', async () => {
+    await seedFiles(20);
+    const { counted, underWay } = countedStorage(async (_key, readNumber) => {
+      await wait(100);
+      if (readNumber <= 12) throw new Error('Service unavailable');
+    });
+
+    const result = await build({ storage: counted });
+
+    // The eight under way when it went away, then one by one up to the first that arrives.
+    expect(underWay.slice(8, 13)).toEqual([1, 1, 1, 1, 1]);
+    expect(Math.max(...underWay.slice(13))).toBeGreaterThan(1);
+    expect(result.missingFiles).toEqual([]);
+  });
+
+  it('#1653: a full disk fails the export with no read left under way', async () => {
+    const ids = await seedFiles(12);
+    const { counted, underWay, readsNow } = countedStorage((key) =>
+      wait(key.includes(ids[0]!) ? 0 : 300),
+    );
+    const jobId = crypto.randomUUID();
+    const { TAKEOUT_STAGING_DIR: stagingDir } = getEnv();
+    await symlink('/dev/full', stagedArtifactPath(stagingDir, jobId));
+
+    await expect(build({ storage: counted, jobId })).rejects.toThrow('ENOSPC');
+
+    expect(readsNow()).toBe(0);
+    expect(underWay.length).toBeLessThan(12);
   });
 
   it('#1608: an export does not wait for files that cannot come back', async () => {
