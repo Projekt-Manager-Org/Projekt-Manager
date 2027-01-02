@@ -62,9 +62,8 @@ interface ProjectManagementState {
   /** Failure of the last customer load; the next one clears it (AC-872). */
   customersError: string | null;
   /**
-   * Assignable-worker pool for the Mitarbeiter filter dropdown. Loaded
-   * once via `fetchWorkers` (lazy — only when the filter is opened or
-   * when a saved selection needs to be hydrated). Shape mirrors
+   * Assignable-worker pool for the Mitarbeiter filter dropdown, loaded
+   * each time the filter is opened. Shape mirrors
    * `Project.assignedWorkers` so the UI can reuse the same chip type.
    */
   workers: Worker[];

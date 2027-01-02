@@ -7,8 +7,8 @@
  * OR semantics, optionally unioned with the unassigned branch — see
  * `ListProjectsOpts` on the server).
  *
- * Source list: `useProjectManagementStore.workers`, populated lazily on
- * first open via `fetchWorkers`. The store also owns the selected state
+ * Source list: `useProjectManagementStore.workers`, loaded on each
+ * opening via `fetchWorkers`. The store also owns the selected state
  * (`assignedWorkerIds`, `includeUnassigned`) so the selection persists
  * across refetches triggered by sort / search / archive changes — the
  * filter is part of the management-view state, not local to this widget.
@@ -37,13 +37,10 @@ export function WorkerFilter() {
 
   const selectedCount = assignedWorkerIds.length + (includeUnassigned ? 1 : 0);
 
-  // Lazy-load the worker pool on first open. The pool is small and stable
-  // for the session — one fetch suffices.
+  // On each opening: a worker may have been added, renamed or deactivated since the last one.
   useEffect(() => {
-    if (open && workers.length === 0) {
-      void fetchWorkers();
-    }
-  }, [open, workers.length, fetchWorkers]);
+    if (open) void fetchWorkers();
+  }, [open, fetchWorkers]);
 
   // Escape closes the popover via the shared, stack-aware escape registry.
   useEscapeKey(() => setOpen(false), open);

@@ -25,6 +25,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { ApiResult } from '@/api/client';
 import type { Customer, Project } from '@/domain/types';
+import type { Worker } from '@/state/projectManagementStore';
 import { STRINGS } from '@/config/strings';
 import { deferred, expectDialogLocked } from '@/test/dialogInFlight';
 
@@ -33,6 +34,7 @@ type CustomerListResult = ApiResult<{ customers: Customer[]; total: number }>;
 
 const projectListMock = vi.fn<() => Promise<ProjectListResult>>();
 const customerListMock = vi.fn<() => Promise<CustomerListResult>>();
+const workerListMock = vi.fn<() => Promise<ApiResult<{ data: Worker[] }>>>();
 const projectCreateMock = vi.fn<() => Promise<ApiResult<Project>>>();
 const projectDeleteMock = vi.fn<(id: string) => Promise<ApiResult<null>>>();
 const projectPurgeMock = vi.fn<(id: string) => Promise<ApiResult<null>>>();
@@ -66,6 +68,7 @@ vi.mock('@/api/client', () => ({
     logout: vi.fn(),
   },
   userApi: { list: vi.fn() },
+  workerApi: { list: () => workerListMock() },
 }));
 
 const { ProjectManagement } = await import('@/ui/management/ProjectManagement');
@@ -103,6 +106,7 @@ function mockProject(overrides: Partial<Project>): Project {
 beforeEach(() => {
   projectListMock.mockReset();
   customerListMock.mockReset();
+  workerListMock.mockReset();
   projectCreateMock.mockReset();
   projectDeleteMock.mockReset();
   projectPurgeMock.mockReset();
@@ -127,6 +131,7 @@ beforeEach(() => {
   useProjectManagementStore.setState({
     projects: [],
     customers: [],
+    workers: [],
     loading: false,
     loadError: null,
     error: null,
@@ -259,6 +264,25 @@ it('AC-870: the create form offers every customer, one created since it was last
 
   expect(await screen.findByText('Neue Firma')).toBeInTheDocument();
   expect(screen.getByText('Alte Firma')).toBeInTheDocument();
+});
+
+it('the worker filter offers a worker created since it was last opened (#1670)', async () => {
+  const stored = (...names: string[]) =>
+    workerListMock.mockResolvedValue(
+      ok({ data: names.map((name) => ({ userId: name, displayName: name })) }),
+    );
+  const toggleFilter = () => userEvent.click(screen.getByTestId('worker-filter-toggle'));
+  stored('Anna');
+  renderWithRouter(<ProjectManagement />);
+  await toggleFilter();
+  await screen.findByText('Anna');
+  await toggleFilter();
+
+  stored('Anna', 'Ben');
+  await toggleFilter();
+
+  expect(await screen.findByText('Ben')).toBeInTheDocument();
+  expect(screen.getByText('Anna')).toBeInTheDocument();
 });
 
 describe('ProjectManagement — open customer list of the create form', () => {
