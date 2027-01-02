@@ -19,6 +19,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import {
+  getDb,
   startApp,
   stopApp,
   login,
@@ -27,6 +28,7 @@ import {
   expectedVersion,
   projectIdsInStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
 import { createDatabase } from '../db/connection.js';
@@ -199,6 +201,7 @@ describe('Invoice per-render XSD failure aborts the transaction (AC-695, AC-700)
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 

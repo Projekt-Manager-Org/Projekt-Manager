@@ -20,6 +20,7 @@ import {
   getDb,
   seedProjectStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase, type Database } from '../db/connection.js';
 import { InvoiceRenderer, type RenderedInvoice } from '../services/InvoiceRenderer.js';
@@ -70,6 +71,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await expectSoundInvoices(getDb());
   await stopApp();
 });
 

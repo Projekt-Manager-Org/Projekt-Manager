@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import crypto from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import {
+  getDb,
   startApp,
   stopApp,
   login,
@@ -17,6 +18,7 @@ import {
   expectedVersion,
   projectIdsInStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
 import { createDatabase } from '../db/connection.js';
@@ -225,6 +227,7 @@ describe('Invoice cancellation — the Storno and its original', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 
@@ -470,6 +473,7 @@ describe('Invoice cancellation — refused (AC-705)', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 

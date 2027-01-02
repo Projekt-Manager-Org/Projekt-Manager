@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import crypto from 'node:crypto';
 import {
+  getDb,
   startApp,
   stopApp,
   login,
@@ -21,6 +22,7 @@ import {
   expectedVersion,
   seedProjectStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { waitForBlocked, withHolder } from '../../test/heldTransaction.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
@@ -163,6 +165,7 @@ describe('customer correction on open drafts', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
     await pool.end();
   });

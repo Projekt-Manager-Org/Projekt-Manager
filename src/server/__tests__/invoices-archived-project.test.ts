@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import {
+  getDb,
   startApp,
   stopApp,
   login,
@@ -29,6 +30,7 @@ import {
   expectedVersion,
   projectIdsInStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase } from '../db/connection.js';
 import { subscribe, unsubscribe } from '../sse/bus.js';
@@ -134,6 +136,7 @@ describe('AC-826: invoice changes on an archived project', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 

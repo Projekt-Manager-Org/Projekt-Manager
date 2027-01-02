@@ -38,6 +38,7 @@ import {
   authPut,
   seedProjectStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
 import type { WorkflowState } from '../../config/stateConfig.js';
@@ -253,6 +254,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await expectSoundInvoices(getDb());
   await stopApp();
 });
 

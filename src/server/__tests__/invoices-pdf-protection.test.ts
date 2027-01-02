@@ -26,6 +26,7 @@ import { PutObjectCommand, S3Client, type PutObjectCommandInput } from '@aws-sdk
 import type pg from 'pg';
 
 import {
+  getDb,
   startApp,
   stopApp,
   getApp,
@@ -36,6 +37,7 @@ import {
   expectedVersion,
   projectIdsInStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase, type Database } from '../db/connection.js';
 import { type AttachmentStorageClient } from '../storage/client.js';
@@ -167,6 +169,7 @@ describe('Rendered invoice PDF protection (#417)', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
     await pool.end();
     if (previousLockDays === undefined) delete process.env.INVOICE_OBJECT_LOCK_DAYS;
@@ -254,6 +257,7 @@ describe('AC-710: a lock period of 0', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
     if (previousLockDays === undefined) delete process.env.INVOICE_OBJECT_LOCK_DAYS;
     else process.env.INVOICE_OBJECT_LOCK_DAYS = previousLockDays;
