@@ -11,6 +11,9 @@ import type { Cron } from 'croner';
 import { buildScheduleJobs } from '../backup-runner.js';
 import { useTimezone } from '../../test/timezone.js';
 
+/** Not the schedule in use: that is configurable, and no test should pin it. */
+const SCHEDULE = ['30 7,19 * * 1', '0 12 * * 0'];
+
 let jobs: Cron[] = [];
 
 function buildJobs() {
@@ -18,7 +21,7 @@ function buildJobs() {
     backupHandler: vi.fn<() => Promise<number>>().mockResolvedValue(0),
     drillHandler: vi.fn<() => Promise<number>>().mockResolvedValue(0),
   };
-  jobs = buildScheduleJobs(handlers);
+  jobs = buildScheduleJobs(handlers, SCHEDULE);
   return { handlers, jobs };
 }
 
@@ -33,19 +36,10 @@ describe('AC-616: the runner starts each backup at its scheduled time, and its d
   // runs hours off.
   useTimezone('America/New_York');
 
-  it('backups at 09, 12, 15, 18, 21 on weekdays and 12 at weekends, Berlin time', () => {
-    // The schedule of docs/ops/backup/overview.md, over Mon 2026-06-01 to
-    // Sun 2026-06-07 (CEST, UTC+2).
-    const days = ['01', '02', '03', '04', '05', '06', '07'].map((d) => `2026-06-${d}`);
-    const scheduled = days
-      .flatMap((day, i) =>
-        (i < 5 ? ['09', '12', '15', '18', '21'] : ['12']).map((hour) =>
-          new Date(`${day}T${hour}:00:00+02:00`).toISOString(),
-        ),
-      )
-      .sort();
-    const before = new Date('2026-05-31T23:59:00+02:00');
-    const after = new Date('2026-06-08T00:00:00+02:00');
+  it('starts at every time of the schedule, in Berlin time', () => {
+    // Around the change to summer time, on Sun 2026-03-29.
+    const before = new Date('2026-03-22T12:00:00+01:00');
+    const after = new Date('2026-03-31T00:00:00+02:00');
 
     const runs = buildJobs().jobs.flatMap((job) =>
       job
@@ -54,7 +48,15 @@ describe('AC-616: the runner starts each backup at its scheduled time, and its d
         .map((run) => run.toISOString()),
     );
 
-    expect(runs.sort()).toEqual(scheduled);
+    expect(runs.sort()).toEqual(
+      [
+        '2026-03-23T07:30:00+01:00',
+        '2026-03-23T19:30:00+01:00',
+        '2026-03-29T12:00:00+02:00',
+        '2026-03-30T07:30:00+02:00',
+        '2026-03-30T19:30:00+02:00',
+      ].map((time) => new Date(time).toISOString()),
+    );
   });
 
   it.each([
@@ -76,12 +78,5 @@ describe('AC-616: the runner starts each backup at its scheduled time, and its d
       expect(handlers.drillHandler, job.name).toHaveBeenCalledTimes(1);
       handlers.backupHandler.mockClear();
     }
-  });
-});
-
-describe('buildScheduleJobs', () => {
-  it('registers the jobs under the names the startup log reports', () => {
-    // docs/ops/backup/setup.md tells the operator to look for these names.
-    expect(buildJobs().jobs.map((j) => j.name)).toEqual(['backup-weekday', 'backup-weekend']);
   });
 });

@@ -81,7 +81,7 @@ The business data is regarded in layers ([ADR-0018](docs/adr/0018-data-persisten
    - Text rows and binaries, exported through the UI as a single zip — one archive holding the whole account, readable without the application.
 
 2. Full DB state
-   - Automatically exported to [Backblaze B2](docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md) at regular intervals - 5 times/daily on weekdays, 1/daily at weekends;
+   - Automatically exported to [Backblaze B2](docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md) several times a day ([schedule](docs/ops/backup/overview.md#cadence));
    - Regular automated drills check recoverability;
    - Object lock is enforced by the provider to prevent deleting for a set amount of days.
 

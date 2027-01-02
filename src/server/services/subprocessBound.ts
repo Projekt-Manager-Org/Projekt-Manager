@@ -35,9 +35,9 @@ import { formatErrorChain, sanitizeErrorMessage } from '../format-error-chain.js
  * be config surface bought with no operational gain.
  *
  * Sized to be unreachable in normal operation rather than tight: with
- * 100,000 photos each of these finishes in well under a minute, and the
- * tick interval is three hours, so even several chained timeouts land
- * inside one cycle.
+ * 100,000 photos each of these finishes in well under a minute. A run with
+ * several chained timeouts costs at most the ticks it overlaps, not those
+ * after it.
  */
 export const SUBPROCESS_TIMEOUT_MS = 15 * 60_000;
 
