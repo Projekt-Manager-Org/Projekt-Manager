@@ -109,7 +109,7 @@ async function brokenAfter(...changes: SQL[]): Promise<string[]> {
   return broken;
 }
 
-describe('the rules for stored invoices (AC-685, AC-693, AC-694, AC-702, AC-703, AC-935)', () => {
+describe('the rules for stored invoices (#419)', () => {
   let plain: string;
   let plainId: string;
   let cancelled: string;
@@ -131,7 +131,7 @@ describe('the rules for stored invoices (AC-685, AC-693, AC-694, AC-702, AC-703,
     storno = rows[0]!.number;
   });
 
-  it('find nothing in the seeded invoices and in every kind the app issues', async () => {
+  it('AC-685, AC-693, AC-694, AC-702, AC-703, AC-935: find nothing in the seeded invoices and in every kind the app issues', async () => {
     const project = await newProject();
     await issued(project, 'abschlag', { lines: [line(333.33, 19, 3), line(0.005, 7, 1)] });
     const final = await issued(project, 'final', {
@@ -235,6 +235,12 @@ describe('the rules for stored invoices (AC-685, AC-693, AC-694, AC-702, AC-703,
         plainSet(sql`totals = totals || '{"perRate": [{"taxRate": 19, "netSubtotal": 1000, "taxAmount": 70}],
           "taxGrandTotal": 70, "grossGrandTotal": 1070}'`),
     ],
+    [
+      'an amount taxed at the rate of another line',
+      () =>
+        plainSet(sql`totals = '{"perRate": [{"taxRate": 7, "netSubtotal": 1000, "taxAmount": 70}],
+        "netGrandTotal": 1000, "taxGrandTotal": 70, "grossGrandTotal": 1070}'`),
+    ],
     ['tax under reverse charge', () => plainSet(sql`tax_mode = 'reverse_charge'`)],
     ['a wrong gross amount', () => totals(plain, { grossGrandTotal: 1190.01 })],
     ['no gross amount', () => totals(plain, { grossGrandTotal: null })],
@@ -259,8 +265,8 @@ describe('the rules for stored invoices (AC-685, AC-693, AC-694, AC-702, AC-703,
         // Over 0, so the two still add up to the amount.
         sql`INSERT INTO invoices SELECT (jsonb_populate_record(i, jsonb_build_object(
               'id', gen_random_uuid(), 'number', 'ST-2017-0001',
-              'lines', '[{"quantity": 1, "unitPrice": 0, "lineTotal": 0}]'::jsonb,
-              'totals', '{"perRate": [], "netGrandTotal": 0, "taxGrandTotal": 0, "grossGrandTotal": 0}'::jsonb
+              'lines', '[{"quantity": 1, "unitPrice": 0, "lineTotal": 0, "taxRate": 19}]'::jsonb,
+              'totals', '{"perRate": [{"taxRate": 19, "netSubtotal": 0, "taxAmount": 0}], "netGrandTotal": 0, "taxGrandTotal": 0, "grossGrandTotal": 0}'::jsonb
             ))).* FROM invoices i WHERE number = ${storno}`,
         sql`INSERT INTO invoice_sequence (year, kind, next_value) VALUES (2017, 'storno', 2)`,
       ),

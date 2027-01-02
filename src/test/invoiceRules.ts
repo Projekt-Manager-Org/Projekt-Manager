@@ -66,6 +66,26 @@ const RULES: Record<string, SQL> = {
              ) IS TRUE), true) AS each_ok
       FROM jsonb_array_elements(i.totals->'perRate') AS rate
     ) AS r
+    CROSS JOIN LATERAL (
+      SELECT bool_and((due.net = band.net) IS TRUE) AS each_ok
+      FROM (
+        SELECT rate, sum(net) AS net
+        FROM (
+          SELECT (line->>'taxRate')::numeric, (line->>'lineTotal')::numeric
+          FROM jsonb_array_elements(i.lines) AS line
+          UNION ALL
+          SELECT (rate->>'taxRate')::numeric, -(rate->>'net')::numeric
+          FROM jsonb_array_elements(i.deductions) AS deduction,
+               jsonb_array_elements(deduction->'perRate') AS rate
+          WHERE (rate->>'net')::numeric <> 0
+        ) AS amount(rate, net)
+        GROUP BY rate
+      ) AS due
+      FULL JOIN (
+        SELECT (rate->>'taxRate')::numeric AS rate, (rate->>'netSubtotal')::numeric AS net
+        FROM jsonb_array_elements(i.totals->'perRate') AS rate
+      ) AS band USING (rate)
+    ) AS b
     WHERE i.status <> 'draft'
       AND (
         l.each_ok
@@ -73,7 +93,7 @@ const RULES: Record<string, SQL> = {
         AND t.net + t.tax = t.gross
         AND r.tax = t.tax
         AND r.each_ok
-        AND r.net = CASE i.tax_mode WHEN 'reverse_charge' THEN 0 ELSE t.net END
+        AND CASE i.tax_mode WHEN 'reverse_charge' THEN r.net = 0 ELSE b.each_ok END
       ) IS NOT TRUE`,
 
   'is cancelled without exactly one Storno over its amount': sql`
