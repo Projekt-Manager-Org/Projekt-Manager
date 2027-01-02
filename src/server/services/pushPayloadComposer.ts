@@ -67,12 +67,10 @@ const STORAGE_EVENT_URL = '/daten';
 
 /**
  * Click target for the backup warning. There is no backup *page*: the
- * badge renders in the header of every authenticated surface
- * (`Header.tsx`, AC-612), so the relevant destination is simply an
- * authenticated view with the badge in it. `/kanban` is the owner's
- * landing view (`LANDING_ORDER` in src/config/routes.ts) and both
- * system events are seeded owner-only, so this is where the tap would
- * have put them anyway.
+ * badge is in the header of every view of a `backup:read` holder
+ * (`Header.tsx`, AC-612), so the relevant destination is simply a view
+ * with the badge in it. `/kanban` is where owner and office land anyway
+ * (`LANDING_ORDER` in src/config/routes.ts).
  */
 const BACKUP_EVENT_URL = '/kanban';
 

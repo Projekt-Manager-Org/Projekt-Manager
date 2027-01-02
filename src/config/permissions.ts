@@ -14,6 +14,7 @@ export type Permission =
   | 'user:delete'
   | 'data:export'
   | 'audit:read'
+  | 'backup:read'
   | 'notifications:manage'
   | 'attachment:read'
   | 'attachment:write'
@@ -70,6 +71,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'user:delete',
     'data:export',
     'audit:read',
+    // backup:read gates the backup badge and the status behind it
+    // (AC-612, AC-614). Owner + office: a problem must not wait for the
+    // owner's return.
+    'backup:read',
     // notifications:manage aligns with user:manage as an admin-only gate
     // (ADR-0023). Rule edits change who-sees-what platform-
     // wide, so the least-privilege baseline is owner only.
@@ -104,6 +109,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'user:read',
     'data:export',
     'audit:read',
+    'backup:read',
     'attachment:read',
     'attachment:write',
     'attachment:hide',

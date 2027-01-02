@@ -1,12 +1,12 @@
 /**
  * Behaviour tests for useBackupStatusRefresh — the piece that keeps
- * the owner badge fresh between full reloads.
+ * the backup badge fresh between full reloads.
  *
  * Covers:
- *   - non-owner: no polling, no visibility handler (zero calls)
- *   - owner: the badge's status follows /me at least once a minute while visible
- *   - owner: hidden tab suppresses the call, visible resumes it
- *   - owner: visibilitychange -> visible triggers an immediate refresh
+ *   - roles without the badge: no polling, no visibility handler (zero calls)
+ *   - owner and office: the badge's status follows /me at least once a minute while visible
+ *   - hidden tab suppresses the call, visible resumes it
+ *   - visibilitychange -> visible triggers an immediate refresh
  *   - cleanup on unmount clears the interval + listener
  */
 
@@ -67,38 +67,41 @@ describe('useBackupStatusRefresh', () => {
     expect(checkSession).not.toHaveBeenCalled();
   });
 
-  it('does nothing for a non-owner user', () => {
-    setAuthUser(['office']);
+  it.each(['worker', 'bookkeeper'])('does nothing for a %s, who has no badge', (role) => {
+    setAuthUser([role]);
     renderHook(() => useBackupStatusRefresh());
     vi.advanceTimersByTime(180_000);
     expect(checkSession).not.toHaveBeenCalled();
   });
 
-  it("AC-615: an owner's visible view takes the status record from /me at least once a minute", async () => {
-    setAuthUser(['owner']);
-    const owner = useAuthStore.getState().authUser!;
-    const recorded = (lastBackupAt: string): BackupStatus => ({
-      lastBackupAt,
-      lastBackupOk: true,
-      lastDrillOk: null,
-      updatedAt: lastBackupAt,
-    });
-    useAuthStore.setState({
-      checkSession: realCheckSession,
-      backupStatus: recorded('2026-06-01T09:00:00Z'),
-    });
-    const me = vi.mocked(authApi.me);
-    renderHook(() => useBackupStatusRefresh());
-
-    for (const lastBackupAt of ['2026-06-01T12:00:00Z', '2026-06-01T15:00:00Z']) {
-      me.mockResolvedValue({
-        ok: true,
-        data: { user: owner, backupStatus: recorded(lastBackupAt) },
+  it.each(['owner', 'office'])(
+    'AC-615: a visible view takes the status record from /me at least once a minute (%s)',
+    async (role) => {
+      setAuthUser([role]);
+      const user = useAuthStore.getState().authUser!;
+      const recorded = (lastBackupAt: string): BackupStatus => ({
+        lastBackupAt,
+        lastBackupOk: true,
+        lastDrillOk: null,
+        mirrorFailed: false,
       });
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(useAuthStore.getState().backupStatus).toEqual(recorded(lastBackupAt));
-    }
-  });
+      useAuthStore.setState({
+        checkSession: realCheckSession,
+        backupStatus: recorded('2026-06-01T09:00:00Z'),
+      });
+      const me = vi.mocked(authApi.me);
+      renderHook(() => useBackupStatusRefresh());
+
+      for (const lastBackupAt of ['2026-06-01T12:00:00Z', '2026-06-01T15:00:00Z']) {
+        me.mockResolvedValue({
+          ok: true,
+          data: { user, backupStatus: recorded(lastBackupAt) },
+        });
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(useAuthStore.getState().backupStatus).toEqual(recorded(lastBackupAt));
+      }
+    },
+  );
 
   it('suppresses polling while the tab is hidden', () => {
     setAuthUser(['owner']);

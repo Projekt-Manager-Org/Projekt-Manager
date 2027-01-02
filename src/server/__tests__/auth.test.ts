@@ -191,41 +191,63 @@ describe('Authentication & Session Management', () => {
 
     // Sign-in and session check are the status record's only ways out.
     it.each(['owner', 'office', 'worker1', 'bookkeeper'] as const)(
-      'AC-614: sign-in and session check carry the backup status for an owner alone (%s)',
+      'AC-614: sign-in and session check carry the backup status for owner and office alone (%s)',
       async (role) => {
         const user = SEED_USERS[role];
-        const isOwner = role === 'owner';
+        const mayRead = role === 'owner' || role === 'office';
         const signIn = await getApp().inject({
           method: 'POST',
           url: '/api/auth/login',
           payload: { username: user.username, password: SEED_DEFAULT_PASSWORD },
         });
         expect(signIn.statusCode).toBe(200);
-        expect('backupStatus' in signIn.json()).toBe(isOwner);
+        expect('backupStatus' in signIn.json()).toBe(mayRead);
 
         const check = await authGet(
           await login(user.username, SEED_DEFAULT_PASSWORD),
           '/api/auth/me',
         );
         expect(check.statusCode).toBe(200);
-        expect('backupStatus' in check.json()).toBe(isOwner);
+        expect('backupStatus' in check.json()).toBe(mayRead);
       },
     );
 
-    it("AC-615: hands an owner's refresh the stored status record", async () => {
+    it('AC-974: no sign-in or session check carries what the error fields say', async () => {
+      const errors = {
+        lastBackupError: 'verify: COPY users, line 1',
+        lastDrillError: 'decrypt: no identity matched',
+        mirrorError: 'AccessDenied',
+      };
+      await updateBackupStatus(getDb(), { lastBackupOk: false, lastDrillOk: false, ...errors });
+
+      const { username } = SEED_USERS.owner;
+      const signIn = await getApp().inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { username, password: SEED_DEFAULT_PASSWORD },
+      });
+      const check = await authGet(await login(username, SEED_DEFAULT_PASSWORD), '/api/auth/me');
+
+      for (const res of [signIn, check]) {
+        expect(res.json()).toHaveProperty('backupStatus');
+        expect(res.body).not.toMatch(/verify|decrypt|AccessDenied/);
+      }
+    });
+
+    it('AC-615: hands a refresh the state of the stored status record', async () => {
       const token = await login(SEED_USERS.owner.username, SEED_DEFAULT_PASSWORD);
-      for (const lastBackupOk of [false, true]) {
-        const stored = await updateBackupStatus(getDb(), {
-          lastBackupAt: lastBackupOk ? '2026-06-01T10:00:00.000Z' : '2026-06-01T07:00:00.000Z',
-          lastBackupOk,
-          lastBackupError: lastBackupOk ? null : 'tier-1-mismatch on users',
-          lastDrillAt: '2026-06-01T07:02:00.000Z',
-          lastDrillOk: true,
-        });
+      for (const ok of [false, true]) {
+        const stored = {
+          lastBackupAt: ok ? '2026-06-01T10:00:00.000Z' : '2026-06-01T07:00:00.000Z',
+          lastBackupOk: ok,
+          lastDrillAt: ok ? '2026-06-01T10:02:00.000Z' : '2026-06-01T07:02:00.000Z',
+          lastDrillOk: ok,
+        };
+        await updateBackupStatus(getDb(), { ...stored, mirrorError: ok ? null : 'AccessDenied' });
 
         const res = await authGet(token, '/api/auth/me');
         expect(res.statusCode).toBe(200);
-        expect(res.json().backupStatus).toEqual(stored);
+        expect(res.json().backupStatus).toEqual({ ...stored, mirrorFailed: !ok });
       }
     });
   });

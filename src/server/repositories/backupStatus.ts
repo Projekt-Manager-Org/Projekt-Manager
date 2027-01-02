@@ -17,15 +17,27 @@ import type { Database, TransactionalDatabase } from '../db/connection.js';
 import { metaBackupStatus } from '../db/schema.js';
 import type { BackupStatus } from '../../domain/backupBadge.js';
 
-// Re-export so consumers under `server/*` can import the canonical type
-// from a single location without reaching into `domain/*`.
-export type { BackupStatus } from '../../domain/backupBadge.js';
+/**
+ * The status record (data-model.md §5.9). The error texts can quote
+ * subprocess stderr and reach no caller (AC-974); `BackupStatusService`
+ * hands out the part the badge needs.
+ */
+export interface BackupStatusRecord extends Omit<BackupStatus, 'mirrorFailed'> {
+  /** Why the last backup run failed. */
+  lastBackupError?: string;
+  /** Why the last Tier-2 drill failed. */
+  lastDrillError?: string;
+  /** Why the last status-mirror write failed; absent once one succeeds. */
+  mirrorError?: string;
+  /** ISO 8601 — set by the backup service on every write (never on skip). */
+  updatedAt: string;
+}
 
 /**
  * Patch shape accepted by `updateBackupStatus`. The service passes only
  * the fields it needs to mutate; `updatedAt` is set server-side on every
  * write (§5.9 "managed by the server") and is therefore never accepted
- * from callers. A `Partial<BackupStatus>` that explicitly excludes
+ * from callers. A `Partial<BackupStatusRecord>` that explicitly excludes
  * `updatedAt` prevents a subtle bug where a caller forwards a stale
  * timestamp from an earlier read.
  *
@@ -49,7 +61,7 @@ export interface BackupStatusPatch {
  * exist after the baseline migration; returning `null` would be a
  * programmer error, so we throw instead of papering over it.
  */
-export async function getBackupStatus(db: TransactionalDatabase): Promise<BackupStatus> {
+export async function getBackupStatus(db: TransactionalDatabase): Promise<BackupStatusRecord> {
   const rows = await db.select().from(metaBackupStatus).limit(1);
   const row = rows[0];
   if (!row) {
@@ -72,7 +84,7 @@ export async function getBackupStatus(db: TransactionalDatabase): Promise<Backup
 export async function updateBackupStatus(
   db: TransactionalDatabase,
   patch: BackupStatusPatch,
-): Promise<BackupStatus> {
+): Promise<BackupStatusRecord> {
   // Build the SET clause explicitly so we only touch the columns the
   // caller asked about — a plain spread would turn `undefined` into
   // "write NULL to this column" via Drizzle's insert path and erase
@@ -123,7 +135,7 @@ export async function ensureBackupStatusRow(db: Database): Promise<void> {
 
 type MetaBackupStatusRow = typeof metaBackupStatus.$inferSelect;
 
-function rowToStatus(row: MetaBackupStatusRow): BackupStatus {
+function rowToStatus(row: MetaBackupStatusRow): BackupStatusRecord {
   return {
     lastBackupAt: row.lastBackupAt ? row.lastBackupAt.toISOString() : undefined,
     lastBackupOk: row.lastBackupOk,

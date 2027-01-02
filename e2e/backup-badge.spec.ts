@@ -2,9 +2,9 @@ import { test, expect } from '@playwright/test';
 import { STORAGE_STATES } from './storage-states';
 
 /**
- * AC-612: an owner sees the backup badge on every view. Which state it
- * shows and what that looks like: `backupBadge.test.ts`,
- * `BackupBadge.test.tsx`.
+ * AC-612: the backup badge is on every view. Who sees it:
+ * `signedOut.test.tsx`. Which state it shows and what that looks like:
+ * `backupBadge.test.ts`, `BackupBadge.test.tsx`.
  */
 
 test.use({ storageState: STORAGE_STATES.owner });

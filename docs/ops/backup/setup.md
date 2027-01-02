@@ -101,7 +101,7 @@ First-run expectations, in order (next scheduled tick — see [overview.md § Ca
 1. The in-process croner schedule inside the `backup` container logs a `backup-schedule-registered` line per job at startup, with its `next` run, and a `backup-run-ok` line at the next scheduled hour.
 2. A run writes a row into `meta_backup_status` with `lastBackupOk = true` and a fresh `lastBackupAt`.
 3. Three objects appear in the bucket: `daily/<iso>.dump.age`, `daily/<iso>.manifest.json.age`, and `status/latest.json`.
-4. Signed in as an owner, the freshness badge in the header turns green — or red `Drill: noch nie ausgeführt` until the first Tier 2 drill runs, which is expected until the backup key is loaded per [drills.md](drills.md).
+4. Signed in as owner or office, the freshness badge in the header turns green — or red `Drill: noch nie ausgeführt` until the first Tier 2 drill runs, which is expected until the backup key is loaded per [drills.md](drills.md).
 
 Sanity-check the status mirror from the workstation:
 

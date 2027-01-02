@@ -48,11 +48,11 @@ interface AuthState {
   serverUnreachable: boolean;
   /**
    * Backup-freshness status attached to the authenticated session. The
-   * server only includes this for callers with role `owner`
-   * (verification.md AC-614). `undefined` means either "not an owner"
+   * server only includes this for callers holding `backup:read`
+   * (verification.md AC-614). `undefined` means either "not permitted"
    * or "status unknown" (the last session check failed); the badge
    * component treats the latter as the "Status unbekannt" branch and
-   * non-owner UI never reads this field.
+   * the UI of other callers never reads this field.
    */
   backupStatus: BackupStatus | undefined;
 
@@ -186,10 +186,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       authUser: normalizeAuthUser(result.data.user),
       authError: null,
-      // `backupStatus` is only included by the server for owner callers
-      // (verification.md AC-614). The envelope is typed as optional, so
-      // a missing field lands here as `undefined` and the badge
-      // component stays hidden for non-owners without a second branch.
+      // Only included by the server for `backup:read` holders
+      // (verification.md AC-614); for others it lands here as `undefined`.
       backupStatus: result.data.backupStatus,
     });
   },

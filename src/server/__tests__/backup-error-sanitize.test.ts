@@ -1,8 +1,7 @@
 /**
  * Unit tests for `sanitizeErrorMessage` — the defense-in-depth helper
  * that strips credential-shaped substrings from any error message
- * before it lands on the `meta_backup_status` error fields (returned
- * verbatim to the owner via `backupStatus` on `GET /api/auth/me`).
+ * before it lands on the `meta_backup_status` error fields.
  *
  * Covers the security-audit C1 finding: a `pg_dump` subprocess error
  * that echoes `DATABASE_URL` into stderr used to bubble the embedded

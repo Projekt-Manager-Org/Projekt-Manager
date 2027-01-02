@@ -18,14 +18,14 @@
  *     login screen with the expiry message within one heartbeat plus 30 s.
  *     The server ends the realtime connection within the heartbeat
  *     (AC-275, `attachments-events-route.test.ts`); this file pins the
- *     client's 30 s from there. An owner's session check can notice the
- *     end first; the outcome is the same.
+ *     client's 30 s from there. The session check that refreshes the backup
+ *     badge can notice the end first; the outcome is the same.
  *   - AC-884: a page load without an answer about the session says so and
  *     offers to try again.
  *   - AC-885: once the browser holds another user's session, the app shows
  *     that user and nothing of the previous one.
- *   - AC-612: signing in shows the owner the backup badge, judged by
- *     today's date.
+ *   - AC-612: signing in shows owner and office the backup badge, judged by
+ *     today's date; the other roles get none.
  *   - A session check without an answer about the session (no connection,
  *     5xx) leaves the user signed in (#1397).
  *
@@ -89,7 +89,7 @@ const AGING_STATUS: BackupStatus = {
   lastBackupOk: true,
   lastDrillAt: daysAgo(0),
   lastDrillOk: true,
-  updatedAt: daysAgo(0),
+  mirrorFailed: false,
 };
 
 /** Set when the server's session ends — logout here, or elsewhere. */
@@ -506,11 +506,26 @@ describe('AC-883: Abmelden that the server does not confirm', () => {
   });
 });
 
-it('AC-612: signing in shows an owner the state of the backup', async () => {
-  await submitSignIn();
+it.each(['owner', 'office'])(
+  'AC-612: signing in shows the state of the backup (%s)',
+  async (role) => {
+    account = { ...OWNER, roles: [role] };
+    await submitSignIn();
 
-  expect(await screen.findByTestId('backup-badge')).toHaveAccessibleName(/^Backup: wird alt/);
-});
+    expect(await screen.findByTestId('backup-badge')).toHaveAccessibleName(/^Backup: wird alt/);
+  },
+);
+
+it.each(['worker', 'bookkeeper'])(
+  'ARCHITECTURE.md § Permission Gating: without `backup:read`, no backup badge, not even an unknown one (%s)',
+  async (role) => {
+    account = { ...OWNER, roles: [role] };
+    await submitSignIn();
+
+    expect(await screen.findByTestId('header')).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-badge')).toBeNull();
+  },
+);
 
 describe('AC-26: after signing out, the back button shows no project data', () => {
   it('every earlier history entry shows the login screen', async () => {
@@ -787,7 +802,7 @@ describe("AC-885: an open app once the browser holds another user's session", ()
   });
 });
 
-describe("an owner's session check, on returning to the tab", () => {
+describe('the session check that refreshes the backup badge, on returning to the tab', () => {
   async function returnToTab(): Promise<void> {
     vi.mocked(fetch).mockClear();
     await act(async () => {
@@ -806,7 +821,7 @@ describe("an owner's session check, on returning to the tab", () => {
         lastBackupOk: true,
         lastDrillAt: new Date().toISOString(),
         lastDrillOk: true,
-        updatedAt: new Date().toISOString(),
+        mirrorFailed: false,
       },
     });
     render(

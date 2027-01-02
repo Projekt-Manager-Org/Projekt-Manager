@@ -344,10 +344,11 @@ The database backup the [kickoff](../project/kickoff.md#done-when-final-product)
 - **AC-618** `[crit]`: If writing the status mirror fails, the system records that failure in `mirrorError` and leaves the run's outcome and error field unchanged.
 - **AC-622** `[crit]`: When writing the status mirror succeeds, the system clears `mirrorError`.
 - **AC-620** `[crit]`: The status record carries no credential.
-- **AC-614** `[crit]`: The system discloses the status record to no caller except an owner.
-- **AC-612** `[crit]`: While an owner is signed in, the system shows on every view the backup badge in the first state of the badge table ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) whose condition holds.
+- **AC-614** `[crit]`: The system discloses the status record to no caller without `backup:read` ([api.md §14.3](api.md#143-authorization-rules)).
+- **AC-974** `[crit]`: The system discloses to no caller what the error fields of the status record say ([data-model.md §5.9](data-model.md#59-backup-status)).
+- **AC-612** `[crit]`: While a user holding `backup:read` is signed in, the system shows on every view the backup badge in the first state of the badge table ([ui/index.md §8.1.2](ui/index.md#812-authenticated-state)) whose condition holds.
 - **AC-785** `[crit]`: The backup badge's icon tells the states apart by more than colour.
-- **AC-615** `[crit]`: While an owner's view is visible, the system refreshes the backup badge from the status record at least once a minute.
+- **AC-615** `[crit]`: While a view with the backup badge is visible, the system refreshes the badge from the status record at least once a minute.
 - **AC-173** `[infra]`: The off-site store keeps every backup for the retention window and protects it from deletion and overwrite for the lock window, and deletes it after the retention window ([ADR-0020 §Retention](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md#retention)).
 - **AC-175** `[infra]`: The operator's private identity never reaches the server's disk; a loaded identity is gone after a restart ([ADR-0020](../adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)).
 - **AC-774** `[crit]`: If a production deployment lacks any value the backup needs ([architecture.md §12.6](architecture.md#126-feature-manifest-and-operator-confidence)), the system refuses to start.
