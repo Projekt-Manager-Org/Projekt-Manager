@@ -93,7 +93,8 @@ const RULES: Record<string, SQL> = {
         AND t.net + t.tax = t.gross
         AND r.tax = t.tax
         AND r.each_ok
-        AND CASE i.tax_mode WHEN 'reverse_charge' THEN r.net = 0 ELSE b.each_ok END
+        AND r.net = CASE i.tax_mode WHEN 'reverse_charge' THEN 0 ELSE t.net END
+        AND (i.tax_mode = 'reverse_charge' OR b.each_ok)
       ) IS NOT TRUE`,
 
   'is cancelled without exactly one Storno over its amount': sql`

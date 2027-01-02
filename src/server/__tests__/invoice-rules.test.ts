@@ -222,8 +222,10 @@ describe('the rules for stored invoices (#419)', () => {
     ['a further line without amounts', () => plainSet(sql`lines = lines || '[{}]'`)],
     ['no lines', () => plainSet(sql`lines = '[]'`)],
     [
-      'a deduction that is not in the net amount',
-      () => plainSet(sql`deductions = '[{"perRate": [{"taxRate": 19, "net": 0.01}]}]'`),
+      'a deduction that is not in the net amount, under reverse charge',
+      () =>
+        plainSet(sql`tax_mode = 'reverse_charge', deductions = '[{"perRate": [{"taxRate": 0, "net": 0.01}]}]',
+          totals = '{"perRate": [], "netGrandTotal": 1000, "taxGrandTotal": 0, "grossGrandTotal": 1000}'`),
     ],
     [
       'a tax amount that is not that of its rates',
@@ -236,10 +238,17 @@ describe('the rules for stored invoices (#419)', () => {
           "taxGrandTotal": 70, "grossGrandTotal": 1070}'`),
     ],
     [
-      'an amount taxed at the rate of another line',
+      'an amount taxed at a rate that no line has',
       () =>
         plainSet(sql`totals = '{"perRate": [{"taxRate": 7, "netSubtotal": 1000, "taxAmount": 70}],
         "netGrandTotal": 1000, "taxGrandTotal": 70, "grossGrandTotal": 1070}'`),
+    ],
+    [
+      'a rate listed twice, and its tax counted twice',
+      () =>
+        plainSet(sql`totals = '{"perRate": [{"taxRate": 19, "netSubtotal": 1000, "taxAmount": 190},
+          {"taxRate": 19, "netSubtotal": 1000, "taxAmount": 190}],
+          "netGrandTotal": 1000, "taxGrandTotal": 380, "grossGrandTotal": 1380}'`),
     ],
     ['tax under reverse charge', () => plainSet(sql`tax_mode = 'reverse_charge'`)],
     ['a wrong gross amount', () => totals(plain, { grossGrandTotal: 1190.01 })],
