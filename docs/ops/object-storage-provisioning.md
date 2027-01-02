@@ -4,12 +4,14 @@
 
 ## Sizing dials
 
-| Symbol | Meaning                                                       | Current value | Notes                                                                                                               |
-| ------ | ------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `R`    | Default Compliance retention (days) — auto-applied per upload | `1`           | Operator-mistake recovery window. Sized for the iterating-friction phase; bump when real data lands.                |
-| `L`    | Lifecycle `daysFromHidingToDeleting` (days)                   | `2`           | Papierkorb window: the app reads it at start and expires hidden attachments after it (AC-426). Same: bump for prod. |
+| Symbol | Meaning                                                       | Current value | Notes                                                                                                       |
+| ------ | ------------------------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------- |
+| `R`    | Default Compliance retention (days) — auto-applied per upload | `1`           | Operator-mistake recovery window. Sized for the iterating-friction phase; bump when real data lands.        |
+| `L`    | Lifecycle `daysFromHidingToDeleting` (days)                   | `2`           | Papierkorb window: the app reads it at start and expires hidden attachments after it (AC-426). Sized below. |
 
 **Required: `R ≤ L`.** With `R > L` the lifecycle would attempt to reap noncurrent versions still protected by Object Lock retention, leaving zombie versions on every reap cycle until `R` elapses — incoherent on its face. The boot-time safety probe refuses to start under `R > L`.
+
+**In prod, `L` is longer than the time between two [full exports](../compliance/betriebsverantwortung.md#4-empfehlungen-an-den-betreiber).** The export is what names a missing file, and a wrongly hidden one can be recovered only within `L`.
 
 To adjust:
 
