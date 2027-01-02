@@ -147,7 +147,7 @@ describe('sse/client — subscription lifecycle', () => {
 
     expect(constructorCallCount).toBe(0);
 
-    const off = onSseEvent('project_changed', () => {});
+    const off = onSseEvent('project_changed', vi.fn());
     expect(constructorCallCount).toBe(1);
     expect(lastEs!.closed).toBe(false);
 

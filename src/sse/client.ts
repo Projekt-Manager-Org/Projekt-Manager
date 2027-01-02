@@ -53,8 +53,8 @@ const WATCH_INTERVAL_MS = 1_000;
 const ASLEEP_AFTER_MS = 5_000;
 const WOKEN_GRACE_MS = 10_000;
 
-/** A handler that refetches returns the promise: the page has caught up once all are answered. */
-type SseHandler = () => void | Promise<unknown>;
+/** Returns its refetch, never `void`: the page has caught up once all are answered. */
+type SseHandler = () => Promise<unknown>;
 
 let source: EventSource | null = null;
 const handlersByEvent = new Map<string, Set<SseHandler>>();
@@ -167,7 +167,7 @@ async function refetchOnceChecked(): Promise<void> {
   noteCaughtUp();
 }
 
-function runHandlers(set: Set<SseHandler>): (void | Promise<unknown>)[] {
+function runHandlers(set: Set<SseHandler>): (Promise<unknown> | undefined)[] {
   return [...set].map((h) => {
     try {
       return h();
