@@ -56,6 +56,11 @@ export interface CreateSseBusOpts {
   logger?: SseBusLogger;
 }
 
+/** Names the kind of event only, never data (AC-680). */
+export function sseFrame(eventName: string): string {
+  return `event: ${eventName}\ndata: ${JSON.stringify({ type: eventName })}\n\n`;
+}
+
 const SUBSCRIBER_WRITE_FAILED_EVENT = 'sse-bus-subscriber-write-failed';
 
 /**
@@ -76,9 +81,7 @@ export function createSseBus(opts: CreateSseBusOpts = {}): SseBus {
       subscribers.delete(c);
     },
     broadcast(eventName) {
-      // The frame names the kind of change only, never data (AC-680).
-      const envelope = { type: eventName };
-      const frame = `event: ${eventName}\ndata: ${JSON.stringify(envelope)}\n\n`;
+      const frame = sseFrame(eventName);
       for (const c of [...subscribers]) {
         try {
           c.write(frame);

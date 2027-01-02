@@ -39,7 +39,7 @@ export interface InvoiceDetailState {
 
   fetch: (invoiceId: string) => Promise<void>;
   /** SSE-driven refresh — refetch all ids the user has already loaded. */
-  refreshAll: () => void;
+  refreshAll: () => Promise<unknown>;
 }
 
 const answers = createAnswerOrder();
@@ -118,9 +118,7 @@ export const useInvoiceDetailStore = create<InvoiceDetailState>((set, get) => ({
   },
 
   refreshAll: () => {
-    const ids = Object.keys(get().statusById);
-    for (const id of ids) {
-      void get().fetch(id);
-    }
+    const { statusById, fetch } = get();
+    return Promise.all(Object.keys(statusById).map((id) => fetch(id)));
   },
 }));

@@ -9,6 +9,12 @@
  * Design: ADR-0025. The frames carry no data (AC-680).
  */
 
+/**
+ * The server's sign of life, not an invalidation and so not in `SSE_EVENT_NAMES`.
+ * An event and not a comment line, which the browser would keep from the page.
+ */
+export const HEARTBEAT = 'heartbeat' as const;
+
 export const STORAGE_USAGE_CHANGED = 'storage_usage_changed' as const;
 
 /**

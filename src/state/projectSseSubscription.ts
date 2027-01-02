@@ -30,8 +30,10 @@ import { PROJECT_CHANGED } from '@/config/sseEvents';
 import { onSseEvent } from '@/sse/client';
 
 export function subscribeProjectStoresToSse(): () => void {
-  return onSseEvent(PROJECT_CHANGED, () => {
-    void useProjectStore.getState().fetchProjects();
-    void useProjectManagementStore.getState().fetchProjects();
-  });
+  return onSseEvent(PROJECT_CHANGED, () =>
+    Promise.all([
+      useProjectStore.getState().fetchProjects(),
+      useProjectManagementStore.getState().fetchProjects(),
+    ]),
+  );
 }

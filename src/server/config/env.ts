@@ -436,8 +436,8 @@ export const envSchema = z.object({
   ),
   // ---------------------------------------------------------------
   // Realtime invalidation channel (ADR-0025).
-  // Heartbeat cadence on the held SSE response — `:` keepalive every
-  // `n` ms. The default (25 s) is in the [C] catalogue
+  // Heartbeat cadence on the held SSE response — a `heartbeat`
+  // event every `n` ms. The default (25 s) is in the [C] catalogue
   // (architecture.md §12.2) and aligns with reverse-proxy / browser
   // idle-disconnect windows; the override
   // exists so integration tests can drive the heartbeat at sub-second
@@ -448,10 +448,9 @@ export const envSchema = z.object({
     // Bounds match the spec in architecture.md §12.2:
     //   1 s — below this the heartbeat floods the socket and stops
     //         being a keepalive
-    //   600 s — above this the keepalive can't outrun the typical
-    //         reverse-proxy / browser idle-disconnect windows the
-    //         heartbeat exists to defeat
-    z.coerce.number().int().min(1000).max(600_000).default(25_000),
+    //   25 s — above this the page takes a quiet connection for a dead
+    //         one (`SILENCE_LIMIT_MS` in src/sse/client.ts)
+    z.coerce.number().int().min(1000).max(25_000).default(25_000),
   ),
 });
 

@@ -393,7 +393,7 @@ describe('InvoiceDetailView — live refresh (AC-720)', () => {
 
     let answer: (result: InvoiceResult) => void = () => undefined;
     getByIdMock.mockReturnValueOnce(new Promise<InvoiceResult>((resolve) => (answer = resolve)));
-    act(() => useInvoiceDetailStore.getState().refreshAll());
+    act(() => void useInvoiceDetailStore.getState().refreshAll());
 
     expect(screen.getByTestId('invoice-cancel-dialog')).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Falscher Empfänger');

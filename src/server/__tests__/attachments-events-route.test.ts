@@ -11,8 +11,8 @@
  * Regression guards for the route's mechanics: an authenticated GET
  * returns 200 with `Content-Type: text/event-stream` and a stream that
  * does not close on its own; a subscribed connection observes broadcasts
- * as `event: <name>` frames; an idle connection observes a `:` keepalive
- * comment line within the heartbeat window. The heartbeat defaults to
+ * as `event: <name>` frames; an idle connection observes a `heartbeat`
+ * event within the heartbeat window. The heartbeat defaults to
  * 25 s (ADR-0025); the test sets `SSE_HEARTBEAT_INTERVAL_MS` (read by
  * `routes/events.ts`) to 1 s rather than waiting >25 s of wall-clock time.
  *
@@ -252,21 +252,43 @@ describe('GET /api/events — SSE route', () => {
   // -------------------------------------------------------------------
   // Heartbeat.
   // -------------------------------------------------------------------
-  describe('heartbeat keepalive', () => {
-    it('an idle connection observes a `:` SSE comment line within the configured heartbeat window', async () => {
+  describe('heartbeat', () => {
+    const HEARTBEAT_FRAMES = /^event: heartbeat\ndata: .+\n\n/gm;
+
+    it('#1665: an idle connection keeps getting an event the page can see, one per configured heartbeat interval', async () => {
       // 25 s default (ADR-0025). The schema bounds the
       // configurable interval at 1 s minimum (env.ts), so the test
-      // cadence is 1 s and the read deadline budget is 1.5 s — a
-      // single heartbeat with margin.
+      // cadence is 1 s and the read deadline budget is 1.5 s: the
+      // heartbeat sent at once, and one after the interval.
       const { stream } = await injectStream(app, '/api/events', 'GET', `session=${ownerToken}`);
       try {
         const body = await readWithDeadline(stream, 1500);
-        // `:` comment line per WHATWG SSE — the line begins with a
-        // colon and is terminated by `\n`. We do NOT pin the comment
-        // body (`: keepalive`, `: ping`, empty are all conformant).
-        // A heartbeat that never fires shows up as an empty / event-
-        // only body here.
-        expect(body).toMatch(/(^|\n):[^\n]*\n/);
+        // `EventSource` keeps comment lines and frames without data to itself.
+        expect(body.match(HEARTBEAT_FRAMES)?.length).toBeGreaterThanOrEqual(2);
+      } finally {
+        closeStream(stream);
+      }
+    });
+
+    it('#1665: the heartbeat goes on while the session check fails, as the page would give up the connection', async () => {
+      const spy = vi
+        .spyOn(AuthService.prototype, 'isSessionValid')
+        .mockRejectedValue(new Error('connection terminated'));
+      const { stream } = await injectStream(app, '/api/events', 'GET', `session=${ownerToken}`);
+      try {
+        const body = await readWithDeadline(stream, 1500);
+        expect(spy).toHaveBeenCalled();
+        expect(body.match(HEARTBEAT_FRAMES)?.length).toBeGreaterThanOrEqual(2);
+      } finally {
+        spy.mockRestore();
+        closeStream(stream);
+      }
+    });
+
+    it('#1665: the first heartbeat comes at once, as a proxy may hold the headers back until the first bytes', async () => {
+      const { stream } = await injectStream(app, '/api/events', 'GET', `session=${ownerToken}`);
+      try {
+        expect(await readWithDeadline(stream, 300)).toMatch(/^event: heartbeat\n/);
       } finally {
         closeStream(stream);
       }

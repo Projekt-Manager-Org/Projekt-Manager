@@ -13,6 +13,7 @@ import { viewFromPath } from '@/hooks/useRouterNav';
 import { ROUTES, isNavRoute, routeByPath, landingPathForUser } from '@/config/routes';
 import { Header } from '@/ui/layout/Header';
 import { UploadBar } from '@/ui/layout/UploadBar';
+import { ConnectionNotice } from '@/ui/layout/ConnectionNotice';
 import { Footer } from '@/ui/layout/Footer';
 import { ActivityDock } from '@/ui/layout/ActivityDock';
 import { MobileTabBar } from '@/ui/layout/MobileTabBar';
@@ -227,6 +228,7 @@ export function App() {
         {hasRouter && <UrlStoreSync />}
         <Header />
         <UploadBar />
+        <ConnectionNotice />
         <main className={styles.main}>
           {mutationError && (
             <div className={styles.mutationError} role="alert" data-testid="mutation-error-banner">

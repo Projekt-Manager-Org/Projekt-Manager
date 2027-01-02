@@ -29,17 +29,14 @@ import { onSseEvent } from '@/sse/client';
 
 export function subscribeInvoiceStoreToSse(): () => void {
   return onSseEvent(INVOICE_CHANGED, () => {
-    const projectIds = Object.keys(useInvoiceStore.getState().byProject);
-    for (const projectId of projectIds) {
-      void useInvoiceStore.getState().fetchByProject(projectId);
-    }
-    if (useInvoiceListStore.getState().requested) {
-      void useInvoiceListStore.getState().fetch();
+    const { byProject, fetchByProject } = useInvoiceStore.getState();
+    const list = useInvoiceListStore.getState();
+    return Promise.all([
+      ...Object.keys(byProject).map((id) => fetchByProject(id)),
       // The year-filter dropdown source can shift too — a fresh
-      // issuance might introduce a previously-empty year. Refetch in
-      // parallel with the list.
-      void useInvoiceListStore.getState().fetchYears();
-    }
-    useInvoiceDetailStore.getState().refreshAll();
+      // issuance might introduce a previously-empty year.
+      ...(list.requested ? [list.fetch(), list.fetchYears()] : []),
+      useInvoiceDetailStore.getState().refreshAll(),
+    ]);
   });
 }
