@@ -17,15 +17,19 @@ async function openWithoutServer(
 }
 
 test.describe('AC-975: a page load without the app’s page', () => {
-  const FAILURES: [string, (route: Route) => unknown][] = [
-    ['a silent server', SILENCE],
-    // As while the app restarts behind its proxy.
-    ['a server error', (route) => route.fulfill({ status: 502 })],
+  const FAILURES: [string, (route: Route) => unknown, string, number][] = [
+    ['a silent server', SILENCE, 'asks for the VPN', 1],
+    // As while the app restarts behind its proxy: an answer, so the VPN is on.
+    ['a server error', (route) => route.fulfill({ status: 502 }), 'does not ask for the VPN', 0],
   ];
 
-  for (const [when, failure] of FAILURES) {
-    test(`${when}: says so, and opens the app once there is one`, async ({ page, context }) => {
+  for (const [when, failure, asks, questions] of FAILURES) {
+    test(`${when}: says so, ${asks}, and opens the app once there is one`, async ({
+      page,
+      context,
+    }) => {
       await openWithoutServer(page, '/projects', failure);
+      await expect(page.getByText('Ist das VPN eingeschaltet?')).toHaveCount(questions);
 
       await context.unroute('**');
       await expect(page.getByTestId('project-table')).toBeVisible({ timeout: 20_000 });
