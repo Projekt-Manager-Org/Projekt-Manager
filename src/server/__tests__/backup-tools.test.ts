@@ -44,8 +44,8 @@ const migrationsFolder = path.resolve(
 );
 
 const PASSWORD = 'hunter2';
-/** Above every program's limit, well inside the three hours to the next run. */
-const LIMIT_MS = 60 * 60_000;
+/** Above every program's limit, well inside the time to the next run. */
+const LIMIT_MS = 30 * 60_000;
 
 /** Answers each message of the Postgres protocol with "login ok, ready". */
 const READY_POSTGRES = `#!${process.execPath}

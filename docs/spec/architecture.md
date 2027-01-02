@@ -77,5 +77,6 @@ An optional feature runs only while every value it needs is set:
 | Email extraction        | `OPENROUTER_API_KEY` ([AC-738](verification.md#1518-email-data-intake))                                                                                       |
 | First-run administrator | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`                                                                                                        |
 | Backup                  | `BACKUP_STORAGE_ACCESS_KEY`, `BACKUP_STORAGE_SECRET_KEY`, `BACKUP_STORAGE_ENDPOINT`, `BACKUP_STORAGE_REGION`, `BACKUP_STORAGE_BUCKET`, `BACKUP_AGE_RECIPIENT` |
+| Outside alarm           | `ALARM_PING_URL` ([AC-970](verification.md#1536-outside-alarm), [AC-971](verification.md#1536-outside-alarm))                                                 |
 
 Backup is not optional in production ([AC-774](verification.md#1522-backup-and-recovery)). A deploy refuses an invalid configuration ([AC-231](verification.md#1527-configuration-and-feature-manifest)); each start reports which features run ([AC-230](verification.md#1527-configuration-and-feature-manifest)).

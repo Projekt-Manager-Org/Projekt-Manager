@@ -235,7 +235,7 @@ The backups run while the app is up, so the outage does not grow with the databa
 | `switch`                    | 2 × 3 min       | under 2 min                                 |
 | `revert --fresh-state` (5c) | 1 × 3 min       | 5½ min: image downloads and the Caddy build |
 
-Keep clear of the scheduled backups (weekdays 9, 12, 15, 18 and 21 h, weekends 12 h, Europe/Berlin): a second one at the same time competes for memory.
+Keep clear of the [scheduled backups](backup/overview.md#cadence): a second one at the same time competes for memory.
 
 A converge that moves `docker-ce` or `containerd.io` restarts the Docker daemon (no `live-restore`): every container stops, `restart: unless-stopped` brings them back, and the binary/backup-key tmpfs is wiped. The app stays down until the second `deploy.sh` reloads the keys ([ADR-0024](../adr/0024-client-side-encryption-of-binary-attachments.md)).
 
@@ -582,3 +582,7 @@ curl -v --resolve "${DOMAIN}:443:10.213.17.1" "https://${DOMAIN}/api/health"
 curl --connect-timeout 5 "https://<server-public-ip>/api/health"
 # expect: timeout (443 not bound on public interface)
 ```
+
+### Phase 10 -- Outside alarm
+
+Nobody notices a server that is down, or backups that stop, until someone needs them. [outside-alarm.md](outside-alarm.md) sets up the alarm and proves it with a test.

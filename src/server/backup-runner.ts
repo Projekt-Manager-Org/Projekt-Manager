@@ -48,6 +48,7 @@ import {
   type Encryptor,
   type VerifyManifestFn,
 } from './services/backup.js';
+import { createSignalSender, type SendSignal } from './services/alarmSignal.js';
 import { runDrill } from './services/backup-drill.js';
 import {
   OPERATOR_SUBCOMMANDS,
@@ -55,6 +56,7 @@ import {
   runOperatorCommand,
 } from './services/backupOperator.js';
 import { removeLeftoverWorkDirs } from './services/backupWorkDir.js';
+import { startServerSignal } from './services/serverSignal.js';
 import { runSubprocess } from './services/subprocessBound.js';
 import { ephemeralPgVerify } from './services/ephemeralPg.js';
 import {
@@ -170,8 +172,9 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
 // ---------------------------------------------------------------
 
 /**
- * Cron expressions for the two registered jobs — the schedule in
- * docs/ops/backup/overview.md.
+ * When backups start [C], one job per cron expression. No two may start at the
+ * same time: `protect` below holds within a job only. The operator reads the
+ * times in docs/ops/backup/overview.md § Cadence; it says what else to change.
  *
  * Times are Europe/Berlin local — croner reads `timezone:` and uses
  * the JS runtime's IANA `Intl` API. `node:22-alpine` bundles full ICU
@@ -180,10 +183,7 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
  * croner will silently fall back to UTC and the schedule will drift
  * by an hour twice a year — see Dockerfile.backup for the guard.
  */
-const SCHEDULES = {
-  backupWeekday: '0 9,12,15,18,21 * * 1-5',
-  backupWeekend: '0 12 * * 6,0',
-} as const;
+const SCHEDULE = ['0 9,12,15,18,21 * * 1-5', '0 12 * * 6,0'];
 
 const SCHEDULE_TZ = 'Europe/Berlin';
 
@@ -194,11 +194,11 @@ export interface ScheduleHandlers {
 }
 
 /**
- * Build the two croner jobs the production schedule registers. Each runs a
- * backup, then a drill: the drill checks the backup just uploaded (AC-616),
- * and the two never compete for memory and disk.
- * Exported so tests can assert pattern + TZ + dispatch wiring without
- * spinning up a real DB or object store.
+ * Build the croner jobs of a schedule. Each runs a backup, then a drill: the
+ * drill checks the backup just uploaded (AC-616), and the two never compete
+ * for memory and disk.
+ * Exported so tests can assert TZ + dispatch wiring without spinning up a real
+ * DB or object store, on a schedule of their own.
  *
  * `protect: true` is croner's in-process equivalent of the former
  * `flock` in `run-backup.sh` — a tick that runs long blocks the next
@@ -211,8 +211,7 @@ export interface ScheduleHandlers {
  * accept it but pinning makes a stray space or typo fail loudly rather
  * than parse as a different layout.
  */
-export function buildScheduleJobs(handlers: ScheduleHandlers): Cron[] {
-  const common = { timezone: SCHEDULE_TZ, protect: true, mode: '5-part' as const };
+export function buildScheduleJobs(handlers: ScheduleHandlers, schedule = SCHEDULE): Cron[] {
   // The handlers' exit codes are for the one-shot subcommands. Here the
   // per-tick log line is the operator signal, and a failed backup does not
   // keep the drill from checking the last good one.
@@ -220,13 +219,18 @@ export function buildScheduleJobs(handlers: ScheduleHandlers): Cron[] {
     await handlers.backupHandler();
     await handlers.drillHandler();
   };
-  return [
-    new Cron(SCHEDULES.backupWeekday, { ...common, name: 'backup-weekday' }, tick),
-    new Cron(SCHEDULES.backupWeekend, { ...common, name: 'backup-weekend' }, tick),
-  ];
+  return schedule.map(
+    (pattern) =>
+      new Cron(
+        pattern,
+        { name: pattern, timezone: SCHEDULE_TZ, protect: true, mode: '5-part' },
+        tick,
+      ),
+  );
 }
 
-async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<number> {
+/** Exported for the test of the signals it sends (AC-970). */
+export async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<number> {
   // Run BEFORE opening the DB pool so the failure mode on a bad
   // credential is a fast container restart, not a "pool open then
   // schedule never ticks" silent partial-startup.
@@ -252,6 +256,10 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
     const next = job.nextRun();
     logger.info({ job: job.name, next: next?.toISOString() ?? null }, 'backup-schedule-registered');
   }
+
+  // A schedule of its own: it keeps going while a backup and its drill run.
+  // Left out of the drain below, a signal cut off by the exit does no harm.
+  startServerSignal(env);
 
   // Graceful shutdown — SIGTERM arrives from `docker stop` with a
   // 10s grace period before SIGKILL. Stop scheduling new ticks, wait
@@ -296,6 +304,7 @@ export interface BackupHandlerDeps {
   dumpSource: DumpSource;
   verifyManifest: VerifyManifestFn;
   encrypt: Encryptor;
+  sendSignal: SendSignal;
 }
 
 function buildBackupDeps(env: Env, backup: BackupConfig, db: Database): BackupHandlerDeps {
@@ -305,6 +314,7 @@ function buildBackupDeps(env: Env, backup: BackupConfig, db: Database): BackupHa
     dumpSource: pgDumpSource(env.DATABASE_URL),
     verifyManifest: ephemeralPgVerify(),
     encrypt: ageEncrypt(backup.recipient),
+    sendSignal: createSignalSender(env),
   };
 }
 
@@ -334,6 +344,8 @@ export function createBackupHandler(deps: BackupHandlerDeps): () => Promise<numb
           { dump: result.uploadedKeys.dump, manifest: result.uploadedKeys.manifest },
           'backup-run-ok',
         );
+        // None after a failure: silence is the alarm (AC-971).
+        await deps.sendSignal('backup');
         return 0;
       }
       logger.error(
