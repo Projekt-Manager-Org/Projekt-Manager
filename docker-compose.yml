@@ -205,7 +205,7 @@ services:
     # per day with no consumer (Caddy uses its own /.well-known/healthz,
     # nothing depends on `service_healthy` on app, restart:unless-stopped
     # does not act on the unhealthy flag). Who does ask: the `backup`
-    # service, once a minute for the outside alarm, and the deploy + sync
+    # service, now and then for the outside alarm, and the deploy + sync
     # scripts, one-shot as a smoke gate.
     depends_on:
       db:

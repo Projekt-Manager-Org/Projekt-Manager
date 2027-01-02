@@ -12,6 +12,9 @@ import { formatErrorChain } from '../format-error-chain.js';
 import { logger } from '../logger.js';
 import { createSignalSender, type SendSignal } from './alarmSignal.js';
 
+/** Change it together with the check in the service (docs/ops/outside-alarm.md § 2). */
+const SIGNAL_SCHEDULE = '*/30 * * * *';
+
 /**
  * Longer than the app waits for an object storage that does not answer
  * (`STORAGE_CONFIG.requestTimeoutMs`): only then does it report on the database.
@@ -24,7 +27,7 @@ export const HEALTH_LIMIT_MS = 45_000;
  */
 const databaseWorks = z.object({ checks: z.object({ db: z.literal('ok') }) });
 
-/** Sends the signal every minute, until the process ends. */
+/** Sends the signal on its schedule, until the process ends. */
 export function startServerSignal(env: Env): void {
   const alarm = featureStatus(env, 'alarm');
   if (!alarm.enabled) {
@@ -33,7 +36,7 @@ export function startServerSignal(env: Env): void {
   }
   const sendSignal = createSignalSender(env);
   new Cron(
-    '* * * * *',
+    SIGNAL_SCHEDULE,
     // UTC: in the container's zone, croner skips the hour that comes twice in October.
     { name: 'server-signal', timezone: 'UTC', protect: true, mode: '5-part' },
     () => reportServer(`https://${env.DOMAIN}/api/health`, sendSignal),

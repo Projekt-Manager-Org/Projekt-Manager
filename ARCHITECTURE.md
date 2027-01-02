@@ -375,7 +375,7 @@ flowchart LR
     caddy["caddy<br/>reverse proxy, DNS-01 TLS"] --> app["app<br/>Fastify: API + SPA"]
     app --> db[("db<br/>Postgres 17")]
     backup["backup<br/>scheduled backup + drill"] --> db
-    backup -->|"health check,<br/>every minute"| caddy
+    backup -->|"health check"| caddy
   end
   app --> b2[("Backblaze B2<br/>attachments, invoices")]
   browser -.->|"presigned PUT/GET<br/>(ciphertext)"| b2

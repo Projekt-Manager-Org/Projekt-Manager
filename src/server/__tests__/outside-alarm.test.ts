@@ -232,35 +232,35 @@ describe('AC-970: the signal `server`', () => {
         UNUSED_BACKUP,
       );
 
-    it('every minute, also while a backup runs', async () => {
+    it('every 30 minutes, also while a backup runs', async () => {
       vi.mocked(runBackup).mockReturnValue(new Promise(() => {}));
 
       startService(PING_URL);
       await vi.waitFor(() => expect(scheduledJobs).not.toHaveLength(0));
       void scheduledJobs.find(({ name }) => name !== 'server-signal')!.trigger();
-      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      await vi.advanceTimersByTimeAsync(90 * 60_000);
 
       expect(runBackup).toHaveBeenCalledTimes(1);
-      const everyMinute = [HEALTH_URL, `${PING_URL}/server`];
-      expect(fetched).toEqual([...everyMinute, ...everyMinute, ...everyMinute]);
+      const eachTime = [HEALTH_URL, `${PING_URL}/server`];
+      expect(fetched).toEqual([...eachTime, ...eachTime, ...eachTime]);
     });
 
     describe('when the clocks go back', () => {
       useTimezone('Europe/Berlin'); // as in the container
 
-      it('every minute of the hour that comes twice', async () => {
+      it('goes on in the hour that comes twice', async () => {
         vi.setSystemTime(new Date('2026-10-25T00:58:30Z'));
 
         startService(PING_URL);
-        await vi.advanceTimersByTimeAsync(5 * 60_000);
+        await vi.advanceTimersByTimeAsync(60 * 60_000);
 
-        expect(fetched.filter((url) => url === `${PING_URL}/server`)).toHaveLength(5);
+        expect(fetched.filter((url) => url === `${PING_URL}/server`)).toHaveLength(2);
       });
     });
 
     it('not at all without the setting, which the log says once', async () => {
       startService();
-      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      await vi.advanceTimersByTimeAsync(90 * 60_000);
 
       expect(fetched).toEqual([]);
       expect(log.filter((line) => line.at(-1) === 'alarm-disabled')).toEqual([
