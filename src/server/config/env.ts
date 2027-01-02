@@ -80,6 +80,12 @@ const AGE_X25519_RECIPIENT_RE = /^age1[02-9ac-hj-np-z]{58}$/;
 const AGE_PQ_RECIPIENT_RE = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
 
 /**
+ * `https://<host>/<ping-key>`; a self-hosted service may have more path before
+ * the key. The key comes last: it is what the log leaves out.
+ */
+const ALARM_PING_URL_RE = /^https:\/\/[\w.-]+(:\d+)?(\/[\w-]+)+(?<!\/(server|backup))$/;
+
+/**
  * Splits a `BINARY_AGE_RETIRED_RECIPIENTS` value into its recipients.
  * Returns null on an empty entry (stray comma) or one that is not a
  * public `age1…` recipient of either key type — a key retired before
@@ -294,6 +300,20 @@ export const envSchema = z.object({
    * Default matches the tmpfs mount in docker-compose.yml's `backup`
    * service so operators don't need to set it. */
   BACKUP_AGE_IDENTITY_PATH: z.string().default('/run/backup-key/identity'),
+  /** The alarm service outside the server (docs/ops/outside-alarm.md): its
+   * address including the project's ping key, so a secret. The name of a
+   * signal is appended. Optional: unset, no signal is sent. */
+  ALARM_PING_URL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .regex(
+        ALARM_PING_URL_RE,
+        'ALARM_PING_URL must look like https://hc-ping.com/<ping-key>, ' +
+          'without the name of a check and without a slash at the end.',
+      )
+      .optional(),
+  ),
   // ---------------------------------------------------------------
   // Binary attachment encryption (ADR-0024 / AC-438). Independent keypair from
   // BACKUP_AGE_RECIPIENT above — separate rotation cadence and

@@ -16,7 +16,7 @@
 
 import type { Env } from './env.js';
 
-export type FeatureName = 'push' | 'llm' | 'admin-bootstrap' | 'backup';
+export type FeatureName = 'push' | 'llm' | 'admin-bootstrap' | 'backup' | 'alarm';
 
 export interface FeatureCatalogEntry {
   feature: FeatureName;
@@ -49,6 +49,7 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = [
     requires: ['BOOTSTRAP_ADMIN_USERNAME', 'BOOTSTRAP_ADMIN_PASSWORD'],
   },
   { feature: 'backup', requires: BACKUP_REQUIRES },
+  { feature: 'alarm', requires: ['ALARM_PING_URL'] },
 ];
 
 /** Stable enumeration order — derived from FEATURE_CATALOG so the two

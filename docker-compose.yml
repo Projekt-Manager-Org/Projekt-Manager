@@ -184,6 +184,10 @@ services:
       BACKUP_STORAGE_REGION: ${STORAGE_REGION:-}
       BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      # Outside alarm (docs/ops/outside-alarm.md). The `backup` service sends
+      # the signals; the app checks the value in the deploy pre-flight and
+      # reports the feature at start.
+      ALARM_PING_URL: ${ALARM_PING_URL:-}
       # Binary attachment encryption (ADR-0024). The recipient is the
       # public half of the operator-held binary `age` keypair — independent
       # from BACKUP_AGE_RECIPIENT so a single compromise does not span
@@ -200,9 +204,9 @@ services:
     # lifetime of the container — burning ~8,640 B2 Class C transactions
     # per day with no consumer (Caddy uses its own /.well-known/healthz,
     # nothing depends on `service_healthy` on app, restart:unless-stopped
-    # does not act on the unhealthy flag). The deploy + sync scripts hit
-    # /api/health one-shot as a smoke gate; that's the only consumer the
-    # endpoint actually has.
+    # does not act on the unhealthy flag). Who does ask: the `backup`
+    # service, now and then for the outside alarm, and the deploy + sync
+    # scripts, one-shot as a smoke gate.
     depends_on:
       db:
         condition: service_healthy
@@ -324,6 +328,10 @@ services:
       BACKUP_STORAGE_REGION: ${STORAGE_REGION:-}
       BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      # Outside alarm: where the signals go, and the site whose health the
+      # signal `server` reports (docs/ops/outside-alarm.md).
+      ALARM_PING_URL: ${ALARM_PING_URL:-}
+      DOMAIN: ${DOMAIN}
       # Tmpfs path where the operator loads the age private identity
       # for Tier 2 drills (AC-168, AC-175). Default matches the tmpfs
       # mount above and the env schema default in
@@ -343,9 +351,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    # No `ports:` — the backup service speaks only to `db` over the
-    # internal compose network and to B2 outbound. No inbound surface
-    # from anywhere.
+    # No `ports:` — the backup service speaks only to `db` and `caddy` over
+    # the internal compose network, and outbound to B2 and the alarm
+    # service. No inbound surface from anywhere.
     restart: unless-stopped
     logging: *default-logging
     profiles:
@@ -369,6 +377,13 @@ services:
     # See ADR-0008 §Network topology.
     ports:
       - '${WG_BIND_IP:-127.0.0.1}:443:443'
+    networks:
+      default:
+        # For the health check of the `backup` service, which asks for the
+        # site by its public name. Through the published port it would pass
+        # the host's firewall, which drops what containers send to the host.
+        aliases:
+          - ${DOMAIN}
     volumes:
       # Long-form bind with `create_host_path: false` — see the
       # rationale on the same pattern in docker-compose.dev.yml's
@@ -385,12 +400,9 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     environment:
-      # DOMAIN is `:?`-gated here at its first (and only) reference in
-      # the base file — the iter-9 storage refactor removed the former
-      # `https://storage.${DOMAIN}` derivation in the app service, so
-      # caddy is now the sole consumer. `:?` makes compose refuse to
-      # parse without DOMAIN rather than substituting empty and handing
-      # Caddy a broken site address. `.env.example` ships
+      # `:?` makes compose refuse to parse without DOMAIN rather than
+      # substituting empty and handing Caddy a broken site address; that
+      # covers the bare references above too. `.env.example` ships
       # `DOMAIN=localhost` so compose parses in local dev, where Caddy is
       # off.
       DOMAIN: ${DOMAIN:?DOMAIN must be set}

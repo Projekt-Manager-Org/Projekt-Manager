@@ -686,3 +686,12 @@ Fields: [data-model.md §5.19](data-model.md#519-project-message). What the scre
 - **AC-903** `[crit]`: While a message is being sent, the system does not send it a second time.
 - **AC-904** `[crit]`: If loading the messages fails, the system shows in their place a German error message and `Erneut versuchen`, which reloads them — not an empty list.
 - **AC-905** `[crit]`: The system records no part of a message's text in the audit log.
+
+### 15.36 Outside Alarm
+
+The badge and the notifications end with the server. So the system sends signals to an alarm service outside, which raises the alarm when one stays out. Optional: [architecture.md §12.6](architecture.md#126-feature-manifest-and-operator-confidence). A signal carries its name, nothing else.
+
+- **AC-970** `[crit]`: While the outside alarm runs, the system asks for its own health under its public name every 30 minutes and sends the signal `server` if the answer reports the database as working, whatever it reports about the object storage; otherwise it sends none.
+- **AC-971** `[crit]`: When a backup succeeds, scheduled or started by hand, the system sends the signal `backup`; after a failed one it sends none.
+- **AC-972** `[crit]`: If the alarm service cannot be reached or answers anything but that it took the signal, the system gives up within a minute and logs an error that names the signal and the answer, without the secret in the service's address; a backup keeps its outcome.
+- **AC-973** `[infra]`: When no `server` signal has arrived for 2 hours, or no `backup` signal 4 hours after a backup was due — one due after 20:00 is not waited for —, the alarm service sends the person the company named a German text that says what to do.

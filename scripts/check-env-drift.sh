@@ -35,12 +35,10 @@ if [ ! -f "$COMPOSE" ]; then
 fi
 
 # Vars the app code declares but intentionally DOES NOT consume at runtime.
-# DOMAIN is used by Caddy (Caddyfile) and for display purposes; the app
-# container has no code path that reads it. If this list grows, document
-# the reason inline so future drift does not become "just add it to the
-# exclude list" by reflex.
+# If this list grows, document the reason inline so future drift does not
+# become "just add it to the exclude list" by reflex.
 # GIT_SHA is baked into the image (Dockerfile); forwarding it would blank it.
-EXCLUDE_PATTERN='^(DOMAIN|GIT_SHA)$'
+EXCLUDE_PATTERN='^(GIT_SHA)$'
 
 # --- Extract env var names from the Zod schema ----------------------------
 # Matches lines like `  BOOTSTRAP_ADMIN_USERNAME: z.string().optional(),` —

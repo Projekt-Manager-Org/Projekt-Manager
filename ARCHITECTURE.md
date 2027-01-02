@@ -186,6 +186,7 @@ What a filename does not tell you. Not a file list.
 - `services/events.ts` — the **domain** event bus (audit, notifications). Not the SSE pair `src/server/routes/events.ts` / `src/server/sse/`.
 - `KeyEnvelopeService.ts` — the entire crypto perimeter on B2 ciphertext (ADR-0024).
 - `backup.ts`, `backup-drill.ts`, `ephemeralPg.ts`, `backupStorage.ts`, `backupWorkDir.ts` — the Layer 2 backup pipeline (ADR-0020). Dumps are passed as files, never held in memory.
+- `alarmSignal.ts` — sends one signal of the outside alarm; `serverSignal.ts` — when to send `server`. See Outside alarm in [§ Design Decisions](#design-decisions-not-adr-worthy).
 - `freeSpace.ts` — refuses a job that needs more disk space than is free.
 - `threshold-monitor.ts` — runs in `app`, not `backup`: the notification publisher binds there.
 - `DataExchangeJobService.ts`, `takeout-export-builder.ts`, `takeout-export-runner.ts`, `takeout-archive-layout.ts`, `takeout-staging.ts`, `takeout-staging-reaper.ts`, `data-exchange-boot-reaper.ts` — the takeout subsystem. The archive is written in parts, never held in memory: running out of it takes the whole app down. Nor may it wait for the disk in the page cache, which counts too. Files are read several at once, limited by count and by size (`readAhead.ts`). `export-overview/` renders the archive's page with React, for its escaping (AC-912). A staged archive is plaintext: files are mode `0600`, in a `0700` folder, and a failed export deletes its own at once.
@@ -374,19 +375,21 @@ flowchart LR
     caddy["caddy<br/>reverse proxy, DNS-01 TLS"] --> app["app<br/>Fastify: API + SPA"]
     app --> db[("db<br/>Postgres 17")]
     backup["backup<br/>scheduled backup + drill"] --> db
+    backup -->|"health check"| caddy
   end
   app --> b2[("Backblaze B2<br/>attachments, invoices")]
   browser -.->|"presigned PUT/GET<br/>(ciphertext)"| b2
   backup -->|"age-encrypted dumps"| b2bk[("Backblaze B2<br/>backups")]
+  backup -->|"signals"| alarm["Healthchecks.io<br/>outside alarm"]
 ```
 
-| Service                   | Role                                                                                                                            |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `app`                     | API + SPA. A tmpfs holds the operator-loaded binary `age` identity; boot refuses without it (ADR-0024).                         |
-| `db`                      | Postgres 17 with page checksums (AC-366); upstream image plus Alpine's current fixes (`docker/db/Dockerfile`).                  |
-| `backup`                  | Encrypted B2 backups and restore drills on an in-process schedule (ADR-0020). `backup` compose profile.                         |
-| `caddy`                   | Reverse proxy; custom xcaddy build for DNS-01 ACME.                                                                             |
-| `storage`, `storage-init` | Storage emulator and its bucket bootstrap — dev/CI only (`docker-compose.storage-emulator.yml`); deployments use B2 (ADR-0022). |
+| Service                   | Role                                                                                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app`                     | API + SPA. A tmpfs holds the operator-loaded binary `age` identity; boot refuses without it (ADR-0024).                                         |
+| `db`                      | Postgres 17 with page checksums (AC-366); upstream image plus Alpine's current fixes (`docker/db/Dockerfile`).                                  |
+| `backup`                  | Encrypted B2 backups and restore drills on an in-process schedule (ADR-0020); sends the signals of the outside alarm. `backup` compose profile. |
+| `caddy`                   | Reverse proxy; custom xcaddy build for DNS-01 ACME.                                                                                             |
+| `storage`, `storage-init` | Storage emulator and its bucket bootstrap — dev/CI only (`docker-compose.storage-emulator.yml`); deployments use B2 (ADR-0022).                 |
 
 `app` and `backup` run Node under Docker's init (`init: true`): Node as PID 1 leaves orphaned processes as zombies (#1246).
 
@@ -536,6 +539,7 @@ Workers hold no `invoice:*` permission, so every invoice route refuses them (403
 - **Menu close on outside click**: `src/ui/common/MenuBackdrop.tsx`, an invisible overlay, so one click closes the menu without activating what lies beneath (#130).
 - **Double click on a button that closes** ([AC-950](docs/spec/verification.md#1515-navigation-and-interaction)): `src/ui/common/clickShield.ts`, one listener for the whole app. If the form or dialog around a clicked button goes away, an invisible layer covers everything until half a second after the click. It knows them by `<form>` and `role="dialog"`: a surface that closes by a button outside a form needs the role.
 - **Logging** (#1589): the app, its background jobs and the backup runner's `run`, `drill` and `schedule` log through `src/server/logger.ts` (pino): one JSON object per line on stdout, with `level`, `time` and `msg`. `no-console` fails lint in `src/server/`, except the pre-flight CLI, which prints for the operator. A request logs one line, when it is answered or its connection is lost (`request aborted`); the event stream also logs when it opens. Its `reqId` is a UUID, the `correlation_id` of the audit entries it writes and the `X-Request-Id` of its response; a hijacked reply (the event stream) has none. The services of `docker-compose.yml` log to the host's systemd journal (`x-logging`, [server-setup.md § Phase 4](docs/ops/server-setup.md#phase-4----docker)), which keeps the lines of a replaced container; the dev overlay keeps Docker's log files. Request URLs are logged by the app and by Caddy, so a secret travels in the body, never in the URL.
+- **Outside alarm** ([§15.36](docs/spec/verification.md#1536-outside-alarm)): nobody outside the VPN can ask the server, so it reports out to Healthchecks.io and silence is the alarm; the names, times and texts of the alarms are set there ([outside-alarm.md](docs/ops/outside-alarm.md)). The signals leave from the `backup` container, which goes on when the app is down. One setting, `ALARM_PING_URL`, holds the service's address with the ping key; the name of a signal is appended, so a further signal needs no further secret.
 - **Errors**: `src/server/error-handler.ts` passes Fastify 4xx through as stable codes; an `AppError` keeps its own; a value its column cannot hold (SQLSTATE 22001 / 22003) becomes `VALIDATION_ERROR`, a backstop for a limit a route schema missed; any other 5xx or status-less error becomes `SERVER_ERROR`. A 5xx logs at `error`, a refusal below it ([AC-769](docs/spec/verification.md#156-deployment)). A failed push logs `push-failed` at `error` with its reason and event class, never the device's endpoint or keys nor the push text; an expired device (404/410) is removed, not logged (`src/server/services/notification-publisher.ts`). Every `pg.Pool` gets an error listener; uncaught errors log once and exit.
 - **Configuration boundary** ([architecture.md §12](docs/spec/architecture.md#12-configuration-boundaries)): configuration is explicit — in the files of [§ Configuration Files](#configuration-files), never literals at use sites — and no layer assumes it lives in source, so a value can move to persisted company settings without restructuring.
   - A value the client also reads is a source constant, not an env var: an env override would reach only the server, and the client would enforce a different value.

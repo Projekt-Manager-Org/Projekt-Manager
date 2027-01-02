@@ -148,7 +148,7 @@ curl -sS https://${DOMAIN}/api/health
 
 ### Contents of `secrets.env.age`
 
-Shell `KEY='value'` format; the keys are listed in [secrets.manifest.txt](../../secrets.manifest.txt) — `deploy.sh` refuses a file missing one. Three required Layer 1 secrets (app + storage + TLS), two optional Layer 1 secrets (push, extraction), two Layer 2 secrets (offsite backup — ADR-0020; backup storage key from [backup/setup.md §1.2](backup/setup.md#12-create-the-backup-storage-key), age recipient from [§2](backup/setup.md#2-generate-the-age-key-pair)):
+Shell `KEY='value'` format; the keys are listed in [secrets.manifest.txt](../../secrets.manifest.txt) — `deploy.sh` refuses a file missing one. Three required Layer 1 secrets (app + storage + TLS), three optional Layer 1 secrets (push, extraction, outside alarm), two Layer 2 secrets (offsite backup — ADR-0020; backup storage key from [backup/setup.md §1.2](backup/setup.md#12-create-the-backup-storage-key), age recipient from [§2](backup/setup.md#2-generate-the-age-key-pair)):
 
 Layer 1 (required):
 
@@ -160,6 +160,8 @@ Layer 1 (optional):
 
 - `OPENROUTER_API_KEY` -- LLM extraction (ADR-0016); declare it empty when the feature is unused. Set the OpenRouter account to "ZDR only" ([ADR-0016](../adr/0016-llm-email-extraction-via-server-proxied-openrouter.md#decision)).
 - `VAPID_PRIVATE_KEY` -- Web Push signing key (ADR-0023). Generate once with `npx web-push generate-vapid-keys --json` and keep the `privateKey` value stable across deploys (rotating invalidates every browser subscription). The matching public key is derived at startup. Unset = push dispatch is a no-op, UI shows "nicht konfiguriert". `VAPID_SUBJECT` (e.g. `mailto:admin@<your-domain>`) is non-secret and lives in the plain `.env` next to `DOMAIN`.
+
+- `ALARM_PING_URL` -- the alarm service's address with the ping key ([outside-alarm.md](outside-alarm.md#4-connect-the-server)); declare it empty when the alarm is unused. Whoever has it can report a dead server as good.
 
 Layer 2 (required — without them the app refuses to start, [AC-774](../spec/verification.md#1522-backup-and-recovery)):
 
@@ -238,6 +240,7 @@ rm -rf "$XDG_RUNTIME_DIR/server-files"
    - `BACKUP_STORAGE_SECRET_KEY` -- the password-manager entry, or a new key per [backup/rotation.md](backup/rotation.md).
    - `VAPID_PRIVATE_KEY` -- the password-manager entry. Do not issue a new one: every user would have to switch push on again on each device.
    - `OPENROUTER_API_KEY` -- the password-manager entry, or a new key from the OpenRouter account; empty if the feature is unused.
+   - `ALARM_PING_URL` -- the password-manager entry, or a new ping key ([outside-alarm.md](outside-alarm.md#4-connect-the-server)); empty if the alarm is unused.
    - `BACKUP_AGE_RECIPIENT`, `BINARY_AGE_RECIPIENT`, `BINARY_AGE_RETIRED_RECIPIENTS` -- not affected by passphrase loss: public values, readable from the running containers' env (`printenv`).
 2. Rebuild `secrets.env` and upload it per [§ Create secrets.env.age](#create-secretsenvage).
 3. Record new passphrase in password manager.

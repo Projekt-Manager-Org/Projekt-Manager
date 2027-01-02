@@ -512,3 +512,4 @@ A row goes when the AC is covered; the check fails on a stale row.
 | AC-889 | retired | —                                                                                  |
 | AC-911 | retired | —                                                                                  |
 | AC-928 | retired | —                                                                                  |
+| AC-973 | infra   | test alarm — `docs/ops/outside-alarm.md`                                           |
