@@ -31,7 +31,7 @@ const HEALTHY: BackupStatus = {
   lastBackupAt: daysAgo(0),
   lastDrillAt: daysAgo(0),
   lastDrillOk: true,
-  updatedAt: daysAgo(0),
+  mirrorFailed: false,
 };
 
 const derive = (status: BackupStatus | undefined) => deriveBadgeState(status, NOW, THRESHOLDS);
@@ -54,7 +54,7 @@ const ROWS: ReadonlyArray<[string, Partial<BackupStatus>]> = [
   ['red drill-never-run', { lastDrillOk: null, lastDrillAt: undefined }],
   ['red backup-stale', { lastBackupAt: daysAgo(5) }],
   ['red drill-expired', { lastDrillAt: daysAgo(31) }],
-  ['amber mirror-failed', { mirrorError: 'AccessDenied' }],
+  ['amber mirror-failed', { mirrorFailed: true }],
   ['amber backup-aging', { lastBackupAt: daysAgo(3) }],
   ['amber drill-stale', { lastDrillAt: daysAgo(15) }],
   ['green', {}],

@@ -36,7 +36,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Database } from '../db/connection.js';
-import { getBackupStatus } from '../repositories/backupStatus.js';
 import {
   assertWorkSpace,
   recordBackupStatus,
@@ -178,12 +177,6 @@ async function drillInDir(opts: DrillOptions, dir: string): Promise<DrillVerdict
       };
   }
 }
-
-/**
- * Convenience re-export for callers that want to observe the last
- * recorded state after a run (e.g., to feed the badge derivation).
- */
-export { getBackupStatus };
 
 // ---------------------------------------------------------------
 // Private helpers

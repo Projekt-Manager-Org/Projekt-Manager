@@ -53,8 +53,8 @@ export function Header() {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Owner-only: keep `backupStatus` fresh without a full reload. The hook
-  // is a no-op for every other role, so unconditional invocation is safe
+  // Keep `backupStatus` fresh without a full reload. The hook is a no-op
+  // without `backup:read`, so unconditional invocation is safe
   // (one-liner beats a conditional wrapper that the linter would flag as
   // a hook-rules violation anyway).
   useBackupStatusRefresh();
@@ -96,6 +96,7 @@ export function Header() {
   // extract.
   const visibleRoutes = authUser ? visibleRoutesForUser(authUser) : [];
   const canExtract = useExtractionConfigured(usePermission('customer:write'));
+  const canReadBackup = usePermission('backup:read');
 
   const primaryRoutes = visibleRoutes.filter((r) => !SECONDARY_VIEWS.includes(r.view));
   const secondaryRoutes = visibleRoutes.filter((r) => SECONDARY_VIEWS.includes(r.view));
@@ -110,19 +111,18 @@ export function Header() {
     ? secondaryRoutes.some((r) => r.view === activeView)
     : false;
 
-  // AC-612: the backup-freshness badge renders on every view of an
-  // owner. Other roles get no badge: the server sends them no
-  // `backupStatus`, so it could only say "unknown".
+  // AC-612: the backup-freshness badge renders on every view of a
+  // `backup:read` holder. Other roles get no badge: the server sends them
+  // no `backupStatus`, so it could only say "unknown".
   //
-  // `backupStatus === undefined` for an owner means the last session
+  // `backupStatus === undefined` for a holder means the last session
   // check failed, e.g. because the DB is down. AC-612 forbids silently
   // hiding the badge in that case —
   // `deriveBadgeState(undefined, …)` returns the `unknown` branch, which
   // the component renders as "Status unbekannt".
   // Do NOT gate on `backupStatus !== undefined` here; that would
   // reintroduce the misleading-state defect.
-  const isOwner = authUser ? authUser.roles.includes('owner') : false;
-  const backupBadgeState = isOwner
+  const backupBadgeState = canReadBackup
     ? deriveBadgeState(backupStatus, new Date(), BACKUP_THRESHOLDS)
     : null;
 

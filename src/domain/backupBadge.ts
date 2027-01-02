@@ -2,8 +2,7 @@
  * Backup-freshness badge derivation — pure function layer.
  *
  * Given a `BackupStatus` (or `undefined` for "unreachable") and a set
- * of freshness thresholds, derives the badge state rendered on the
- * every view of a signed-in owner.
+ * of freshness thresholds, derives the state of the backup badge.
  *
  * Mapping rules (ui/index.md §8.1.2 badge table, AC-612):
  *   - `status === undefined`         → { kind: 'unknown' }
@@ -26,7 +25,7 @@
  *                                        unverified cycle as worse than a stale one —
  *                                        but it is the DRILL that is overdue, not
  *                                        the backup; see the reason split below)
- *   - `mirrorError` set              → { kind: 'amber', reason: 'mirror-failed' }
+ *   - `mirrorFailed`                 → { kind: 'amber', reason: 'mirror-failed' }
  *                                       (the out-of-band status copy is stale)
  *   - backup age > backupAmberDays   → { kind: 'amber', reason: 'backup-aging' }
  *   - drill age > drillAmberDays     → { kind: 'amber', reason: 'drill-stale' }
@@ -44,10 +43,10 @@
  */
 
 /**
- * Canonical type for the single-row `meta_backup_status` table
- * (data-model.md §5.9). This declaration is the cross-layer authority —
- * the server repository `backupStatus.ts` re-exports it, and the client
- * consumes it from here.
+ * What the badge is derived from, and all the server sends of the status
+ * record (data-model.md §5.9): what its error fields say stays on the
+ * server (AC-974). The record itself: `BackupStatusRecord` in the server
+ * repository `backupStatus.ts`.
  */
 export interface BackupStatus {
   /** ISO 8601 — timestamp of the last completed run (success or failure). */
@@ -64,14 +63,8 @@ export interface BackupStatus {
    * Distinct from "skipped" — skipped leaves this value unchanged.
    */
   lastDrillOk: boolean | null;
-  /** Short machine-readable cue of the last run's failure. */
-  lastBackupError?: string;
-  /** Short machine-readable cue of the last Tier-2 drill's failure. */
-  lastDrillError?: string;
-  /** Why the last status-mirror write failed; absent once one succeeds. */
-  mirrorError?: string;
-  /** ISO 8601 — set by the backup service on every write (never on skip). */
-  updatedAt: string;
+  /** true when the last status-mirror write failed. */
+  mirrorFailed: boolean;
 }
 
 export type BackupBadgeState =
@@ -202,7 +195,7 @@ export function deriveBadgeState(
 
   // Failed mirror write: backups are fine, but the off-site status copy an
   // operator reads during a DB outage is stale. First among the amber rows.
-  if (status.mirrorError !== undefined) {
+  if (status.mirrorFailed) {
     return { kind: 'amber', reason: 'mirror-failed', lastBackupAt: status.lastBackupAt };
   }
 

@@ -8,13 +8,21 @@
  */
 
 import type { Database } from '../db/connection.js';
-import { getBackupStatus, type BackupStatus } from '../repositories/backupStatus.js';
+import type { BackupStatus } from '../../domain/backupBadge.js';
+import { getBackupStatus } from '../repositories/backupStatus.js';
 
 export class BackupStatusService {
   constructor(private db: Database) {}
 
-  /** Read the current backup status. */
-  read(): Promise<BackupStatus> {
-    return getBackupStatus(this.db);
+  /** The current backup status, without what the error fields say (AC-974). */
+  async read(): Promise<BackupStatus> {
+    const record = await getBackupStatus(this.db);
+    return {
+      lastBackupAt: record.lastBackupAt,
+      lastBackupOk: record.lastBackupOk,
+      lastDrillAt: record.lastDrillAt,
+      lastDrillOk: record.lastDrillOk,
+      mirrorFailed: record.mirrorError !== undefined,
+    };
   }
 }

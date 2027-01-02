@@ -38,7 +38,7 @@ Sessions and password hashes are left out. The archive is plaintext: encrypt it 
 
 ## Layer 2 — Full DB state (the DR anchor)
 
-Scheduled encrypted `pg_dump` → B2, in a bucket of its own. Every run is verified on-create (Tier 1); whenever the operator's decryption key is loaded on the VPS, every run is also verified on-cycle (Tier 2). A freshness badge on every view of a signed-in owner surfaces failure loudly.
+Scheduled encrypted `pg_dump` → B2, in a bucket of its own. Every run is verified on-create (Tier 1); whenever the operator's decryption key is loaded on the VPS, every run is also verified on-cycle (Tier 2). A freshness badge on every view of owner and office surfaces failure loudly.
 
 - **Design rationale:** [ADR-0020](docs/adr/0020-layer-2-encrypted-r2-backups-with-operator-loaded-drills.md)
 - **Contract:** [spec verification.md §15.22](docs/spec/verification.md#1522-backup-and-recovery)

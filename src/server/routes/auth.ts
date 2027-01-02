@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/connection.js';
 import { createAuthMiddleware, requirePermission } from '../middleware/auth.js';
 import { getRateLimit, getCookieSecure } from '../config/index.js';
+import { hasPermission } from '../../config/permissions.js';
 import { AuthService } from '../services/AuthService.js';
 import { BackupStatusService } from '../services/BackupStatusService.js';
 import { PUSH_ENDPOINT_MAX_LENGTH } from '../services/PushSubscriptionService.js';
@@ -65,16 +66,16 @@ export function authRoutes(db: Database) {
           maxAge: Math.ceil((result.expiresAt.getTime() - Date.now()) / 1000),
         });
 
-        // Mirror /api/auth/me: owner callers get `backupStatus` in the
-        // login response too. Before this, only /me carried it, so an
-        // owner who logged out and back in saw the badge stuck on
+        // Mirror /api/auth/me: `backup:read` holders get `backupStatus` in
+        // the login response too. Before this, only /me carried it, so a
+        // user who logged out and back in saw the badge stuck on
         // "Status unbekannt" until the next /me refresh (full page
         // reload). Keeping the two establishment paths symmetric
         // removes the cross-path staleness.
         const response: { user: typeof result.user; backupStatus?: BackupStatus } = {
           user: result.user,
         };
-        if (result.user.roles.includes('owner')) {
+        if (hasPermission(result.user.roles, 'backup:read')) {
           response.backupStatus = await backupStatusService.read();
         }
         return reply.code(200).send(response);
@@ -117,11 +118,9 @@ export function authRoutes(db: Database) {
     // ---------------------------------------------------------------
     // GET /api/auth/me
     //
-    // Returns the authenticated user profile. For callers with role
-    // `owner`, the response also carries the current `backupStatus`
-    // (verification.md AC-614 — the status reaches owners only; other
-    // roles get no `backupStatus` key, and absence drives the client's
-    // "no badge here" branch).
+    // Returns the authenticated user profile. For callers holding
+    // `backup:read`, the response also carries the current `backupStatus`;
+    // the others get no such key (AC-614).
     // ---------------------------------------------------------------
     app.get('/api/auth/me', { preHandler: authenticate }, async (request, reply) => {
       const { id, username, displayName, roles, email, themePreference, pushMuted } = request.user!;
@@ -140,7 +139,7 @@ export function authRoutes(db: Database) {
         user: { id, username, displayName, roles, email, themePreference, pushMuted },
       };
 
-      if (roles.includes('owner')) {
+      if (hasPermission(roles, 'backup:read')) {
         // A failed read fails the request; the client then shows
         // "Status unbekannt" (AC-612).
         response.backupStatus = await backupStatusService.read();

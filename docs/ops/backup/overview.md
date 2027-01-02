@@ -20,8 +20,8 @@ A `backup` compose service that, on every successful scheduled tick, uploads two
            ▼
 ┌──────────────────────┐
 │  app DB              │  login, GET /api/auth/me   ┌──────────────────────────┐
-│  meta_backup_status  │ ─────────────────────────▶ │  every owner view        │
-│  (single row)        │   (owner-only field)       │  — badge                 │
+│  meta_backup_status  │ ─────────────────────────▶ │  every view of owner     │
+│  (single row)        │   (needs backup:read)      │  and office — badge      │
 └──────────────────────┘                            └──────────────────────────┘
 ```
 

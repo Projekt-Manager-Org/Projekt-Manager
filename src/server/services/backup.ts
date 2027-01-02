@@ -52,7 +52,7 @@ import {
 import {
   updateBackupStatus,
   ensureBackupStatusRow,
-  type BackupStatus,
+  type BackupStatusRecord,
   type BackupStatusPatch,
 } from '../repositories/backupStatus.js';
 import { formatErrorChain } from '../format-error-chain.js';
@@ -66,7 +66,7 @@ export type Manifest = Record<string, { rowCount: number; checksum: string }>;
 
 /**
  * Normalized shape written to the status-mirror object. Unlike
- * `BackupStatus` which uses `undefined` for absent timestamps, the
+ * `BackupStatusRecord` which uses `undefined` for absent timestamps, the
  * mirror uses explicit `null` so the JSON-on-disk has stable keys and
  * can be round-tripped without ambiguity.
  */
@@ -517,7 +517,7 @@ export function firstDivergingTable(source: Manifest, restore: Manifest): string
 }
 
 /**
- * Convert a `BackupStatus` into the explicit-null mirror shape. Keeps
+ * Convert a `BackupStatusRecord` into the explicit-null mirror shape. Keeps
  * the mirror object's JSON stable across runs — same keys always
  * present, never a mix of missing / null. `mirrorError` is left out:
  * the object would describe its own write (data-model.md §5.9).
@@ -528,7 +528,7 @@ export function firstDivergingTable(source: Manifest, restore: Manifest): string
  * quote row contents; the mirror is plaintext off-site (ADR-0020:
  * destination is untrusted). The DB row keeps the full text (data-model.md §5.9).
  */
-function toMirror(status: BackupStatus): BackupStatusMirror {
+function toMirror(status: BackupStatusRecord): BackupStatusMirror {
   return {
     lastBackupAt: status.lastBackupAt ?? null,
     lastBackupOk: status.lastBackupOk,
@@ -614,10 +614,9 @@ export function pgDumpArgs(snapshotId: string): string[] {
  * DATABASE_URL itself into the subprocess env. Rationale: when libpq
  * hits a connection error it echoes the full conninfo it tried; if the
  * conninfo came from DATABASE_URL the password appears in that echo,
- * which bubbles up through stderr into `lastBackupError` on the status row —
- * a string returned to the owner via `GET /api/auth/me`. Discrete vars
- * are read natively by libpq and their values do not appear in the
- * error surface.
+ * which bubbles up through stderr into `lastBackupError` on the status row,
+ * which carries no credential (AC-620). Discrete vars are read natively by
+ * libpq and their values do not appear in the error surface.
  */
 export function pgDumpSource(databaseUrl: string): DumpSource {
   return (snapshotId, file) => {
