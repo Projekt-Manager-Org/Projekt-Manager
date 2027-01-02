@@ -342,6 +342,7 @@ describe('AC-231: the setting ALARM_PING_URL', () => {
     ['a space', ` https://hc-ping.com/${PING_KEY}`],
     ['the placeholder', 'https://hc-ping.com/<ping-key>'],
     ['parameters', `https://hc-ping.com/${PING_KEY}?create=1`],
+    ['the address of a check', `https://hc-ping.com/${PING_KEY}/server`],
   ])('is refused, without repeating it, when it is %s', (_, ALARM_PING_URL) => {
     const { error } = check.safeParse({ ALARM_PING_URL });
     expect(error?.issues.map((issue) => issue.path)).toEqual([['ALARM_PING_URL']]);

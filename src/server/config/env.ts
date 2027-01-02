@@ -79,8 +79,11 @@ const AGE_X25519_RECIPIENT_RE = /^age1[02-9ac-hj-np-z]{58}$/;
  */
 const AGE_PQ_RECIPIENT_RE = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
 
-/** `https://<host>/<ping-key>`; a self-hosted service may have more path before the key. */
-const ALARM_PING_URL_RE = /^https:\/\/[\w.-]+(:\d+)?(\/[\w-]+)+$/;
+/**
+ * `https://<host>/<ping-key>`; a self-hosted service may have more path before
+ * the key. The key comes last: it is what the log leaves out.
+ */
+const ALARM_PING_URL_RE = /^https:\/\/[\w.-]+(:\d+)?(\/[\w-]+)+(?<!\/(server|backup))$/;
 
 /**
  * Splits a `BINARY_AGE_RETIRED_RECIPIENTS` value into its recipients.

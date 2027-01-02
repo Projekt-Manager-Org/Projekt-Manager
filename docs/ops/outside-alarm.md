@@ -11,6 +11,8 @@ The server is reachable through the VPN only, so nobody outside can check it. In
 
 The account belongs to the company: sign up with a company address; the service mails a login link. In the project's **Settings**, **Team Access** lets the operator in with an own login. Delete the example check.
 
+The service gets no data of the app, but it holds the mail addresses, and the operator's name and phone number from §2. It is run from Latvia on servers in Germany, signs no data processing agreement (AV-Vertrag) and sees itself as the controller ([FAQ](https://healthchecks.io/docs/faq/)).
+
 **One project per server**, each with its own checks and ping key: staging, the real server, and a new one during a move. With a shared key, the signals of one server hide that the other is dead. Name each project after its server: the mail shows the name. Staging goes into an account of the operator's own, or its alarms reach the owner.
 
 ## 2. The two checks
@@ -85,7 +87,7 @@ docker logs projekt-manager-backup-1 2>&1 | grep -E 'alarm-|server-signal' | tai
 
 ## 5. Test alarm
 
-Setup is done when both checks are green **and** this alarm has arrived. Repeat it twice a year on the real server.
+Setup is done when both checks are green **and** this alarm has arrived. Repeat it twice a year on the real server, and log in with the company's address then: after a year without a login, the service deletes the account.
 
 1. Between two [scheduled backups](backup/overview.md#cadence), on the VPS as `deploy`: `docker pause projekt-manager-backup-1`. Users notice nothing.
 2. After 10 minutes the owner gets the alarm and goes through its steps.
