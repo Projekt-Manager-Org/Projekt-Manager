@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import {
+  getDb,
   startApp,
   stopApp,
   login,
@@ -19,6 +20,7 @@ import {
   seedProjectStatus,
   projectIdsInStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { createDatabase, type Database } from '../db/connection.js';
 import { InvoiceRenderer, type RenderedInvoice } from '../services/InvoiceRenderer.js';
@@ -218,6 +220,7 @@ describe('Invoice issuance — what it writes', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 
@@ -429,6 +432,7 @@ describe('Invoice issuance — concurrent on two connections', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     if (connA) await connA.pool.end();
     if (connB) await connB.pool.end();
     await stopApp();
@@ -574,6 +578,7 @@ describe('Invoice issuance — refused', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 
@@ -682,6 +687,7 @@ describe('Invoice issuance — the stored document is encrypted (AC-401)', () =>
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 

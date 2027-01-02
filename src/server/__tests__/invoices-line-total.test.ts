@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import {
+  getDb,
   startApp,
   stopApp,
   login,
@@ -17,6 +18,7 @@ import {
   expectedVersion,
   projectIdsInStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { calendarDateDE } from '../../domain/dateFormat.js';
 import { createDatabase } from '../db/connection.js';
@@ -93,6 +95,7 @@ describe('Invoice amounts and line limits', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 

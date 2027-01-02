@@ -20,6 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
+  getDb,
   startApp,
   stopApp,
   login,
@@ -28,6 +29,7 @@ import {
   authPatch,
   projectIdsInStatus,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 
 /**
@@ -105,6 +107,7 @@ describe('Idempotent create with client-supplied id', () => {
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
   });
 

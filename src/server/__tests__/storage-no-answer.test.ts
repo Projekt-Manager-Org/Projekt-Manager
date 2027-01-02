@@ -18,9 +18,11 @@ import {
   expectedVersion,
   login,
   projectIdsInStatus,
+  getDb,
   startApp,
   stopApp,
 } from '../../test/api-helpers.js';
+import { expectSoundInvoices } from '../../test/invoiceRules.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
 import { getEnv } from '../config/env.js';
 import { createS3Client } from '../storage/client.js';
@@ -123,6 +125,7 @@ describe('AC-965, AC-966: object storage that does not answer, while invoices ar
   });
 
   afterAll(async () => {
+    await expectSoundInvoices(getDb());
     await stopApp();
     proxy.stop();
     process.env.STORAGE_ENDPOINT = storageEndpoint;
