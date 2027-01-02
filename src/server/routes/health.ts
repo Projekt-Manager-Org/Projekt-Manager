@@ -1,9 +1,9 @@
 /**
  * Liveness probe route — `GET /api/health` (#48).
  *
- * Unauthenticated by design: the Docker healthcheck,
- * `scripts/smoke-app-health.sh` and `scripts/ops/sync-restore-vps.sh`
- * call it without a session.
+ * Unauthenticated by design: `services/serverSignal.ts` in the backup
+ * container, `scripts/smoke-app-health.sh` and
+ * `scripts/ops/sync-restore-vps.sh` call it without a session.
  *
  * Lives here, not in `start.ts`, because `buildApp()` is the only route
  * surface the generated OpenAPI document can see — a route

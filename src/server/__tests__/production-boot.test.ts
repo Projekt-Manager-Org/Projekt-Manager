@@ -91,6 +91,7 @@ describe.concurrent('production start', { timeout: 30_000 }, () => {
         features: {
           push: { state: 'enabled' },
           llm: { state: 'disabled', reason: 'OPENROUTER_API_KEY is not set' },
+          alarm: { state: 'disabled', reason: 'ALARM_PING_URL is not set' },
           'admin-bootstrap': {
             state: 'disabled',
             reason: 'BOOTSTRAP_ADMIN_PASSWORD is not set',

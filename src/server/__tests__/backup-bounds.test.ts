@@ -218,6 +218,7 @@ describe('Layer 2 backup — the status write is bounded (§15.22 AC-345)', () =
         db,
         uploader,
         encrypt: fakeEncrypt,
+        sendSignal: async () => {},
         // Both throw so a regression that gets this far fails loudly
         // rather than passing for the wrong reason.
         dumpSource: async () => {

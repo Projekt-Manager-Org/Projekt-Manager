@@ -582,3 +582,7 @@ curl -v --resolve "${DOMAIN}:443:10.213.17.1" "https://${DOMAIN}/api/health"
 curl --connect-timeout 5 "https://<server-public-ip>/api/health"
 # expect: timeout (443 not bound on public interface)
 ```
+
+### Phase 10 -- Outside alarm
+
+Nobody notices a server that is down, or backups that stop, until someone needs them. [outside-alarm.md](outside-alarm.md) sets up the alarm and proves it with a test.

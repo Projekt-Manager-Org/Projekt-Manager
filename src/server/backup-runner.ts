@@ -48,6 +48,7 @@ import {
   type Encryptor,
   type VerifyManifestFn,
 } from './services/backup.js';
+import { createSignalSender, type SendSignal } from './services/alarmSignal.js';
 import { runDrill } from './services/backup-drill.js';
 import {
   OPERATOR_SUBCOMMANDS,
@@ -55,6 +56,7 @@ import {
   runOperatorCommand,
 } from './services/backupOperator.js';
 import { removeLeftoverWorkDirs } from './services/backupWorkDir.js';
+import { startServerSignal } from './services/serverSignal.js';
 import { runSubprocess } from './services/subprocessBound.js';
 import { ephemeralPgVerify } from './services/ephemeralPg.js';
 import {
@@ -227,7 +229,8 @@ export function buildScheduleJobs(handlers: ScheduleHandlers, schedule = SCHEDUL
   );
 }
 
-async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<number> {
+/** Exported for the test of the signals it sends (AC-970). */
+export async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<number> {
   // Run BEFORE opening the DB pool so the failure mode on a bad
   // credential is a fast container restart, not a "pool open then
   // schedule never ticks" silent partial-startup.
@@ -253,6 +256,10 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
     const next = job.nextRun();
     logger.info({ job: job.name, next: next?.toISOString() ?? null }, 'backup-schedule-registered');
   }
+
+  // A schedule of its own: it keeps going while a backup and its drill run.
+  // Left out of the drain below, a signal cut off by the exit does no harm.
+  startServerSignal(env);
 
   // Graceful shutdown — SIGTERM arrives from `docker stop` with a
   // 10s grace period before SIGKILL. Stop scheduling new ticks, wait
@@ -297,6 +304,7 @@ export interface BackupHandlerDeps {
   dumpSource: DumpSource;
   verifyManifest: VerifyManifestFn;
   encrypt: Encryptor;
+  sendSignal: SendSignal;
 }
 
 function buildBackupDeps(env: Env, backup: BackupConfig, db: Database): BackupHandlerDeps {
@@ -306,6 +314,7 @@ function buildBackupDeps(env: Env, backup: BackupConfig, db: Database): BackupHa
     dumpSource: pgDumpSource(env.DATABASE_URL),
     verifyManifest: ephemeralPgVerify(),
     encrypt: ageEncrypt(backup.recipient),
+    sendSignal: createSignalSender(env),
   };
 }
 
@@ -335,6 +344,8 @@ export function createBackupHandler(deps: BackupHandlerDeps): () => Promise<numb
           { dump: result.uploadedKeys.dump, manifest: result.uploadedKeys.manifest },
           'backup-run-ok',
         );
+        // None after a failure: silence is the alarm (AC-971).
+        await deps.sendSignal('backup');
         return 0;
       }
       logger.error(

@@ -26,7 +26,7 @@ Each feature's behavior is in its AC section.
 - **Invoices** — [§15.30](verification.md#1530-invoices), company profile [§15.31](verification.md#1531-company-profile).
 - **Email data intake** — [§15.18](verification.md#1518-email-data-intake).
 - **Notifications and activity** — [§15.24](verification.md#1524-notifications), activity dock [§15.32](verification.md#1532-activity-dock), threshold monitor [§15.33](verification.md#1533-threshold-monitor), audit log [§15.23](verification.md#1523-audit-log).
-- **Data safety** — data exchange [§15.14](verification.md#1514-data-exchange), backup and recovery [§15.22](verification.md#1522-backup-and-recovery).
+- **Data safety** — data exchange [§15.14](verification.md#1514-data-exchange), backup and recovery [§15.22](verification.md#1522-backup-and-recovery), outside alarm [§15.36](verification.md#1536-outside-alarm).
 - **Theming and branding** — [§15.19](verification.md#1519-theming), [§15.20](verification.md#1520-branding).
 - **Cross-cutting** — navigation and interaction [§15.15](verification.md#1515-navigation-and-interaction), data integrity [§15.17](verification.md#1517-data-integrity), realtime events [§15.28](verification.md#1528-realtime-events), configuration [§15.27](verification.md#1527-configuration-and-feature-manifest), deployment [§15.6](verification.md#156-deployment), security baseline [§15.34](verification.md#1534-security-baseline).
 
