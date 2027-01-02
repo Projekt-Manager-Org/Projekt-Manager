@@ -80,7 +80,7 @@ The backup as a plain Postgres dump. Needs the B2 master key, the backup identit
 ```bash
 b2 account authorize                                        # master key; prompts
 B=<bucket>                                                  # password-manager entry, or: b2 bucket list
-b2 ls "b2://$B/daily/" | grep dump | tail -5                # the newest is last
+b2 ls "b2://$B/daily/" | grep dump | tail -20               # about a day; the newest is last
 b2 file download "b2://$B/daily/<time>.dump.age" dump.age
 b2 account clear
 stty -echo; age -d -i - -o backup.dump dump.age; stty echo  # paste the identity, Enter, Ctrl-D

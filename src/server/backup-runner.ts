@@ -77,7 +77,7 @@ import { logger } from './logger.js';
  * drives the real `initdb` / `pg_restore` path, which exists only in that
  * image, so it needs a handle on this function from the bundle.
  *
- * Same reason `buildScheduleJobs` below is exported: this
+ * Same reason `buildScheduleJob` below is exported: this
  * file is the only entry point into the backup surface, so anything a test
  * must reach has to be reachable through it. Importing this module has no
  * side effects — `main()` runs only under the `import.meta.url` guard at
@@ -166,11 +166,11 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
 }
 
 // ---------------------------------------------------------------
-// `schedule` — register cron jobs and run until SIGTERM/SIGINT
+// `schedule` — register the cron job and run until SIGTERM/SIGINT
 // ---------------------------------------------------------------
 
 /**
- * Cron expressions for the two registered jobs — the schedule in
+ * Cron expression of the backup job — the schedule in
  * docs/ops/backup/overview.md.
  *
  * Times are Europe/Berlin local — croner reads `timezone:` and uses
@@ -180,10 +180,7 @@ async function drillSubcommand(env: Env, backup: BackupConfig): Promise<number> 
  * croner will silently fall back to UTC and the schedule will drift
  * by an hour twice a year — see Dockerfile.backup for the guard.
  */
-const SCHEDULES = {
-  backupWeekday: '0 9,12,15,18,21 * * 1-5',
-  backupWeekend: '0 12 * * 6,0',
-} as const;
+const SCHEDULE = '0 6-23 * * *';
 
 const SCHEDULE_TZ = 'Europe/Berlin';
 
@@ -194,9 +191,9 @@ export interface ScheduleHandlers {
 }
 
 /**
- * Build the two croner jobs the production schedule registers. Each runs a
- * backup, then a drill: the drill checks the backup just uploaded (AC-616),
- * and the two never compete for memory and disk.
+ * Build the croner job the production schedule registers. It runs a backup,
+ * then a drill: the drill checks the backup just uploaded (AC-616), and the
+ * two never compete for memory and disk.
  * Exported so tests can assert pattern + TZ + dispatch wiring without
  * spinning up a real DB or object store.
  *
@@ -211,8 +208,7 @@ export interface ScheduleHandlers {
  * accept it but pinning makes a stray space or typo fail loudly rather
  * than parse as a different layout.
  */
-export function buildScheduleJobs(handlers: ScheduleHandlers): Cron[] {
-  const common = { timezone: SCHEDULE_TZ, protect: true, mode: '5-part' as const };
+export function buildScheduleJob(handlers: ScheduleHandlers): Cron {
   // The handlers' exit codes are for the one-shot subcommands. Here the
   // per-tick log line is the operator signal, and a failed backup does not
   // keep the drill from checking the last good one.
@@ -220,10 +216,11 @@ export function buildScheduleJobs(handlers: ScheduleHandlers): Cron[] {
     await handlers.backupHandler();
     await handlers.drillHandler();
   };
-  return [
-    new Cron(SCHEDULES.backupWeekday, { ...common, name: 'backup-weekday' }, tick),
-    new Cron(SCHEDULES.backupWeekend, { ...common, name: 'backup-weekend' }, tick),
-  ];
+  return new Cron(
+    SCHEDULE,
+    { name: 'backup', timezone: SCHEDULE_TZ, protect: true, mode: '5-part' },
+    tick,
+  );
 }
 
 async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<number> {
@@ -243,15 +240,12 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
 
   const { db, pool } = openBackupDatabase(env.DATABASE_URL);
 
-  const jobs = buildScheduleJobs(buildHandlers(env, backup, db));
+  const job = buildScheduleJob(buildHandlers(env, backup, db));
 
-  // Per-job next-tick log line — mirrors the spirit of dcron's NOTICE
-  // wakeup lines so operators tailing `docker compose logs backup` can
-  // confirm the schedule is loaded.
-  for (const job of jobs) {
-    const next = job.nextRun();
-    logger.info({ job: job.name, next: next?.toISOString() ?? null }, 'backup-schedule-registered');
-  }
+  // So that operators tailing `docker compose logs backup` can confirm the
+  // schedule is loaded.
+  const next = job.nextRun();
+  logger.info({ job: job.name, next: next?.toISOString() ?? null }, 'backup-schedule-registered');
 
   // Graceful shutdown — SIGTERM arrives from `docker stop` with a
   // 10s grace period before SIGKILL. Stop scheduling new ticks, wait
@@ -262,9 +256,9 @@ async function scheduleSubcommand(env: Env, backup: BackupConfig): Promise<numbe
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info({ signal }, 'backup-schedule-draining');
-    for (const job of jobs) job.stop();
+    job.stop();
     const drainDeadline = Date.now() + 9000;
-    while (jobs.some((j) => j.isBusy()) && Date.now() < drainDeadline) {
+    while (job.isBusy() && Date.now() < drainDeadline) {
       await sleep(100);
     }
     await shutdown(pool);

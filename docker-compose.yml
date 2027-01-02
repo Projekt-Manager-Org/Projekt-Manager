@@ -261,9 +261,8 @@ services:
     # Layer 2 encrypted backup service — see ADR-0020 and
     # docs/spec/verification.md §15.22. Runs an in-process croner
     # schedule (src/server/backup-runner.ts → `schedule` subcommand)
-    # that fires runBackup five times on weekdays (09/12/15/18/21
-    # Europe/Berlin) and once on weekends (12:00), each followed by
-    # runDrill. Retention is linear (Compliance lock
+    # that fires runBackup every hour from 06:00 to 23:00 Europe/Berlin,
+    # each followed by runDrill. Retention is linear (Compliance lock
     # + lifecycle, ADR-0020 §Retention); no in-container rotation step.
     #
     # Pulled from GHCR — mirrors the `app` service's shape (ADR-0011's

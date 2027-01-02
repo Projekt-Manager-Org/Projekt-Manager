@@ -474,25 +474,19 @@ runs:
         fi
         echo "::endgroup::"
 
-        echo "::group::Scheduler registered both cron jobs?"
-        # scheduleSubcommand logs one "backup-schedule-registered" line
-        # per croner job at boot. Confirming both are present
-        # catches a regression where a job's cron expression is
-        # malformed (croner throws at construction → only the earlier
-        # job ever registered), or where buildScheduleJobs returned
-        # fewer than two entries. The unit tests in
+        echo "::group::Scheduler registered its cron job?"
+        # scheduleSubcommand logs a "backup-schedule-registered" line for
+        # its croner job at boot. The unit tests in
         # backup-runner-schedule.test.ts cover the wiring at the
         # function level; this smoke proves the wiring survives an
         # actual container boot.
         backup_logs=$(docker logs projekt-manager-backup-1 2>&1)
         echo "$backup_logs"
-        for name in backup-weekday backup-weekend; do
-          if ! printf '%s' "$backup_logs" | grep -q "\"job\":\"${name}\".*\"msg\":\"backup-schedule-registered\""; then
-            echo "::error::scheduler did not log a backup-schedule-registered line for ${name} at boot"
-            exit 1
-          fi
-        done
-        echo "  both croner jobs registered — smoke OK"
+        if ! printf '%s' "$backup_logs" | grep -q '"job":"backup".*"msg":"backup-schedule-registered"'; then
+          echo "::error::scheduler did not log a backup-schedule-registered line at boot"
+          exit 1
+        fi
+        echo "  croner job registered — smoke OK"
         echo "::endgroup::"
 
         echo "::group::Run one backup cycle"
@@ -505,9 +499,8 @@ runs:
         # NOTE: this is a SEPARATE node process from the scheduler
         # in PID 1; the manual `run` subcommand is not serialised
         # against an in-flight scheduled tick (croner's protect: true
-        # only covers intra-process). Acceptable here because the
-        # smoke clock is unlikely to land on the schedule's tick
-        # window during the ~5-min run.
+        # only covers intra-process). Acceptable here: each run has its
+        # own files, throwaway Postgres and object names.
         set +e
         backup_out=$(docker exec projekt-manager-backup-1 \
           node /app/dist/server/backup-runner.js run 2>&1)

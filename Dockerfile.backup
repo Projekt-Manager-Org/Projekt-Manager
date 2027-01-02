@@ -187,9 +187,9 @@ RUN mkdir -p /run/backup-key \
 USER postgres
 
 # Single-process entrypoint: `node backup-runner.js schedule`. croner
-# registers the cron jobs and keeps the event loop alive via its
+# registers the cron job and keeps the event loop alive via its
 # internal setTimeout. SIGTERM from `docker stop` triggers a graceful
-# drain (stop jobs, await in-flight ticks, close the DB pool, exit 0)
+# drain (stop the job, await an in-flight tick, close the DB pool, exit 0)
 # — see scheduleSubcommand in src/server/backup-runner.ts.
 #
 # Compose runs this under Docker's init: ARCHITECTURE.md § Infrastructure.

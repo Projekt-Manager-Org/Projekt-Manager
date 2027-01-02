@@ -80,7 +80,7 @@ Classic grandfather-father-son: promote a daily to weekly on Sundays and monthly
 - **New tmpfs-resident secret handling** — `load-backup-key.sh` introduces an operator procedure whose correctness is not fully mechanically enforceable; a procedural error (e.g., writing to a non-tmpfs path) would persist the identity to disk.
 - **A security audit is required** before release — new external trust boundary, new encryption keys, new tmpfs private-key handling meet the trigger in [CONTRIBUTING.md §Security audit](../../CONTRIBUTING.md#security-audit).
 - Operator must maintain the private identity off-system; losing it forfeits Tier 2 drills and every DR restore from encrypted archives.
-- Linear retention keeps a rolling window of encrypted objects (see §Retention for the current window length), by design: about 350 dumps on the real deployment's window. A dump grows by about 3.7 KB per photo, so 30,000 photos keep some 40 GB, beyond the 10 GB B2 stores for free. The operator must monitor bucket size.
+- Linear retention keeps a rolling window of encrypted objects (see §Retention for the current window length), by design: about 1,600 dumps on the real deployment's window. A dump grows by about 3.7 KB per photo, so 30,000 photos keep some 180 GB, beyond the 10 GB B2 stores for free. The operator must monitor bucket size.
 - Drill-staleness amber depends on the operator keeping the key loaded after reboots; documented in the runbook but not system-enforceable.
 - **`status/latest.json` is forge-able by the backup storage key.** A `secrets.env.age` leak lets an attacker write a fake-OK version on top; earlier versions survive their lock. Operators relying on the mirror as an out-of-band signal must cross-check `meta_backup_status` in the DB rather than trusting the mirror alone.
 - **Unbounded PUT cost-attack vector.** `writeFiles` allows PUT to any prefix without an object-count cap, and every upload is locked; a leaked key supports a cost-attack. Lifecycle reaps only `daily/` and `status/`; other prefixes need master-key cleanup after the lock. Mitigated only by B2 caps and billing alerts, not by the lock.
@@ -179,3 +179,9 @@ Dump and restored copy are now files on a disk volume. This gives up the rule th
 Exposure does not change: the live database is unencrypted on the same disk, and full exports already stage there ([ADR-0024](0024-client-side-encryption-of-binary-attachments.md)). Disk encryption (#1502) will cover them all. The private identity stays in tmpfs ([AC-175](../spec/verification.md#1522-backup-and-recovery)).
 
 The drill used to start two minutes after the backup. A longer backup would have had it check the previous dump, and both need the disk at once; it now starts when the backup has ended.
+
+### 2027-01-02 — Hourly backups (#419)
+
+Backups ran five times on weekdays and once on weekend days, so a lost database cost up to 3 hours of entries on a working day, 12 overnight and 24 on a weekend. They now run every hour from 6 to 23: at most the last hour in the daytime, 7 hours overnight, when hardly anyone enters anything. With 100,000 photos a backup and its drill took 5.5 minutes, and the app stayed usable meanwhile.
+
+The price is storage: about 1,600 dumps instead of 350. Continuous archiving of the write-ahead log would cut the loss to seconds, at the cost of a second backup mechanism to run and to restore from; an hour is accepted.

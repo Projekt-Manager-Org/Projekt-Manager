@@ -65,7 +65,7 @@ Expected `msg` of the JSON line on stdout:
 > docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run
 > ```
 
-Scheduled backups and drills never overlap. Start a manual `run` or `drill` between scheduled times: a parallel one also needs memory and disk space, and the slower one's status overwrites the faster one's.
+Scheduled backups start on the hour, each followed by its drill. Start a manual `run` or `drill` about a quarter past: a parallel one also needs memory and disk space, and the slower one's status overwrites the faster one's.
 
 If a manual `run` or `drill` was killed, restart the container and load the key again: only its start deletes what the run left ([AC-914](../../spec/verification.md#1522-backup-and-recovery)).
 

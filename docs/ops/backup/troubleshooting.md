@@ -56,7 +56,7 @@ docker exec projekt-manager-db-1 psql -U pm -d projekt_manager -tAc 'SHOW data_c
 
 ## Second-line (manual one-shot, deep-dive)
 
-Trigger a backup manually and read the full output. This `docker exec`s into the running backup container; the in-process croner schedule keeps running in the container's main process. Note: manual one-shot runs are NOT serialised against scheduled ticks (croner's `protect: true` only covers intra-process overlap). In practice each run picks a fresh ISO-timestamped artifact key, so an accidental overlap is at most a duplicate log line — not data corruption.
+Trigger a backup manually and read the full output. This `docker exec`s into the running backup container; the in-process croner schedule keeps running in the container's main process. Start it about a quarter past the hour, clear of the scheduled one ([why](drills.md#triggering-a-drill-manually)). An accidental overlap damages no data: each run writes its own artifact.
 
 ```bash
 docker exec projekt-manager-backup-1 node /app/dist/server/backup-runner.js run

@@ -87,8 +87,8 @@ describe('Layer 2 backup — object-store requests are bounded (§15.22 AC-345)'
 
 describe('Layer 2 backup — a silent database is given up on (§15.22 AC-345, #1153)', () => {
   const PORT = 54321;
-  /** Well inside the three hours to the next tick. */
-  const LIMIT_MS = 60 * 60_000;
+  /** Well inside the hour to the next tick. */
+  const LIMIT_MS = 30 * 60_000;
   /** AuthenticationOk, then ReadyForQuery (idle), in the Postgres wire protocol. */
   const LOGIN_OK = Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]);
 

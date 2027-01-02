@@ -10,15 +10,13 @@
  * — as a source constant, not an env var: changing them is a code edit
  * plus a redeploy.
  *
- * The backup pair is expressed in DAYS, while the actual cadence is five
- * runs per weekday and one per weekend day (`SCHEDULES` in
- * `src/server/backup-runner.ts`). So these are "days of silence"
- * thresholds, not "N missed windows" — at the real cadence a 2-day
- * amber is already ~10 missed weekday runs:
+ * The backup pair is expressed in DAYS, while backups run hourly in the
+ * daytime (`SCHEDULE` in `src/server/backup-runner.ts`). So these are
+ * "days of silence" thresholds, not "N missed windows":
  *
  *   - backupAmberDays=2  — two days without a successful backup is
- *     noticeable but not alarming on its own (a maintenance pause or a
- *     weekend-plus-holiday gap is plausible).
+ *     noticeable but not alarming on its own (a maintenance pause is
+ *     plausible).
  *   - backupRedDays=4    — four days of silence exceeds any ordinary
  *     maintenance pause; the backup cycle is functionally broken.
  *   - drillAmberDays=14  — two weeks without a Tier 2 verification is

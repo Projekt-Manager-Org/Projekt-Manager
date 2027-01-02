@@ -207,7 +207,7 @@ export function createBackupDownloader(config: BackupStorageConfig): BackupDownl
  * Covers sending the whole body: the dump of 100,000 photos (about 370 MB)
  * needs 10 Mbit/s upstream. Three attempts, by the SDK or by `upload`, put
  * the worst case per object at 15 minutes; a run touches three objects and
- * the tick interval is three hours.
+ * the next one starts an hour later.
  */
 const REQUEST_TIMEOUT_MS = 5 * 60_000;
 
@@ -247,7 +247,7 @@ export function buildClient(config: BackupStorageConfig): S3Client {
 
 /**
  * Every key under `daily/`, across all listing pages: a deployment that
- * keeps hundreds of dailies exceeds the 1000-object default page size.
+ * keeps more than a thousand dumps exceeds the 1000-object default page size.
  */
 async function listDailyKeys(client: S3Client, bucket: string): Promise<string[]> {
   const keys: string[] = [];
