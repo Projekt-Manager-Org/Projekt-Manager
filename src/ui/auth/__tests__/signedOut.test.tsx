@@ -20,8 +20,8 @@
  *     (AC-275, `attachments-events-route.test.ts`); this file pins the
  *     client's 30 s from there. The session check that refreshes the backup
  *     badge can notice the end first; the outcome is the same.
- *   - AC-884: a page load without an answer about the session says so and
- *     offers to try again.
+ *   - AC-975: a page load without an answer about the session says so until
+ *     there is one, then goes on. The page itself: `e2e/server-unreachable.spec.ts`.
  *   - AC-885: once the browser holds another user's session, the app shows
  *     that user and nothing of the previous one.
  *   - AC-612: signing in shows owner and office the backup badge, judged by
@@ -34,7 +34,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import type { AuthUser } from '@/api/client';
@@ -215,7 +215,12 @@ beforeEach(() => {
   probeFailure = null;
   signOutFailure = null;
   vi.stubGlobal('fetch', vi.fn(fakeFetch));
-  useAuthStore.setState({ authUser: null, authError: null, sessionChecked: true });
+  useAuthStore.setState({
+    authUser: null,
+    authError: null,
+    sessionChecked: true,
+    serverUnreachable: false,
+  });
   useProjectStore.setState({
     projects: [PROJECT],
     loading: false,
@@ -306,10 +311,11 @@ it('AC-395: a page load with a valid session keeps the user signed in', async ()
   expect(useAuthStore.getState().authUser).toEqual(OWNER);
 });
 
-describe('AC-884: a page load without an answer about the session', () => {
+describe('AC-975: a page load without an answer about the session', () => {
   const MESSAGE = 'Der Server ist gerade nicht erreichbar.';
 
   function load(): void {
+    fakeTimeLimits();
     useAuthStore.setState({ sessionChecked: false });
     render(
       <MemoryRouter initialEntries={['/calendar']}>
@@ -317,6 +323,8 @@ describe('AC-884: a page load without an answer about the session', () => {
       </MemoryRouter>,
     );
   }
+
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
   function expectNotReachable(): void {
     expect(screen.getByRole('alert')).toHaveTextContent(MESSAGE);
@@ -331,43 +339,46 @@ describe('AC-884: a page load without an answer about the session', () => {
       () => Promise.resolve(json(500, { code: 'SERVER_ERROR', message: 'Ein interner Fehler' })),
     ],
     ['an answer without a user', () => Promise.resolve(json(200, {}))],
-  ])('%s: says so; trying again opens the app', async (_when, failure) => {
+  ])('%s: says so, and opens the app once there is one', async (_when, failure) => {
     probeFailure = failure;
     load();
-    await waitFor(expectNotReachable);
+    await pass(0);
+    expectNotReachable();
 
-    // Still nothing: the message returns.
-    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
-    await waitFor(expectNotReachable);
+    await pass(60_000);
+    expectNotReachable();
 
     probeFailure = null;
-    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
-    expect(await screen.findByTestId('calendar-view')).toBeInTheDocument();
+    await pass(10_000);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('calendar-view')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/projects', expect.anything());
   });
 
-  it('trying again shows the login screen if there is no session', async () => {
+  it('shows the login screen once the server says that there is no session', async () => {
     probeFailure = () => Promise.reject(new TypeError('Failed to fetch'));
     load();
-    await waitFor(expectNotReachable);
+    await pass(0);
+    expectNotReachable();
 
     probeFailure = null;
     sessionEnded = true;
-    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
-
-    expect(await screen.findByTestId('login-form')).toBeInTheDocument();
+    await pass(10_000);
+    expect(screen.getByTestId('login-form')).toBeInTheDocument();
     expect(screen.queryByTestId('login-error')).toBeNull();
   });
 
-  it('gives up after 10 seconds', async () => {
-    fakeTimeLimits();
+  it('a silent server: says so after 10 seconds, without a break while it asks again', async () => {
     probeFailure = noAnswer;
     load();
-    await act(() => vi.advanceTimersByTimeAsync(10_000 - 1));
+    await pass(10_000 - 1);
     expect(screen.queryByRole('alert')).toBeNull();
 
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    expectNotReachable();
+    await pass(1);
+    for (let second = 0; second < 30; second += 1) {
+      expectNotReachable();
+      await pass(1_000);
+    }
   });
 });
 

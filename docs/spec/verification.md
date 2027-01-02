@@ -74,7 +74,7 @@ States, their order and per-state values: [index.md §3](index.md#3-workflow-sta
 
 What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticated-state). Sessions: [data-model.md §5.4](data-model.md#54-session).
 
-- **AC-573** `[crit]`: While a user is not signed in, the system shows only the login screen, or in its place what [AC-884](#154-authentication) demands.
+- **AC-573** `[crit]`: While a user is not signed in, the system shows only the login screen, or in its place what [AC-975](#154-authentication) demands.
 - **AC-574** `[crit]`: If a request to read or change protected data carries no session, the system refuses it as an authentication error.
 - **AC-25** `[crit]`: Unless [AC-877](#1515-navigation-and-interaction) or [AC-880](#1526-attachments) asks first or [AC-883](#154-authentication) keeps the app open, when a user clicks "Abmelden", the system signs them out and shows the login screen.
 - **AC-26** `[crit]`: If a user presses the browser back button after signing out, the system shows no project data.
@@ -82,7 +82,7 @@ What the login screen shows: [ui/index.md §8.1.1](ui/index.md#811-unauthenticat
 - **AC-572** `[crit]`: If a request carries an expired session token, the system refuses it as an authentication error.
 - **AC-28** `[crit]`: If a request carries a valid session token of a deactivated user, the system refuses it as an authentication error.
 - **AC-395** `[crit]`: While a session is valid, reloading the app keeps the user signed in.
-- **AC-884** `[crit]`: If, while the app loads, the server does not answer within 10 seconds whether the session is valid, the system says that the server cannot be reached and offers to try again ([ui/index.md §8.1.3](ui/index.md#813-server-not-reachable)).
+- **AC-975** `[crit]`: If, while the app loads, the server does not deliver the app's page or does not say whether the session is valid, the system says within 10 seconds of that request that the server cannot be reached, and opens the app once it does ([ui/index.md §8.1.3](ui/index.md#813-server-not-reachable)). For the page this holds only in a browser that has opened the app before and kept its data.
 - **AC-39** `[crit]`: When a user signs in, the system issues a session that lasts until the next nightly session end **[C]** ([data-model.md §5.4](data-model.md#54-session)).
 - **AC-396** `[crit]`: If a login attempt fails — unknown username, wrong password, or deactivated account — the system returns the same error.
 - **AC-566** `[crit]`: When a user submits valid credentials, the system signs them in and shows the landing view of their role ([ui/index.md §8.7.1](ui/index.md#871-views)).

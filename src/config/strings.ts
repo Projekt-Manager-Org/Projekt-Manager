@@ -295,11 +295,9 @@ export const STRINGS = {
     storedInstead: (value: string) => `Gespeichert: ${value || '(leer)'}`,
     crashed: 'Es ist ein Fehler aufgetreten.',
     reload: 'Neu laden',
-    serverUnreachable: 'Der Server ist gerade nicht erreichbar.',
     /** The app has lost the server (AC-969). */
     notConnected: (since: string) =>
-      `Keine Verbindung seit ${since} Uhr. Neuere Änderungen fehlen.`,
-    checkAgain: 'Erneut versuchen',
+      `Keine Verbindung seit ${since} Uhr. Neuere Änderungen fehlen. Die App verbindet sich von selbst wieder.`,
     clearFilter: 'Filter aufheben',
     close: 'Schließen',
     closeError: 'Fehlermeldung schließen',

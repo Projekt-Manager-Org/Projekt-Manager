@@ -66,7 +66,7 @@ The login screen shows the app name, `Benutzername` and `Passwort` inputs, an `A
 
 - **User menu**: the signed-in user's `displayName` (initials at most 768 px wide), opening the user menu ([§8.7.2](#872-user-menu)).
 - **Upload bar**: one for the uploads to all projects, directly below the header. While any runs: `2 von 5 · 40 %` — arrived, all, share done ([AC-916](../verification.md#1526-attachments)). While they wait for the connection, below it: `Verbindung unterbrochen. Die Uploads gehen von selbst weiter, solange die App offen bleibt.` ([AC-968](../verification.md#1526-attachments)). Then each failed upload with file name, reason, `Erneut versuchen` and `Verwerfen` ([AC-832](../verification.md#1526-attachments)); a file over the size cap only with `Verwerfen` ([AC-831](../verification.md#1526-attachments)).
-- **Connection notice** ([AC-969](../verification.md#1528-realtime-events)): `Keine Verbindung seit 14:32 Uhr. Neuere Änderungen fehlen.`; unless that is today `Keine Verbindung seit 31.12.2026, 14:32 Uhr. …`
+- **Connection notice** ([AC-969](../verification.md#1528-realtime-events)): `Keine Verbindung seit 14:32 Uhr. Neuere Änderungen fehlen. Die App verbindet sich von selbst wieder.`; unless that is today `Keine Verbindung seit 31.12.2026, 14:32 Uhr. …`
 - **Mutation error banner**: the message of a failed change made outside a dialog — to a project, the theme, push muting — or in a form, dialog or user panel that was left before the answer ([AC-755](../verification.md#1515-navigation-and-interaction)) — with a dismiss button. Also `Abmelden fehlgeschlagen – Sie sind noch angemeldet. Bitte erneut versuchen.` ([AC-883](../verification.md#154-authentication)). Dialogs and other views, while open, show their own failures in place.
 - **Question before unsaved input is dropped** ([AC-877](../verification.md#1515-navigation-and-interaction)): `Nicht gespeicherte Eingaben verwerfen?` with `Weiter bearbeiten`, which stands out, has the focus and which Escape chooses too, and `Verwerfen`. While a save has been running for 10 seconds, instead: `Das Speichern ist noch nicht bestätigt. Trotzdem verlassen? Was nicht gespeichert wurde, geht verloren.` with `Weiter bearbeiten`, likewise, and `Verlassen`.
 - **Question before signing out ends running uploads** ([AC-880](../verification.md#1526-attachments)): `Es laufen noch Uploads. Trotzdem abmelden?` with `Angemeldet bleiben`, which stands out, has the focus and which Escape chooses too, and `Abmelden`.
@@ -80,7 +80,7 @@ If the app crashes, a page with `Es ist ein Fehler aufgetreten.` and `Neu laden`
 
 ### 8.1.3 Server Not Reachable
 
-`Der Server ist gerade nicht erreichbar.` with `Erneut versuchen`, which checks again ([AC-884](../verification.md#154-authentication)). An app that is already open stays open.
+`Der Server ist gerade nicht erreichbar.` and `Die App öffnet sich von selbst, sobald die Verbindung steht.` ([AC-975](../verification.md#154-authentication)). Between them, if the request for the app's page got no answer at all: `Ist das VPN eingeschaltet?`, or `Dieses Gerät hat keine Internetverbindung.` if the browser reports that. An app that is already open stays open.
 
 ---
 

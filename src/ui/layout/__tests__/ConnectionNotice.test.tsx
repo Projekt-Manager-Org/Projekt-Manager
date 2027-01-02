@@ -139,7 +139,7 @@ describe('AC-969: an app that has lost the server', () => {
     await pass(60_000);
 
     expect(notice()).toHaveTextContent(
-      'Keine Verbindung seit 14:32 Uhr. Neuere Änderungen fehlen.',
+      'Keine Verbindung seit 14:32 Uhr. Neuere Änderungen fehlen. Die App verbindet sich von selbst wieder.',
     );
     await act(async () => void router.navigate('/projects'));
     await pass(10 * 60_000);
@@ -254,7 +254,7 @@ describe('AC-969: an app that has lost the server', () => {
     await pass(10 * 60 * 60_000);
 
     expect(notice()).toHaveTextContent(
-      'Keine Verbindung seit 10.04.2026, 14:32 Uhr. Neuere Änderungen fehlen.',
+      'Keine Verbindung seit 10.04.2026, 14:32 Uhr. Neuere Änderungen fehlen. Die App verbindet sich von selbst wieder.',
     );
   });
 
