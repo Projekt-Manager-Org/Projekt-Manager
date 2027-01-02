@@ -475,6 +475,7 @@ Contract: [verification.md §15.28](docs/spec/verification.md#1528-realtime-even
 - **Catalogue:** `src/config/sseEvents.ts`.
 - **Client:** `src/sse/client.ts` (`onSseEvent`); stores subscribe and refetch. Which of several overlapping answers a store shows, also around a change of its own user: `src/state/answerOrder.ts`. A reconnect checks the session, then re-runs every handler; after a terminal close (a non-200 reconnect) the client checks until it gets an answer, then reopens. A connection that died silently is closed once the heartbeat stays away. A refetch left without an answer counts as another loss. While the page has lost the server, `src/state/connectionStore.ts` holds since when ([AC-969](docs/spec/verification.md#1528-realtime-events)). The check (`checkSession` in `src/state/authStore.ts`) itself shows the login screen, or the user whose session the browser holds by now ([AC-885](docs/spec/verification.md#154-authentication)).
 - **Session end:** each heartbeat re-validates the stream's session through `AuthService`; an ended session's stream closes (`src/server/routes/events.ts`).
+- **Shutdown:** closing the app ends every open stream, as `app.close()` would wait for them (`src/server/routes/events.ts`).
 
 ## Edit Concurrency
 

@@ -32,12 +32,14 @@ import {
   stopApp,
   login,
   getApp,
+  getDb,
   revokeSession,
   expireSession,
   deactivateUser,
   createTestUserSession,
 } from '../../test/api-helpers.js';
 import { SEED_DEFAULT_PASSWORD, SEED_USERS } from '../../test/seedAssumptions.js';
+import { buildApp } from '../app.js';
 import { AuthService } from '../services/AuthService.js';
 
 /**
@@ -412,6 +414,32 @@ describe('GET /api/events — SSE route', () => {
       } finally {
         spy.mockRestore();
         closeStream(stream);
+      }
+    });
+  });
+
+  describe('shutdown', () => {
+    it('#1680: closing the app ends a held stream instead of waiting for the client to leave', async () => {
+      // Its own app on a real socket: `inject()` has no connection that
+      // `close()` could wait for.
+      const listening = buildApp({ db: getDb(), rateLimit: false });
+      const origin = await listening.listen({ port: 0, host: '127.0.0.1' });
+      const client = new AbortController();
+      const response = await fetch(`${origin}/api/events`, {
+        headers: { cookie: `session=${ownerToken}` },
+        signal: client.signal,
+      });
+      let closed = false;
+      const closing = listening.close().then(() => {
+        closed = true;
+      });
+      try {
+        expect(response.status).toBe(200);
+        // Less than a heartbeat: the next one can be 25 s away in production.
+        expect(await waitFor(() => closed, 500)).toBe(true);
+      } finally {
+        client.abort();
+        await closing;
       }
     });
   });

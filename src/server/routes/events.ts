@@ -14,8 +14,7 @@
  * The 25-second heartbeat is configurable via `SSE_HEARTBEAT_INTERVAL_MS`
  * — see `src/server/config/env.ts`. Each connection runs its own
  * `setInterval` (independent per connection, not coordinated across
- * the subscriber set) and `unref()`s the timer
- * so a held connection cannot block process shutdown.
+ * the subscriber set).
  *
  * Session re-validation (AC-275, CWE-613). The `authenticate` preHandler
  * runs once at connect time. Without re-validation a session that
@@ -45,6 +44,13 @@ export function eventsRoutes(db: Database) {
 
     requireSession(app, db);
 
+    // `app.close()` waits for every open response, and a page holds its
+    // stream until it leaves: end them, or the shutdown never finishes (#1680).
+    const openStreams = new Set<() => void>();
+    app.addHook('preClose', async () => {
+      for (const endStream of openStreams) endStream();
+    });
+
     app.get('/api/events', async (request, reply) => {
       // Stream headers. `hijack()` bypasses Fastify's header map, so the
       // global `no-store` default (AC-789) is set here by hand.
@@ -71,12 +77,6 @@ export function eventsRoutes(db: Database) {
         },
       };
 
-      // The heartbeat callback inlines its own teardown (clearInterval
-      // on the self-reference + unsubscribe + reply.raw.end()) so the
-      // setInterval handle can be `const`. The connection-close
-      // listener at the bottom uses the same handle for the
-      // tab-closed / network-drop path.
-      //
       // `tickInFlight` mirrors `periodicSweeper.ts`'s `currentSweep`
       // guard — if the previous `isSessionValid` await hasn't resolved
       // by the time the next interval fires, skip the tick rather than
@@ -97,9 +97,7 @@ export function eventsRoutes(db: Database) {
               // for a backend hiccup.
             }
             if (!valid) {
-              clearInterval(heartbeat);
-              unsubscribe(conn);
-              reply.raw.end();
+              endStream();
               return;
             }
             try {
@@ -117,6 +115,13 @@ export function eventsRoutes(db: Database) {
       const teardown = (): void => {
         clearInterval(heartbeat);
         unsubscribe(conn);
+        openStreams.delete(endStream);
+      };
+      // Not left to the `close` event: a broadcast before it would write to
+      // the ended response, which is an error.
+      const endStream = (): void => {
+        teardown();
+        reply.raw.end();
       };
       // `close` fires on tab close, navigation, network drop. `error`
       // covers transport faults that don't trigger a clean close. Both
@@ -127,6 +132,7 @@ export function eventsRoutes(db: Database) {
       // a subscriber in the bus until the next broadcast retries it.
       request.raw.on('close', teardown);
       request.raw.on('error', teardown);
+      openStreams.add(endStream);
       subscribe(conn);
     });
   };
