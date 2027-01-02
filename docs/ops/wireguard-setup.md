@@ -96,7 +96,7 @@ Download the [official installer](https://download.wireguard.com/windows-client/
 
 ### Verify
 
-Open `https://<domain>` in a browser. App loads → tunnel works. If it hangs or times out, the tunnel is not carrying traffic.
+Open `https://<domain>` in a browser. App loads → tunnel works. If it hangs, times out or asks whether the VPN is on, the tunnel is not carrying traffic.
 
 ## Peer removal / rotation
 

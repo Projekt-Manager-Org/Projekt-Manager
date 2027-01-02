@@ -44,7 +44,7 @@ interface AuthState {
   authUser: AuthUser | null;
   authError: string | null;
   sessionChecked: boolean;
-  /** The session check while loading got no answer (AC-884). */
+  /** The session check while loading got no answer, until one does (AC-975). */
   serverUnreachable: boolean;
   /**
    * Backup-freshness status attached to the authenticated session. The
@@ -219,7 +219,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   checkSession: async () => {
     const shown = get().authUser;
-    set({ serverUnreachable: false });
     const result = await authApi.me();
     // Signed out or replaced meanwhile: the answer is about an earlier session.
     if (get().authUser?.id !== shown?.id) return 'changed';
@@ -227,7 +226,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!result.ok && result.sessionExpired) {
       // Without a signed-in user nothing expired: a first load is refused too.
       if (shown) get().handleSessionExpired();
-      else set({ sessionChecked: true });
+      else set({ sessionChecked: true, serverUnreachable: false });
       return 'changed';
     }
 
@@ -261,6 +260,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({
         authUser: normalizeAuthUser(user),
         sessionChecked: true,
+        serverUnreachable: false,
         backupStatus: result.data.backupStatus,
       });
       if (confirmed) return 'confirmed';

@@ -71,6 +71,14 @@ For docs prose, backslash escape reads cleanest. For commit messages (which GitH
 
 **Workaround:** Habit — filter values by default. Use `env | grep -E '^(TOKEN\|KEY\|PASSWORD\|SECRET)=' | sed -E 's/=.*/=<redacted>/'` or similar. If a value has already been exposed, rotate it immediately; do not rely on "I can scroll up and delete the line".
 
+## The app asks whether the VPN is on, although it is
+
+**Trap:** On a device that has opened the app before, a broken certificate shows as `Ist das VPN eingeschaltet?`, not as the browser's certificate error.
+
+**Root cause:** The app's Service Worker answers for a server it cannot reach (AC-975), and a browser does not tell it why a request failed.
+
+**Instead:** Open the address in a private window: without the Service Worker the browser shows its own error.
+
 ## Push notifications silently show "nicht konfiguriert"
 
 **Trap:** The "Push-Benachrichtigungen aktivieren" affordance triggers the browser's permission prompt, the user grants it, and the UI then flashes "Push-Benachrichtigungen sind auf diesem Server nicht konfiguriert" without ever subscribing. No push messages arrive. Easy to mistake for a CORS or service-worker regression because the symptom sits on the client side.

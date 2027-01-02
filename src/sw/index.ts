@@ -1,13 +1,15 @@
 /**
  * Service Worker entry — single bundled artifact at `/sw.js`.
  *
- * Three surfaces in one worker:
+ * Four surfaces in one worker:
  *   - Push + notificationclick (pushHandlers.ts) — Web Push, iter-8.
  *   - Synthetic-origin fetch intercept on `/encrypted-storage/*`
  *     (decryptHandler.ts) — binary attachment decryption, iter-9, ADR-0024
  *     §Service-Worker decryption.
  *   - Streamed downloads on `/stream-download/*` (streamDownloadHandler.ts)
  *     — the page hands over an archive stream, the SW serves it as a file.
+ *   - Opening the app (openAppHandler.ts) — says so when the server does not
+ *     answer.
  *
  * Lifecycle: skipWaiting + clients.claim so a freshly-deployed SW
  * controls open tabs without a second reload — same behavior as the
@@ -18,6 +20,7 @@
 
 import { STREAM_DOWNLOAD_PREFIX, SYNTHETIC_ORIGIN_PREFIX } from '@/config/syntheticOrigin';
 import { handleEncryptedStorageRequest } from './decryptHandler';
+import { handleOpenApp } from './openAppHandler';
 import { handlePush, handleNotificationClick } from './pushHandlers';
 import {
   acceptStreamDownload,
@@ -27,6 +30,8 @@ import {
 import { STREAM_DOWNLOAD_MESSAGE } from './streamDownloadUrl';
 
 declare const self: ServiceWorkerGlobalScope;
+
+const API_PREFIX = '/api/';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -45,6 +50,11 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.pathname.startsWith(STREAM_DOWNLOAD_PREFIX)) {
     event.respondWith(handleStreamDownloadRequest(event.request));
+    return;
+  }
+  // Firefox sends the export's download link here as a navigation too.
+  if (event.request.mode === 'navigate' && !url.pathname.startsWith(API_PREFIX)) {
+    event.respondWith(handleOpenApp(event.request));
   }
 });
 

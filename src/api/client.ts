@@ -324,7 +324,7 @@ function toQuery(
   return s ? '?' + s : '';
 }
 
-/** Without a VPN a request can hang for minutes instead of failing (AC-883, AC-884). */
+/** Without a VPN a request can hang for minutes instead of failing (AC-883, AC-975). */
 const SESSION_TIMEOUT_MS = 10_000;
 
 export const authApi = {
